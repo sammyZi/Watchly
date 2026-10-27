@@ -617,9 +617,7 @@ public sealed class StreamSession : IAsyncDisposable
     /// </summary>
     public void TakeBack(bool dropWatchedFile)
     {
-        var inCache = Path.GetFullPath(Manager.SavePath)
-            .StartsWith(Path.GetFullPath(Paths.StreamCache), StringComparison.OrdinalIgnoreCase);
-        if (!inCache)
+        if (!InStreamCache)
         {
             deleteFiles = false;
             if (dropWatchedFile) leftover = Manager.Files[FileIndex].DownloadIncompleteFullPath;
@@ -627,12 +625,13 @@ public sealed class StreamSession : IAsyncDisposable
         Borrowed = false;
     }
 
-    StreamSession(TorrentManager manager, TorrentMeta meta, int fileIndex, IHttpStream http, bool borrowed, bool deleteFiles, WindowedRequester? window)
+    StreamSession(TorrentManager manager, TorrentMeta meta, int fileIndex, IHttpStream http, RollingStream reader, bool borrowed, bool deleteFiles, WindowedRequester? window)
     {
         Manager = manager;
         Meta = meta;
         FileIndex = fileIndex;
         this.http = http;
+        this.reader = reader;
         Url = http.FullUri;
         this.window = window;
         Borrowed = borrowed;
@@ -676,9 +675,11 @@ public sealed class StreamSession : IAsyncDisposable
         if (manager.State is TorrentState.Stopped or TorrentState.Paused or TorrentState.Error) await manager.StartAsync();
         if (!borrowed) _ = CreateSparseWhenDownloading(manager, file);
         IHttpStream http;
+        RollingStream reader;
         try
         {
-            http = await manager.StreamProvider!.CreateHttpStreamAsync(file, false, ct);
+            reader = new RollingStream(await manager.StreamProvider!.CreateStreamAsync(file, false, ct));
+            http = RollingCache.Serve(manager.Engine!.Settings.HttpStreamingPrefix, reader);
         }
         catch when (!borrowed)
         {
@@ -688,7 +689,94 @@ public sealed class StreamSession : IAsyncDisposable
             throw;
         }
         Log.Stream($"Streaming HTTP ready at {http.FullUri} for '{file.Path}'");
-        return Current = new StreamSession(manager, meta, fileIndex, http, borrowed, deleteFilesAfter, window);
+        return Current = new StreamSession(manager, meta, fileIndex, http, reader, borrowed, deleteFilesAfter, window);
+    }
+
+    readonly RollingStream reader;
+    long capBytes;
+    DateTime lastRoll = DateTime.MinValue;
+    Task? roll;
+
+    /// <summary>
+    /// "Storage for one film", in MB; 0 is Auto. Either way no more than the free space less the
+    /// margin, as the TV works it out when a stream starts.
+    /// </summary>
+    public int CacheMb
+    {
+        set
+        {
+            var room = FreeSpace() - RollingCache.FreeSpaceMargin;
+            capBytes = value * 1024L * 1024;
+            if (room > 0 && (capBytes <= 0 || capBytes > room)) capBytes = room;
+            Log.Stream($"cache cap {RollingCache.CapLabel(value)} — {capBytes / 1024 / 1024}MB");
+        }
+    }
+
+    long FreeSpace()
+    {
+        try { return new DriveInfo(Path.GetPathRoot(Path.GetFullPath(Manager.SavePath))!).AvailableFreeSpace; }
+        catch { return long.MaxValue; }
+    }
+
+    bool InStreamCache => Path.GetFullPath(Manager.SavePath).StartsWith(Path.GetFullPath(Paths.StreamCache), StringComparison.OrdinalIgnoreCase);
+
+    /// <summary>
+    /// The TV's rollCache: once the torrent holds the cap on disk (or free space runs low), roll —
+    /// at most every 30 s. The whole-file choice keeps everything unless space runs low.
+    /// </summary>
+    void MaybeRoll()
+    {
+        if (roll is { IsCompleted: false } || Borrowed || DateTime.UtcNow - lastRoll < TimeSpan.FromSeconds(30)) return;
+        if (Manager.State != TorrentState.Downloading || !InStreamCache) return;
+        var onDisk = (long)Manager.Bitfield.TrueCount * Manager.Torrent!.PieceLength;
+        var low = FreeSpace() < RollingCache.FreeSpaceMargin;
+        if (!low && (wholeFile || capBytes <= 0 || onDisk < capBytes)) return;
+        lastRoll = DateTime.UtcNow;
+        roll = Task.Run(() => reader.Hold(() => Roll(onDisk)));
+    }
+
+    /// <summary>
+    /// Free the disk by dropping what has been watched: stop the torrent, free the file in place up
+    /// to a little behind the reader, and start it again holding every piece it still has (fast
+    /// resume, no hash check). Stopping is also what tells peers those pieces are gone — they
+    /// reconnect to a new bitfield; left running, it would upload zeros from the freed range.
+    /// Where the range cannot be freed it falls back to deleting the file and starting it over.
+    /// </summary>
+    async Task Roll(long onDisk)
+    {
+        var file = Manager.Files[FileIndex];
+        var (cut, first, last) = RollingCache.Cut(file.OffsetInTorrent, reader.Position, RollingCache.RewindBytes, Manager.Torrent!.PieceLength);
+        if (cut <= 0) return;
+        var freeBefore = FreeSpace();
+        Log.Stream($"roll: {onDisk / 1024 / 1024}MB on disk, cap {capBytes / 1024 / 1024}MB — freeing the first {cut / 1024 / 1024}MB of '{file.Path}'");
+        BitField? have = null;
+        try
+        {
+            await Manager.StopAsync(TimeSpan.FromSeconds(2));
+            have = new BitField(Manager.Bitfield);
+            var err = RollingCache.Free(file.FullPath, cut);
+            if (err == 0)
+            {
+                for (var i = first; i <= last; i++) have[i] = false;
+            }
+            else
+            {
+                Log.Warn("stream", $"roll: could not free in place (error {err}) — starting the file over");
+                try { File.Delete(file.FullPath); } catch { }
+                for (var i = file.StartPieceIndex; i <= file.EndPieceIndex; i++) have[i] = false;
+            }
+            await Manager.LoadFastResumeAsync(new FastResume(Manager.InfoHashes, have, new BitField(have.Length)));
+        }
+        catch (Exception e)
+        {
+            Log.Error("stream", "roll failed", e);
+        }
+        finally
+        {
+            if (Manager.State is TorrentState.Stopped or TorrentState.Error) await Manager.StartAsync();
+            if (!File.Exists(file.FullPath)) _ = CreateSparseWhenDownloading(Manager, file);
+        }
+        Log.Stream($"roll: freed {(FreeSpace() - freeBefore) / 1024 / 1024}MB, kept {have?.TrueCount} piece(s)");
     }
 
     [System.Runtime.InteropServices.DllImport("kernel32.dll", SetLastError = true)]
@@ -775,6 +863,7 @@ public sealed class StreamSession : IAsyncDisposable
     /// </summary>
     public Task KeepBuffer(double positionSeconds, double durationSeconds)
     {
+        MaybeRoll();
         if (window is null || durationSeconds <= 0) return Task.CompletedTask;
         var bytesPerSecond = Manager.Files[FileIndex].Length / durationSeconds;
         var from = (long)((positionSeconds - BehindSeconds) * bytesPerSecond);
@@ -792,6 +881,8 @@ public sealed class StreamSession : IAsyncDisposable
     {
         if (Current == this) Current = null;
         try { http.Dispose(); } catch { }
+        // A roll midway stops and starts the torrent: let it finish before removing it.
+        if (roll is not null) try { await roll; } catch { }
         if (!Borrowed) await TorrentEngine.Instance.Remove(Manager, deleteFiles);
         if (leftover is not null) try { File.Delete(leftover); } catch { }
     }

@@ -439,6 +439,7 @@ public sealed class PlayerView : UserControl, IDisposable
                 session = await StreamSession.Start(request.Torrent!, request.FileIndex, shell.Settings.RemoveFilesAfterStop, request.HistoryUri, life.Token);
                 if (disposed) { await session.DisposeAsync(); return; }
                 session.WholeFile = shell.Settings.StreamWholeFile;
+                session.CacheMb = shell.Settings.CacheMb;
                 url = session.Url;
             }
         }

@@ -31,6 +31,52 @@ static class Smoke
 
     static TorrentFileInfo F(int index, string name, long size, bool video = true) => new() { Index = index, Name = name, Path = name, Size = size, IsVideo = video };
 
+    [System.Runtime.InteropServices.DllImport("kernel32.dll", CharSet = System.Runtime.InteropServices.CharSet.Unicode)]
+    static extern uint GetCompressedFileSizeW(string path, out uint high);
+
+    /// <summary>The TV's rollCut cases, then a real free in place and MonoTorrent's HTTP server made by reflection.</summary>
+    static void RollingCacheChecks()
+    {
+        const long mb = 1024 * 1024;
+        Eq(Engine.RollingCache.Cut(0, 100 * mb, 32 * mb, 16 * mb), (64 * mb, 0, 3), "roll frees whole pieces behind the rewind");
+        Eq(Engine.RollingCache.Cut(8 * mb, 92 * mb, 32 * mb, 16 * mb), (56 * mb, 0, 3), "roll on a file starting mid-piece");
+        Eq(Engine.RollingCache.Cut(0, 20 * mb, 32 * mb, 16 * mb).Cut, 0L, "roll too near the start frees nothing");
+
+        var path = Path.Combine(Path.GetTempPath(), $"watchly-roll-{Guid.NewGuid():N}.bin");
+        try
+        {
+            using (var f = File.Create(path))
+            {
+                var block = new byte[mb];
+                Array.Fill(block, (byte)0xAB);
+                for (var i = 0; i < 16; i++) f.Write(block);
+            }
+            Eq(Engine.RollingCache.Free(path, 8 * mb), 0, "roll frees a file in place");
+            var bytes = File.ReadAllBytes(path);
+            Ok(bytes.Length == 16 * mb && bytes[0] == 0 && bytes[8 * mb - 1] == 0 && bytes[8 * mb] == 0xAB, "roll keeps the size and the data past the cut");
+            var low = GetCompressedFileSizeW(path, out var high);
+            Ok(((long)high << 32 | low) <= 8 * mb, $"roll gives the freed range back to the disk ({((long)high << 32 | low) / mb}MB allocated)");
+        }
+        finally
+        {
+            try { File.Delete(path); } catch { }
+        }
+
+        try
+        {
+            var port = new System.Net.Sockets.TcpListener(System.Net.IPAddress.Loopback, 0);
+            port.Start();
+            var prefix = $"http://127.0.0.1:{((System.Net.IPEndPoint)port.LocalEndpoint).Port}/";
+            port.Stop();
+            using var http = Engine.RollingCache.Serve(prefix, new MemoryStream(new byte[] { 1, 2, 3 }));
+            Ok(http.FullUri.StartsWith(prefix), "MonoTorrent's HTTP stream serves a wrapped stream");
+        }
+        catch (Exception ex)
+        {
+            Failures.Add($"MonoTorrent's HTTP stream by reflection: {ex.GetBaseException().Message}");
+        }
+    }
+
     public static int Run(Application app)
     {
         var log = Path.Combine(Path.GetTempPath(), "watchly-smoke.log");
@@ -239,6 +285,7 @@ static class Smoke
         Eq(new AppSettings().Resized(1).SubSize, "large", "subtitle size up");
         Eq(new AppSettings { SubSize = "huge" }.Resized(1).SubSize, "huge", "subtitle size stops at huge");
         Eq(new AppSettings { SubSize = "small" }.Resized(-1).SubRel, 20, "subtitle size stops at small");
+        RollingCacheChecks();
         Eq(jjk[Meta.IndexOfEpisode(jjk, "[SubsPlease] Jujutsu Kaisen - 29 (1080p).mkv", "JJK/[SubsPlease] Jujutsu Kaisen - 29 (1080p).mkv")].Id, "tt:2:5", "indexOfEpisode running number");
         Eq(jjk[Meta.IndexOfEpisode(jjk, "Show - 05.mkv", "Show Season 2/Show - 05.mkv")].Id, "tt:2:5", "indexOfEpisode season folder");
 
