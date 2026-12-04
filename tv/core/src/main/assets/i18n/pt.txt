@@ -1269,3 +1269,20 @@ Faltam {1} s
 {1} será removido. Arquivos concluídos ficam; os não concluídos são excluídos.
 {1} tem classificação {2}. Troque para um perfil adulto para assistir.
 🔒  O filme é transmitido neste PC. Só reproduzir, pausar e o ponto são compartilhados — criptografado, sem conta.
+{1} pares
+Marcar como visto
+Marcar {1} como visto
+Temporada {1} vista
+Marcar temporada {1} como vista
+Marcar a temporada {1} como vista?
+Desmarcar a temporada {1}?
+Marcar {1} episódios como vistos
+Desmarcar {1} episódios
+Também Stremio, Nuvio, AniList, Simkl e MDBList
+{1} episódios marcados como vistos
+{1} episódios desmarcados
+Filmes {1}
+Séries {1}
+Do Stremio  ·  {1}
+Minha lista  ·  {1}
+Assistido  ·  {1}

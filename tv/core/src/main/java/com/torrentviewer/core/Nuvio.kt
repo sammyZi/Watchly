@@ -381,6 +381,15 @@ object Nuvio {
         send("sync_delete_watch_progress", JSONObject().put("p_keys", JSONArray().put(nuvioKey(imdb, ep))))
     }
 
+    /** Unticked here: no longer watched there. */
+    fun unwatched(imdb: String, ep: Ep?) {
+        if (session == null) return
+        _library.value = _library.value - (if (ep == null) StremioLibrary(films = setOf(imdb)) else StremioLibrary(episodes = mapOf(imdb to setOf(ep))))
+        val key = JSONObject().put("content_id", imdb)
+        if (ep != null) key.put("season", ep.season).put("episode", ep.episode)
+        send("sync_delete_watched_items", JSONObject().put("p_keys", JSONArray().put(key)))
+    }
+
     /** My List here is the library there: added or taken out together. */
     fun setInLibrary(title: Title, on: Boolean) {
         if (session == null) return

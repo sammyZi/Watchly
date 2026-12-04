@@ -283,6 +283,25 @@ fun DetailScreen(initial: Title, watch: Watch, onOrder: (com.torrentviewer.core.
     /** What the big button plays: the episode last looked at, where the series was left, or the first of the season. */
     val upNext = episode ?: continueAt ?: if (through) numbered.firstOrNull()?.first else episodes.firstOrNull()
 
+    /** The Watched tick: on, watched here and on every account; off, taken off them all. */
+    fun toggleWatched(ep: Ep?, done: Boolean) = com.torrentviewer.core.Marks.set(title, ep, !done)
+    /** A season or the whole series, waiting on a yes: what the sheet asks, which episodes, and on or off. */
+    var bulk by remember { mutableStateOf<Triple<String, List<Ep>, Boolean>?>(null) }
+    /** What the tick by Play marks: the film, or every episode of the series that is out. */
+    val allOut = remember(title.episodes) { com.torrentviewer.core.Marks.outIn(title, null) }
+    val filmsSeen = remember(history, stremio) { com.torrentviewer.core.watchedFilms(history, stremio) }
+    val titleDone = if (title.isSeries) allOut.isNotEmpty() && allOut.all { com.torrentviewer.core.isWatched(progress[it] ?: 0.0) } else title.imdb in filmsSeen
+    /** Play (or Resume) with the Watched tick at its right. */
+    @Composable
+    fun WithTick(button: @Composable (Modifier) -> Unit) = Row(verticalAlignment = Alignment.CenterVertically) {
+        button(Modifier.weight(1f))
+        if (!title.isSeries || allOut.isNotEmpty()) Tap({ if (title.isSeries) bulk = Triple(if (titleDone) "Unmark all of ${title.title}?" else "Mark all of ${title.title} watched?", allOut, !titleDone) else com.torrentviewer.core.Marks.set(title, null, !titleDone) }, Modifier.padding(start = 10.dp), CircleShape) {
+            Box(Modifier.size(48.dp).background(if (titleDone) Ink.good else Ink.text.copy(alpha = 0.1f), CircleShape), contentAlignment = Alignment.Center) {
+                Lc(L.drawable.lucide_ic_circle_check, tint = if (titleDone) Color.White else Ink.text, size = 24.dp)
+            }
+        }
+    }
+
     fun playEpisode(ep: Episode) = scope.launch {
         val ready = if (episode?.id == ep.id && shown.isNotEmpty()) shown else findSources(ep).await()
         ready.firstOrNull()?.let { watch.stream(it, title, episodeTag(ep.season, ep.episode), ep) }
@@ -338,44 +357,45 @@ fun DetailScreen(initial: Title, watch: Watch, onOrder: (com.torrentviewer.core.
                     when {
                         // An episode left at its end credits is watched: Play goes on to the next instead.
                         last != null && last.ratio > 0.02 && last.ratio < (if (title.isSeries) com.torrentviewer.core.WATCHED_AT else 0.95) -> {
-                            Button(
-                                "Resume" + (whereLeft(last)?.let { "  ·  $it" } ?: ""),
-                                { watch.resume(last) },
-                                Modifier.fillMaxWidth(),
-                                icon = L.drawable.lucide_ic_play,
-                                primary = true,
-                            )
+                            val resume = @Composable { m: Modifier ->
+                                Button("Resume" + (whereLeft(last)?.let { "  ·  $it" } ?: ""), { watch.resume(last) }, m, icon = L.drawable.lucide_ic_play, primary = true)
+                            }
+                            WithTick(resume)
                             Button("Start over", { watch.startOver(last) }, Modifier.fillMaxWidth().padding(top = 8.dp), icon = L.drawable.lucide_ic_rotate_ccw)
                         }
                         // Left part-way on Stremio, never here: still Resume — the release picked starts at that spot —
                         // and Start over under it, as for one left here.
                         !title.isSeries -> {
                             val resuming = shown.isNotEmpty() && com.torrentviewer.core.resumeLabel(title.imdb, history, stremio) != null
+                            WithTick { m ->
+                                Button(
+                                    label = when {
+                                        shown.isNotEmpty() -> com.torrentviewer.core.resumeLabel(title.imdb, history, stremio) ?: "Play"
+                                        busy -> "Finding sources…"
+                                        else -> "No sources"
+                                    },
+                                    onClick = { shown.firstOrNull()?.let { watch.stream(it, title) } ?: watch.notes.tryEmit(if (busy) "Still finding sources…" else noneFound(title.title)) },
+                                    modifier = m,
+                                    icon = L.drawable.lucide_ic_play,
+                                    primary = true,
+                                )
+                            }
+                            if (resuming) Button("Start over", { watch.streamFromTop(shown.first(), title) }, Modifier.fillMaxWidth().padding(top = 8.dp), icon = L.drawable.lucide_ic_rotate_ccw)
+                        }
+                        upNext != null -> WithTick { m ->
                             Button(
-                                label = when {
-                                    shown.isNotEmpty() -> com.torrentviewer.core.resumeLabel(title.imdb, history, stremio) ?: "Play"
-                                    busy -> "Finding sources…"
-                                    else -> "No sources"
-                                },
-                                onClick = { shown.firstOrNull()?.let { watch.stream(it, title) } ?: watch.notes.tryEmit(if (busy) "Still finding sources…" else noneFound(title.title)) },
-                                modifier = Modifier.fillMaxWidth(),
+                                label = if (busy && episode?.id == upNext.id && shown.isEmpty()) "Finding sources…"
+                                    else {
+                                        val which = if (through) "episode ${numbered.find { it.first.id == upNext.id }?.second ?: upNext.episode}" else "S${upNext.season}:E${upNext.episode}"
+                                        com.torrentviewer.core.resumeLabel(title.imdb, history, stremio, com.torrentviewer.core.Ep(upNext.season, upNext.episode))
+                                            ?.let { "Resume $which" + it.removePrefix("Resume") } ?: "Play $which"
+                                    },
+                                onClick = { playEpisode(upNext) },
+                                modifier = m,
                                 icon = L.drawable.lucide_ic_play,
                                 primary = true,
                             )
-                            if (resuming) Button("Start over", { watch.streamFromTop(shown.first(), title) }, Modifier.fillMaxWidth().padding(top = 8.dp), icon = L.drawable.lucide_ic_rotate_ccw)
                         }
-                        upNext != null -> Button(
-                            label = if (busy && episode?.id == upNext.id && shown.isEmpty()) "Finding sources…"
-                                else {
-                                    val which = if (through) "episode ${numbered.find { it.first.id == upNext.id }?.second ?: upNext.episode}" else "S${upNext.season}:E${upNext.episode}"
-                                    com.torrentviewer.core.resumeLabel(title.imdb, history, stremio, com.torrentviewer.core.Ep(upNext.season, upNext.episode))
-                                        ?.let { "Resume $which" + it.removePrefix("Resume") } ?: "Play $which"
-                                },
-                            onClick = { playEpisode(upNext) },
-                            modifier = Modifier.fillMaxWidth(),
-                            icon = L.drawable.lucide_ic_play,
-                            primary = true,
-                        )
                     }
                     title.plot?.let { plot ->
                         Tap({ expanded = !expanded }, Modifier.padding(top = 14.dp), RoundedCornerShape(0.dp)) {
@@ -440,6 +460,7 @@ fun DetailScreen(initial: Title, watch: Watch, onOrder: (com.torrentviewer.core.
                             sheet = true
                         },
                         onDownload = { downloadEpisode(ep) },
+                        onWatched = { toggleWatched(Ep(ep.season, ep.episode), com.torrentviewer.core.isWatched(progress[Ep(ep.season, ep.episode)] ?: 0.0)) },
                     )
                 }
             } else if (title.isSeries && seasons.isNotEmpty()) {
@@ -459,10 +480,25 @@ fun DetailScreen(initial: Title, watch: Watch, onOrder: (com.torrentviewer.core.
                             }
                         }
                         season?.let { s ->
-                            Tap({ downloadSeason(s) }, Modifier.padding(start = EDGE - 4.dp, top = 8.dp), RoundedCornerShape(6.dp)) {
-                                Row(Modifier.padding(horizontal = 4.dp, vertical = 6.dp), verticalAlignment = Alignment.CenterVertically) {
-                                    Lc(L.drawable.lucide_ic_download, tint = Ink.muted, size = 16.dp)
-                                    Text("  Download season $s", style = Type.meta.copy(fontWeight = FontWeight.SemiBold))
+                            // The season's episodes that are out, watched or not as one: the tick marks or unmarks them all.
+                            val seasonOut = remember(title.episodes, s) { com.torrentviewer.core.Marks.outIn(title, s) }
+                            val seasonDone = seasonOut.isNotEmpty() && seasonOut.all { com.torrentviewer.core.isWatched(progress[it] ?: 0.0) }
+                            Row(verticalAlignment = Alignment.CenterVertically) {
+                                Tap({ downloadSeason(s) }, Modifier.padding(start = EDGE - 4.dp, top = 8.dp), RoundedCornerShape(6.dp)) {
+                                    Row(Modifier.padding(horizontal = 4.dp, vertical = 6.dp), verticalAlignment = Alignment.CenterVertically) {
+                                        Lc(L.drawable.lucide_ic_download, tint = Ink.muted, size = 16.dp)
+                                        Text("  Download season $s", style = Type.meta.copy(fontWeight = FontWeight.SemiBold))
+                                    }
+                                }
+                                if (seasonOut.isNotEmpty()) Tap({ bulk = Triple(if (seasonDone) "Unmark season $s?" else "Mark season $s watched?", seasonOut, !seasonDone) }, Modifier.padding(start = 8.dp, top = 8.dp), RoundedCornerShape(6.dp)) {
+                                    Row(Modifier.padding(horizontal = 4.dp, vertical = 6.dp), verticalAlignment = Alignment.CenterVertically) {
+                                        Lc(L.drawable.lucide_ic_circle_check, tint = if (seasonDone) Ink.good else Ink.muted, size = 16.dp)
+                                        Text(
+                                            if (seasonDone) "  Season $s watched" else "  Mark season $s watched",
+                                            style = Type.meta.copy(fontWeight = FontWeight.SemiBold, color = if (seasonDone) Ink.good else Ink.text),
+                                            maxLines = 1,
+                                        )
+                                    }
                                 }
                             }
                         }
@@ -483,6 +519,7 @@ fun DetailScreen(initial: Title, watch: Watch, onOrder: (com.torrentviewer.core.
                             sheet = true
                         },
                         onDownload = { downloadEpisode(ep) },
+                        onWatched = { toggleWatched(Ep(ep.season, ep.episode), com.torrentviewer.core.isWatched(progress[Ep(ep.season, ep.episode)] ?: 0.0)) },
                     )
                 }
                 if (!allEpisodes && episodes.size > FIRST_EPISODES) item(key = "all-episodes") {
@@ -597,6 +634,25 @@ Modifier.padding(horizontal = 20.dp, vertical = 12.dp))
                 }
             }
         }
+    }
+
+    bulk?.let { (question, eps, on) ->
+        Sheet(
+            title = question,
+            options = listOf(
+                Option(true, if (on) "Mark ${eps.size} episodes watched" else "Unmark ${eps.size} episodes", "Stremio, Nuvio, AniList, Simkl and MDBList too"),
+                Option(false, "Cancel"),
+            ),
+            selected = null,
+            onPick = { yes ->
+                bulk = null
+                if (yes) {
+                    com.torrentviewer.core.Marks.setAll(title, eps, on)
+                    watch.notes.tryEmit(if (on) "${eps.size} episodes marked watched" else "${eps.size} episodes unmarked")
+                }
+            },
+            onDismiss = { bulk = null },
+        )
     }
 
     if (pickingLang) {
@@ -753,7 +809,7 @@ private fun Pill(text: String, tint: Color) {
 
 /** Netflix's phone episode row: still on the left, number and name beside it, the synopsis under both. */
 @Composable
-private fun EpisodeRow(ep: Episode, number: Int = ep.episode, fallback: String?, busy: Boolean, selected: Boolean, seen: Double, modifier: Modifier, onPlay: () -> Unit, onSources: () -> Unit, onDownload: () -> Unit) {
+private fun EpisodeRow(ep: Episode, number: Int = ep.episode, fallback: String?, busy: Boolean, selected: Boolean, seen: Double, modifier: Modifier, onPlay: () -> Unit, onSources: () -> Unit, onDownload: () -> Unit, onWatched: () -> Unit) {
     Column(modifier.padding(horizontal = EDGE, vertical = 10.dp)) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             Tap(onPlay, Modifier.width(132.dp).aspectRatio(16f / 9f), RoundedCornerShape(6.dp)) {
@@ -772,18 +828,15 @@ private fun EpisodeRow(ep: Episode, number: Int = ep.episode, fallback: String?,
             }
             Column(Modifier.weight(1f).padding(start = 12.dp)) {
                 Text("$number. ${ep.name}", style = Type.label.copy(fontWeight = FontWeight.SemiBold), maxLines = 2, overflow = TextOverflow.Ellipsis)
-                Row(Modifier.padding(top = 2.dp), verticalAlignment = Alignment.CenterVertically) {
-                    // Watched as Stremio is told: an anime's ending song isn't worth waiting through for the tick.
-                    if (seen >= com.torrentviewer.core.WATCHED_AT) {
-                        Lc(L.drawable.lucide_ic_check, tint = Ink.good, size = 13.dp)
-                        Text(" Watched" + if (ep.released != null) "  ·  " else "", style = Type.meta.copy(color = Ink.good, fontSize = 12.sp, fontWeight = FontWeight.SemiBold))
-                    }
-                    ep.released?.take(10)?.let { Text(it, style = Type.meta.copy(color = Ink.faint, fontSize = 12.sp)) }
-                }
+                // Watched shows as the green tick on the right; the date stays on one line however narrow the row.
+                ep.released?.take(10)?.let { Text(it, Modifier.padding(top = 2.dp), style = Type.meta.copy(color = Ink.faint, fontSize = 12.sp), maxLines = 1, softWrap = false) }
             }
             // Every release for this episode, to pick one by hand.
-            Tap(onSources, shape = CircleShape) { Lc(L.drawable.lucide_ic_list_video, Modifier.padding(10.dp), tint = Ink.muted, size = 22.dp) }
-            Tap(onDownload, shape = CircleShape) { Lc(L.drawable.lucide_ic_download, Modifier.padding(10.dp), tint = Ink.muted, size = 22.dp) }
+            Tap(onSources, shape = CircleShape) { Lc(L.drawable.lucide_ic_list_video, Modifier.padding(8.dp), tint = Ink.muted, size = 22.dp) }
+            Tap(onDownload, shape = CircleShape) { Lc(L.drawable.lucide_ic_download, Modifier.padding(8.dp), tint = Ink.muted, size = 22.dp) }
+            // Watched as Stremio is told (an anime's ending song isn't worth waiting through), green; a tap marks it
+            // watched without playing it, or takes a mark made here off.
+            Tap(onWatched, shape = CircleShape) { Lc(L.drawable.lucide_ic_circle_check, Modifier.padding(8.dp), tint = if (seen >= com.torrentviewer.core.WATCHED_AT) Ink.good else Ink.muted, size = 22.dp) }
         }
         ep.overview?.let { Text(it, Modifier.padding(top = 6.dp), style = Type.meta.copy(color = Ink.faint, fontSize = 12.sp), maxLines = 2, overflow = TextOverflow.Ellipsis) }
     }
@@ -901,6 +954,8 @@ fun Source(hit: Hit, modifier: Modifier = Modifier, runtimeSeconds: Double = 0.0
                         hit.scope.label.takeIf { hit.kind == "tv" || hit.scope != Scope.EPISODE },
                         sizeLabel ?: bytes(hit.size).takeIf { hit.size > 0 },
                         "${hit.seeders} seeds".takeIf { !hit.direct && !hit.external },
+                        // Only once a tracker has counted them: addons send seeds alone.
+                        "${hit.leechers} peers".takeIf { hit.leechers > 0 },
                         hit.addon.ifEmpty { null },
                     ).joinToString("  ·  "),
                     Modifier.padding(top = 2.dp),

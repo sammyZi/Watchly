@@ -25,7 +25,13 @@ public static class AniList
     const int MappingDays = 7;
     /// <summary>Far past any real list; a list that never ends must not spend the minute's requests.</summary>
     const int MaxChunks = 20;
-    const string QueueKey = "anilist-queue", LibraryKey = "anilist-library";
+    const string QueueKey = "anilist-queue", LibraryKey = "anilist-library", CaughtUpKey = "anilist-caught-up";
+
+    /// <summary>
+    /// Every film and episode already seen through here, from the shell. Only what finishes while signed in is
+    /// queued as it happens, so a sign-in sends these once too: a film watched before signing in counts.
+    /// </summary>
+    public static Func<IEnumerable<(HistoryItem At, (int Season, int Episode)? Ep)>>? Seen;
 
     static readonly string clientId = typeof(AniList).Assembly.GetCustomAttributes<AssemblyMetadataAttribute>().FirstOrDefault(a => a.Key == "AnilistClientId")?.Value?.Trim() ?? "";
     public static bool Available => clientId.Length > 0;
@@ -75,6 +81,7 @@ public static class AniList
         if (sign is { } s && s.Expires <= Store.Now) sign = null;
         Library = sign is not null ? FromSaved(Store.LoadOwn<SavedLibrary?>(LibraryKey, null)) : StremioLibrary.Empty;
         Changed?.Invoke();
+        CatchUp(); // a sign-in from before this existed
         Flush();
         Pull();
         if (pending is { } link)
@@ -91,7 +98,7 @@ public static class AniList
         if (next is null)
         {
             Library = StremioLibrary.Empty;
-            foreach (var key in new[] { QueueKey, LibraryKey }) Store.RemoveOwn(key);
+            foreach (var key in new[] { QueueKey, LibraryKey, CaughtUpKey }) Store.RemoveOwn(key);
         }
         Changed?.Invoke();
     }
@@ -129,6 +136,7 @@ public static class AniList
                 Save(new Sign(t.Access, t.Expires, me["id"]!.GetValue<int>(), me["name"]?.GetValue<string>()));
                 Log.Info("anilist", $"signed in as {User}");
                 Pull();
+                CatchUp();
                 Flush();
             }
             catch (Exception e) { Log.Warn("anilist", $"sign-in: {e.Message}"); }
@@ -352,12 +360,27 @@ public static class AniList
     }
 
     /// <summary>A film or an episode finished; anime only, as the mapping knows it.</summary>
-    public static void Finished(HistoryItem at, (int Season, int Episode)? ep)
+    public static void Finished(HistoryItem at, (int Season, int Episode)? ep) => Enqueue(new[] { (at, ep) });
+
+    /// <summary>Once per sign-in: what <see cref="Seen"/> says was watched here before it.</summary>
+    static void CatchUp()
     {
-        if (at.Imdb is not { } imdb || sign is null) return;
-        var queue = Queued();
-        queue.Add(new JsonObject { ["imdb"] = imdb, ["season"] = ep?.Season ?? -1, ["episode"] = ep?.Episode ?? -1 }.ToJsonString());
-        SetQueue(queue);
+        if (sign is null || Seen is not { } seen || Store.LoadOwn(CaughtUpKey, false)) return;
+        Store.SaveOwn(CaughtUpKey, true);
+        var all = seen().ToList();
+        Log.Info("anilist", $"catch-up: {all.Count} films and episodes watched here");
+        Enqueue(all);
+    }
+
+    static void Enqueue(IEnumerable<(HistoryItem At, (int Season, int Episode)? Ep)> watched)
+    {
+        if (sign is null) return;
+        // Anime or not is the mapping's to say, when sent; the same episode from two releases goes once.
+        var add = watched.Where(w => w.At.Imdb is not null)
+            .Select(w => new JsonObject { ["imdb"] = w.At.Imdb, ["season"] = w.Ep?.Season ?? -1, ["episode"] = w.Ep?.Episode ?? -1 }.ToJsonString())
+            .Distinct().ToList();
+        if (add.Count == 0) return;
+        SetQueue(Queued().Concat(add).ToList());
         Flush();
     }
 
@@ -375,7 +398,12 @@ public static class AniList
                 {
                     try
                     {
-                        if (JsonNode.Parse(raw) is { } o) await Send(o["imdb"]!.GetValue<string>(), o["season"]?.GetValue<int>() ?? -1, o["episode"]?.GetValue<int>() ?? -1).ConfigureAwait(false);
+                        if (JsonNode.Parse(raw) is { } o)
+                        {
+                            var (imdb, season, episode) = (o["imdb"]!.GetValue<string>(), o["season"]?.GetValue<int>() ?? -1, o["episode"]?.GetValue<int>() ?? -1);
+                            if (o["undo"]?.GetValue<bool>() == true) await Unsend(imdb, season, episode).ConfigureAwait(false);
+                            else await Send(imdb, season, episode).ConfigureAwait(false);
+                        }
                     }
                     catch (TrackerRefused e)
                     {
@@ -397,20 +425,8 @@ public static class AniList
     /// <summary>Progress only ever goes up, and a title finished there before is left as it is: this may be a rewatch.</summary>
     static async Task Send(string imdb, int season, int episode)
     {
-        int id, progress;
-        if (episode < 0)
-        {
-            var all = byImdb.GetValueOrDefault(imdb, new());
-            if ((all.FirstOrDefault(e => e.IsFilm) ?? (all.Count == 1 ? all[0] : null)) is not { } film) return;
-            (id, progress) = (film.Id, 1);
-        }
-        else
-        {
-            var ids = byImdb.GetValueOrDefault(imdb, new()).Where(e => e.IsSeries && e.Season == season).Select(e => e.Id).ToList();
-            if (ids.Count > 1) await LearnParts(ids).ConfigureAwait(false);
-            if (CourOf(SortedCours(imdb, season), episode) is not { } at) return;
-            (id, progress) = at;
-        }
+        if (await Target(imdb, season, episode).ConfigureAwait(false) is not { } target) return;
+        var (id, progress) = target;
         var media = (await Gql("query($id:Int){Media(id:$id){episodes mediaListEntry{progress status}}}", new JsonObject { ["id"] = id }).ConfigureAwait(false))["Media"]!;
         var entry = media["mediaListEntry"];
         if (entry?["status"]?.GetValue<string>() == "COMPLETED") return;
@@ -419,6 +435,42 @@ public static class AniList
         var status = episode < 0 || total is int t && next >= t ? "COMPLETED" : "CURRENT";
         await Gql("mutation($id:Int,$p:Int,$s:MediaListStatus){SaveMediaListEntry(mediaId:$id,progress:$p,status:$s){id}}",
             new JsonObject { ["id"] = id, ["p"] = episode < 0 ? total ?? 1 : next, ["s"] = status }).ConfigureAwait(false);
+    }
+
+    /// <summary>The AniList entry and the episode's number in it (1 for a film); null when the mapping doesn't know it.</summary>
+    static async Task<(int Id, int Episode)?> Target(string imdb, int season, int episode)
+    {
+        if (episode < 0)
+        {
+            var all = byImdb.GetValueOrDefault(imdb, new());
+            return (all.FirstOrDefault(e => e.IsFilm) ?? (all.Count == 1 ? all[0] : null)) is { } film ? (film.Id, 1) : null;
+        }
+        var ids = byImdb.GetValueOrDefault(imdb, new()).Where(e => e.IsSeries && e.Season == season).Select(e => e.Id).ToList();
+        if (ids.Count > 1) await LearnParts(ids).ConfigureAwait(false);
+        return CourOf(SortedCours(imdb, season), episode);
+    }
+
+    /// <summary>Unticked here: a film comes off the list; a series' progress goes back to before the episode, if it was past it.</summary>
+    static async Task Unsend(string imdb, int season, int episode)
+    {
+        if (await Target(imdb, season, episode).ConfigureAwait(false) is not { } target) return;
+        var (id, progress) = target;
+        if ((await Gql("query($id:Int){Media(id:$id){mediaListEntry{id progress}}}", new JsonObject { ["id"] = id }).ConfigureAwait(false))["Media"]?["mediaListEntry"] is not JsonObject entry) return;
+        if (episode >= 0 && (entry["progress"]?.GetValue<int>() ?? 0) < progress) return;
+        if (episode < 0 || progress <= 1)
+            await Gql("mutation($id:Int){DeleteMediaListEntry(id:$id){deleted}}", new JsonObject { ["id"] = entry["id"]!.GetValue<int>() }).ConfigureAwait(false);
+        else
+            await Gql("mutation($id:Int,$p:Int){SaveMediaListEntry(mediaId:$id,progress:$p,status:CURRENT){id}}", new JsonObject { ["id"] = id, ["p"] = progress - 1 }).ConfigureAwait(false);
+    }
+
+    /// <summary>Unticked here: taken back off AniList, in turn after any watch still waiting to go.</summary>
+    public static void Unwatched(string imdb, (int Season, int Episode)? ep)
+    {
+        if (sign is null) return;
+        Library = Marks.Without(Library, imdb, ep);
+        Changed?.Invoke();
+        SetQueue(Queued().Append(new JsonObject { ["imdb"] = imdb, ["season"] = ep?.Season ?? -1, ["episode"] = ep?.Episode ?? -1, ["undo"] = true }.ToJsonString()).ToList());
+        Flush();
     }
 
     /* ------------------------------------------------------------------ watched there → here */

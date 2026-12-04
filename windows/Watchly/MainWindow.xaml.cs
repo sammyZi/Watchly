@@ -151,6 +151,8 @@ public partial class MainWindow : Window
             torrentMode = "stream";
             _ = OpenUri(m.Uri, new OpenOptions { Auto = "best", FileName = m.File, Imdb = m.Imdb, Kind = m.Kind, Poster = m.Poster, TitleName = m.Title });
         };
+        // Before Begin: entering the profile loads AniList, which asks this for what was watched before signing in.
+        AniList.Seen = () => Dispatcher.Invoke(SeenThrough);
         // Nothing starts, and nothing is asked of any service, until the terms are accepted.
         var agreed = !AgreementView.Needed;
         if (agreed) Begin();
@@ -161,6 +163,7 @@ public partial class MainWindow : Window
         Nuvio.Changed += () => Dispatcher.BeginInvoke(() => LibraryChanged?.Invoke());
         foreach (var tracker in Trackers.All) tracker.Changed += () => Dispatcher.BeginInvoke(() => LibraryChanged?.Invoke());
         AniList.Changed += () => Dispatcher.BeginInvoke(() => LibraryChanged?.Invoke());
+        Marks.Changed += () => Dispatcher.BeginInvoke(() => LibraryChanged?.Invoke());
         Activated += (_, _) => Trackers.Refresh();
         Updates.Changed += () => Dispatcher.BeginInvoke(ShowUpdate);
         if (agreed) Updates.Check();
@@ -268,6 +271,7 @@ public partial class MainWindow : Window
         HistoryList = History.Load();
         SavedList = Saved.Load();
         Links = EpisodeLinks.Load();
+        Marks.Load();
         Stremio.Load(profile.Id, profile.IsGuest);
         Nuvio.Load(profile.Id, profile.IsGuest);
         foreach (var tracker in Trackers.All) tracker.Load(profile.Id, profile.IsGuest);
@@ -1514,6 +1518,25 @@ public partial class MainWindow : Window
         if (Search.ParseEpisode(name) is { } ep) return (true, ep);
         return PlayedAs(item, index) is { } played ? (true, played) : (false, null);
     }
+
+    /// <summary>Every file played to <see cref="Stremio.WatchedAt"/>, as the film or episode it is: what <see cref="SavePosition"/> would have sent.</summary>
+    /// <summary>The Watched tick taken off: this PC's own plays of the film (or episode) go back to the start.</summary>
+    public void ForgetPlays(string imdb, IReadOnlyCollection<(int, int)?> eps)
+    {
+        foreach (var item in HistoryList.Where(h => h.Imdb == imdb && h.Positions is { Count: > 0 }).ToList())
+        {
+            var keep = item.Positions!.Where(p => !eps.Contains(null) && EpisodeOf(item, p.Key) is var (ok, e) && !(ok && eps.Contains(e))).ToDictionary(p => p.Key, p => p.Value);
+            if (keep.Count != item.Positions!.Count) HistoryList = History.Patch(item.Uri, x => x with { Positions = keep });
+        }
+    }
+
+    /// <summary>Played through here, or ticked with the Watched button: what AniList's catch-up sends.</summary>
+    List<(HistoryItem, (int, int)?)> SeenThrough() =>
+        HistoryList.SelectMany(item => (item.Positions ?? new()).Where(p => item.DurationOf(p.Key) is > 0 and var of && p.Value / of >= Stremio.WatchedAt)
+            .Select(p => EpisodeOf(item, p.Key)).Where(e => e.Ok).Select(e => (item, e.Ep)))
+            .Concat(Marks.Library.Films.Select(f => (new HistoryItem { Imdb = f, Kind = "movie" }, ((int, int)?)null)))
+            .Concat(Marks.Library.Episodes.SelectMany(p => p.Value.Select(e => (new HistoryItem { Imdb = p.Key, Kind = "tv" }, ((int, int)?)e))))
+            .ToList();
 
     /// <summary>The episode <paramref name="index"/> of this release was played as, from the episode page: one file, or the last one played.</summary>
     public (int, int)? PlayedAs(HistoryItem item, int index)

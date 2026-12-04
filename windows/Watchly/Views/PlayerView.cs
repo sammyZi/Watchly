@@ -1270,7 +1270,7 @@ public sealed partial class PlayerView : UserControl, IDisposable, IPartyPlayer
             name.TextTrimming = TextTrimming.CharacterEllipsis;
             name.ToolTip = hit.Name;
             var scope = hit.Scope switch { "season" => "Season pack", "complete" => "Complete series", _ => null };
-            var facts = WText(string.Join("  ·  ", new[] { scope, hit.Size > 0 ? Format.Bytes(hit.Size) : null, hit.IsTorrent ? $"{hit.Seeders} seeds" : null, hit.Addon.Length > 0 ? hit.Addon : null }.Where(s => s is not null)), 12, White(0x99));
+            var facts = WText(string.Join("  ·  ", new[] { scope, hit.Size > 0 ? Format.Bytes(hit.Size) : null, hit.IsTorrent ? hit.SwarmText : null, hit.Addon.Length > 0 ? hit.Addon : null }.Where(s => s is not null)), 12, White(0x99));
             facts.Margin = new Thickness(0, 2, 0, 0);
             var lines = new StackPanel { VerticalAlignment = VerticalAlignment.Center, Children = { name, facts } };
             if (hit.IsTorrent && TorBox.IsCached(hit.Id)) lines.Children.Add(WText("Instant · TorBox", 12, (Brush)FindResource("Good"), FontWeights.SemiBold));

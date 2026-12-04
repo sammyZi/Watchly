@@ -1269,3 +1269,20 @@ Quedan {1} s
 {1} se quitará. Los archivos terminados se quedan; los no terminados se eliminan.
 {1} tiene la clasificación {2}. Cambia a un perfil de adulto para verla.
 🔒  La película se transmite en este PC. Solo se comparten reproducir, pausar y el punto — cifrado, sin cuenta.
+{1} pares
+Marcar como visto
+Marcar {1} como visto
+Temporada {1} vista
+Marcar la temporada {1} como vista
+¿Marcar la temporada {1} como vista?
+¿Desmarcar la temporada {1}?
+Marcar {1} episodios como vistos
+Desmarcar {1} episodios
+También Stremio, Nuvio, AniList, Simkl y MDBList
+{1} episodios marcados como vistos
+{1} episodios desmarcados
+Películas {1}
+Series {1}
+De Stremio  ·  {1}
+Mi lista  ·  {1}
+Visto  ·  {1}

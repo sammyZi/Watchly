@@ -487,6 +487,20 @@ object Stremio {
         }
     }
 
+    /**
+     * Unticked here: not watched on Stremio either. A series' episode only when it is the one Stremio has as
+     * last played — the only one [watched] sets.
+     * ponytail: Stremio's own per-episode `watched` bitfield is left as it is, as [watched] leaves it.
+     */
+    fun unwatched(title: Title, ep: Ep?) {
+        val imdb = title.imdb
+        if (key == null) return
+        _library.value = _library.value.let { l -> l - (if (ep == null) StremioLibrary(films = setOf(imdb)) else StremioLibrary(episodes = mapOf(imdb to setOf(ep)))) }.let { it.copy(finishedAt = it.finishedAt - imdb) }
+        update(imdb, title.title, typeOf(if (ep == null) "movie" else "tv"), title.poster) { s ->
+            if (ep == null || s.str("video_id") == "$imdb:${ep.season}:${ep.episode}") s.put("timesWatched", 0).put("flaggedWatched", 0).put("timeOffset", 0)
+        }
+    }
+
     /** Left part-way: Stremio keeps the spot, and Continue Watching on any device picks it up. */
     fun pause(at: Item, ep: Ep?, seconds: Double, duration: Double) {
         val imdb = at.imdb ?: return

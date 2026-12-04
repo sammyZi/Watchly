@@ -449,12 +449,12 @@ private enum class Shelfs(val label: String) { HISTORY("History"), LATER("My Lis
  * [prefix] keeps keys apart where a shelf shows two such lists.
  */
 private fun <T> androidx.compose.foundation.lazy.grid.LazyGridScope.inSections(
-    prefix: String, all: List<T>, isSeries: (T) -> Boolean, key: (T) -> Any, content: @Composable (T) -> Unit,
+    prefix: String, all: List<T>, isSeries: (T) -> Boolean, key: (T) -> Any, only: Boolean? = null, content: @Composable (T) -> Unit,
 ) {
-    listOf("Movies" to all.filterNot(isSeries), "Series" to all.filter(isSeries)).forEach { (name, part) ->
+    listOf("Movies" to all.filterNot(isSeries), "Series" to all.filter(isSeries)).filter { only == null || only == (it.first == "Series") }.forEach { (name, part) ->
         if (part.isEmpty()) return@forEach
         item(key = "$prefix:h:$name", span = { GridItemSpan(maxLineSpan) }) {
-            Text(name, Modifier.padding(top = 6.dp), style = Type.label.copy(color = Ink.muted, fontWeight = FontWeight.SemiBold))
+            Text("$name  ·  ${part.size}", Modifier.padding(top = 6.dp), style = Type.label.copy(color = Ink.muted, fontWeight = FontWeight.SemiBold))
         }
         items(part, key = { "$prefix:${key(it)}" }) { content(it) }
     }
@@ -473,6 +473,8 @@ fun LibraryScreen(watch: Watch, me: Profile, onOpen: (Title) -> Unit, onDownload
     val history by History.items.collectAsState()
     val saved by SavedStore.items.collectAsState()
     var shelf by rememberSaveable { mutableStateOf(Shelfs.HISTORY) }
+    /** Movies or Series alone (null: both), on every shelf: a long shelf is a long way down to the other half otherwise. */
+    var kind by rememberSaveable { mutableStateOf<Boolean?>(null) }
     var menu by remember { mutableStateOf<Item?>(null) }
     var clearing by remember { mutableStateOf(false) }
     var releases by remember { mutableStateOf<List<Item>?>(null) }
@@ -519,6 +521,8 @@ fun LibraryScreen(watch: Watch, me: Profile, onOpen: (Title) -> Unit, onDownload
     }
 
     val grid = rememberLazyGridState()
+    // Movies or Series picked: from the top of it.
+    LaunchedEffect(kind) { grid.scrollToItem(0) }
     val haze = dev.chrisbanes.haze.rememberHazeState()
     // The heading and the shelf chips stay put at the top, on frost, and the shelf runs on under them.
     var pinned by remember { androidx.compose.runtime.mutableIntStateOf(0) }
@@ -549,7 +553,7 @@ fun LibraryScreen(watch: Watch, me: Profile, onOpen: (Title) -> Unit, onDownload
                 Note(if (from == null || from == PHONE) "Nothing here yet. Anything you play turns up in this list." else "Nothing watched on $from yet.", Modifier.padding(top = 16.dp))
             }
             // Movies, then Series: what was played here, and after it what the accounts have, each split the same way.
-            inSections("here", local, { it.kind == "tv" }, { it.titleKey }) { item ->
+            inSections("here", local, { it.kind == "tv" }, { it.titleKey }, kind) { item ->
                 HistoryRow(item, sources[item.titleKey] ?: 1, onPlay = {
                     // Played from more than one release: ask which, as Continue watching does.
                     val all = history.filter { it.titleKey == item.titleKey }.sortedByDescending { it.at }
@@ -559,7 +563,7 @@ fun LibraryScreen(watch: Watch, me: Profile, onOpen: (Title) -> Unit, onDownload
             if (from == null && local.isNotEmpty() && fromAccounts.isNotEmpty()) item(span = { GridItemSpan(maxLineSpan) }) {
                 Text("From your accounts", Modifier.padding(top = 18.dp), style = Type.title.copy(fontWeight = FontWeight.Bold))
             }
-            inSections("account", fromAccounts, { it.first.kind == "tv" }, { it.first.imdb }) { (s, source) ->
+            inSections("account", fromAccounts, { it.first.kind == "tv" }, { it.first.imdb }, kind) { (s, source) ->
                 StremioRow(s, source, allPaused.find { it.imdb == s.imdb }) { onOpen(Title(s.imdb, s.kind, s.title, year = s.year)) }
             }
         } else {
@@ -573,7 +577,7 @@ fun LibraryScreen(watch: Watch, me: Profile, onOpen: (Title) -> Unit, onDownload
                     Modifier.padding(top = 16.dp),
                 )
             }
-            inSections(shelf.name, listed, { it.isSeries }, { it.imdb }) { t -> PosterCard(t, { onOpen(t) }, sub = subOf(t)) }
+            inSections(shelf.name, listed, { it.isSeries }, { it.imdb }, kind) { t -> PosterCard(t, { onOpen(t) }, sub = subOf(t)) }
         }
     }
     FrostTop(haze, grid.scrolled(), Modifier.onSizeChanged { pinned = it.height }) {
@@ -626,6 +630,16 @@ fun LibraryScreen(watch: Watch, me: Profile, onOpen: (Title) -> Unit, onDownload
                         if (shelf == Shelfs.HISTORY) from = next else listFrom = next
                     }
                 }
+            }
+            // How many of each on this shelf, and either alone at a tap.
+            val (films, series) = if (shelf == Shelfs.HISTORY) {
+                val local = if (from == null || from == PHONE) items else emptyList()
+                (local.count { it.kind != "tv" } + fromAccounts.count { it.first.kind != "tv" }) to (local.count { it.kind == "tv" } + fromAccounts.count { it.first.kind == "tv" })
+            } else listed.count { !it.isSeries } to listed.count { it.isSeries }
+            if (films + series > 0) Row(Modifier.padding(top = 12.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                Chip("All  ${films + series}", kind == null, { kind = null }, compact = true)
+                Chip("Movies  $films", kind == false, { kind = false }, compact = true)
+                Chip("Series  $series", kind == true, { kind = true }, compact = true)
             }
         }
     }

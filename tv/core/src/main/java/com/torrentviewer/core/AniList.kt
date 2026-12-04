@@ -98,6 +98,7 @@ object AniList {
 
     private const val QUEUE = "anilist-queue"
     private const val LIBRARY = "anilist-library"
+    private const val CAUGHT_UP = "anilist-caught-up"
     private fun slot(id: String) = "anilist:$id"
 
     /* --------------------------------------------------------------- account */
@@ -113,6 +114,7 @@ object AniList {
         _user.value = saved?.str("name")
         _connected.value = tokens != null
         _library.value = if (tokens != null) parseWatched(Kv.get(LIBRARY)) else StremioLibrary()
+        catchUp() // a sign-in from before this existed
         if (!listening) {
             listening = true
             AppScope.launch { Net.online.collect { if (it) flush() } }
@@ -135,7 +137,7 @@ object AniList {
         if (!guest) Secrets.put(slot(profile), next?.let { JSONObject().put("access", it.access).put("expires", it.expires).put("user", id).put("name", name).toString() })
         if (next == null) {
             _library.value = StremioLibrary()
-            listOf(QUEUE, LIBRARY).forEach { Kv.set(it, null) }
+            listOf(QUEUE, LIBRARY, CAUGHT_UP).forEach { Kv.set(it, null) }
         }
     }
 
@@ -164,6 +166,7 @@ object AniList {
                 save(t, me.getInt("id"), me.str("name"))
                 Log.i("anilist", "signed in as ${me.str("name")}")
                 pull()
+                catchUp()
                 flush()
             }.onFailure { Log.w("anilist", "sign-in: ${it.message}") }
         }
@@ -198,8 +201,10 @@ object AniList {
         val answer = try {
             JSONObject(Net.postJson(API, body, 30_000, quiet = true, headers = headers))
         } catch (e: HttpException) {
-            // A token taken away on AniList's side: signed out here too.
-            if (e.code == 401 && token != null && token == tokens?.access) save(null)
+            val why = runCatching { JSONObject(e.body).optJSONArray("errors")?.optJSONObject(0)?.optString("message") }.getOrNull()
+            Log.w("anilist", "refused ${e.code}: ${why ?: e.message}")
+            // A token taken away on AniList's side (401, or a 400 saying so): signed out here too, so it asks again.
+            if ((e.code == 401 || why.orEmpty().contains("token", ignoreCase = true)) && token != null && token == tokens?.access) save(null)
             throw e
         }
         answer.optJSONArray("errors")?.objects()?.firstOrNull()?.let { throw IOException(it.optString("message", "AniList refused it")) }
@@ -344,8 +349,37 @@ object AniList {
     /** A film or an episode finished; anime only, as the mapping knows it. */
     fun watched(at: Item, season: Int?, episode: Int?) {
         val imdb = at.imdb ?: return
+        enqueue(listOf(Triple(imdb, season, episode)))
+    }
+
+    /** Unticked here: taken back off AniList, in turn after any watch still waiting to go. */
+    fun unwatched(imdb: String, ep: Ep?) {
         if (tokens == null) return
-        setQueue(queued() + JSONObject().put("imdb", imdb).put("season", season ?: -1).put("episode", episode ?: -1).toString())
+        _library.value = _library.value - (if (ep == null) StremioLibrary(films = setOf(imdb)) else StremioLibrary(episodes = mapOf(imdb to setOf(ep))))
+        setQueue(queued() + JSONObject().put("imdb", imdb).put("season", ep?.season ?: -1).put("episode", ep?.episode ?: -1).put("undo", true).toString())
+        flush()
+    }
+
+    /**
+     * Once per sign-in: what was seen through here before it ([localWatched]). Only what finishes while
+     * signed in is queued as it happens, so a film watched before signing in would never go otherwise.
+     */
+    private fun catchUp() {
+        if (tokens == null || Kv.get(CAUGHT_UP) != null) return
+        Kv.set(CAUGHT_UP, "1")
+        // Played through here, or ticked with the Watched button.
+        val seen = localWatched(History.items.value) + Marks.library.value
+        val all = seen.films.map { Triple(it, null, null) } +
+            seen.episodes.flatMap { (imdb, eps) -> eps.map { Triple(imdb, it.season, it.episode) } }
+        Log.i("anilist", "catch-up: ${all.size} films and episodes watched here")
+        enqueue(all)
+    }
+
+    /** Anime or not is the mapping's to say, when sent; the same episode from two releases goes once. */
+    private fun enqueue(watched: List<Triple<String, Int?, Int?>>) {
+        if (tokens == null || watched.isEmpty()) return
+        val add = watched.map { (imdb, season, episode) -> JSONObject().put("imdb", imdb).put("season", season ?: -1).put("episode", episode ?: -1).toString() }
+        setQueue((queued() + add).distinct())
         flush()
     }
 
@@ -360,7 +394,8 @@ object AniList {
                     val raw = queued().firstOrNull() ?: break
                     val o = runCatching { JSONObject(raw) }.getOrNull()
                     if (o != null) try {
-                        send(o.getString("imdb"), o.optInt("season", -1), o.optInt("episode", -1))
+                        if (o.optBoolean("undo")) unsend(o.getString("imdb"), o.optInt("season", -1), o.optInt("episode", -1))
+                        else send(o.getString("imdb"), o.optInt("season", -1), o.optInt("episode", -1))
                         infos.clear()
                     } catch (e: HttpException) {
                         if (e.code == 429 || e.code >= 500) break
@@ -378,10 +413,7 @@ object AniList {
 
     /** Progress only ever goes up, and a title finished there before is left as it is: this may be a rewatch. */
     private suspend fun send(imdb: String, season: Int, episode: Int) {
-        val (id, progress) = if (episode < 0) {
-            val film = byImdb[imdb].orEmpty().let { all -> all.firstOrNull { it.isFilm } ?: all.singleOrNull() } ?: return
-            film.id to 1
-        } else courOf(coursOf(imdb, season), episode) ?: return
+        val (id, progress) = target(imdb, season, episode) ?: return
         val media = gql("query(\$id:Int){Media(id:\$id){episodes mediaListEntry{progress status}}}", JSONObject().put("id", id)).getJSONObject("Media")
         val entry = media.optJSONObject("mediaListEntry")
         if (entry?.str("status") == "COMPLETED") return
@@ -391,6 +423,24 @@ object AniList {
         gql(
             "mutation(\$id:Int,\$p:Int,\$s:MediaListStatus){SaveMediaListEntry(mediaId:\$id,progress:\$p,status:\$s){id}}",
             JSONObject().put("id", id).put("p", if (episode < 0) (total ?: 1) else next).put("s", status),
+        )
+    }
+
+    /** The AniList entry and the episode's number in it (1 for a film); null when the mapping doesn't know it. */
+    private suspend fun target(imdb: String, season: Int, episode: Int): Pair<Int, Int>? = if (episode < 0) {
+        byImdb[imdb].orEmpty().let { all -> all.firstOrNull { it.isFilm } ?: all.singleOrNull() }?.let { it.id to 1 }
+    } else courOf(coursOf(imdb, season), episode)
+
+    /** Unticked here: a film comes off the list; a series' progress goes back to before the episode, if it was past it. */
+    private suspend fun unsend(imdb: String, season: Int, episode: Int) {
+        val (id, progress) = target(imdb, season, episode) ?: return
+        val entry = gql("query(\$id:Int){Media(id:\$id){mediaListEntry{id progress}}}", JSONObject().put("id", id))
+            .getJSONObject("Media").optJSONObject("mediaListEntry") ?: return
+        if (episode >= 0 && entry.optInt("progress") < progress) return
+        if (episode < 0 || progress <= 1) gql("mutation(\$id:Int){DeleteMediaListEntry(id:\$id){deleted}}", JSONObject().put("id", entry.getInt("id")))
+        else gql(
+            "mutation(\$id:Int,\$p:Int){SaveMediaListEntry(mediaId:\$id,progress:\$p,status:CURRENT){id}}",
+            JSONObject().put("id", id).put("p", progress - 1),
         )
     }
 

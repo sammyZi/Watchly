@@ -273,7 +273,18 @@ public sealed class DetailView : UserControl, IDisposable
         }, primary: true);
         play.IsHitTestVisible = !wait;
         play.Opacity = live ? 1 : 0.6;
-        head.Children.Add(play);
+        // The Watched tick at Play's right: the film, or every episode of the series that is out.
+        var allOut = title.Kind == "tv" ? Marks.OutIn(title, null) : new() { null };
+        if (allOut.Count == 0) head.Children.Add(play);
+        else
+        {
+            var titleDone = title.Kind == "tv" ? AllSeen(allOut, progress) : seen >= EpisodeLinks.Watched || Trackers.Everywhere.Films.Contains(title.Imdb);
+            var titleTick = Ui.Round("check-circle", () => { if (title.Kind == "tv") AskWatched(titleDone ? $"Unmark all of {title.Name}?" : $"Mark all of {title.Name} watched?", allOut, titleDone); else ToggleWatched(allOut, titleDone); }, titleDone ? "Good" : "Text", "SurfaceAlt", 44, 22,
+                titleDone ? (title.Kind == "tv" ? "Unmark the series" : "Unmark") : title.Kind == "tv" ? "Mark the whole series watched" : "Mark watched");
+            titleTick.Margin = new Thickness(10, 0, 0, 0);
+            DockPanel.SetDock(titleTick, Dock.Right);
+            head.Children.Add(new DockPanel { LastChildFill = true, Children = { titleTick, play } });
+        }
         if (canResume)
         {
             var over = Ui.Action("Start over", "rotate-ccw", () => { if (best is not null) Start(best, true); });
@@ -376,6 +387,30 @@ public sealed class DetailView : UserControl, IDisposable
             ? Format.Left(s / (paused.Progress / 100) - s)
             : null;
     }
+
+    /// <summary>The Watched tick: on, watched here and on every account; off, taken off this PC's plays and every account.</summary>
+    void ToggleWatched((int Season, int Episode)? ep, bool watched) => ToggleWatched(new[] { ep }, watched);
+
+    /// <summary>A season or the whole series: asked first, then said when done.</summary>
+    void AskWatched(string question, List<(int Season, int Episode)?> eps, bool watched) =>
+        shell.Confirm(question, "Stremio, Nuvio, AniList, Simkl and MDBList too.", watched ? $"Unmark {eps.Count} episodes" : $"Mark {eps.Count} episodes watched", () =>
+        {
+            ToggleWatched(eps, watched);
+            shell.Toast(watched ? $"{eps.Count} episodes unmarked" : $"{eps.Count} episodes marked watched");
+        }, "check-circle", destructive: watched);
+
+    /// <summary>Several at once: a season, or the whole series.</summary>
+    void ToggleWatched(IReadOnlyCollection<(int Season, int Episode)?> eps, bool watched)
+    {
+        if (eps.Count == 0) return;
+        if (watched) shell.ForgetPlays(title.Imdb, eps.Select(e => ((int, int)?)e).ToList());
+        Marks.SetAll(title, eps, !watched);
+        Render();
+    }
+
+    /// <summary>All of <paramref name="eps"/> watched: from <paramref name="progress"/>, by episode id.</summary>
+    bool AllSeen(List<(int Season, int Episode)?> eps, Dictionary<string, double> progress) =>
+        eps.Count > 0 && eps.All(e => title.Episodes.FirstOrDefault(x => x.Season == e!.Value.Season && x.Number == e.Value.Episode) is { } x && progress.GetValueOrDefault(x.Id) >= EpisodeLinks.Watched);
 
     /// <summary>The releases' language, from a menu; picking one looks again.</summary>
     Button LanguageAction()
@@ -653,7 +688,21 @@ public sealed class DetailView : UserControl, IDisposable
             link.Margin = new Thickness(-4, 0, 0, 4);
             link.Tag = 6;
             link.IsEnabled = !shell.IsOpening && !saving;
-            block.Children.Add(link);
+            // The season's episodes that are out, as one: ticked, watched everywhere; unticked, off everywhere.
+            var seasonOut = season > 0 ? Marks.OutIn(title, season) : new();
+            if (seasonOut.Count == 0) block.Children.Add(link);
+            else
+            {
+                var seasonDone = AllSeen(seasonOut, progress);
+                var said = Ui.Text(seasonDone ? $"Season {season} watched" : $"Mark season {season} watched", "Meta", seasonDone ? "Good" : "Muted", 13, FontWeights.SemiBold);
+                said.Margin = new Thickness(8, 0, 6, 0);
+                var mark = Ui.Button(new StackPanel { Orientation = Orientation.Horizontal, Children = { Ui.Glyph("check-circle", 16, seasonDone ? "Good" : "Muted"), said } },
+                    () => AskWatched(seasonDone ? $"Unmark season {season}?" : $"Mark season {season} watched?", seasonOut, seasonDone), "Row");
+                mark.Padding = new Thickness(4, 6, 6, 6);
+                mark.Margin = new Thickness(12, 0, 0, 4);
+                mark.Tag = 6;
+                block.Children.Add(new StackPanel { Orientation = Orientation.Horizontal, Children = { link, mark } });
+            }
             if (open) block.Children.Add(PackList(season.Value));
         }
 
@@ -708,12 +757,18 @@ public sealed class DetailView : UserControl, IDisposable
         var download = Ui.Round("download", () => DownloadEpisode(captured), "Muted", "Transparent", 40, 22, $"Download {Short(ep)}");
         download.Background = Brushes.Transparent;
         download.VerticalAlignment = VerticalAlignment.Center;
+        var tick = Ui.Round("check-circle", () => ToggleWatched((captured.Season, captured.Number), done), done ? "Accent" : "Muted", "Transparent", 40, 22,
+            done ? $"Unmark {Short(ep)}" : $"Mark {Short(ep)} watched");
+        tick.Background = Brushes.Transparent;
+        tick.VerticalAlignment = VerticalAlignment.Center;
 
         var top = new DockPanel();
         DockPanel.SetDock(still, Dock.Left);
         DockPanel.SetDock(download, Dock.Right);
+        DockPanel.SetDock(tick, Dock.Right);
         top.Children.Add(still);
         top.Children.Add(download);
+        top.Children.Add(tick);
         top.Children.Add(text);
         var body = new StackPanel { Children = { top } };
         if (ep.Overview is not null)
@@ -835,7 +890,7 @@ public sealed class DetailView : UserControl, IDisposable
         {
             scope,
             hit.Size > 0 ? Format.Bytes(TorrentBytes(hit)) : null,
-            hit.IsTorrent ? $"{hit.Seeders} seeds" : null,
+            hit.IsTorrent ? hit.SwarmText : null,
             hit.Addon.Length > 0 ? hit.Addon : null,
         }.Where(s => s is not null)), "Meta", "Faint", 12);
         meta.Margin = new Thickness(0, 2, 0, 0);
@@ -1018,7 +1073,7 @@ public sealed class DetailView : UserControl, IDisposable
             // Under the pack's own name, not the one episode file the addon pointed into it.
             var name = Ui.Text(hit.PackName, "Label", "Text", 14);
             name.ToolTip = hit.PackName;
-            var meta = Ui.Text(string.Join("  ·  ", hit.Scope == "complete" ? "Complete series" : "Season pack", Format.Bytes(TorrentBytes(hit)), $"{hit.Seeders} seeds"), "Meta", "Faint", 12);
+            var meta = Ui.Text(string.Join("  ·  ", hit.Scope == "complete" ? "Complete series" : "Season pack", Format.Bytes(TorrentBytes(hit)), hit.SwarmText), "Meta", "Faint", 12);
             meta.Margin = new Thickness(0, 2, 0, 0);
             dock.Children.Add(new StackPanel { VerticalAlignment = VerticalAlignment.Center, Children = { name, meta } });
             var captured = hit;

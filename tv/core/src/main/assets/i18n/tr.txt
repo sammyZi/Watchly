@@ -1269,3 +1269,20 @@ Stremio kitaplığın, İzlemeye devam et ve eklentilerin burada, iki yönde eş
 {1} kaldırılacak. Biten dosyalar kalır; bitmemiş olanlar silinir.
 {1} için yaş sınırı {2}. İzlemek için bir yetişkin profiline geç.
 🔒  Film bu bilgisayarda yayınlanır. Yalnızca oynatma, duraklatma ve konum paylaşılır — şifreli, hesapsız.
+{1} eş
+İzlendi olarak işaretle
+{1} izlendi olarak işaretle
+{1}. sezon izlendi
+{1}. sezonu izlendi olarak işaretle
+{1}. sezon izlendi olarak işaretlensin mi?
+{1}. sezonun işareti kaldırılsın mı?
+{1} bölümü izlendi olarak işaretle
+{1} bölümün işaretini kaldır
+Stremio, Nuvio, AniList, Simkl ve MDBList'te de
+{1} bölüm izlendi olarak işaretlendi
+{1} bölümün işareti kaldırıldı
+Filmler {1}
+Diziler {1}
+Stremio'dan  ·  {1}
+Listem  ·  {1}
+İzlendi  ·  {1}

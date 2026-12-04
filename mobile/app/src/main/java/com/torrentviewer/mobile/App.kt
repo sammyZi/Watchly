@@ -181,6 +181,7 @@ private fun open(profile: Profile) {
     com.torrentviewer.core.SettingsStore.load()
     History.load()
     SavedStore.load()
+    com.torrentviewer.core.Marks.load()
     Stremio.load(profile.id, profile.isGuest)
     com.torrentviewer.core.Nuvio.load(profile.id, profile.isGuest)
     com.torrentviewer.core.WATCH_TRACKERS.forEach { it.load(profile.id, profile.isGuest) }

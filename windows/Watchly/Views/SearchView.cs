@@ -274,7 +274,7 @@ public sealed class SearchView : UserControl
     FrameworkElement HitRow(Hit hit)
     {
         var tone = Ui.HealthTone(hit.Seeders);
-        var meta = string.Join("  ·  ", new[] { hit.Size > 0 ? Format.Bytes(hit.Size) : null, hit.Quality, hit.Direct ? "Direct" : hit.External ? "Opens in the browser" : $"{hit.Seeders} seeders", hit.Addon.Length > 0 ? hit.Addon : null }.Where(s => s is not null));
+        var meta = string.Join("  ·  ", new[] { hit.Size > 0 ? Format.Bytes(hit.Size) : null, hit.Quality, hit.Direct ? "Direct" : hit.External ? "Opens in the browser" : hit.SwarmText, hit.Addon.Length > 0 ? hit.Addon : null }.Where(s => s is not null));
         var name = Ui.Text(hit.Name, "Label", "Text", 13);
         name.ToolTip = hit.Name;
         var body = new StackPanel { Children = { name, Ui.Text(meta, "Meta", "Faint") }, VerticalAlignment = VerticalAlignment.Center };

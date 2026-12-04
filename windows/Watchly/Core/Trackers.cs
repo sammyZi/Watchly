@@ -248,7 +248,9 @@ public sealed class Tracker
                 {
                     try
                     {
-                        var sent = await Authed(token => Ask(HttpMethod.Post, Url(historyPath), new StringContent(body, Encoding.UTF8, "application/json"), token, 30)).ConfigureAwait(false);
+                        // "-" first: a removal (the Watched tick taken off), to the same path's /remove.
+                        var path = body.StartsWith('-') ? historyPath + "/remove" : historyPath;
+                        var sent = await Authed(token => Ask(HttpMethod.Post, Url(path), new StringContent(body.TrimStart('-'), Encoding.UTF8, "application/json"), token, 30)).ConfigureAwait(false);
                         if (sent is null) break;
                     }
                     catch (TrackerRefused e)
@@ -309,11 +311,13 @@ public sealed class Tracker
     };
 
     /// <summary>One film or episode, watched now: the body Simkl's /sync/history and MDBList's /sync/watched both take.</summary>
-    public static string HistoryBody(string imdb, (int Season, int Episode)? ep, string at, bool animeSeasons)
+    public static string HistoryBody(string imdb, (int Season, int Episode)? ep, string? at, bool animeSeasons)
     {
         var ids = new JsonObject { ["imdb"] = imdb };
-        if (ep is not { } e) return new JsonObject { ["movies"] = new JsonArray(new JsonObject { ["ids"] = ids, ["watched_at"] = at }) }.ToJsonString();
-        var season = new JsonObject { ["number"] = e.Season, ["episodes"] = new JsonArray(new JsonObject { ["number"] = e.Episode, ["watched_at"] = at }) };
+        // No time (a removal): no watched_at.
+        JsonObject One(JsonObject o) { if (at is not null) o["watched_at"] = at; return o; }
+        if (ep is not { } e) return new JsonObject { ["movies"] = new JsonArray(One(new JsonObject { ["ids"] = ids })) }.ToJsonString();
+        var season = new JsonObject { ["number"] = e.Season, ["episodes"] = new JsonArray(One(new JsonObject { ["number"] = e.Episode })) };
         var show = new JsonObject { ["ids"] = ids, ["seasons"] = new JsonArray(season) };
         // Has Simkl route these season numbers to its own anime entries; on a show that isn't anime it does nothing.
         if (animeSeasons) show["use_tvdb_anime_seasons"] = true;
@@ -326,6 +330,18 @@ public sealed class Tracker
         if (at.Imdb is not { } imdb || tokens is null) return;
         var queue = Queued();
         queue.Add(HistoryBody(imdb, ep, DateTime.UtcNow.ToString("yyyy-MM-dd'T'HH:mm:ss.fff'Z'"), simkl));
+        SetQueue(queue);
+        Flush();
+    }
+
+    /// <summary>Unticked here: off the account's history, every play of it.</summary>
+    public void Unwatched(string imdb, (int Season, int Episode)? ep)
+    {
+        if (tokens is null) return;
+        Library = Marks.Without(Library, imdb, ep);
+        Changed?.Invoke();
+        var queue = Queued();
+        queue.Add("-" + HistoryBody(imdb, ep, null, simkl));
         SetQueue(queue);
         Flush();
     }
@@ -376,8 +392,8 @@ public static class Trackers
 
     static Trackers() => Net.OnlineChanged += () => { if (Net.IsOnline) foreach (var t in All) t.Flush(); };
 
-    /// <summary>Stremio's and Nuvio's accounts together: where films were left, the library, and what was finished.</summary>
-    public static StremioLibrary Synced => Plus(Stremio.Library, Nuvio.Library) with
+    /// <summary>Stremio's and Nuvio's accounts together, with what was marked watched here: where films were left, the library, and what was finished.</summary>
+    public static StremioLibrary Synced => Plus(Plus(Stremio.Library, Nuvio.Library), Marks.Library) with
     {
         Paused = Stremio.Library.Paused.Concat(Nuvio.Library.Paused).OrderByDescending(p => p.LeftAt).ToList(),
         Seen = Stremio.Library.Seen.Concat(Nuvio.Library.Seen).ToList(),

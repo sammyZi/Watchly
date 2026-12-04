@@ -314,6 +314,72 @@ fun linkHit(text: String): Hit? {
     return Hit(magnetHash(s) ?: s, name, s, 0, 0, 0, quality(name), if (isSeries(name)) "tv" else "movie", scopeOf(name), null, addon = "Link")
 }
 
+private const val SWARM_MS = 4000L
+
+/**
+ * The torrents' swarms as their udp trackers count them now (BEP 15 scrape), busiest tracker per
+ * torrent: an addon's 👤 is a count from whenever it indexed the release, a pasted magnet has none.
+ * Seeds are the higher of the two: public trackers miss a release's own (often http) trackers and
+ * peers found without one, so "399" from the site can scrape as "22" here. Peers come from the trackers.
+ */
+suspend fun liveSwarm(hits: List<Hit>): List<Hit> {
+    val hashes = hits.filter { !it.direct && !it.external && HASH.matches(it.id) }.map { it.id }.distinct()
+    if (hashes.isEmpty()) return hits
+    val trackers = (PUBLIC_TRACKERS + hits.flatMap { h -> Regex("[?&]tr=([^&]+)").findAll(h.uri).map { safeDecode(it.groupValues[1]) } })
+        .filter { it.startsWith("udp://", ignoreCase = true) }
+        .mapNotNull { runCatching { java.net.URI(it) }.getOrNull()?.takeIf { u -> u.host != null && u.port > 0 } }
+        .distinctBy { it.host to it.port }.take(12)
+    val best = java.util.concurrent.ConcurrentHashMap<String, Pair<Int, Int>>()
+    val done = CompletableDeferred<Unit>()
+    val left = java.util.concurrent.atomic.AtomicInteger(trackers.size)
+    // Not this coroutine's children: a socket blocked on a dead tracker ends by its own timeout, unwaited.
+    val io = CoroutineScope(Dispatchers.IO)
+    for (u in trackers) io.launch {
+        val got = runCatching { scrape(u.host, u.port, hashes) }.getOrDefault(emptyMap())
+        got.forEach { (h, s) -> best.merge(h, s) { a, b -> if (b.first > a.first) b else a } }
+        // Dead trackers never answer: once one has, the rest get a moment more, not the whole wait.
+        if (got.isNotEmpty()) io.launch { delay(800); done.complete(Unit) }
+        if (left.decrementAndGet() == 0) done.complete(Unit)
+    }
+    withTimeoutOrNull(SWARM_MS) { done.await() }
+    val counts = HashMap(best)
+    Log.i("releases", "swarm ${counts.values.count { it != 0 to 0 }}/${hashes.size} live")
+    return hits.map { h -> counts[h.id]?.takeIf { it != 0 to 0 }?.let { h.copy(seeders = maxOf(h.seeders, it.first), leechers = it.second) } ?: h }
+}
+
+/** One udp tracker's (seeders, leechers) for each hash, 70 to a packet. Blocks; throws when it doesn't answer. */
+private fun scrape(host: String, port: Int, hashes: List<String>): Map<String, Pair<Int, Int>> {
+    val out = HashMap<String, Pair<Int, Int>>()
+    java.net.DatagramSocket().use { s ->
+        s.soTimeout = SWARM_MS.toInt()
+        s.connect(java.net.InetSocketAddress(host, port))
+        val tx = kotlin.random.Random.nextInt()
+        val buf = ByteArray(8 + 12 * 70)
+        fun ask(req: java.nio.ByteBuffer): java.nio.ByteBuffer {
+            s.send(java.net.DatagramPacket(req.array(), req.capacity()))
+            val p = java.net.DatagramPacket(buf, buf.size)
+            s.receive(p)
+            return java.nio.ByteBuffer.wrap(buf, 0, p.length)
+        }
+        // Protocol id, action 0 = connect.
+        var got = ask(java.nio.ByteBuffer.allocate(16).putLong(0x41727101980L).putInt(0).putInt(tx))
+        if (got.limit() < 16 || got.getInt(0) != 0 || got.getInt(4) != tx) return out
+        val connection = got.getLong(8)
+        for (batch in hashes.chunked(70)) {
+            val req = java.nio.ByteBuffer.allocate(16 + 20 * batch.size).putLong(connection).putInt(2).putInt(tx) // 2 = scrape
+            batch.forEach { h -> req.put(ByteArray(20) { i -> h.substring(i * 2, i * 2 + 2).toInt(16).toByte() }) }
+            got = ask(req)
+            if (got.limit() < 8 || got.getInt(0) != 2 || got.getInt(4) != tx) return out
+            // Per hash: seeders, completed, leechers.
+            for (i in batch.indices) {
+                if (8 + 12 * i + 12 > got.limit()) break
+                out[batch[i]] = got.getInt(8 + 12 * i) to got.getInt(16 + 12 * i)
+            }
+        }
+    }
+    return out
+}
+
 /** Same torrent from two addons is one row — keep the bigger swarm and the known size. */
 fun merge(lists: List<List<Hit>>): List<Hit> {
     val best = LinkedHashMap<String, Hit>()
@@ -387,7 +453,10 @@ private suspend fun fromAddons(type: String, id: String, lang: Lang?, onHits: On
             onHits?.invoke(now())
         }
     }
-    return withContext(Dispatchers.Default) { now() }
+    // The list shows now; the trackers' counts then reorder it.
+    val all = withContext(Dispatchers.Default) { now() }
+    if (all.isEmpty()) return all
+    return order(liveSwarm(all)).also { onHits?.invoke(it) }
 }
 
 /**
@@ -395,7 +464,10 @@ private suspend fun fromAddons(type: String, id: String, lang: Lang?, onHits: On
  * a link pasted instead — a magnet, or a video on the viewer's own server — is the one stream.
  */
 suspend fun searchStreams(title: String, imdb: String? = null, year: String? = null, lang: Lang? = null, type: String = "movie", onHits: OnHits? = null): List<Hit> {
-    linkHit(title)?.let { return listOf(it).also { one -> onHits?.invoke(one) } }
+    linkHit(title)?.let { link ->
+        onHits?.invoke(listOf(link)) // shown at once; the swarm's count follows
+        return liveSwarm(listOf(link)).also { if (!link.direct) onHits?.invoke(it) }
+    }
     val id = imdb ?: Meta.resolve(listOfNotNull(title, year).joinToString(" "))?.takeIf { !it.isSeries }?.imdb ?: return emptyList()
     return fromAddons(type, id, lang, onHits) { rank(it, title) }
 }

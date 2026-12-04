@@ -1269,3 +1269,20 @@ Noch {1} s
 {1} wird entfernt. Fertige Dateien bleiben; unfertige werden gelöscht.
 {1} ist ab {2} freigegeben. Wechsle zu einem Erwachsenenprofil, um es zu schauen.
 🔒  Der Film wird auf diesem PC gestreamt. Nur Abspielen, Pause und die Stelle werden geteilt — verschlüsselt, ohne Konto.
+{1} Peers
+Als gesehen markieren
+{1} als gesehen markieren
+Staffel {1} gesehen
+Staffel {1} als gesehen markieren
+Staffel {1} als gesehen markieren?
+Markierung von Staffel {1} entfernen?
+{1} Folgen als gesehen markieren
+Markierung von {1} Folgen entfernen
+Auch Stremio, Nuvio, AniList, Simkl und MDBList
+{1} Folgen als gesehen markiert
+Markierung von {1} Folgen entfernt
+Filme {1}
+Serien {1}
+Von Stremio  ·  {1}
+Meine Liste  ·  {1}
+Gesehen  ·  {1}

@@ -131,6 +131,8 @@ fun DetailScreen(initial: Title, watch: Watch, onBack: () -> Unit, onOrder: (Wat
     var lang by rememberSaveable(title.imdb) { mutableStateOf("") }
     fun searchLang() = LANGS.find { it.code == lang }
     var pickingLang by remember { mutableStateOf(false) }
+    /** A whole season, waiting on a yes: what the sheet asks, which episodes, and on or off. */
+    var bulk by remember { mutableStateOf<Triple<String, List<Ep>, Boolean>?>(null) }
 
     val list = rememberLazyListState()
     val play = remember { FocusRequester() }
@@ -335,6 +337,20 @@ fun DetailScreen(initial: Title, watch: Watch, onBack: () -> Unit, onOrder: (Wat
                             icon = if (inList) L.drawable.lucide_ic_check else L.drawable.lucide_ic_plus,
                             requester = if (title.isSeries && upNext == null) play else null,
                         )
+                        // Ticked: watched here and on every account; unticked: off them all. A series' is the episode Play is on.
+                        val markEp = if (title.isSeries) upNext?.let { Ep(it.season, it.episode) } else null
+                        if (!title.isSeries || markEp != null) {
+                            val done = if (markEp == null) title.imdb in com.torrentviewer.core.watchedFilms(history, stremio) else com.torrentviewer.core.isWatched(progress[markEp] ?: 0.0)
+                            TvButton(
+                                label = when {
+                                    done -> "Watched"
+                                    markEp == null || upNext == null -> "Mark watched"
+                                    else -> "Mark ${if (through) "episode ${numbered[upNext.id] ?: upNext.episode}" else "S${upNext.season}:E${upNext.episode}"} watched"
+                                },
+                                onClick = { com.torrentviewer.core.Marks.set(title, markEp, !done) },
+                                icon = L.drawable.lucide_ic_circle_check,
+                            )
+                        }
                         TvButton(
                             label = "Language: " + if (lang.isEmpty()) "Any" else langName(lang),
                             onClick = { pickingLang = true },
@@ -383,6 +399,14 @@ fun DetailScreen(initial: Title, watch: Watch, onBack: () -> Unit, onOrder: (Wat
                                 Chip("${numbered[blocks[b].first().id]}–${numbered[blocks[b].last().id]}", b == block, onClick = { block = b; leave() }, requester = seasonLead.takeIf { b == seasonAt })
                             } else itemsIndexed(seasons) { i, s ->
                                 Chip("Season $s", s == season, onClick = { season = s; leave() }, requester = seasonLead.takeIf { i == seasonAt })
+                            }
+                            // The season on show, out episodes as one: ticked, they are watched everywhere; unticked, off everywhere.
+                            if (!through) season?.let { s ->
+                                item(key = "season-watched") {
+                                    val out = remember(title.episodes, s) { com.torrentviewer.core.Marks.outIn(title, s) }
+                                    val done = out.isNotEmpty() && out.all { com.torrentviewer.core.isWatched(progress[it] ?: 0.0) }
+                                    if (out.isNotEmpty()) Chip(if (done) "Season $s watched" else "Mark season $s watched", done, onClick = { bulk = Triple(if (done) "Unmark season $s?" else "Mark season $s watched?", out, !done) })
+                                }
                             }
                         }
                         key(season, block) {
@@ -491,6 +515,26 @@ fun DetailScreen(initial: Title, watch: Watch, onBack: () -> Unit, onOrder: (Wat
         }
         }
 
+        }
+
+        bulk?.let { (question, eps, on) ->
+            Sheet(
+                haze = pageHaze,
+                title = question,
+                options = listOf(
+                    Option(true, if (on) "Mark ${eps.size} episodes watched" else "Unmark ${eps.size} episodes", "Stremio, Nuvio, AniList, Simkl and MDBList too"),
+                    Option(false, "Cancel"),
+                ),
+                selected = null,
+                onPick = { yes ->
+                    bulk = null
+                    if (yes) {
+                        com.torrentviewer.core.Marks.setAll(title, eps, on)
+                        watch.notes.tryEmit(if (on) "${eps.size} episodes marked watched" else "${eps.size} episodes unmarked")
+                    }
+                },
+                onDismiss = { bulk = null },
+            )
         }
 
         if (pickingLang) {
@@ -633,6 +677,8 @@ fun Source(hit: Hit, modifier: Modifier = Modifier, runtimeSeconds: Double = 0.0
                         hit.scope.label.takeIf { hit.kind == "tv" || hit.scope != Scope.EPISODE },
                         bytes(hit.size).takeIf { hit.size > 0 },
                         "${hit.seeders} seeds".takeIf { !hit.direct && !hit.external },
+                        // Only once a tracker has counted them: addons send seeds alone.
+                        "${hit.leechers} peers".takeIf { hit.leechers > 0 },
                         hit.addon.ifEmpty { null },
                     ).joinToString("   ·   "),
                     style = Type.meta.copy(color = if (focused) Color.Black.copy(alpha = 0.6f) else Ink.faint),

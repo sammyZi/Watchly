@@ -1269,3 +1269,20 @@ Mancano {1} s
 {1} verrà rimosso. I file completati restano; quelli incompleti vengono eliminati.
 {1} è classificato {2}. Passa a un profilo adulto per guardarlo.
 🔒  Il film va in streaming su questo PC. Si condividono solo play, pausa e il punto — crittografati, senza account.
+{1} peer
+Segna come visto
+Segna {1} come visto
+Stagione {1} vista
+Segna la stagione {1} come vista
+Segnare la stagione {1} come vista?
+Togliere il segno alla stagione {1}?
+Segna {1} episodi come visti
+Togli il segno a {1} episodi
+Anche Stremio, Nuvio, AniList, Simkl e MDBList
+{1} episodi segnati come visti
+Segno tolto a {1} episodi
+Film {1}
+Serie {1}
+Da Stremio  ·  {1}
+La mia lista  ·  {1}
+Visto  ·  {1}

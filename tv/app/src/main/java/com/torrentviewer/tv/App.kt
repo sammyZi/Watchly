@@ -209,6 +209,7 @@ private fun Shell(watch: Watch, incoming: MutableState<Uri?>) {
         com.torrentviewer.core.SettingsStore.load()
         History.load()
         SavedStore.load()
+        com.torrentviewer.core.Marks.load()
         com.torrentviewer.core.Inbox.load()
         Stremio.load(profile.id, profile.isGuest)
         com.torrentviewer.core.Nuvio.load(profile.id, profile.isGuest)

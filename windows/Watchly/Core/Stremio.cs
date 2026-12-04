@@ -575,6 +575,25 @@ public static class Stremio
         });
     }
 
+    /// <summary>
+    /// Unticked here: not watched on Stremio either. A series' episode only when it is the one Stremio has as last
+    /// played — the only one <see cref="Watched"/> sets. Stremio's own per-episode bitfield is left, as Watched leaves it.
+    /// </summary>
+    public static void Unwatched(Title title, (int Season, int Episode)? ep)
+    {
+        var imdb = title.Imdb;
+        if (key is null) return;
+        Library = Marks.Without(Library, imdb, ep);
+        Changed?.Invoke();
+        Update(imdb, title.Name, TypeOf(ep is null ? "movie" : "tv"), History.IsRemote(title.Poster) ? title.Poster : null, change: s =>
+        {
+            if (ep is { } e && s["video_id"]?.GetValue<string>() != $"{imdb}:{e.Season}:{e.Episode}") return;
+            s["timesWatched"] = 0;
+            s["flaggedWatched"] = 0;
+            s["timeOffset"] = 0;
+        });
+    }
+
     /// <summary>Left part-way: Stremio keeps the spot, and Continue Watching on any device picks it up.</summary>
     public static void Pause(HistoryItem at, (int Season, int Episode)? ep, double seconds, double duration)
     {

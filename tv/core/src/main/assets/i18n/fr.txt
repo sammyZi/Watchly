@@ -1269,3 +1269,20 @@ Encore {1} s
 {1} sera retiré. Les fichiers terminés restent ; les autres sont supprimés.
 {1} est classé {2}. Passez sur un profil adulte pour le regarder.
 🔒  Le film est diffusé sur ce PC. Seuls lecture, pause et la position sont partagés — chiffrés, sans compte.
+{1} pairs
+Marquer comme vu
+Marquer {1} comme vu
+Saison {1} vue
+Marquer la saison {1} comme vue
+Marquer la saison {1} comme vue ?
+Démarquer la saison {1} ?
+Marquer {1} épisodes comme vus
+Démarquer {1} épisodes
+Stremio, Nuvio, AniList, Simkl et MDBList aussi
+{1} épisodes marqués comme vus
+{1} épisodes démarqués
+Films {1}
+Séries {1}
+Depuis Stremio  ·  {1}
+Ma liste  ·  {1}
+Vu  ·  {1}

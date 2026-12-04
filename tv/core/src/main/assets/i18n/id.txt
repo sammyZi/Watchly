@@ -1269,3 +1269,20 @@ Sisa {1} dtk
 {1} akan dihapus. File yang selesai tetap ada; yang belum selesai dihapus.
 {1} berating {2}. Ganti ke profil dewasa untuk menontonnya.
 🔒  Film di-stream di PC ini. Hanya putar, jeda, dan posisinya yang dibagikan — terenkripsi, tanpa akun.
+{1} peer
+Tandai sudah ditonton
+Tandai {1} sudah ditonton
+Musim {1} sudah ditonton
+Tandai musim {1} sudah ditonton
+Tandai musim {1} sudah ditonton?
+Hapus tanda musim {1}?
+Tandai {1} episode sudah ditonton
+Hapus tanda {1} episode
+Juga Stremio, Nuvio, AniList, Simkl, dan MDBList
+{1} episode ditandai sudah ditonton
+Tanda {1} episode dihapus
+Film {1}
+Serial {1}
+Dari Stremio  ·  {1}
+Daftarku  ·  {1}
+Ditonton  ·  {1}

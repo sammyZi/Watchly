@@ -446,6 +446,17 @@ public static class Nuvio
         Push("sync_delete_watch_progress", new JsonObject { ["p_keys"] = new JsonArray(ProgressKey(imdb, ep)) });
     }
 
+    /// <summary>Unticked here: no longer watched there.</summary>
+    public static void Unwatched(string imdb, (int Season, int Episode)? ep)
+    {
+        if (session is null) return;
+        Library = Marks.Without(Library, imdb, ep);
+        Changed?.Invoke();
+        var key = new JsonObject { ["content_id"] = imdb };
+        if (ep is { } e) { key["season"] = e.Season; key["episode"] = e.Episode; }
+        Push("sync_delete_watched_items", new JsonObject { ["p_keys"] = new JsonArray(key) });
+    }
+
     /// <summary>My List here is the library there: added or taken out together.</summary>
     public static void SetInLibrary(Title title, bool on)
     {

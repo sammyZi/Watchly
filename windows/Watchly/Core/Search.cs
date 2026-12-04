@@ -42,6 +42,8 @@ public sealed record Hit
     public bool Direct => !External && Search.IsDirectLink(Uri);
     /// <summary>A torrent: the only kind the download engine can keep.</summary>
     public bool IsTorrent => !Direct && !External;
+    /// <summary>"1371 seeds  ·  1614 peers"; peers only once a tracker has counted them (addons send seeds alone).</summary>
+    public string SwarmText => Leechers > 0 ? $"{Seeders} seeds  ·  {Leechers} peers" : $"{Seeders} seeds";
 }
 
 /// <summary>A language to ask releases in: its name goes in the query, <see cref="Match"/> is how a release name says it (tv/core LANGS).</summary>
@@ -391,6 +393,80 @@ public static class Search
         return new Hit { Id = TitleText.HashOf(s) ?? s, Name = name, Uri = s, Quality = Quality(name), Kind = TitleText.IsSeries(name) ? "tv" : "movie", Scope = ScopeOf(name), Addon = "Link" };
     }
 
+    /// <summary>
+    /// The torrents' swarms as their udp trackers count them now (BEP 15 scrape), busiest tracker per
+    /// torrent: an addon's 👤 is a count from whenever it indexed the release, a pasted magnet has none.
+    /// Seeds are the higher of the two: public trackers miss a release's own (often http) trackers and
+    /// peers found without one, so "399" from the site can scrape as "22" here. Peers come from the trackers.
+    /// </summary>
+    public static async Task<List<Hit>> Live(List<Hit> hits, CancellationToken ct = default)
+    {
+        var hashes = hits.Where(h => h.IsTorrent && IsHash(h.Id)).Select(h => h.Id).Distinct().ToList();
+        if (hashes.Count == 0) return hits;
+        var trackers = hits.SelectMany(h => Regex.Matches(h.Uri, @"[?&]tr=([^&]+)").Select(m => Uri.UnescapeDataString(m.Groups[1].Value)))
+            .Prepend("udp://tracker.opentrackr.org:1337/announce")
+            .Where(t => t.StartsWith("udp://", StringComparison.OrdinalIgnoreCase))
+            .Select(t => Uri.TryCreate(t, UriKind.Absolute, out var u) ? u : null).OfType<Uri>()
+            .DistinctBy(u => (u.Host, u.Port)).Take(12);
+        using var cut = CancellationTokenSource.CreateLinkedTokenSource(ct);
+        cut.CancelAfter(4000);
+        var best = new Dictionary<string, (int Seeders, int Leechers)>();
+        var answered = new TaskCompletionSource();
+        var all = Task.WhenAll(trackers.Select(async u =>
+        {
+            try
+            {
+                var got = await Scrape(u, hashes, cut.Token);
+                lock (best)
+                    foreach (var (hash, swarm) in got)
+                        if (!best.TryGetValue(hash, out var had) || swarm.Seeders > had.Seeders) best[hash] = swarm;
+                if (got.Count > 0) answered.TrySetResult();
+            }
+            catch (Exception e) when (e is OperationCanceledException or System.Net.Sockets.SocketException) { }
+        }));
+        // Dead trackers never answer: once one has, the rest get a moment more, not the whole 4 s.
+        await Task.WhenAny(all, answered.Task.ContinueWith(_ => Task.Delay(800)).Unwrap(), Task.Delay(Timeout.Infinite, cut.Token).ContinueWith(_ => { }));
+        cut.Cancel();
+        lock (best) best = new(best);
+        Log($"swarm {best.Count(b => b.Value != (0, 0))}/{hashes.Count} live");
+        return hits.Select(h => best.TryGetValue(h.Id, out var s) && s != (0, 0) ? h with { Seeders = Math.Max(h.Seeders, s.Seeders), Leechers = s.Leechers } : h).ToList();
+    }
+
+    /// <summary>One tracker's (seeders, leechers) for each hash, 70 to a packet; what answered before <paramref name="ct"/> fired.</summary>
+    static async Task<Dictionary<string, (int Seeders, int Leechers)>> Scrape(Uri tracker, List<string> hashes, CancellationToken ct)
+    {
+        var @out = new Dictionary<string, (int, int)>();
+        var ip = (await System.Net.Dns.GetHostAddressesAsync(tracker.Host, ct))
+            .FirstOrDefault(a => a.AddressFamily == System.Net.Sockets.AddressFamily.InterNetwork);
+        if (ip is null) return @out;
+        using var udp = new System.Net.Sockets.UdpClient();
+        udp.Connect(ip, tracker.Port);
+        var tx = Random.Shared.Next();
+        var connect = new byte[16];
+        System.Buffers.Binary.BinaryPrimitives.WriteInt64BigEndian(connect, 0x41727101980); // protocol id; action 0 = connect
+        System.Buffers.Binary.BinaryPrimitives.WriteInt32BigEndian(connect.AsSpan(12), tx);
+        await udp.SendAsync(connect, ct);
+        var got = (await udp.ReceiveAsync(ct)).Buffer;
+        if (got.Length < 16 || Int(got, 0) != 0 || Int(got, 4) != tx) return @out;
+        var connection = got[8..16];
+        foreach (var batch in hashes.Chunk(70))
+        {
+            var scrape = new byte[16 + 20 * batch.Length];
+            connection.CopyTo(scrape, 0);
+            System.Buffers.Binary.BinaryPrimitives.WriteInt32BigEndian(scrape.AsSpan(8), 2); // action 2 = scrape
+            System.Buffers.Binary.BinaryPrimitives.WriteInt32BigEndian(scrape.AsSpan(12), tx);
+            for (var i = 0; i < batch.Length; i++) Convert.FromHexString(batch[i]).CopyTo(scrape, 16 + 20 * i);
+            await udp.SendAsync(scrape, ct);
+            got = (await udp.ReceiveAsync(ct)).Buffer;
+            if (got.Length < 8 || Int(got, 0) != 2 || Int(got, 4) != tx) return @out;
+            // Per hash: seeders, completed, leechers.
+            for (var i = 0; i < batch.Length && 8 + 12 * i + 12 <= got.Length; i++)
+                @out[batch[i]] = (Int(got, 8 + 12 * i), Int(got, 16 + 12 * i));
+        }
+        return @out;
+        static int Int(byte[] b, int at) => System.Buffers.Binary.BinaryPrimitives.ReadInt32BigEndian(b.AsSpan(at));
+    }
+
     /// <summary>Same torrent from two addons is one row — keep whichever knew more.</summary>
     public static List<Hit> Merge(IEnumerable<IEnumerable<Hit>> lists)
     {
@@ -470,6 +546,9 @@ public static class Search
                 progress(Combine(arrived));
         }
         var @out = Combine(arrived);
+        // The list shows now; the trackers' counts then reorder it.
+        if (progress is not null && @out.Count > 0 && !ct.IsCancellationRequested) progress(@out);
+        @out = order(await Live(@out, ct));
         Log($"{type} {id} {sw.ElapsedMilliseconds}ms n={@out.Count}");
         return @out;
     }
@@ -482,7 +561,12 @@ public static class Search
         string title, CancellationToken ct = default, string? imdb = null, string? year = null,
         Action<List<Hit>>? progress = null, Lang? lang = null, string type = "movie")
     {
-        if (LinkHit(title) is { } link) return new() { link };
+        if (LinkHit(title) is { } link)
+        {
+            if (!link.IsTorrent) return new() { link };
+            progress?.Invoke(new() { link }); // shown at once; the swarm's count follows
+            return await Live(new() { link }, ct);
+        }
         var id = imdb;
         if (id is null && await Meta.ResolveTitle(string.Join(' ', new[] { title, year }.Where(x => !string.IsNullOrEmpty(x)))) is { Kind: "movie" } found)
             id = found.Imdb;

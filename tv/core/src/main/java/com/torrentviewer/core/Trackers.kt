@@ -36,7 +36,7 @@ fun oauthError(json: String): String? = runCatching { JSONObject(json).str("erro
  * One film or episode, watched at [at]: the body Simkl's /sync/history and MDBList's /sync/watched both take.
  * [animeSeasons] has Simkl route these season numbers to its own anime entries; on a show that isn't anime it does nothing.
  */
-fun historyBody(imdb: String, ep: Ep?, at: String, animeSeasons: Boolean = false): JSONObject {
+fun historyBody(imdb: String, ep: Ep?, at: String?, animeSeasons: Boolean = false): JSONObject {
     val ids = JSONObject().put("imdb", imdb)
     if (ep == null) return JSONObject().put("movies", JSONArray().put(JSONObject().put("ids", ids).put("watched_at", at)))
     val episode = JSONObject().put("number", ep.episode).put("watched_at", at)
@@ -56,9 +56,9 @@ operator fun StremioLibrary.plus(other: StremioLibrary) = copy(
 )
 
 /** Stremio's and Nuvio's accounts together: where films were left, the library, and what was finished. */
-val Synced: Flow<StremioLibrary> = combine(Stremio.library, Nuvio.library) { a, b -> a + b }
+val Synced: Flow<StremioLibrary> = combine(Stremio.library, Nuvio.library, Marks.library) { a, b, c -> a + b + c }
 
-fun syncedNow() = Stremio.library.value + Nuvio.library.value
+fun syncedNow() = Stremio.library.value + Nuvio.library.value + Marks.library.value
 
 /** Simkl's /sync/all-items, any of its types. Anime episodes carry the season numbers the rest of the app uses under `tvdb`. */
 fun parseSimkl(json: String): StremioLibrary {
@@ -288,7 +288,9 @@ class Tracker(
                 while (owner == profile) {
                     val body = queued().firstOrNull() ?: break
                     try {
-                        authed { Net.postJson(url(historyPath), body, 30_000, quiet = true, headers = auth(it)) } ?: break
+                        // "-" first: a removal (the Watched button unticked), to the same path's /remove.
+                        val path = if (body.startsWith("-")) "$historyPath/remove" else historyPath
+                        authed { Net.postJson(url(path), body.removePrefix("-"), 30_000, quiet = true, headers = auth(it)) } ?: break
                     } catch (e: HttpException) {
                         if (e.code == 429 || e.code >= 500) break
                         Log.w(key, "dropped a watch it refused: ${e.code}")
@@ -330,6 +332,14 @@ class Tracker(
         if (tokens == null) return
         val ep = if (season != null && episode != null) Ep(season, episode) else null
         setQueue(queued() + historyBody(imdb, ep, isoNow(), animeSeasons = isSimkl).toString())
+        flush()
+    }
+
+    /** Unticked here: off the account's history, every play of it. */
+    fun unwatched(imdb: String, ep: Ep?) {
+        if (tokens == null) return
+        _library.value = _library.value - (if (ep == null) StremioLibrary(films = setOf(imdb)) else StremioLibrary(episodes = mapOf(imdb to setOf(ep))))
+        setQueue(queued() + ("-" + historyBody(imdb, ep, null, animeSeasons = isSimkl)))
         flush()
     }
 }

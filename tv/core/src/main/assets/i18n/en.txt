@@ -1269,3 +1269,20 @@ Your Stremio library, Continue Watching and addons here, kept in step both ways.
 {} will be removed. Finished files stay; unfinished ones are deleted.
 {} is rated {}. Switch to a grown-up's profile to watch it.
 🔒  The film streams on this PC. Only play, pause and the spot are shared — encrypted, no account.
+{} peers
+Mark watched
+Mark {} watched
+Season {} watched
+Mark season {} watched
+Mark season {} watched?
+Unmark season {}?
+Mark {} episodes watched
+Unmark {} episodes
+Stremio, Nuvio, AniList, Simkl and MDBList too
+{} episodes marked watched
+{} episodes unmarked
+Movies {}
+Series {}
+From Stremio  ·  {}
+My List  ·  {}
+Watched  ·  {}

@@ -316,15 +316,28 @@ fun releasesOf(history: List<Item>, item: Item) = history.filter { it.titleKey =
 fun LibraryScreen(watch: Watch, me: Profile, onOpen: (Title) -> Unit) {
     val history by History.items.collectAsState()
     // One card per title, however many releases it was played from.
-    val items = latestPerTitle(history)
+    val allItems = latestPerTitle(history)
     // After a reinstall this TV's history is empty; what Stremio has still belongs here.
     val stremioLibrary by com.torrentviewer.core.Synced.collectAsState(com.torrentviewer.core.syncedNow())
-    val fromStremio = remember(stremioLibrary, history, Kids.on, Kids.allowed) { Kids.only(stremioLibrary.notIn(history)) { Title(it.imdb, it.kind, it.title) } }
+    val allFromStremio = remember(stremioLibrary, history, Kids.on, Kids.allowed) { Kids.only(stremioLibrary.notIn(history)) { Title(it.imdb, it.kind, it.title) } }
     // My List, as the phone's: this TV's list with the Stremio and Nuvio libraries, each title once.
     val saved by SavedStore.items.collectAsState()
     // Films seen through, here or on an account: off My List, in Watched.
-    val listed = remember(saved, stremioLibrary, history, Kids.on, Kids.allowed) { myList(saved, stremioLibrary.seen, watchedFilms(history, stremioLibrary)) }
-    val watchedList = remember(stremioLibrary, history, Kids.on, Kids.allowed) { watchedShelf(history, stremioLibrary) }
+    val allListed = remember(saved, stremioLibrary, history, Kids.on, Kids.allowed) { myList(saved, stremioLibrary.seen, watchedFilms(history, stremioLibrary)) }
+    val allWatched = remember(stremioLibrary, history, Kids.on, Kids.allowed) { watchedShelf(history, stremioLibrary) }
+    /** Movies or Series alone (null: both): a long library is a long way down to the other half otherwise. */
+    var kind by remember { mutableStateOf<Boolean?>(null) }
+    fun keep(series: Boolean) = kind == null || kind == series
+    val items = allItems.filter { keep(it.kind == "tv") }
+    val fromStremio = allFromStremio.filter { keep(it.kind == "tv") }
+    val listed = allListed.filter { keep(it.isSeries) }
+    val watchedList = allWatched.filter { keep(it.isSeries) }
+    /** Every title in the library once, wherever it shows: films, then series. */
+    val (films, series) = remember(allItems, allFromStremio, allListed, allWatched) {
+        val all = allItems.map { (it.imdb ?: it.titleKey) to (it.kind == "tv") } + allFromStremio.map { it.imdb to (it.kind == "tv") } +
+            (allListed + allWatched).map { it.imdb to it.isSeries }
+        all.toMap().values.let { v -> v.count { !it } to v.count { it } }
+    }
     var focusedUri by remember { mutableStateOf<String?>(null) }
     val first = remember { FocusRequester() }
     var releases by remember { mutableStateOf<List<Item>?>(null) }
@@ -346,7 +359,15 @@ fun LibraryScreen(watch: Watch, me: Profile, onOpen: (Title) -> Unit) {
                     Text("Library", style = Type.display)
                     Text("Everything you have played, with where you stopped.", style = Type.meta)
                 }
-                if (items.isNotEmpty()) TvButton("Clear all", { History.clear(watch.engine) }, icon = L.drawable.lucide_ic_trash_2)
+                if (allItems.isNotEmpty()) TvButton("Clear all", { History.clear(watch.engine) }, icon = L.drawable.lucide_ic_trash_2)
+            }
+        }
+        // How many of each, and either alone at a press.
+        if (films + series > 0) item(span = { GridItemSpan(maxLineSpan) }) {
+            Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                Chip("All ${films + series}", kind == null, onClick = { kind = null })
+                Chip("Movies $films", kind == false, onClick = { kind = false })
+                Chip("Series $series", kind == true, onClick = { kind = true })
             }
         }
         // Where the history is, the history's sync is offered.
@@ -395,7 +416,7 @@ fun LibraryScreen(watch: Watch, me: Profile, onOpen: (Title) -> Unit) {
             }
         }
         if (fromStremio.isNotEmpty()) item(span = { GridItemSpan(maxLineSpan) }) {
-            Text("From Stremio", Modifier.padding(top = 14.dp), style = Type.title.copy(fontWeight = FontWeight.Bold))
+            Text("From Stremio  ·  ${fromStremio.size}", Modifier.padding(top = 14.dp), style = Type.title.copy(fontWeight = FontWeight.Bold))
         }
         // Never played on this TV: no release to resume, so the title opens; one picked there starts at Stremio's spot.
         items(fromStremio, key = { "stremio:${it.imdb}" }) { s ->
@@ -425,7 +446,7 @@ fun LibraryScreen(watch: Watch, me: Profile, onOpen: (Title) -> Unit) {
             }
         }
         if (listed.isNotEmpty()) item(span = { GridItemSpan(maxLineSpan) }) {
-            Text("My List", Modifier.padding(top = 14.dp), style = Type.title.copy(fontWeight = FontWeight.Bold))
+            Text("My List  ·  ${listed.size}", Modifier.padding(top = 14.dp), style = Type.title.copy(fontWeight = FontWeight.Bold))
         }
         // Saved here, on the phone, or in the Stremio or Nuvio app: the title's page opens.
         items(listed, key = { "list:${it.imdb}" }) { t ->
@@ -445,7 +466,7 @@ fun LibraryScreen(watch: Watch, me: Profile, onOpen: (Title) -> Unit) {
             }
         }
         if (watchedList.isNotEmpty()) item(span = { GridItemSpan(maxLineSpan) }) {
-            Text("Watched", Modifier.padding(top = 14.dp), style = Type.title.copy(fontWeight = FontWeight.Bold))
+            Text("Watched  ·  ${watchedList.size}", Modifier.padding(top = 14.dp), style = Type.title.copy(fontWeight = FontWeight.Bold))
         }
         // Films seen through, here or on an account, newest first.
         items(watchedList, key = { "watched:${it.imdb}" }) { t ->

@@ -131,12 +131,13 @@ public sealed class LibraryView : UserControl
     {
         if (view != "history")
         {
-            var titles = view switch
+            var all = view switch
             {
                 "later" => Listed(),
                 "watched" => Saved.WatchedShelf(shell.HistoryList),
                 _ => Saved.InList(shell.SavedList, view).Select(s => s.AsTitle()).ToList(),
             };
+            var titles = all.Where(t => Keep(t.Kind == "tv")).ToList();
             var body = titles.Count > 0
                 ? Ui.Grid(titles)
                 : view == "watched"
@@ -146,33 +147,38 @@ public sealed class LibraryView : UserControl
                         $"Open any title and use the {(view == "later" ? "bookmark" : "heart")} in the top corner to put it here.");
             // Whose list, as the phone's My List: this PC's, or Stremio's or Nuvio's library. Only with one signed in.
             var lists = Saved.Lists();
-            if (view != "later" || lists.Count == 0)
+            var top = new StackPanel();
+            if (view == "later" && lists.Count > 0)
             {
-                list.Content = body;
-                return;
+                var chips = new WrapPanel { Margin = new Thickness(0, 0, 0, 8) };
+                foreach (var (key, label) in new (string?, string)[] { (null, "All"), ("pc", "This PC") }.Concat(lists.Select(a => ((string?)a.Name, a.Name))))
+                {
+                    var chip = Ui.Chip(label, listFrom == key, () => { listFrom = key; Render(); }, style: "ChoiceChip");
+                    chip.Margin = new Thickness(0, 0, 8, 0);
+                    chips.Children.Add(chip);
+                }
+                top.Children.Add(chips);
             }
-            var chips = new WrapPanel { Margin = new Thickness(24, 0, 24, 8) };
-            foreach (var (key, label) in new (string?, string)[] { (null, "All"), ("pc", "This PC") }.Concat(lists.Select(a => ((string?)a.Name, a.Name))))
-            {
-                var chip = Ui.Chip(label, listFrom == key, () => { listFrom = key; Render(); }, style: "ChoiceChip");
-                chip.Margin = new Thickness(0, 0, 8, 0);
-                chips.Children.Add(chip);
-            }
-            DockPanel.SetDock(chips, Dock.Top);
-            list.Content = new DockPanel { Children = { chips, body } };
+            if (all.Count > 0) top.Children.Add(KindChips(all.Select(t => (t.Imdb, t.Kind == "tv"))));
+            DockPanel.SetDock(top, Dock.Top);
+            list.Content = new DockPanel { Children = { top, body } };
             return;
         }
 
         // One row per title — its newest started release — however many it was played from.
         var history = History.LatestPerTitle(shell.HistoryList);
         var q = query?.Text.Trim().ToLowerInvariant() ?? "";
-        var shown = q.Length == 0 ? history : history.Where(h => Haystack(h).Contains(q)).ToList();
+        var matched = q.Length == 0 ? history : history.Where(h => Haystack(h).Contains(q)).ToList();
         // After a reinstall this PC's history is empty; what Stremio has still belongs here.
-        var fromStremio = KidsMode.Only(Trackers.Synced.NotIn(shell.HistoryList)
+        var stremioAll = KidsMode.Only(Trackers.Synced.NotIn(shell.HistoryList)
             .Where(s => q.Length == 0 || s.Title.ToLowerInvariant().Contains(q))
             .Select(s => new Title { Imdb = s.Imdb, Kind = s.Kind, Name = s.Title, Year = s.Year, Poster = $"https://images.metahub.space/poster/medium/{s.Imdb}/img" }));
+        var shown = matched.Where(h => Keep(h.Kind == "tv")).ToList();
+        var fromStremio = stremioAll.Where(t => Keep(t.Kind == "tv")).ToList();
         var page = new StackPanel();
         if (q.Length == 0 && StremioCard() is { } card) page.Children.Add(card);
+        if (matched.Count + stremioAll.Count > 0)
+            page.Children.Add(KindChips(matched.Select(h => (h.Imdb ?? h.Uri, h.Kind == "tv")).Concat(stremioAll.Select(t => (t.Imdb, t.Kind == "tv")))));
         if (shown.Count == 0 && fromStremio.Count == 0)
         {
             page.Children.Add(q.Length > 0
@@ -204,6 +210,26 @@ public sealed class LibraryView : UserControl
             page.Children.Add(Ui.Grid(fromStremio));
         }
         list.Content = page;
+    }
+
+    /// <summary>Movies or Series alone (null: both), on every tab: a long shelf is a long way down to the other half otherwise.</summary>
+    bool? kind;
+
+    bool Keep(bool series) => kind is null || kind == series;
+
+    /// <summary>All / Movies / Series, with how many of each — every title once, by its id.</summary>
+    FrameworkElement KindChips(IEnumerable<(string Id, bool Series)> titles)
+    {
+        var once = titles.GroupBy(t => t.Id).Select(g => g.First().Series).ToList();
+        var series = once.Count(s => s);
+        var chips = new WrapPanel { Margin = new Thickness(0, 0, 0, 12) };
+        foreach (var (key, label) in new (bool?, string)[] { (null, $"All {once.Count}"), (false, $"Movies {once.Count - series}"), (true, $"Series {series}") })
+        {
+            var chip = Ui.Chip(label, kind == key, () => { kind = key; Render(); }, style: "ChoiceChip");
+            chip.Margin = new Thickness(0, 0, 8, 0);
+            chips.Children.Add(chip);
+        }
+        return chips;
     }
 
     /// <summary>Where the history is, the Stremio account is offered — until signed in, or put off with Not now.</summary>
