@@ -839,7 +839,7 @@ public sealed partial class PlayerView : UserControl, IDisposable, IPartyPlayer
             if (stats is not null)
             {
                 Log.Player($"{Format.Speed(stats.Speed)} · seeds={stats.Seeds} · peers={stats.Peers} · {stats.State} · {Format.Clock(current / 1000.0)}/{Format.Clock(duration / 1000.0)} · buf={bufferPct:0}%"
-                    + (bufferPct < 100 && session is not null ? $" · {session.Waiting()}" : ""));
+                    + ((bufferPct < 100 || stalled) && session is not null ? $" · {session.Waiting()}" : ""));
             }
         }
 

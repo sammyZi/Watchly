@@ -6,7 +6,8 @@
 // pieces at the playhead (still requested from two peers at once, so still capped) each peer
 // now gets MaxPendingRequests: MonoTorrent's own per-peer depth, which grows with that peer's
 // speed up to what the peer says it accepts — what its normal (non-streaming) picker uses.
-// And past the playhead pieces are taken in order, not rarest-first (see Initialise).
+// And past the playhead pieces are taken in order, not rarest-first (see Initialise), and every
+// peer is asked on each of the engine's ticks, not only after a seek (see AddRequests).
 // Everything else is upstream's.
 
 using MonoTorrent;
@@ -56,8 +57,27 @@ public sealed class FastStreamingRequester : IStreamingPieceRequester
 
     public void AddRequests(ReadOnlySpan<(IRequester Peer, ReadOnlyBitField Available)> peers)
     {
-        if (!refreshAfterSeeking || torrentData is null || enqueuer is null)
+        if (torrentData is null || enqueuer is null)
             return;
+
+        if (otherAvailableCache.Length < peers.Length)
+            otherAvailableCache = new ReadOnlyBitField[peers.Length];
+        var otherAvailable = otherAvailableCache.AsSpan(0, peers.Length);
+        for (var i = 0; i < otherAvailable.Length; i++)
+            otherAvailable[i] = peers[i].Available;
+
+        if (refreshAfterSeeking)
+            AfterSeeking(peers, otherAvailable);
+
+        // Every tick, not only after a seek (upstream): a peer only gets asked again when one of its
+        // blocks lands, so once the window was full every peer went idle and stayed so as the window
+        // moved on — 0 kB/s with 50 seeds connected, the video stopping where the window had ended.
+        foreach (var peer in peers)
+            AddRequests(peer.Peer, peer.Available, otherAvailable);
+    }
+
+    void AfterSeeking(ReadOnlySpan<(IRequester Peer, ReadOnlyBitField Available)> peers, ReadOnlySpan<ReadOnlyBitField> otherAvailable)
+    {
         refreshAfterSeeking = false;
         var allPeers = peers.ToArray().OrderBy(t => -t.Peer.DownloadSpeed).ToArray();
 
@@ -76,21 +96,12 @@ public sealed class FastStreamingRequester : IStreamingPieceRequester
             }
         }
 
-        if (otherAvailableCache.Length < peers.Length)
-            otherAvailableCache = new ReadOnlyBitField[peers.Length];
-        var otherAvailable = otherAvailableCache.AsSpan(0, peers.Length);
-        for (var i = 0; i < otherAvailable.Length; i++)
-            otherAvailable[i] = peers[i].Available;
-
         // The piece at the new position first, from the fastest peers, fast-peer ones first.
         var fastestPeers = allPeers.Where(t => t.Peer.DownloadSpeed > 50 * 1024).ToArray();
         foreach (var supportsFastPeer in new[] { true, false })
             for (var i = 0; i < 4; i++)
                 foreach (var peer in fastestPeers.Where(p => p.Peer.SupportsFastPeer == supportsFastPeer))
                     AddRequests(peer.Peer, peer.Available, otherAvailable, HighPriorityPieceIndex, Math.Min(HighPriorityPieceIndex + 1, bitfield.Length - 1), 2, (i + 1) * 2);
-
-        foreach (var peer in peers)
-            AddRequests(peer.Peer, peer.Available, otherAvailable);
     }
 
     public void AddRequests(IRequester peer, ReadOnlyBitField available, ReadOnlySpan<ReadOnlyBitField> allPeers)
@@ -214,11 +225,31 @@ public sealed class FastStreamingRequester : IStreamingPieceRequester
     public void CancelRequests(IRequester peer, int startIndex, int endIndex)
     {
         if (highPriorityPicker is null || enqueuer is null) return;
-        if (cancellationsCache.Length < peer.AmRequestingPiecesCount)
-            cancellationsCache = new PieceSegment[peer.AmRequestingPiecesCount];
-        var cancellations = cancellationsCache.AsSpan(0, peer.AmRequestingPiecesCount);
-        var cancelled = highPriorityPicker.CancelRequests(peer, startIndex, endIndex, cancellations);
-        enqueuer.EnqueueCancellations(peer, cancellations.Slice(0, cancelled));
+        // Upstream sizes this by the peer's request count, but the picker can hold more blocks against a
+        // peer than that: 3.0.2's StandardPicker.RequestRejected clears the original piece's block twice and
+        // never the duplicate's, and the playhead pieces are asked of two peers at once. The picker then ran
+        // off the end and threw — inside ConnectionManager.CleanupSocket, before the closed peer left
+        // ConnectedPeers, and Mode.PostLogicTick retried that peer forever: the engine's thread at 100%, its
+        // numbers frozen, the video stuck on a piece already on disk. Full before the picker is done, the
+        // ones it gave are cancelled already; the next, bigger pass gets the rest.
+        var size = Math.Max(16, peer.AmRequestingPiecesCount);
+        while (true)
+        {
+            if (cancellationsCache.Length < size)
+                cancellationsCache = new PieceSegment[size];
+            var cancellations = cancellationsCache.AsSpan(0, size);
+            try
+            {
+                var cancelled = highPriorityPicker.CancelRequests(peer, startIndex, endIndex, cancellations);
+                enqueuer.EnqueueCancellations(peer, cancellations.Slice(0, cancelled));
+                return;
+            }
+            catch (IndexOutOfRangeException)
+            {
+                enqueuer.EnqueueCancellations(peer, cancellations);
+                size *= 2;
+            }
+        }
     }
 
     public void RequestRejected(IRequester peer, PieceSegment blockInfo) => highPriorityPicker!.RequestRejected(peer, blockInfo);
