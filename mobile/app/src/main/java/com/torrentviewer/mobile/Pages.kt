@@ -556,7 +556,7 @@ fun LibraryScreen(watch: Watch, me: Profile, onOpen: (Title) -> Unit, onDownload
             inSections("here", local, { it.kind == "tv" }, { it.titleKey }, kind) { item ->
                 HistoryRow(item, sources[item.titleKey] ?: 1, onPlay = {
                     // Played from more than one release: ask which, as Continue watching does.
-                    val all = history.filter { it.titleKey == item.titleKey }.sortedByDescending { it.at }
+                    val all = com.torrentviewer.core.releaseChoices(history, item)
                     if (all.size > 1) releases = all else watch.resume(item)
                 }, onMore = { menu = item })
             }
@@ -666,7 +666,7 @@ fun LibraryScreen(watch: Watch, me: Profile, onOpen: (Title) -> Unit, onDownload
             onDismiss = { menu = null },
         )
     }
-    releases?.let { all -> ReleasesSheet(all, watch) { releases = null } }
+    releases?.let { all -> androidx.compose.runtime.CompositionLocalProvider(LocalPageHaze provides haze) { ReleasesSheet(all, watch) { releases = null } } }
     if (clearing) {
         Sheet(
             title = "Clear everything you have played?",

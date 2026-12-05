@@ -798,4 +798,17 @@ class LibTest {
         assertEquals("Episode 1071", fileEpisodeLabel(null, "[SubsPlease] One Piece - 1071 (1080p).mkv"))
         assertNull(fileEpisodeLabel(Title("y", "movie", "Film"), "[SubsPlease] One Piece - 1071 (1080p).mkv"))
     }
+
+    @Test fun aSeriesCardOffersOnlyTheEpisodeItWasLeftOnOnceARelease() {
+        fun ep(uri: String, name: String, file: String, at: Long) =
+            Item(uri, name, at = at, imdb = "tt9", kind = "tv", torrentName = name, files = listOf(StoredFile(0, file, 1, true, false, null)), lastFileIndex = 0)
+        val e14 = ep("a", "[Judas] Show S02", "Show.S02E14.mkv", 5)
+        val e14again = ep("b", "[Judas] Show S02", "Show.S02E14.mkv", 4)
+        val e14other = ep("c", "Show S02E14 1080p", "Show.S02E14.mkv", 3)
+        val e12 = ep("d", "Show S02E12 1080p", "Show.S02E12.mkv", 2)
+        val history = listOf(e14, e14again, e14other, e12)
+        assertEquals(listOf("a", "c"), releaseChoices(history, e14).map { it.uri })
+        // Each episode its own torrent: nothing to ask, the card plays on.
+        assertEquals(listOf("d"), releaseChoices(listOf(e14, e12), e12).map { it.uri })
+    }
 }

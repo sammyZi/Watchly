@@ -309,7 +309,7 @@ fun ReleasesSheet(all: List<Item>, watch: Watch, onDismiss: () -> Unit) {
 }
 
 /** Played from more than one release: ask which, each resuming where it was left. */
-fun releasesOf(history: List<Item>, item: Item) = history.filter { it.titleKey == item.titleKey }.sortedByDescending { it.at }
+fun releasesOf(history: List<Item>, item: Item) = com.torrentviewer.core.releaseChoices(history, item)
 
 /** Everything opened before, newest first — the only way back to a magnet watched once. */
 @Composable

@@ -308,7 +308,7 @@ fun HomeScreen(state: HomeState, watch: Watch, who: Profile, onOpen: (Title) -> 
                             Column(Modifier.width(posterWidth())) {
                                 Tap({
                                     // Played from more than one release: ask which, each resuming where it was left.
-                                    val all = history.filter { it.titleKey == item.titleKey }.sortedByDescending { it.at }
+                                    val all = com.torrentviewer.core.releaseChoices(history, item)
                                     if (all.size > 1) releases = all else watch.resume(item)
                                 }, Modifier.fillMaxWidth().aspectRatio(2f / 3f), RoundedCornerShape(6.dp), onLongClick = { menu = item }) {
                                     LandscapeCard(remoteArt(item.poster) ?: item.art(), item.label, resumeStamp(item), item.ratio.toFloat())
@@ -488,10 +488,10 @@ fun HomeScreen(state: HomeState, watch: Watch, who: Profile, onOpen: (Title) -> 
         )
     }
 
+    // Frosted over the page, as a film's sheets are over its page — Continue watching's releases too.
+    androidx.compose.runtime.CompositionLocalProvider(LocalPageHaze provides haze) {
     releases?.let { all -> ReleasesSheet(all, watch) { releases = null } }
     if (joiningParty) JoinPartySheet(who) { joiningParty = false }
-    // Frosted over the page, as a film's sheets are over its page.
-    androidx.compose.runtime.CompositionLocalProvider(LocalPageHaze provides haze) {
     if (state.editing) BottomSheet("Edit Home", { state.editing = false }) { HomeEditor(order.map { it to byKey.getValue(it).name }, settings) }
     if (comingAll) BottomSheet("Upcoming", { comingAll = false }) {
         Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).padding(horizontal = EDGE, vertical = 4.dp)) {

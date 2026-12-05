@@ -603,6 +603,22 @@ fun latestPerTitle(items: List<Item>): List<Item> =
         .map { group -> group.firstOrNull { it.ratio > 0.0 } ?: group.first() }
         .sortedByDescending { it.at }
 
+/** The episode [this] was left on, by its last file's name; null for a film, or when the name doesn't say. */
+fun Item.leftOnEp(): Ep? = lastFileIndex?.let { i -> parseEpisode(files?.find { it.index == i }?.name ?: title) }
+
+/**
+ * What a Continue watching card asks between, newest first: the releases its title was played from, the same
+ * release once — and for a series only those of the episode [item] was left on. Another episode's torrent is not
+ * another version of this one: with none of those, the card just plays on.
+ */
+fun releaseChoices(history: List<Item>, item: Item): List<Item> {
+    val ep = item.leftOnEp()
+    return history.filter { it.titleKey == item.titleKey && (ep == null || it.leftOnEp() == ep) }
+        .sortedByDescending { it.lastPlayed }
+        .distinctBy { it.torrentName ?: it.title }
+        .ifEmpty { listOf(item) }
+}
+
 /**
  * Where to start [fileName] of [target]: the spot another release of the same title (and, for a
  * series, the same episode) was left, if one was played after [since] — this release's own last
