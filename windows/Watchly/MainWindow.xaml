@@ -20,22 +20,23 @@
       <ColumnDefinition />
     </Grid.ColumnDefinitions>
 
-    <!-- The phone's NavRail on a wide screen (the TV's collapsed rail): the tabs down the
-         left, the one you are on white with a red tick. -->
-    <Border x:Name="TabDock" Width="76" Background="Transparent">
+    <!-- Tabs: built on first visit, then kept and only hidden (App.tsx's TabPage). Under the rail too:
+         each page's own colour runs behind it, its content inset by MainWindow.RailRoom. -->
+    <Grid x:Name="Tabs" Grid.ColumnSpan="2" />
+
+    <!-- Pages drawn over the tabs: shelf grid, title page, file list. Last child is on top. -->
+    <Grid x:Name="Layers" Grid.ColumnSpan="2" />
+
+    <!-- The phone's NavRail on a wide screen, floating over the page as Prime Video's on a TV: a
+         see-through card the page's colour shows through. After the pages, so it is drawn over them. -->
+    <Border x:Name="TabDock" Width="76" Margin="8" Background="Transparent">
       <Grid>
         <!-- Who is watching, at the top of the rail as on the TV: click to switch. -->
         <Button x:Name="ProfileButton" Style="{StaticResource Lift}" VerticalAlignment="Top" HorizontalAlignment="Center"
-                Margin="0,22,0,0" Click="OnProfileButton" />
+                Margin="0,14,0,0" Click="OnProfileButton" />
         <StackPanel x:Name="TabButtons" VerticalAlignment="Center" Margin="0,0,0,40" />
       </Grid>
     </Border>
-
-    <!-- Tabs: built on first visit, then kept and only hidden (App.tsx's TabPage). -->
-    <Grid x:Name="Tabs" Grid.Column="1" />
-
-    <!-- Pages drawn over the tabs: shelf grid, title page, file list. Last child is on top. -->
-    <Grid x:Name="Layers" Grid.Column="1" />
 
     <ContentControl x:Name="PlayerHost" Grid.ColumnSpan="2" Focusable="False" Background="Black" Panel.ZIndex="100" Visibility="Collapsed" />
 

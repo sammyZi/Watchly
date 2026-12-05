@@ -39,7 +39,7 @@ public static class Marks
     /// <summary>
     /// Several at once — a season, or the whole series: one save, and AniList told once a season (its progress is a
     /// count: up to the last episode, or back to before the first).
-    /// ponytail: one call per episode to Stremio, Nuvio, Simkl and MDBList; batch them if a 1000-episode series matters.
+    /// Each account in a few calls: Nuvio and the trackers 500 episodes to one, Stremio one write.
     /// </summary>
     public static void SetAll(Title title, IReadOnlyCollection<(int Season, int Episode)?> eps, bool watched)
     {
@@ -59,22 +59,16 @@ public static class Marks
         {
             // What the accounts are told on finishing them, from plays that never happened here.
             var at = new HistoryItem { Title = title.Name, TitleName = title.Name, Imdb = imdb, Kind = title.Kind == "tv" ? "tv" : "movie", Poster = title.Poster, At = Store.Now };
-            foreach (var ep in sorted)
-            {
-                Stremio.Watched(at, ep);
-                Nuvio.Watched(at, ep);
-                foreach (var tracker in Trackers.All) tracker.Finished(at, ep);
-            }
+            Stremio.WatchedAll(at, sorted);
+            Nuvio.WatchedAll(at, sorted);
+            foreach (var tracker in Trackers.All) tracker.FinishedAll(at, sorted);
             foreach (var ep in perSeason) AniList.Finished(at, ep);
         }
         else
         {
-            foreach (var ep in sorted)
-            {
-                Stremio.Unwatched(title, ep);
-                Nuvio.Unwatched(imdb, ep);
-                foreach (var tracker in Trackers.All) tracker.Unwatched(imdb, ep);
-            }
+            Stremio.UnwatchedAll(title, sorted);
+            Nuvio.UnwatchedAll(imdb, sorted);
+            foreach (var tracker in Trackers.All) tracker.UnwatchedAll(imdb, sorted);
             foreach (var ep in perSeason) AniList.Unwatched(imdb, ep);
         }
         Changed?.Invoke();

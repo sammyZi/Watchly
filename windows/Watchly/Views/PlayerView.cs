@@ -171,6 +171,8 @@ public sealed partial class PlayerView : UserControl, IDisposable, IPartyPlayer
     /// <summary>The show this is an episode of, once its episode list is in, and the season on show in the list.</summary>
     Core.Title? series;
     int? seriesSeason;
+    /// <summary>TMDB's stills for the season on show, where metahub's are 404s; and which season they are.</summary>
+    readonly Dictionary<string, Dictionary<int, string>> stills = new();
     bool episodesOpen;
     bool dismissedNext;
     /// <summary>IntroDB's window for this episode, once it answers.</summary>
@@ -1126,6 +1128,16 @@ public sealed partial class PlayerView : UserControl, IDisposable, IPartyPlayer
         _ = Dispatcher.BeginInvoke(Render, System.Windows.Threading.DispatcherPriority.Background);
     }
 
+    async void LoadStills(string imdb, int season)
+    {
+        var key = $"{imdb}:{season}";
+        if (!stills.TryAdd(key, new())) return;
+        var found = await Tmdb.Stills(imdb, season);
+        if (found.Count == 0) return;
+        stills[key] = found;
+        Render();
+    }
+
     /// <summary>Every episode of the show by season, the one playing in view; picking one plays it.</summary>
     FrameworkElement EpisodeSheet()
     {
@@ -1145,11 +1157,13 @@ public sealed partial class PlayerView : UserControl, IDisposable, IPartyPlayer
                 chips.Children.Add(chip);
             }
         var shown = show.Episodes.Where(e => e.Season == season).ToList();
+        LoadStills(show.Imdb, season);
         const double RowHeight = 84;
         var rows = new StackPanel();
         foreach (var ep in shown)
         {
-            var art = new Grid { Width = 128, Height = 72, Children = { Controls.Ui.Art(ep.Thumbnail ?? show.Wide, ep.Name, 128, 72, 6) } };
+            var backup = stills.GetValueOrDefault($"{show.Imdb}:{season}")?.GetValueOrDefault(ep.Number) ?? show.Wide;
+            var art = new Grid { Width = 128, Height = 72, Children = { Controls.Ui.Art(ep.Thumbnail ?? backup, ep.Name, 128, 72, 6, fallback: backup) } };
             var watched = seen.GetValueOrDefault(ep.Id) >= Stremio.WatchedAt;
             if (seen.GetValueOrDefault(ep.Id) is > 0 and < Stremio.WatchedAt and var part)
             {

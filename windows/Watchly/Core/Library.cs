@@ -456,6 +456,8 @@ public sealed record AppSettings
     public bool EpisodeAlerts { get; init; } = true;
     /// <summary>Dark pages in pure black, for OLED screens — the phone's AMOLED black.</summary>
     public bool Amoled { get; init; }
+    /// <summary>A title's page in its artwork's colours — the phone's and TV's Colours from artwork.</summary>
+    public bool ArtTint { get; init; } = true;
     /// <summary>The app's words: a tag from <see cref="I18n.Languages"/>, or "" for Windows' own language.</summary>
     public string Language { get; init; } = "";
     /// <summary>Where finished downloads are kept.</summary>

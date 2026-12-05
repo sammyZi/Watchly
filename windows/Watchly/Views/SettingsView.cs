@@ -373,6 +373,7 @@ public sealed class SettingsView : UserControl
                 ChoiceRow("Theme", "Match Windows, or lock light or dark",
                     new[] { ("system", "System"), ("light", "Light"), ("dark", "Dark") }, S.ThemeMode, v => Set(S with { ThemeMode = v })),
                 Row("AMOLED black", "Pure black pages in the dark theme, for OLED screens", Toggle(S.Amoled, v => Set(S with { Amoled = v }))),
+                Row("Colours from artwork", "A title's page takes on the colours of its picture", Toggle(S.ArtTint, v => Set(S with { ArtTint = v }))),
                 Divider(),
                 AccentPicker(),
             },

@@ -325,25 +325,51 @@ public sealed class Tracker
     }
 
     /// <summary>A film or an episode finished.</summary>
-    public void Finished(HistoryItem at, (int Season, int Episode)? ep)
+    public void Finished(HistoryItem at, (int Season, int Episode)? ep) => FinishedAll(at, new[] { ep });
+
+    /// <summary>Several at once (a season, a whole series): a body per <see cref="HistoryBatch"/> episodes, not one each, which hit the rate limit.</summary>
+    public void FinishedAll(HistoryItem at, IReadOnlyList<(int Season, int Episode)?> eps)
     {
-        if (at.Imdb is not { } imdb || tokens is null) return;
+        if (at.Imdb is not { } imdb || tokens is null || eps.Count == 0) return;
         var queue = Queued();
-        queue.Add(HistoryBody(imdb, ep, DateTime.UtcNow.ToString("yyyy-MM-dd'T'HH:mm:ss.fff'Z'"), simkl));
+        queue.AddRange(HistoryBodies(imdb, eps, DateTime.UtcNow.ToString("yyyy-MM-dd'T'HH:mm:ss.fff'Z'"), simkl));
         SetQueue(queue);
         Flush();
     }
 
     /// <summary>Unticked here: off the account's history, every play of it.</summary>
-    public void Unwatched(string imdb, (int Season, int Episode)? ep)
+    public void Unwatched(string imdb, (int Season, int Episode)? ep) => UnwatchedAll(imdb, new[] { ep });
+
+    public void UnwatchedAll(string imdb, IReadOnlyList<(int Season, int Episode)?> eps)
     {
-        if (tokens is null) return;
-        Library = Marks.Without(Library, imdb, ep);
+        if (tokens is null || eps.Count == 0) return;
+        foreach (var ep in eps) Library = Marks.Without(Library, imdb, ep);
         Changed?.Invoke();
         var queue = Queued();
-        queue.Add("-" + HistoryBody(imdb, ep, null, simkl));
+        queue.AddRange(HistoryBodies(imdb, eps, null, simkl).Select(b => "-" + b));
         SetQueue(queue);
         Flush();
+    }
+
+    /// <summary>Calibration knob: episodes to one /sync/history body.</summary>
+    const int HistoryBatch = 500;
+
+    /// <summary>The film, or the episodes <see cref="HistoryBatch"/> to a body, each body one show with its seasons.</summary>
+    public static IEnumerable<string> HistoryBodies(string imdb, IReadOnlyList<(int Season, int Episode)?> eps, string? at, bool animeSeasons)
+    {
+        JsonObject One(JsonObject o) { if (at is not null) o["watched_at"] = at; return o; }
+        if (eps.Contains(null)) yield return HistoryBody(imdb, null, at, animeSeasons);
+        foreach (var chunk in eps.OfType<(int Season, int Episode)>().Chunk(HistoryBatch))
+        {
+            var seasons = chunk.GroupBy(e => e.Season).Select(g => (JsonNode)new JsonObject
+            {
+                ["number"] = g.Key,
+                ["episodes"] = new JsonArray(g.Select(e => (JsonNode)One(new JsonObject { ["number"] = e.Episode })).ToArray()),
+            }).ToArray();
+            var show = new JsonObject { ["ids"] = new JsonObject { ["imdb"] = imdb }, ["seasons"] = new JsonArray(seasons) };
+            if (animeSeasons) show["use_tvdb_anime_seasons"] = true;
+            yield return new JsonObject { ["shows"] = new JsonArray(show) }.ToJsonString();
+        }
     }
 }
 

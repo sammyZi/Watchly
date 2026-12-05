@@ -361,6 +361,24 @@ public static class Nuvio
             var there = Parse(progress, watched, library);
             Library = there;
             Changed?.Invoke();
+            // Ticked with the Watched button here and missing there — a whole series cut short by a rate limit: sent again.
+            var names = there.Seen.Concat(Stremio.Library.Seen).GroupBy(s => s.Imdb).ToDictionary(g => g.Key, g => g.First().Title);
+            var ticked = Marks.Library.Films.Where(f => !there.Films.Contains(f)).Select(f => Row(f, null))
+                .Concat(Marks.Library.Episodes.SelectMany(p => p.Value.Except(there.Episodes.GetValueOrDefault(p.Key) ?? new()).OrderBy(e => e.Item1).ThenBy(e => e.Item2).Select(e => Row(p.Key, e))))
+                .ToList();
+            JsonNode Row(string imdb, (int Season, int Episode)? ep)
+            {
+                var o = new JsonObject { ["content_id"] = imdb, ["content_type"] = ep is null ? "movie" : "series", ["title"] = names.GetValueOrDefault(imdb) is { Length: > 0 } n ? n : imdb, ["watched_at"] = Store.Now };
+                if (ep is { } e) { o["season"] = e.Season; o["episode"] = e.Episode; }
+                return o;
+            }
+            foreach (var rows in ticked.Chunk(Page))
+            {
+                await Rpc("sync_push_watched_items", new JsonObject { ["p_items"] = new JsonArray(rows.Select(r => r.DeepClone()).ToArray()) }, owner).ConfigureAwait(false);
+                await Rpc("sync_delete_watch_progress", new JsonObject { ["p_keys"] = new JsonArray(rows.Select(r => (JsonNode)ProgressKey(r["content_id"]!.GetValue<string>(), r["season"] is { } s ? (s.GetValue<int>(), r["episode"]!.GetValue<int>()) : null)).ToArray()) }, owner).ConfigureAwait(false);
+            }
+            // What there is to compare across devices: the same line in the phone's log.
+            Log.Info("nuvio", $"watched there: {there.Films.Count} films, {there.Episodes.Values.Sum(e => e.Count)} episodes of {there.Episodes.Count(p => p.Value.Count > 0)} series; ticked here and missing there: {ticked.Count}{(ticked.Count > 0 ? " — sent" : "")}");
             var (finished, left) = Backlog(History.Load(), there);
             foreach (var rows in finished.Chunk(Page))
             {
@@ -427,34 +445,60 @@ public static class Nuvio
     }
 
     /// <summary>A film or an episode finished: watched there, and no longer part-way.</summary>
-    public static void Watched(HistoryItem at, (int Season, int Episode)? ep)
+    public static void Watched(HistoryItem at, (int Season, int Episode)? ep) => WatchedAll(at, new[] { ep });
+
+    /// <summary>Episodes to one call, as Nuvio's own clients send them.</summary>
+    const int Batch = 500;
+
+    /// <summary>
+    /// Several at once — a season, or a whole series from the Watched button: <see cref="Batch"/> to a call. A
+    /// call each was a thousand for One Piece, and the rate limit let through 60.
+    /// </summary>
+    public static void WatchedAll(HistoryItem at, IReadOnlyList<(int Season, int Episode)?> eps)
     {
-        if (at.Imdb is not { } imdb || session is null) return;
+        if (at.Imdb is not { } imdb || session is null || eps.Count == 0) return;
         var l = Library;
         var episodes = new Dictionary<string, HashSet<(int, int)>>(l.Episodes);
-        if (ep is { } x) episodes[imdb] = (l.Episodes.GetValueOrDefault(imdb) ?? new()).Append(x).ToHashSet();
+        var some = eps.OfType<(int Season, int Episode)>().Select(e => ((int, int))e).ToList();
+        if (some.Count > 0) episodes[imdb] = (l.Episodes.GetValueOrDefault(imdb) ?? new()).Concat(some).ToHashSet();
         Library = l with
         {
-            Films = ep is null ? l.Films.Append(imdb).ToHashSet() : l.Films,
+            Films = eps.Contains(null) ? l.Films.Append(imdb).ToHashSet() : l.Films,
             Episodes = episodes,
-            Paused = l.Paused.Where(p => !(p.Imdb == imdb && p.Ep == ep)).ToList(),
+            Paused = l.Paused.Where(p => !(p.Imdb == imdb && eps.Contains(p.Ep))).ToList(),
         };
         Changed?.Invoke();
-        var item = new JsonObject { ["content_id"] = imdb, ["content_type"] = TypeOf(at.Kind), ["title"] = at.DisplayName.Split(" · ")[0], ["watched_at"] = Store.Now };
-        if (ep is { } e) { item["season"] = e.Season; item["episode"] = e.Episode; }
-        Push("sync_push_watched_items", new JsonObject { ["p_items"] = new JsonArray(item) });
-        Push("sync_delete_watch_progress", new JsonObject { ["p_keys"] = new JsonArray(ProgressKey(imdb, ep)) });
+        foreach (var chunk in eps.Chunk(Batch))
+        {
+            var items = chunk.Select(ep =>
+            {
+                var item = new JsonObject { ["content_id"] = imdb, ["content_type"] = TypeOf(at.Kind), ["title"] = at.DisplayName.Split(" · ")[0], ["watched_at"] = Store.Now };
+                if (ep is { } e) { item["season"] = e.Season; item["episode"] = e.Episode; }
+                return (JsonNode)item;
+            }).ToArray();
+            Push("sync_push_watched_items", new JsonObject { ["p_items"] = new JsonArray(items) });
+            Push("sync_delete_watch_progress", new JsonObject { ["p_keys"] = new JsonArray(chunk.Select(ep => (JsonNode)ProgressKey(imdb, ep)).ToArray()) });
+        }
     }
 
     /// <summary>Unticked here: no longer watched there.</summary>
-    public static void Unwatched(string imdb, (int Season, int Episode)? ep)
+    public static void Unwatched(string imdb, (int Season, int Episode)? ep) => UnwatchedAll(imdb, new[] { ep });
+
+    public static void UnwatchedAll(string imdb, IReadOnlyList<(int Season, int Episode)?> eps)
     {
-        if (session is null) return;
-        Library = Marks.Without(Library, imdb, ep);
+        if (session is null || eps.Count == 0) return;
+        foreach (var ep in eps) Library = Marks.Without(Library, imdb, ep);
         Changed?.Invoke();
-        var key = new JsonObject { ["content_id"] = imdb };
-        if (ep is { } e) { key["season"] = e.Season; key["episode"] = e.Episode; }
-        Push("sync_delete_watched_items", new JsonObject { ["p_keys"] = new JsonArray(key) });
+        foreach (var chunk in eps.Chunk(Batch))
+        {
+            var keys = chunk.Select(ep =>
+            {
+                var key = new JsonObject { ["content_id"] = imdb };
+                if (ep is { } e) { key["season"] = e.Season; key["episode"] = e.Episode; }
+                return (JsonNode)key;
+            }).ToArray();
+            Push("sync_delete_watched_items", new JsonObject { ["p_keys"] = new JsonArray(keys) });
+        }
     }
 
     /// <summary>My List here is the library there: added or taken out together.</summary>

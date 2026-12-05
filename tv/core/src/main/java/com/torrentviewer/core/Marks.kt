@@ -34,7 +34,7 @@ object Marks {
     /**
      * Several at once — a season, or the whole series: one save, and AniList told once a season (its progress is
      * a count: up to the last episode, or back to before the first).
-     * ponytail: one call per episode to Stremio, Nuvio, Simkl and MDBList; batch them if a 1000-episode series matters.
+     * Each account in a few calls (Nuvio and the trackers 500 episodes to one), and Nuvio sent again on open whatever it lacks.
      */
     fun setAll(title: Title, eps: List<Ep?>, watched: Boolean) {
         if (eps.isEmpty()) return
@@ -56,22 +56,20 @@ object Marks {
                 val files = item.positions.keys.filter { null in eps || item.episodeAt(it, title.episodes) in eps }
                 if (files.isNotEmpty()) History.patch(item.uri) { it.copy(positions = it.positions - files.toSet()) }
             }
-            sorted.forEach { ep ->
-                Stremio.unwatched(title, ep)
-                Nuvio.unwatched(imdb, ep)
-                WATCH_TRACKERS.forEach { it.unwatched(imdb, ep) }
-            }
+            Stremio.unwatchedAll(title, sorted)
+            Nuvio.unwatchedAll(imdb, sorted)
+            WATCH_TRACKERS.forEach { it.unwatchedAll(imdb, sorted) }
             perSeason.forEach { AniList.unwatched(imdb, it) }
             return
         }
-        // What the accounts are told on finishing them, from plays that never happened here.
+        // What the accounts are told on finishing them, from plays that never happened here. All of them in a few
+        // calls each: a call an episode was a thousand for One Piece, and the rate limits let 60 through.
         val at = Item("marked:$imdb", title.title, System.currentTimeMillis(), imdb = imdb, kind = if (null in eps) "movie" else "tv", poster = title.poster, titleName = title.title)
-        sorted.forEach { ep ->
-            Stremio.watched(at, ep?.season, ep?.episode)
-            Nuvio.watched(at, ep?.season, ep?.episode)
-            WATCH_TRACKERS.forEach { it.watched(at, ep?.season, ep?.episode) }
-        }
-        perSeason.forEach { AniList.watched(at, it?.season, it?.episode) }
+        Stremio.watchedAll(at, sorted)
+        Nuvio.watchedAll(at, sorted)
+        WATCH_TRACKERS.forEach { it.watchedAll(at, sorted) }
+        // Every one: AniList's queue keeps the furthest of each of its entries, a season's parts each told.
+        AniList.watchedAll(at, sorted)
     }
 
     /** A season's (or, with null, every season's) episodes that are out: what its tick marks. */

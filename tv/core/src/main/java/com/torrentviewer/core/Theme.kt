@@ -400,16 +400,17 @@ fun ProgressLine(progress: Float, modifier: Modifier = Modifier, height: Dp = 3.
  * picture only, and each fade only across the part where it is not yet transparent.
  * Full-screen scrim layers cost this TV's GPU more than the picture itself.
  */
-fun Modifier.heroScrims(): Modifier = drawWithContent {
+fun Modifier.heroScrims(bg: Color? = null): Modifier = drawWithContent {
     drawContent()
+    val bg = bg ?: Ink.bg
     val left = size.width * 0.55f
     drawRect(
-        Brush.horizontalGradient(0f to Ink.bg, 0.25f to Ink.bg.copy(alpha = 0.85f), 1f to Color.Transparent, endX = left),
+        Brush.horizontalGradient(0f to bg, 0.25f to bg.copy(alpha = 0.85f), 1f to Color.Transparent, endX = left),
         size = Size(left, size.height),
     )
     val top = size.height * 0.45f
     drawRect(
-        Brush.verticalGradient(0f to Color.Transparent, 1f to Ink.bg, startY = top, endY = size.height),
+        Brush.verticalGradient(0f to Color.Transparent, 1f to bg, startY = top, endY = size.height),
         topLeft = androidx.compose.ui.geometry.Offset(0f, top),
         size = Size(size.width, size.height - top),
     )
@@ -529,7 +530,8 @@ fun toneOf(pixels: IntArray): Int? {
 
 /**
  * The page's colours from a picture's [tone]: top, behind the art and the buttons, and the foot it deepens to.
- * Dark, a deep shade of it, never so bright that white text strains; light, a pale wash, so dark text still reads.
+ * Dark, a deep shade of it, never so bright that white text strains, nor so dark at the foot that the colour is lost;
+ * light, a pale wash, so dark text still reads.
  */
 fun pageTones(tone: Int, dark: Boolean, amoled: Boolean = false): Pair<Color, Color> {
     val hsv = FloatArray(3)
@@ -547,7 +549,8 @@ fun pageTones(tone: Int, dark: Boolean, amoled: Boolean = false): Pair<Color, Co
     hsv[1] = if (max == 0f) 0f else d / max
     val h = hsv[0]
     val s = hsv[1].coerceAtMost(0.65f)
-    return if (dark) Color.hsv(h, s * 0.9f, 0.25f) to (if (amoled) Color.Black else Color.hsv(h, s * 0.8f, 0.07f))
+    // Dark: deepening down the page, but only so far — at 7% it read as black, the colour gone by the foot.
+    return if (dark) Color.hsv(h, s * 0.9f, 0.25f) to Color.hsv(h, s * 0.85f, if (amoled) 0.11f else 0.16f)
     else Color.hsv(h, s * 0.32f, 0.94f) to Color.hsv(h, s * 0.12f, 0.985f)
 }
 

@@ -36,14 +36,26 @@ fun oauthError(json: String): String? = runCatching { JSONObject(json).str("erro
  * One film or episode, watched at [at]: the body Simkl's /sync/history and MDBList's /sync/watched both take.
  * [animeSeasons] has Simkl route these season numbers to its own anime entries; on a show that isn't anime it does nothing.
  */
-fun historyBody(imdb: String, ep: Ep?, at: String?, animeSeasons: Boolean = false): JSONObject {
+fun historyBody(imdb: String, ep: Ep?, at: String?, animeSeasons: Boolean = false): JSONObject = historyBodies(imdb, listOf(ep), at, animeSeasons).single()
+
+/** Calibration knob: how long a rate-limited queue waits before its next go. */
+const val RATE_LIMIT_WAIT_MS = 30_000L
+
+/** Calibration knob: episodes to one /sync/history body. */
+const val HISTORY_BATCH = 500
+
+/** The film, or the episodes [HISTORY_BATCH] to a body, each body one show with its seasons. */
+fun historyBodies(imdb: String, eps: List<Ep?>, at: String?, animeSeasons: Boolean = false): List<JSONObject> {
     val ids = JSONObject().put("imdb", imdb)
-    if (ep == null) return JSONObject().put("movies", JSONArray().put(JSONObject().put("ids", ids).put("watched_at", at)))
-    val episode = JSONObject().put("number", ep.episode).put("watched_at", at)
-    val season = JSONObject().put("number", ep.season).put("episodes", JSONArray().put(episode))
-    val show = JSONObject().put("ids", ids).put("seasons", JSONArray().put(season))
-    if (animeSeasons) show.put("use_tvdb_anime_seasons", true)
-    return JSONObject().put("shows", JSONArray().put(show))
+    val film = if (null in eps) listOf(JSONObject().put("movies", JSONArray().put(JSONObject().put("ids", ids).put("watched_at", at)))) else emptyList()
+    return film + eps.filterNotNull().chunked(HISTORY_BATCH).map { some ->
+        val seasons = some.groupBy { it.season }.map { (s, list) ->
+            JSONObject().put("number", s).put("episodes", JSONArray(list.map { JSONObject().put("number", it.episode).put("watched_at", at) }))
+        }
+        val show = JSONObject().put("ids", JSONObject().put("imdb", imdb)).put("seasons", JSONArray(seasons))
+        if (animeSeasons) show.put("use_tvdb_anime_seasons", true)
+        JSONObject().put("shows", JSONArray().put(show))
+    }
 }
 
 /** Everything watched on either side; the paused and library lists come from Stremio and Nuvio. */
@@ -292,7 +304,10 @@ class Tracker(
                         val path = if (body.startsWith("-")) "$historyPath/remove" else historyPath
                         authed { Net.postJson(url(path), body.removePrefix("-"), 30_000, quiet = true, headers = auth(it)) } ?: break
                     } catch (e: HttpException) {
-                        if (e.code == 429 || e.code >= 500) break
+                        // Rate-limited: wait it out and go on, so a long queue finishes in the background
+                        // rather than a few at each launch.
+                        if (e.code == 429) { kotlinx.coroutines.delay(RATE_LIMIT_WAIT_MS); continue }
+                        if (e.code >= 500) break
                         Log.w(key, "dropped a watch it refused: ${e.code}")
                     } catch (_: IOException) {
                         break
@@ -327,19 +342,24 @@ class Tracker(
     }
 
     /** A film or an episode finished. */
-    fun watched(at: Item, season: Int?, episode: Int?) {
+    fun watched(at: Item, season: Int?, episode: Int?) = watchedAll(at, listOf(if (season != null && episode != null) Ep(season, episode) else null))
+
+    /** Several at once (a season, a whole series): a body per [HISTORY_BATCH] episodes, not one each, which hit the rate limit. */
+    fun watchedAll(at: Item, eps: List<Ep?>) {
         val imdb = at.imdb ?: return
-        if (tokens == null) return
-        val ep = if (season != null && episode != null) Ep(season, episode) else null
-        setQueue(queued() + historyBody(imdb, ep, isoNow(), animeSeasons = isSimkl).toString())
+        if (tokens == null || eps.isEmpty()) return
+        val now = isoNow()
+        setQueue(queued() + historyBodies(imdb, eps, now, isSimkl).map { it.toString() })
         flush()
     }
 
     /** Unticked here: off the account's history, every play of it. */
-    fun unwatched(imdb: String, ep: Ep?) {
-        if (tokens == null) return
-        _library.value = _library.value - (if (ep == null) StremioLibrary(films = setOf(imdb)) else StremioLibrary(episodes = mapOf(imdb to setOf(ep))))
-        setQueue(queued() + ("-" + historyBody(imdb, ep, null, animeSeasons = isSimkl)))
+    fun unwatched(imdb: String, ep: Ep?) = unwatchedAll(imdb, listOf(ep))
+
+    fun unwatchedAll(imdb: String, eps: List<Ep?>) {
+        if (tokens == null || eps.isEmpty()) return
+        _library.value = _library.value - StremioLibrary(films = if (null in eps) setOf(imdb) else emptySet(), episodes = mapOf(imdb to eps.filterNotNull().toSet()))
+        setQueue(queued() + historyBodies(imdb, eps, null, isSimkl).map { "-$it" })
         flush()
     }
 }

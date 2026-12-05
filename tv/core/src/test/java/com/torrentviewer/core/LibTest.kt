@@ -833,4 +833,39 @@ class LibTest {
         // Not watched there at all.
         assertFalse(StremioLibrary(paused = listOf(Paused("tt9", "Show", null, Ep(2, 17), 40.0, at = 200))).finishedSince(here))
     }
+
+    @Test
+    fun aWholeSeriesTickedGoesInAFewBodiesAndWhatNuvioMissedIsSentAgain() {
+        // One Piece: 1110 episodes in three /sync/history bodies, not 1110.
+        val eps = (1..1110).map { Ep(1 + (it - 1) / 100, it) }
+        val bodies = historyBodies("tt0388629", eps, "2026-12-05T00:00:00Z")
+        assertEquals(3, bodies.size)
+        val sent = bodies.sumOf { b -> b.getJSONArray("shows").getJSONObject(0).getJSONArray("seasons").let { s -> (0 until s.length()).sumOf { s.getJSONObject(it).getJSONArray("episodes").length() } } }
+        assertEquals(1110, sent)
+        // A film is its own body; one episode is one body, as before.
+        assertEquals(1, historyBody("tt1", null, null).getJSONArray("movies").length())
+        assertEquals(17, historyBody("tt9", Ep(2, 17), null).getJSONArray("shows").getJSONObject(0).getJSONArray("seasons").getJSONObject(0).getJSONArray("episodes").getJSONObject(0).getInt("number"))
+
+        // Ticked here, 60 of them reached Nuvio: the other 1050 go again, named, in order.
+        val marked = StremioLibrary(films = setOf("tt1", "tt2"), episodes = mapOf("tt0388629" to eps.toSet()))
+        val there = StremioLibrary(films = setOf("tt1"), episodes = mapOf("tt0388629" to eps.take(60).toSet()))
+        val rows = markedBacklog(marked, there, { if (it == "tt0388629") "One Piece" else it }, 5L)
+        assertEquals(1 + 1050, rows.size)
+        assertEquals("tt2", rows[0].getString("content_id"))
+        assertEquals("movie", rows[0].getString("content_type"))
+        val first = rows[1]
+        assertEquals("One Piece", first.getString("title"))
+        assertEquals(61, first.getInt("episode"))
+        assertEquals("series", first.getString("content_type"))
+        // Nothing missing: nothing sent.
+        assertTrue(markedBacklog(marked, marked, { it }, 5L).isEmpty())
+    }
+
+    @Test
+    fun aniListGetsOnlyTheFurthestOfEachOfItsEntries() {
+        // A season in two AniList parts (ids 10, 11), an episode of another title (20), and a film not placed (null).
+        val targets = listOf(10 to 1, 10 to 2, 11 to 1, null, 10 to 12, 11 to 3, 20 to 5, 11 to 2)
+        assertEquals(listOf(false, false, false, true, true, true, true, false), furthestOnly(targets))
+        assertEquals(emptyList<Boolean>(), furthestOnly(emptyList()))
+    }
 }

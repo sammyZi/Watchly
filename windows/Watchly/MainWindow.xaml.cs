@@ -483,6 +483,7 @@ public partial class MainWindow : Window
                 _ => new SettingsView(),
             };
             tabViews[key] = view;
+            if (view is Control inset) inset.Padding = RailRoom;
             Tabs.Children.Add(view);
         }
         // A kids profile has no say in where streams come from.
@@ -507,9 +508,13 @@ public partial class MainWindow : Window
 
     // ── Layers over the tabs ────────────────────────────────────────────────
 
+    /// <summary>Room on a page's left for the floating rail (76 wide, 8 either side), its colour running on under it.</summary>
+    static readonly Thickness RailRoom = new(92, 0, 0, 0);
+
     void PushLayer(FrameworkElement page)
     {
         page.SetResourceReference(BackgroundProperty, "PageBg");
+        if (page is Control inset) inset.Padding = RailRoom;
         Layers.Children.Add(page);
         ShowTopLayerOnly();
         // Going deeper: the page comes up over where you were. It is opaque and the one below is

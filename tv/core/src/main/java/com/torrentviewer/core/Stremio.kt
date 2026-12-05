@@ -477,20 +477,27 @@ object Stremio {
     private fun typeOf(kind: String?) = if (kind == "movie") "movie" else "series"
 
     /** A film or an episode finished: watched once more, and no longer part-way. */
-    fun watched(at: Item, season: Int?, episode: Int?) {
+    fun watched(at: Item, season: Int?, episode: Int?) = watchedAll(at, listOf(if (season != null && episode != null) Ep(season, episode) else null))
+
+    /**
+     * Several at once (a season, a whole series): one write, for the last of them — all Stremio's item keeps
+     * is the one last played. A write each was a thousand calls for One Piece.
+     */
+    fun watchedAll(at: Item, eps: List<Ep?>) {
         val imdb = at.imdb ?: return
-        if (key == null) return
-        val ep = if (season != null && episode != null) Ep(season, episode) else null
+        if (key == null || eps.isEmpty()) return
+        val episodes = eps.filterNotNull().toSet()
         _library.value = _library.value.let { l ->
             l.copy(
-                films = if (ep == null) l.films + imdb else l.films,
-                episodes = if (ep == null) l.episodes else l.episodes + (imdb to (l.episodes[imdb].orEmpty() + ep)),
-                paused = l.paused.filterNot { it.imdb == imdb && it.ep == ep },
+                films = if (null in eps) l.films + imdb else l.films,
+                episodes = if (episodes.isEmpty()) l.episodes else l.episodes + (imdb to (l.episodes[imdb].orEmpty() + episodes)),
+                paused = l.paused.filterNot { it.imdb == imdb && it.ep in eps },
             )
         }
+        val last = eps.last()
         update(imdb, at.label.substringBefore(" · "), typeOf(at.kind), at.poster) { s ->
             s.put("timesWatched", s.optInt("timesWatched") + 1).put("flaggedWatched", 1).put("timeOffset", 0).put("lastWatched", isoNow())
-            if (ep != null) s.put("video_id", "$imdb:${ep.season}:${ep.episode}")
+            if (last != null) s.put("video_id", "$imdb:${last.season}:${last.episode}")
         }
     }
 
@@ -499,12 +506,17 @@ object Stremio {
      * last played — the only one [watched] sets.
      * ponytail: Stremio's own per-episode `watched` bitfield is left as it is, as [watched] leaves it.
      */
-    fun unwatched(title: Title, ep: Ep?) {
+    fun unwatched(title: Title, ep: Ep?) = unwatchedAll(title, listOf(ep))
+
+    /** Several at once: one write, as [watchedAll]. */
+    fun unwatchedAll(title: Title, eps: List<Ep?>) {
         val imdb = title.imdb
-        if (key == null) return
-        _library.value = _library.value.let { l -> l - (if (ep == null) StremioLibrary(films = setOf(imdb)) else StremioLibrary(episodes = mapOf(imdb to setOf(ep)))) }.let { it.copy(finishedAt = it.finishedAt - imdb) }
-        update(imdb, title.title, typeOf(if (ep == null) "movie" else "tv"), title.poster) { s ->
-            if (ep == null || s.str("video_id") == "$imdb:${ep.season}:${ep.episode}") s.put("timesWatched", 0).put("flaggedWatched", 0).put("timeOffset", 0)
+        if (key == null || eps.isEmpty()) return
+        _library.value = (_library.value - StremioLibrary(films = if (null in eps) setOf(imdb) else emptySet(), episodes = mapOf(imdb to eps.filterNotNull().toSet())))
+            .let { it.copy(finishedAt = it.finishedAt - imdb) }
+        val ids = eps.filterNotNull().map { "$imdb:${it.season}:${it.episode}" }.toSet()
+        update(imdb, title.title, typeOf(if (null in eps) "movie" else "tv"), title.poster) { s ->
+            if (null in eps || s.str("video_id") in ids) s.put("timesWatched", 0).put("flaggedWatched", 0).put("timeOffset", 0)
         }
     }
 

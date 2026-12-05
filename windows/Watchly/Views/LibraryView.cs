@@ -169,8 +169,10 @@ public sealed class LibraryView : UserControl
         var history = History.LatestPerTitle(shell.HistoryList);
         var q = query?.Text.Trim().ToLowerInvariant() ?? "";
         var matched = q.Length == 0 ? history : history.Where(h => Haystack(h).Contains(q)).ToList();
-        // After a reinstall this PC's history is empty; what Stremio has still belongs here.
-        var stremioAll = KidsMode.Only(Trackers.Synced.NotIn(shell.HistoryList)
+        // After a reinstall this PC's history is empty; what the accounts have still belongs here — every signed-in one,
+        // as the phone's History: Stremio and Nuvio, and Simkl, MDBList and AniList, whose shows were missing here.
+        var accounts = new[] { Trackers.Synced }.Concat(Trackers.All.Where(t => t.Connected).Select(t => t.Library)).Append(AniList.Library);
+        var stremioAll = KidsMode.Only(accounts.SelectMany(l => l.NotIn(shell.HistoryList)).DistinctBy(s => s.Imdb)
             .Where(s => q.Length == 0 || s.Title.ToLowerInvariant().Contains(q))
             .Select(s => new Title { Imdb = s.Imdb, Kind = s.Kind, Name = s.Title, Year = s.Year, Poster = $"https://images.metahub.space/poster/medium/{s.Imdb}/img" }));
         var shown = matched.Where(h => Keep(h.Kind == "tv")).ToList();
@@ -201,9 +203,9 @@ public sealed class LibraryView : UserControl
         }
         if (fromStremio.Count > 0)
         {
-            var heading = Ui.Text("From Stremio", "TitleText", "Text", 17, FontWeights.Bold);
+            var heading = Ui.Text("From your accounts", "TitleText", "Text", 17, FontWeights.Bold);
             heading.Margin = new Thickness(0, shown.Count > 0 ? 24 : 0, 0, 4);
-            var hint = Ui.Text("In your Stremio library, or paused on another device or before this PC — open one to play it from where Stremio says you were.", "Meta", "Faint", 12);
+            var hint = Ui.Text("On your Stremio, Nuvio, Simkl, MDBList or AniList account, or paused on another device or before this PC — open one to play it from where you were.", "Meta", "Faint", 12);
             hint.Margin = new Thickness(0, 0, 0, 12);
             page.Children.Add(heading);
             page.Children.Add(hint);

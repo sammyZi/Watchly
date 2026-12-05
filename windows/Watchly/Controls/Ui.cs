@@ -476,13 +476,14 @@ public static class Ui
     }
 
     /// <summary>A poster/still as a rounded image over its name's colour.</summary>
-    public static FrameworkElement Art(string? url, string name, double width, double height, double radius = 12, int decode = 0)
+    /// <summary>The picture over a tile in the name's hue; <paramref name="fallback"/> between them shows where the picture is a 404.</summary>
+    public static FrameworkElement Art(string? url, string name, double width, double height, double radius = 12, int decode = 0, string? fallback = null)
     {
         var grid = new Grid { Width = width, Height = height };
         grid.Children.Add(new Border { CornerRadius = new CornerRadius(radius), Background = (Brush)new HueBrush().Convert(name, typeof(Brush), null!, null!) });
-        var image = ImageUrl.Load(url, decode > 0 ? decode : (int)(width * 2));
-        if (image is not null)
-            grid.Children.Add(new Border { CornerRadius = new CornerRadius(radius), Background = new ImageBrush(image) { Stretch = Stretch.UniformToFill } });
+        foreach (var layer in fallback == url ? new[] { url } : new[] { fallback, url })
+            if (ImageUrl.Load(layer, decode > 0 ? decode : (int)(width * 2)) is { } image)
+                grid.Children.Add(new Border { CornerRadius = new CornerRadius(radius), Background = new ImageBrush(image) { Stretch = Stretch.UniformToFill } });
         return grid;
     }
 

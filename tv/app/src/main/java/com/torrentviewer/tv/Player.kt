@@ -932,6 +932,7 @@ private fun Player(watch: Watch, sleepState: MutableState<Int>, sleepEndsState: 
             UpNext(
                 name = nextEpisode?.let { "E${it.episode} · ${it.name}" } ?: searchableName(next.name).ifBlank { next.name },
                 still = nextEpisode?.thumbnail ?: title?.backdrop,
+                fallback = title?.backdrop,
                 seconds = { (duration - at).toInt().coerceAtLeast(0) },
                 onPlay = ::goNext,
                 onCancel = { noNext = true },
@@ -1716,7 +1717,7 @@ private fun Loading(title: Title?, episode: Episode?, file: TorrentFile?, starti
 
 /** Ten seconds from the end: the next episode's still, its name, and a button that fills. */
 @Composable
-private fun UpNext(name: String, still: String?, seconds: () -> Int, onPlay: () -> Unit, onCancel: () -> Unit, modifier: Modifier) {
+private fun UpNext(name: String, still: String?, fallback: String?, seconds: () -> Int, onPlay: () -> Unit, onCancel: () -> Unit, modifier: Modifier) {
     val play = remember { FocusRequester() }
     var visible by remember { mutableStateOf(false) }
     LaunchedEffect(Unit) { visible = true }
@@ -1725,7 +1726,7 @@ private fun UpNext(name: String, still: String?, seconds: () -> Int, onPlay: () 
             Modifier.clip(RoundedCornerShape(12.dp)).background(Color(0xF2141414)).padding(14.dp).focusGroup(),
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            Artwork(still, name, Modifier.width(200.dp).aspectRatio(16f / 9f).clip(RoundedCornerShape(8.dp)))
+            Artwork(still, name, Modifier.width(200.dp).aspectRatio(16f / 9f).clip(RoundedCornerShape(8.dp)), fallback = fallback)
             Column(Modifier.padding(start = 18.dp).width(250.dp)) {
                 Text("NEXT EPISODE", style = Type.overline.copy(color = Ink.muted))
                 Text(name, Modifier.padding(top = 4.dp, bottom = 14.dp), style = Type.title, maxLines = 2, overflow = TextOverflow.Ellipsis)
@@ -1993,6 +1994,8 @@ private fun EpisodesPanel(title: Title, playing: Episode?, onPlay: (Episode) -> 
             }
             key(season) {
                 val shown = remember { title.episodes.filter { it.season == season } }
+                // TMDB's stills where metahub's are missing, as on the title's page (JJK past season 1).
+                val stills by androidx.compose.runtime.produceState(emptyMap<Int, String>(), title.imdb, season) { value = Tmdb.stills(title.imdb, season) }
                 val aim = shown.indexOfFirst { it.id == playing?.id }.coerceAtLeast(0)
                 androidx.compose.runtime.CompositionLocalProvider(androidx.compose.foundation.gestures.LocalBringIntoViewSpec provides rememberMinimalScroll(24.dp)) {
                     LazyColumn(Modifier.weight(1f).focusRestorer(), state = rememberLazyListState(aim), verticalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -2000,7 +2003,8 @@ private fun EpisodesPanel(title: Title, playing: Episode?, onPlay: (Episode) -> 
                             Focusable({ onPlay(ep) }, Modifier.fillMaxWidth(), RoundedCornerShape(8.dp), 1.02f, requester = if (i == aim && season == start) target else null) {
                                 Row(Modifier.fillMaxWidth().background(if (ep.id == playing?.id) Color.White.copy(alpha = 0.12f) else Color.Transparent).padding(6.dp), verticalAlignment = Alignment.CenterVertically) {
                                     Box(Modifier.width(132.dp).aspectRatio(16f / 9f).clip(RoundedCornerShape(6.dp)).background(Color.Black)) {
-                                        Artwork(ep.thumbnail ?: title.wide, ep.name, Modifier.fillMaxSize(), fill = false)
+                                        val fallback = stills[ep.episode] ?: title.wide
+                                        Artwork(ep.thumbnail ?: fallback, ep.name, Modifier.fillMaxSize(), fill = false, fallback = fallback)
                                         val part = seen[Ep(ep.season, ep.episode)] ?: 0.0
                                         if (part > 0 && !isWatched(part)) ProgressLine(part.toFloat(), Modifier.align(Alignment.BottomStart))
                                         if (isWatched(part)) Box(Modifier.align(Alignment.TopEnd).padding(5.dp).size(20.dp).clip(CircleShape).background(Ink.good), contentAlignment = Alignment.Center) {

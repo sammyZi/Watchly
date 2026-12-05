@@ -874,6 +874,9 @@ fun SettingsScreen(who: Profile, onSwitchProfile: () -> Unit) {
         if (page == "Appearance") Section("Accent colour", "The colour of buttons, highlights and progress bars, in place of the red.") {
             AccentRow(settings.accent) { set(settings.copy(accent = it)) }
         }
+        if (page == "Appearance") Section("Colours from artwork", "A title's page takes on the colours of its picture.") {
+            Options(listOf(true, false), settings.artTint, { if (it) "On" else "Off" }) { set(settings.copy(artTint = it)) }
+        }
         if (page == "Appearance") Section("Genres on the home screen", "Leave all off to build the home screen from what you have watched.") {
             FlowRow(horizontalArrangement = Arrangement.spacedBy(10.dp), verticalArrangement = Arrangement.spacedBy(10.dp), modifier = Modifier.widthIn(max = 900.dp)) {
                 GENRES.forEach { g ->

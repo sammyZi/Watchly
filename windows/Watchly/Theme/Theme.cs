@@ -147,6 +147,72 @@ public static class Theme
         res["OnAccent"] = Frozen(luminance > 0.5 ? Color.FromRgb(0x14, 0x14, 0x14) : Colors.White);
     }
 
+    public static bool Amoled => amoled;
+
+    /// <summary>core Theme.kt's toneOf: a picture's vivid hue, not its muddy average. Pixels as 0xAARRGGBB.</summary>
+    public static int? ToneOf(int[] pixels)
+    {
+        if (pixels.Length == 0) return null;
+        const int buckets = 12;
+        var weight = new double[buckets];
+        var sum = new double[buckets, 3];
+        var grey = new double[3];
+        foreach (var p in pixels)
+        {
+            double r = (p >> 16 & 255) / 255.0, g = (p >> 8 & 255) / 255.0, b = (p & 255) / 255.0;
+            double max = Math.Max(r, Math.Max(g, b)), min = Math.Min(r, Math.Min(g, b));
+            grey[0] += r; grey[1] += g; grey[2] += b;
+            var s = max == 0 ? 0 : (max - min) / max;
+            if (s < 0.2 || max < 0.15) continue;
+            var hue = Hue(r, g, b);
+            var k = Math.Clamp((int)(hue / (360.0 / buckets)), 0, buckets - 1);
+            var w = s * max;
+            weight[k] += w;
+            sum[k, 0] += r * w; sum[k, 1] += g * w; sum[k, 2] += b * w;
+        }
+        var best = 0;
+        for (var i = 1; i < buckets; i++) if (weight[i] > weight[best]) best = i;
+        var vivid = weight[best] >= pixels.Length * 0.1 * 0.3;
+        int Channel(int c) => Math.Clamp((int)Math.Round((vivid ? sum[best, c] / weight[best] : grey[c] / pixels.Length) * 255), 0, 255);
+        return unchecked((int)0xFF000000) | Channel(0) << 16 | Channel(1) << 8 | Channel(2);
+    }
+
+    static double Hue(double r, double g, double b)
+    {
+        double max = Math.Max(r, Math.Max(g, b)), d = max - Math.Min(r, Math.Min(g, b));
+        var h = d == 0 ? 0 : max == r ? 60 * ((g - b) / d % 6) : max == g ? 60 * ((b - r) / d + 2) : 60 * ((r - g) / d + 4);
+        return h < 0 ? h + 360 : h;
+    }
+
+    static Color Hsv(double h, double s, double v)
+    {
+        double c = v * s, x = c * (1 - Math.Abs(h / 60 % 2 - 1)), m = v - c;
+        var (r, g, b) = h < 60 ? (c, x, 0.0) : h < 120 ? (x, c, 0.0) : h < 180 ? (0.0, c, x) : h < 240 ? (0.0, x, c) : h < 300 ? (x, 0.0, c) : (c, 0.0, x);
+        return Color.FromRgb((byte)Math.Round((r + m) * 255), (byte)Math.Round((g + m) * 255), (byte)Math.Round((b + m) * 255));
+    }
+
+    /// <summary>core Theme.kt's pageTones: a title page's top and foot in its artwork's tone, for the theme in use.</summary>
+    public static (Color Top, Color Foot) PageTones(int tone)
+    {
+        double r = (tone >> 16 & 255) / 255.0, g = (tone >> 8 & 255) / 255.0, b = (tone & 255) / 255.0;
+        double max = Math.Max(r, Math.Max(g, b)), d = max - Math.Min(r, Math.Min(g, b));
+        var h = Hue(r, g, b);
+        var s = Math.Min(max == 0 ? 0 : d / max, 0.65);
+        return !IsLight
+            ? (Hsv(h, s * 0.9, 0.25), Hsv(h, s * 0.85, amoled ? 0.11 : 0.16))
+            : (Hsv(h, s * 0.32, 0.94), Hsv(h, s * 0.12, 0.985));
+    }
+
+    /// <summary>The tone of the picture at <paramref name="url"/>, from a 40px copy; null if it won't load.</summary>
+    public static async Task<int?> ArtTone(string url)
+    {
+        if (await Controls.ImageUrl.Fetch(url, 40) is not { } bitmap) return null;
+        var bgra = new FormatConvertedBitmap(bitmap, PixelFormats.Bgra32, null, 0);
+        var pixels = new int[bgra.PixelWidth * bgra.PixelHeight];
+        bgra.CopyPixels(pixels, bgra.PixelWidth * 4, 0);
+        return ToneOf(pixels);
+    }
+
     static SolidColorBrush Frozen(Color c)
     {
         var brush = new SolidColorBrush(c);

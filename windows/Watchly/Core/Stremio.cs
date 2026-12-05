@@ -552,19 +552,27 @@ public static class Stremio
     static string? PosterOf(HistoryItem at) => History.IsRemote(at.Poster) ? at.Poster : null;
 
     /// <summary>A film or an episode finished: watched once more, and no longer part-way.</summary>
-    public static void Watched(HistoryItem at, (int Season, int Episode)? ep)
+    public static void Watched(HistoryItem at, (int Season, int Episode)? ep) => WatchedAll(at, new[] { ep });
+
+    /// <summary>
+    /// Several at once (a season, a whole series): one write, for the last of them — all Stremio's item keeps is the
+    /// one last played. A write each was a thousand calls for One Piece.
+    /// </summary>
+    public static void WatchedAll(HistoryItem at, IReadOnlyList<(int Season, int Episode)?> eps)
     {
-        if (at.Imdb is not { } imdb || key is null) return;
+        if (at.Imdb is not { } imdb || key is null || eps.Count == 0) return;
         var l = Library;
         var episodes = new Dictionary<string, HashSet<(int, int)>>(l.Episodes);
-        if (ep is { } x) episodes[imdb] = (l.Episodes.GetValueOrDefault(imdb) ?? new()).Append(x).ToHashSet();
+        var some = eps.OfType<(int Season, int Episode)>().Select(e => ((int, int))e).ToList();
+        if (some.Count > 0) episodes[imdb] = (l.Episodes.GetValueOrDefault(imdb) ?? new()).Concat(some).ToHashSet();
         Library = l with
         {
-            Films = ep is null ? l.Films.Append(imdb).ToHashSet() : l.Films,
+            Films = eps.Contains(null) ? l.Films.Append(imdb).ToHashSet() : l.Films,
             Episodes = episodes,
-            Paused = l.Paused.Where(p => !(p.Imdb == imdb && p.Ep == ep)).ToList(),
+            Paused = l.Paused.Where(p => !(p.Imdb == imdb && eps.Contains(p.Ep))).ToList(),
         };
         Changed?.Invoke();
+        var ep = eps[^1];
         Update(imdb, at.DisplayName.Split(" · ")[0], TypeOf(at.Kind), PosterOf(at), change: s =>
         {
             s["timesWatched"] = Long(s["timesWatched"]) + 1;
@@ -579,15 +587,20 @@ public static class Stremio
     /// Unticked here: not watched on Stremio either. A series' episode only when it is the one Stremio has as last
     /// played — the only one <see cref="Watched"/> sets. Stremio's own per-episode bitfield is left, as Watched leaves it.
     /// </summary>
-    public static void Unwatched(Title title, (int Season, int Episode)? ep)
+    public static void Unwatched(Title title, (int Season, int Episode)? ep) => UnwatchedAll(title, new[] { ep });
+
+    /// <summary>Several at once: one write, as <see cref="WatchedAll"/>.</summary>
+    public static void UnwatchedAll(Title title, IReadOnlyList<(int Season, int Episode)?> eps)
     {
         var imdb = title.Imdb;
-        if (key is null) return;
-        Library = Marks.Without(Library, imdb, ep);
+        if (key is null || eps.Count == 0) return;
+        foreach (var ep in eps) Library = Marks.Without(Library, imdb, ep);
         Changed?.Invoke();
-        Update(imdb, title.Name, TypeOf(ep is null ? "movie" : "tv"), History.IsRemote(title.Poster) ? title.Poster : null, change: s =>
+        var ids = eps.OfType<(int Season, int Episode)>().Select(e => $"{imdb}:{e.Season}:{e.Episode}").ToHashSet();
+        var film = eps.Contains(null);
+        Update(imdb, title.Name, TypeOf(film ? "movie" : "tv"), History.IsRemote(title.Poster) ? title.Poster : null, change: s =>
         {
-            if (ep is { } e && s["video_id"]?.GetValue<string>() != $"{imdb}:{e.Season}:{e.Episode}") return;
+            if (!film && !ids.Contains(s["video_id"]?.GetValue<string>() ?? "")) return;
             s["timesWatched"] = 0;
             s["flaggedWatched"] = 0;
             s["timeOffset"] = 0;

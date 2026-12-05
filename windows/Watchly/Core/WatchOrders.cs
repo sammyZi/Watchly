@@ -160,6 +160,30 @@ public static class Tmdb
     static readonly Dictionary<string, TmdbTitle> Titles = new();
     static readonly Dictionary<int, TmdbPerson> People = new();
 
+    static readonly Dictionary<string, Dictionary<int, string>> StillsCache = new();
+
+    /// <summary>
+    /// A season's episode stills by episode number — core's Tmdb.stills: where metahub's are 404s
+    /// (Jujutsu Kaisen past season 1). Empty without a key or a connection.
+    /// </summary>
+    public static async Task<Dictionary<int, string>> Stills(string imdb, int season)
+    {
+        var key = $"{imdb}:{season}";
+        if (StillsCache.TryGetValue(key, out var hit)) return hit;
+        try
+        {
+            if (Key.Length == 0 || Rows((await Get($"/find/{imdb}?external_source=imdb_id"))["tv_results"]).FirstOrDefault() is not { } show) return new();
+            var found = new Dictionary<int, string>();
+            foreach (var e in Rows((await Get($"/tv/{Int(show["id"])}/season/{season}"))["episodes"]))
+                if (Image("w300", Str(e["still_path"])) is { } still) found[Int(e["episode_number"])] = still;
+            return StillsCache[key] = found;
+        }
+        catch
+        {
+            return new();
+        }
+    }
+
     public static bool TooOldForKids(string? certificate) => certificate is not null && !KidsCertificates.Contains(certificate);
 
     /// <summary>Throws on any failure, so that no answer is never kept as an answer of none.</summary>

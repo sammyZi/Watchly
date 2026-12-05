@@ -1375,6 +1375,7 @@ private fun Player(watch: Watch, sleepState: MutableState<Int>, sleepEndsState: 
             UpNext(
                 name = nextEpisode?.let { "E${it.episode} · ${it.name}" } ?: next?.let { searchableName(it.name).ifBlank { it.name } }.orEmpty(),
                 still = nextEpisode?.thumbnail ?: title?.backdrop,
+                fallback = title?.backdrop,
                 seconds = { (duration - at).toInt().coerceAtLeast(0) },
                 onPlay = ::goNext,
                 onCancel = { noNext = true },
@@ -1965,10 +1966,12 @@ private fun EpisodesPanel(title: Title, playing: Episode?, onPlay: (Episode) -> 
             }
             key(season) {
                 val shown = remember { title.episodes.filter { it.season == season } }
+                // TMDB's stills where metahub's are missing, as on the title's page (JJK past season 1).
+                val stills by androidx.compose.runtime.produceState(emptyMap<Int, String>(), title.imdb, season) { value = com.torrentviewer.core.Tmdb.stills(title.imdb, season) }
                 val list = rememberLazyListState(shown.indexOfFirst { it.id == playing?.id }.coerceAtLeast(0))
                 LazyColumn(Modifier.padding(top = 6.dp).weight(1f), state = list, verticalArrangement = Arrangement.spacedBy(6.dp)) {
                     items(shown, key = { it.id }) { ep ->
-                        EpisodeRow(ep, title.wide, ep.id == playing?.id, seen[Ep(ep.season, ep.episode)] ?: 0.0) { onPlay(ep) }
+                        EpisodeRow(ep, stills[ep.episode] ?: title.wide, ep.id == playing?.id, seen[Ep(ep.season, ep.episode)] ?: 0.0) { onPlay(ep) }
                     }
                 }
             }
@@ -1982,7 +1985,7 @@ private fun EpisodeRow(ep: Episode, fallback: String?, here: Boolean, seen: Doub
     Tap(onClick, Modifier.fillMaxWidth(), RoundedCornerShape(8.dp)) {
         Row(Modifier.fillMaxWidth().background(if (here) Color.White.copy(alpha = 0.12f) else Color.Transparent).padding(6.dp), verticalAlignment = Alignment.CenterVertically) {
             Box(Modifier.width(128.dp).aspectRatio(16f / 9f).clip(RoundedCornerShape(6.dp)).background(Color.Black)) {
-                Artwork(ep.thumbnail ?: fallback, ep.name, Modifier.fillMaxSize(), fill = false)
+                Artwork(ep.thumbnail ?: fallback, ep.name, Modifier.fillMaxSize(), fill = false, fallback = fallback)
                 if (seen > 0 && !watched) ProgressLine(seen.toFloat(), Modifier.align(Alignment.BottomStart))
                 if (watched) Box(Modifier.align(Alignment.TopEnd).padding(4.dp).size(18.dp).clip(CircleShape).background(Ink.good), contentAlignment = Alignment.Center) {
                     Lc(L.drawable.lucide_ic_check, tint = Color.White, size = 12.dp)
@@ -2315,12 +2318,12 @@ private fun Loading(title: Title?, episode: Episode?, file: TorrentFile?, starti
 
 /** Near the end: the next episode's still, its name, and a button that fills as the countdown runs. */
 @Composable
-private fun UpNext(name: String, still: String?, seconds: () -> Int, onPlay: () -> Unit, onCancel: () -> Unit, modifier: Modifier) {
+private fun UpNext(name: String, still: String?, fallback: String?, seconds: () -> Int, onPlay: () -> Unit, onCancel: () -> Unit, modifier: Modifier) {
     var visible by remember { mutableStateOf(false) }
     LaunchedEffect(Unit) { visible = true }
     AnimatedVisibility(visible, modifier, enter = fadeIn() + slideInHorizontally { it / 3 }) {
         Row(Modifier.clip(RoundedCornerShape(12.dp)).background(Color(0xF2141414)).padding(12.dp), verticalAlignment = Alignment.CenterVertically) {
-            Artwork(still, name, Modifier.width(150.dp).aspectRatio(16f / 9f).clip(RoundedCornerShape(6.dp)))
+            Artwork(still, name, Modifier.width(150.dp).aspectRatio(16f / 9f).clip(RoundedCornerShape(6.dp)), fallback = fallback)
             Column(Modifier.padding(start = 14.dp).width(210.dp)) {
                 Text("NEXT EPISODE", style = Type.overline.copy(color = Ink.muted))
                 Text(name, Modifier.padding(top = 4.dp, bottom = 10.dp), style = Type.label.copy(fontWeight = FontWeight.SemiBold), maxLines = 2, overflow = TextOverflow.Ellipsis)

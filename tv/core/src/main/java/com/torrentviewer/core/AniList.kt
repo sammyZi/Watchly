@@ -22,6 +22,20 @@ internal data class AniEntry(val imdb: String, val id: Int, val season: Int, val
 internal data class Cour(val id: Int, val episodes: Int?)
 
 /** Which part of a season [episode] falls in, and its number within that part. The last part takes whatever is past the others. */
+/**
+ * Which queued watches still need sending, given each one's AniList (entry, progress) — null for one not placed
+ * (a film, or not yet known). Progress there is a count, so of an entry's watches only the furthest is kept: a
+ * whole anime ticked, or a sign-in's catch-up, is one call an entry rather than one an episode.
+ */
+/** Calibration knob: AniList's rate limit resets each minute. */
+const val ANILIST_WAIT_MS = 60_000L
+
+internal fun furthestOnly(targets: List<Pair<Int, Int>?>): List<Boolean> {
+    val best = mutableMapOf<Int, Int>()
+    targets.forEachIndexed { i, t -> if (t != null && (best[t.first]?.let { targets[it]!!.second < t.second } != false)) best[t.first] = i }
+    return targets.mapIndexed { i, t -> t == null || best[t.first] == i }
+}
+
 internal fun courOf(cours: List<Cour>, episode: Int): Pair<Int, Int>? {
     var offset = 0
     cours.forEachIndexed { i, c ->
@@ -352,6 +366,30 @@ object AniList {
         enqueue(listOf(Triple(imdb, season, episode)))
     }
 
+    /** Several at once; [compact] sends each AniList entry only its furthest, whichever part of a season it is. */
+    fun watchedAll(at: Item, eps: List<Ep?>) {
+        val imdb = at.imdb ?: return
+        enqueue(eps.map { Triple(imdb, it?.season, it?.episode) })
+    }
+
+    /**
+     * The queue down to what still needs sending ([furthestOnly]). Not with an unticking in it: those go in
+     * order with the watches around them. What was queued meanwhile is kept as it came.
+     */
+    private suspend fun compact() {
+        val q = queued()
+        if (q.size < 2) return
+        val objs = q.map { runCatching { JSONObject(it) }.getOrNull() ?: return }
+        if (objs.any { it.optBoolean("undo") }) return
+        val targets = objs.map { o ->
+            o.optInt("episode", -1).takeIf { it >= 0 }?.let { ep -> runCatching { target(o.getString("imdb"), o.optInt("season", -1), ep) }.getOrNull() }
+        }
+        val keep = q.filterIndexed { i, _ -> furthestOnly(targets)[i] }
+        if (keep.size == q.size) return
+        Log.i("anilist", "queue: ${q.size} down to ${keep.size}, the furthest of each")
+        setQueue(keep + queued().drop(q.size))
+    }
+
     /** Unticked here: taken back off AniList, in turn after any watch still waiting to go. */
     fun unwatched(imdb: String, ep: Ep?) {
         if (tokens == null) return
@@ -390,7 +428,10 @@ object AniList {
             try {
                 val owner = profile
                 if (!mapping()) return@launch
+                var compacted = -1
                 while (owner == profile && tokens != null) {
+                    // Again whenever more came in: a whole series ticked while this was sending.
+                    if (queued().size != compacted) { compact(); compacted = queued().size }
                     val raw = queued().firstOrNull() ?: break
                     val o = runCatching { JSONObject(raw) }.getOrNull()
                     if (o != null) try {
@@ -398,7 +439,9 @@ object AniList {
                         else send(o.getString("imdb"), o.optInt("season", -1), o.optInt("episode", -1))
                         infos.clear()
                     } catch (e: HttpException) {
-                        if (e.code == 429 || e.code >= 500) break
+                        // Rate-limited (AniList asks for a minute): wait it out and go on, so a long queue finishes in the background.
+                        if (e.code == 429) { kotlinx.coroutines.delay(ANILIST_WAIT_MS); continue }
+                        if (e.code >= 500) break
                         Log.w("anilist", "dropped a watch it refused: ${e.code}")
                     } catch (_: IOException) {
                         break

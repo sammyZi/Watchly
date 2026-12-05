@@ -27,6 +27,10 @@ public sealed class DetailView : UserControl, IDisposable
     readonly ScrollViewer scroll = new() { VerticalScrollBarVisibility = ScrollBarVisibility.Auto };
     readonly StackPanel content = new() { HorizontalAlignment = HorizontalAlignment.Left, Margin = new Thickness(32, 72, 32, 40) };
     readonly Border backdrop = new();
+    /// <summary>Colours from artwork: the page in the picture's tone, over the plain page; no stops is see-through.</summary>
+    readonly LinearGradientBrush tint = new() { StartPoint = new Point(0, 0), EndPoint = new Point(0, 1) };
+    string? tintUrl;
+    int? tone;
     readonly DispatcherTimer searchDelay = new() { Interval = TimeSpan.FromMilliseconds(280) };
 
     Title title;
@@ -83,6 +87,7 @@ public sealed class DetailView : UserControl, IDisposable
         back.Margin = new Thickness(20, 16, 0, 0);
 
         Content = new Grid { Children = { stage, scroll, back } };
+        Theme.Changed += PaintTint;
 
         searchDelay.Tick += (_, _) => { searchDelay.Stop(); FindReleases(); };
         shell.LibraryChanged += OnLibrary;
@@ -110,8 +115,53 @@ public sealed class DetailView : UserControl, IDisposable
     {
         shell.LibraryChanged -= OnLibrary;
         shell.OpeningChanged -= Render;
+        Theme.Changed -= PaintTint;
         searching?.Cancel();
         searchDelay.Stop();
+    }
+
+    /// <summary>TMDB's stills for the season on show, where metahub's are 404s (Jujutsu Kaisen past season 1).</summary>
+    /// <summary>By "imdb:season"; one ask each, and a list numbered through the show spans several.</summary>
+    readonly Dictionary<string, Dictionary<int, string>> stills = new();
+
+    string? StillOf(Episode ep) => stills.GetValueOrDefault($"{title.Imdb}:{ep.Season}")?.GetValueOrDefault(ep.Number);
+
+    async void LoadStills(string imdb, int season)
+    {
+        var key = $"{imdb}:{season}";
+        if (!stills.TryAdd(key, new())) return;
+        var found = await Tmdb.Stills(imdb, season);
+        if (found.Count == 0) return;
+        stills[key] = found;
+        Render();
+    }
+
+    async void Tint()
+    {
+        var url = title.Wide ?? title.Poster;
+        if (!shell.Settings.ArtTint || url is null || url == tintUrl) return;
+        tintUrl = url;
+        tone = await Theme.ArtTone(url);
+        PaintTint();
+    }
+
+    /// <summary>Level down the page to half-way, then deepening — the phone's, faded in from the plain page.</summary>
+    void PaintTint()
+    {
+        if (tone is not { } t) return;
+        var (top, foot) = Theme.PageTones(t);
+        if (tint.GradientStops.Count == 0)
+        {
+            var bg = (Color)Application.Current.Resources["BgColor"];
+            foreach (var at in new[] { 0, 0.5, 1 }) tint.GradientStops.Add(new GradientStop(bg, at));
+            // The page's own background, in place of the plain one MainWindow gave it: it runs on
+            // under the floating rail, which takes the colour too. Always after PushLayer — the tone is awaited.
+            Background = tint;
+        }
+        var fade = new Duration(TimeSpan.FromMilliseconds(600));
+        tint.GradientStops[0].BeginAnimation(GradientStop.ColorProperty, new System.Windows.Media.Animation.ColorAnimation(top, fade));
+        tint.GradientStops[1].BeginAnimation(GradientStop.ColorProperty, new System.Windows.Media.Animation.ColorAnimation(top, fade));
+        tint.GradientStops[2].BeginAnimation(GradientStop.ColorProperty, new System.Windows.Media.Animation.ColorAnimation(foot, fade));
     }
 
     void OnLibrary()
@@ -234,6 +284,7 @@ public sealed class DetailView : UserControl, IDisposable
             backdropUrl = url;
             backdrop.Background = new ImageBrush(image) { Stretch = Stretch.UniformToFill, AlignmentY = AlignmentY.Top };
         }
+        Tint();
 
         var progress = shell.EpisodeProgress(title.Episodes);
         var resume = title.Kind == "movie" ? shell.FilmProgress(title.Imdb) : null;
@@ -726,7 +777,9 @@ public sealed class DetailView : UserControl, IDisposable
         var busy = on && sourceKey != PickKey;
 
         var still = new Grid { Width = 132, Height = 74, ClipToBounds = true };
-        still.Children.Add(Ui.Art(ep.Thumbnail ?? title.Backdrop, ep.Name, 132, 74, 6, 264));
+        LoadStills(title.Imdb, ep.Season);
+        var backup = StillOf(ep) ?? title.Wide;
+        still.Children.Add(Ui.Art(ep.Thumbnail ?? backup, ep.Name, 132, 74, 6, 264, backup));
         still.Children.Add(new Border { CornerRadius = new CornerRadius(6), Background = new SolidColorBrush(Color.FromArgb((byte)(busy ? 0x80 : 0x33), 0, 0, 0)) });
         if (busy) still.Children.Add(Ui.Spinner(24, "Accent"));
         else
@@ -889,7 +942,8 @@ public sealed class DetailView : UserControl, IDisposable
         var meta = Ui.Text(string.Join("  ·  ", new[]
         {
             scope,
-            hit.Size > 0 ? Format.Bytes(TorrentBytes(hit)) : null,
+            // An episode's release: its own file, as on the phone; the pack's whole size is for the Download season list.
+            hit.Size > 0 ? Format.Bytes(picked is not null ? hit.Size : TorrentBytes(hit)) : null,
             hit.IsTorrent ? hit.SwarmText : null,
             hit.Addon.Length > 0 ? hit.Addon : null,
         }.Where(s => s is not null)), "Meta", "Faint", 12);

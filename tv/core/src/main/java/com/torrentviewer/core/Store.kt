@@ -177,7 +177,7 @@ data class Settings(
     /** Dark pages in pure black, for OLED screens — the phone's. */
     val amoled: Boolean = false,
     /** Details takes its colours from the title's artwork — the phone's. */
-    val artTint: Boolean = false,
+    val artTint: Boolean = true,
     /** The accent as ARGB, in place of the red; 0 keeps each app's own red. */
     val accent: Int = 0,
     /** Jump past an episode's intro by itself, rather than offer the button. */
@@ -315,7 +315,7 @@ object SettingsStore {
         wholeFile = o.optBoolean("streamWholeFile", false),
         themeMode = o.optString("themeMode").takeIf { it == "light" || it == "dark" } ?: "system",
         amoled = o.optBoolean("amoled", false),
-        artTint = o.optBoolean("artTint", false),
+        artTint = o.optBoolean("artTint", true),
         accent = o.optInt("accent", 0),
         autoSkipIntro = o.optBoolean("autoSkipIntro", false),
         episodeAlerts = o.optBoolean("episodeAlerts", true),

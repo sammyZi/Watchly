@@ -209,10 +209,20 @@ fun DetailScreen(initial: Title, watch: Watch, onBack: () -> Unit, onOrder: (Wat
 
     // What the language panel frosts over: the page, apart from the panel itself.
     val pageHaze = dev.chrisbanes.haze.rememberHazeState()
-    Box(Modifier.fillMaxSize()) {
+    // Colours from artwork: the page in the picture's tone, level behind the art (so its scrims meet it
+    // seamlessly) and deepening below it.
+    val settingsNow by SettingsStore.value.collectAsState()
+    val context = androidx.compose.ui.platform.LocalContext.current
+    val tone by produceState<Int?>(null, title.wide, title.poster, settingsNow.artTint) {
+        value = if (settingsNow.artTint) (title.wide ?: title.poster)?.let { artTone(context, it) } else null
+    }
+    val tones = tone?.let { pageTones(it, Ink.isDark, Ink.pureBlack) }
+    val pageTop by androidx.compose.animation.animateColorAsState(tones?.first ?: Ink.bg, androidx.compose.animation.core.tween(600), label = "pageTop")
+    val pageFoot by androidx.compose.animation.animateColorAsState(tones?.second ?: Ink.bg, androidx.compose.animation.core.tween(600), label = "pageFoot")
+    Box(Modifier.fillMaxSize().then(if (settingsNow.artTint) Modifier.background(androidx.compose.ui.graphics.Brush.verticalGradient(0f to pageTop, 0.82f to pageTop, 1f to pageFoot)) else Modifier)) {
         // Only while the panel is up: a haze source draws the page into a layer every frame, which lagged this TV.
         Box(Modifier.fillMaxSize().then(if (pickingLang) Modifier.hazeSource(pageHaze) else Modifier)) {
-        Artwork(title.wide, title.title, Modifier.align(Alignment.TopEnd).fillMaxWidth(0.8f).fillMaxHeight(0.82f).heroScrims(), fill = false)
+        Artwork(title.wide, title.title, Modifier.align(Alignment.TopEnd).fillMaxWidth(0.8f).fillMaxHeight(0.82f).heroScrims(pageTop.takeIf { settingsNow.artTint }), fill = false)
 
         // Scroll only what would be off-screen: the TV default pivots focus to a third of
         // the way down, which pushed the logo off the top when the page opened.

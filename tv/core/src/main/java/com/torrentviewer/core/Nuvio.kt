@@ -111,6 +111,18 @@ fun nuvioBacklog(items: List<Item>, there: StremioLibrary): Pair<List<JSONObject
     return watched to progress
 }
 
+/**
+ * What the Watched button ticked here ([marked]) that the Nuvio profile hasn't got ([there]) — a whole series
+ * ticked at once and cut short by a rate limit is finished on the next open. As sync_push_watched_items rows;
+ * [name] gives a title's name.
+ */
+fun markedBacklog(marked: StremioLibrary, there: StremioLibrary, name: (String) -> String, now: Long): List<JSONObject> {
+    fun row(imdb: String, ep: Ep?) = JSONObject().put("content_id", imdb).put("content_type", if (ep == null) "movie" else "series")
+        .put("title", name(imdb)).put("watched_at", now).also { if (ep != null) it.put("season", ep.season).put("episode", ep.episode) }
+    return marked.films.filter { it !in there.films }.map { row(it, null) } +
+        marked.episodes.flatMap { (imdb, eps) -> (eps - there.episodes[imdb].orEmpty()).sortedWith(compareBy({ it.season }, { it.episode })).map { row(imdb, it) } }
+}
+
 /** A watch-progress row's key, as Nuvio forms it: the id, and "_s1e2" for an episode. */
 fun nuvioKey(imdb: String, ep: Ep?) = if (ep == null) imdb else "${imdb}_s${ep.season}e${ep.episode}"
 
@@ -314,15 +326,15 @@ object Nuvio {
                 val there = parseNuvio(progress, watched, library)
                 _library.value = there
                 val (finished, left) = nuvioBacklog(History.items.value, there)
-                // Nuvio's own clients send at most 500 to a call.
-                finished.chunked(PAGE).forEach { rows ->
-                    rpc("sync_push_watched_items", JSONObject().put("p_items", JSONArray(rows)), owner)
-                    // Finished: no longer part-way there either.
-                    val keys = rows.map { nuvioKey(it.getString("content_id"), if (it.has("season")) Ep(it.getInt("season"), it.getInt("episode")) else null) }
-                    rpc("sync_delete_watch_progress", JSONObject().put("p_keys", JSONArray(keys)), owner)
-                }
+                pushWatched(finished, owner)
                 left.chunked(PAGE).forEach { rpc("sync_push_watch_progress", JSONObject().put("p_entries", JSONArray(it)), owner) }
                 if (finished.isNotEmpty() || left.isNotEmpty()) Log.i("nuvio", "sent from this device's history: ${finished.size} watched, ${left.size} part-way")
+                val names = (there.seen + Stremio.library.value.seen).associate { it.imdb to it.title }
+                val ticked = markedBacklog(Marks.library.value, there, { names[it]?.takeIf(String::isNotBlank) ?: it }, System.currentTimeMillis())
+                pushWatched(ticked, owner)
+                // What there is to compare across devices: the same line in the Windows app's log.
+                Log.i("nuvio", "watched there: ${there.films.size} films, ${there.episodes.values.sumOf { it.size }} episodes of ${there.episodes.count { it.value.isNotEmpty() }} series" +
+                    "; ticked here and missing there: ${ticked.size}" + if (ticked.isEmpty()) "" else " — sent")
             }.onFailure { Log.w("nuvio", "pull: ${it.message}") }
         }
     }
@@ -339,6 +351,13 @@ object Nuvio {
             if (runCatching { Addons.add(base) }.isSuccess) added++
         }
         return added
+    }
+
+    /** Watched rows, [PAGE] to a call as Nuvio's own clients send them, and each no longer part-way there either. */
+    private suspend fun pushWatched(rows: List<JSONObject>, owner: String) = rows.chunked(PAGE).forEach { some ->
+        rpc("sync_push_watched_items", JSONObject().put("p_items", JSONArray(some)), owner)
+        val keys = some.map { nuvioKey(it.getString("content_id"), if (it.has("season")) Ep(it.getInt("season"), it.getInt("episode")) else null) }
+        rpc("sync_delete_watch_progress", JSONObject().put("p_keys", JSONArray(keys)), owner)
     }
 
     /** Fire and forget, so Nuvio being down never troubles playback. */
@@ -364,30 +383,40 @@ object Nuvio {
     }
 
     /** A film or an episode finished: watched there, and no longer part-way. */
-    fun watched(at: Item, season: Int?, episode: Int?) {
+    fun watched(at: Item, season: Int?, episode: Int?) = watchedAll(at, listOf(if (season != null && episode != null) Ep(season, episode) else null))
+
+    /**
+     * Several at once — a season, or the whole series from the Watched button: [PAGE] to a call. One call each
+     * was a thousand for One Piece, and the rate limit let through 60. Whatever still fails, [pull] sends again.
+     */
+    fun watchedAll(at: Item, eps: List<Ep?>) {
         val imdb = at.imdb ?: return
-        if (session == null) return
-        val ep = if (season != null && episode != null) Ep(season, episode) else null
+        if (session == null || eps.isEmpty()) return
+        val episodes = eps.filterNotNull().toSet()
         _library.value = _library.value.let { l ->
             l.copy(
-                films = if (ep == null) l.films + imdb else l.films,
-                episodes = if (ep == null) l.episodes else l.episodes + (imdb to (l.episodes[imdb].orEmpty() + ep)),
-                paused = l.paused.filterNot { it.imdb == imdb && it.ep == ep },
+                films = if (null in eps) l.films + imdb else l.films,
+                episodes = if (episodes.isEmpty()) l.episodes else l.episodes + (imdb to (l.episodes[imdb].orEmpty() + episodes)),
+                paused = l.paused.filterNot { it.imdb == imdb && it.ep in eps },
             )
         }
-        val item = JSONObject().put("content_id", imdb).put("content_type", typeOf(at.kind)).put("title", at.label.substringBefore(" · ")).put("watched_at", System.currentTimeMillis())
-        if (ep != null) item.put("season", ep.season).put("episode", ep.episode)
-        send("sync_push_watched_items", JSONObject().put("p_items", JSONArray().put(item)))
-        send("sync_delete_watch_progress", JSONObject().put("p_keys", JSONArray().put(nuvioKey(imdb, ep))))
+        val now = System.currentTimeMillis()
+        val rows = eps.map { ep ->
+            JSONObject().put("content_id", imdb).put("content_type", typeOf(at.kind)).put("title", at.label.substringBefore(" · ")).put("watched_at", now)
+                .also { if (ep != null) it.put("season", ep.season).put("episode", ep.episode) }
+        }
+        val owner = profile
+        AppScope.launch { runCatching { pushWatched(rows, owner) }.onFailure { Log.w("nuvio", "watched: ${it.message}") } }
     }
 
     /** Unticked here: no longer watched there. */
-    fun unwatched(imdb: String, ep: Ep?) {
-        if (session == null) return
-        _library.value = _library.value - (if (ep == null) StremioLibrary(films = setOf(imdb)) else StremioLibrary(episodes = mapOf(imdb to setOf(ep))))
-        val key = JSONObject().put("content_id", imdb)
-        if (ep != null) key.put("season", ep.season).put("episode", ep.episode)
-        send("sync_delete_watched_items", JSONObject().put("p_keys", JSONArray().put(key)))
+    fun unwatched(imdb: String, ep: Ep?) = unwatchedAll(imdb, listOf(ep))
+
+    fun unwatchedAll(imdb: String, eps: List<Ep?>) {
+        if (session == null || eps.isEmpty()) return
+        _library.value = _library.value - StremioLibrary(films = if (null in eps) setOf(imdb) else emptySet(), episodes = mapOf(imdb to eps.filterNotNull().toSet()))
+        val keys = eps.map { ep -> JSONObject().put("content_id", imdb).also { if (ep != null) it.put("season", ep.season).put("episode", ep.episode) } }
+        keys.chunked(PAGE).forEach { send("sync_delete_watched_items", JSONObject().put("p_keys", JSONArray(it))) }
     }
 
     /** My List here is the library there: added or taken out together. */
