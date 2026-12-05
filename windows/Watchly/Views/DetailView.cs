@@ -645,7 +645,8 @@ public sealed class DetailView : UserControl, IDisposable
         DockPanel.SetDock(trophy, Dock.Left);
         dock.Children.Add(trophy);
         dock.Children.Add(words);
-        var card = Ui.Card(dock, "Surface", 10, new Thickness(14));
+        // See-through, so the artwork colour shows under it as under the buttons.
+        var card = Ui.Card(dock, "Tint", 10, new Thickness(14));
         card.Margin = new Thickness(0, 18, 0, 0);
         return card;
     }

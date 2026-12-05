@@ -802,7 +802,7 @@ private fun CastRow(names: List<String>) {
 private fun AwardsCard(text: String) {
     val a = remember(text) { awardsOf(text) }
     Row(
-        Modifier.padding(top = 18.dp).fillMaxWidth().clip(RoundedCornerShape(10.dp)).background(Ink.surface).grain().padding(14.dp),
+        Modifier.padding(top = 18.dp).fillMaxWidth().clip(RoundedCornerShape(10.dp)).background(Ink.text.copy(alpha = 0.08f)).grain().padding(14.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Box(Modifier.size(42.dp).clip(CircleShape).background(Ink.imdb.copy(alpha = 0.16f)), contentAlignment = Alignment.Center) {
