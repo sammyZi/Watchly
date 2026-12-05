@@ -101,7 +101,14 @@ data class StremioLibrary(
     val finishedAt: Map<String, Long> = emptyMap(),
 ) {
     /** Played here, then finished on another device: this device's own spot is out of date. A play here since keeps it. */
-    fun finishedSince(item: Item): Boolean = item.imdb?.let { finishedAt[it] }?.let { it > item.lastPlayed } == true
+    fun finishedSince(item: Item): Boolean {
+        val imdb = item.imdb ?: return false
+        if ((finishedAt[imdb] ?: 0L) > item.lastPlayed) return true
+        // A series moved on there: the episode left here is watched there, and a later one is left part-way since —
+        // which (Nuvio) takes the show's finish time away, so the check above missed it and 14 still said Resume.
+        val ep = item.leftOnEp() ?: return false
+        return ep in episodes[imdb].orEmpty() && paused.any { it.imdb == imdb && it.ep != ep && it.at > item.lastPlayed }
+    }
 
     fun pausedAt(imdb: String, ep: Ep?): Double? = paused.find { it.imdb == imdb && it.ep == ep }?.progress
 

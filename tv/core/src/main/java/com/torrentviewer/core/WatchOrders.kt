@@ -161,6 +161,25 @@ object Tmdb {
         }
     }
 
+    private val stills = java.util.concurrent.ConcurrentHashMap<String, Map<Int, String>>()
+
+    /**
+     * A series season's episode stills, by episode number: metahub, where Cinemeta's stills point, has none past
+     * season 1 for much of anime (Jujutsu Kaisen's 2–4 answer 404), and every episode showed the show's backdrop.
+     * Empty with no key, or when TMDB can't be reached.
+     */
+    suspend fun stills(imdb: String, season: Int): Map<Int, String> {
+        if (key.isEmpty()) return emptyMap()
+        stills["$imdb:$season"]?.let { return it }
+        return withContext(Dispatchers.Default) {
+            runCatching {
+                val id = JSONObject(get("/find/$imdb?external_source=imdb_id")).optJSONArray("tv_results")?.optJSONObject(0)?.optInt("id")
+                    ?: return@withContext emptyMap()
+                parseStills(get("/tv/$id/season/$season")).also { stills["$imdb:$season"] = it }
+            }.getOrDefault(emptyMap())
+        }
+    }
+
     private val people = java.util.concurrent.ConcurrentHashMap<Int, TmdbPerson>()
 
     /** Already asked for this run: going back to a person's page lands where it was, not on an empty one. */

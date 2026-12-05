@@ -2241,6 +2241,8 @@ private fun AppearancePage(settings: Settings, set: (Settings) -> Unit, onEditHo
         }
         RowDivider()
         SwitchRow("AMOLED Black", "Use pure black backgrounds for OLED screens.", settings.amoled) { set(settings.copy(amoled = it)) }
+        RowDivider()
+        SwitchRow("Colours from artwork", "A title's page takes on the colours of its picture.", settings.artTint) { set(settings.copy(artTint = it)) }
     }
 
     SettingsGroup("Accent colour", "The colour of buttons, highlights and progress bars, in place of the red.") {

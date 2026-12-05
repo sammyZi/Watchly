@@ -170,6 +170,10 @@ fun DetailScreen(initial: Title, watch: Watch, onOrder: (com.torrentviewer.core.
         if (seasons.isNotEmpty() && (season == null || season !in seasons)) season = continueAt?.season?.takeIf { it in seasons } ?: seasons.first()
     }
     val episodes = title.episodes.filter { it.season == season }
+    // TMDB's stills for the season, where Cinemeta's (metahub's) are missing: a row tries its own first.
+    val stills by produceState(emptyMap<Int, String>(), title.imdb, season) {
+        value = season?.takeIf { title.isSeries }?.let { com.torrentviewer.core.Tmdb.stills(title.imdb, it) }.orEmpty()
+    }
     // Long-running anime: every episode by its number through the show, a hundred at a time.
     val through = title.numberedThrough
     val numbered = remember(title.episodes) {
@@ -311,7 +315,21 @@ fun DetailScreen(initial: Title, watch: Watch, onOrder: (com.torrentviewer.core.
     val wide = isWide()
     // What the frosted bar blurs: the page scrolling under it.
     val haze = dev.chrisbanes.haze.rememberHazeState()
-    Box(Modifier.fillMaxSize()) {
+    // "Colours from artwork": the page washed in its picture's colour, deepening down the page. The art's own
+    // scrims fade it out to see-through, so it melts into whatever is behind — here, that colour.
+    val settingsNow by com.torrentviewer.core.SettingsStore.value.collectAsState()
+    val tone by androidx.compose.runtime.produceState<Int?>(null, title.wide, title.poster, settingsNow.artTint) {
+        value = if (settingsNow.artTint) (title.wide ?: title.poster)?.let { com.torrentviewer.core.artTone(context, it) } else null
+    }
+    val tones = tone?.let { com.torrentviewer.core.pageTones(it, Ink.isDark, Ink.pureBlack) }
+    val pageTop by androidx.compose.animation.animateColorAsState(tones?.first ?: Ink.bg, tween(600), label = "pageTop")
+    val pageFoot by androidx.compose.animation.animateColorAsState(tones?.second ?: Ink.bg, tween(600), label = "pageFoot")
+    Box(
+        Modifier.fillMaxSize().then(
+            if (settingsNow.artTint) Modifier.background(androidx.compose.ui.graphics.Brush.verticalGradient(0f to pageTop, 0.45f to pageTop, 1f to pageFoot))
+            else Modifier,
+        ),
+    ) {
         if (wide) Artwork(title.wide, title.title, Modifier.align(Alignment.TopEnd).fillMaxWidth(0.7f).fillMaxHeight(0.9f).heroScrims(), fill = false)
 
         LazyColumn(state = list, contentPadding = PaddingValues(bottom = 32.dp + LocalTabBarInset.current), modifier = Modifier.fillMaxSize().hazeSource(haze)) {
@@ -356,7 +374,7 @@ fun DetailScreen(initial: Title, watch: Watch, onOrder: (com.torrentviewer.core.
                     val last = remember(history, title.imdb) { latestPerTitle(history.filter { it.imdb == title.imdb }).firstOrNull() }
                     when {
                         // An episode left at its end credits is watched: Play goes on to the next instead.
-                        last != null && last.ratio > 0.02 && last.ratio < (if (title.isSeries) com.torrentviewer.core.WATCHED_AT else 0.95) -> {
+                        last != null && !stremio.finishedSince(last) && last.ratio > 0.02 && last.ratio < (if (title.isSeries) com.torrentviewer.core.WATCHED_AT else 0.95) -> {
                             val resume = @Composable { m: Modifier ->
                                 Button("Resume" + (whereLeft(last)?.let { "  ·  $it" } ?: ""), { watch.resume(last) }, m, icon = L.drawable.lucide_ic_play, primary = true)
                             }
@@ -508,7 +526,7 @@ fun DetailScreen(initial: Title, watch: Watch, onOrder: (com.torrentviewer.core.
                 items(if (allEpisodes) episodes else episodes.take(FIRST_EPISODES), key = { "ep-" + it.id }) { ep ->
                     EpisodeRow(
                         ep,
-                        fallback = title.wide,
+                        fallback = stills[ep.episode] ?: title.wide,
                         busy = busy && episode?.id == ep.id,
                         selected = episode?.id == ep.id,
                         seen = progress[Ep(ep.season, ep.episode)] ?: 0.0,
@@ -541,7 +559,7 @@ fun DetailScreen(initial: Title, watch: Watch, onOrder: (com.torrentviewer.core.
         val frost by androidx.compose.animation.core.animateFloatAsState(if (scrolled) 1f else 0f, androidx.compose.animation.core.tween(260), label = "frost")
         StatusIconsOverArt(!wide && !scrolled)
         if (frost > 0f) {
-            val page = Ink.bg
+            val page = if (settingsNow.artTint) pageTop else Ink.bg
             val density = androidx.compose.ui.platform.LocalDensity.current.density
             var tall by remember { androidx.compose.runtime.mutableIntStateOf(0) }
             Box(Modifier.fillMaxWidth()) {
@@ -927,53 +945,61 @@ fun Source(hit: Hit, modifier: Modifier = Modifier, runtimeSeconds: Double = 0.0
         Health.WEAK -> Ink.warn
         Health.DEAD -> Ink.danger
     }
-    Tap(onClick, modifier.fillMaxWidth(), RoundedCornerShape(8.dp)) { pressed ->
+    val status = when { hit.external -> "Opens app"; hit.direct -> "Direct"; instant -> "Instant"; else -> grade.label }
+    val statusTint = if (hit.external) Ink.muted else if (hit.direct || instant) Ink.good else tint
+    val shape = RoundedCornerShape(14.dp)
+    Tap(onClick, modifier.fillMaxWidth(), shape) { pressed ->
+        // See-through over the sheet's frost, so the card is glass too: a thin wash, not a slab, and no outline.
         Row(
-            Modifier.background(if (pressed) Ink.surface2 else Ink.surface.copy(alpha = 0.92f)).padding(horizontal = 14.dp, vertical = 11.dp),
+            Modifier.background(Ink.text.copy(alpha = if (pressed) 0.12f else 0.06f), shape)
+                .padding(start = 14.dp, end = 6.dp, top = 12.dp, bottom = 12.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            hit.quality?.let {
-                Text(
-                    it,
-                    Modifier.background(Ink.text.copy(alpha = 0.1f), RoundedCornerShape(4.dp)).padding(horizontal = 7.dp, vertical = 3.dp),
-                    style = Type.overline.copy(color = Ink.text, letterSpacing = 0.5.sp),
-                )
-                Spacer(Modifier.width(12.dp))
-            }
             Column(Modifier.weight(1f)) {
-                // The whole release name, on one line that scrolls through it — the codec and group at the end are what tell releases apart.
-                Text(
-                    hit.name,
-                    Modifier.basicMarquee(iterations = Int.MAX_VALUE, initialDelayMillis = 1500, repeatDelayMillis = 2000, velocity = 40.dp),
-                    style = Type.label.copy(fontSize = 14.sp),
-                    maxLines = 1,
-                )
-                Text(
-                    // A film's scope is "Episode" only by default — it says nothing there.
-                    listOfNotNull(
-                        hit.scope.label.takeIf { hit.kind == "tv" || hit.scope != Scope.EPISODE },
-                        sizeLabel ?: bytes(hit.size).takeIf { hit.size > 0 },
-                        "${hit.seeders} seeds".takeIf { !hit.direct && !hit.external },
-                        // Only once a tracker has counted them: addons send seeds alone.
-                        "${hit.leechers} peers".takeIf { hit.leechers > 0 },
-                        hit.addon.ifEmpty { null },
-                    ).joinToString("  ·  "),
-                    Modifier.padding(top = 2.dp),
-                    style = Type.meta.copy(color = Ink.faint, fontSize = 12.sp),
-                )
-            }
-            Spacer(Modifier.width(10.dp))
-            Column(horizontalAlignment = Alignment.End) {
-                Text(
-                    when { hit.external -> "Opens app"; hit.direct -> "Direct"; instant -> "Instant"; else -> grade.label },
-                    style = Type.meta.copy(color = if (hit.external) Ink.muted else if (hit.direct || instant) Ink.good else tint, fontWeight = FontWeight.Bold),
-                )
-                if (instant) Text("TorBox", style = Type.meta.copy(fontSize = 11.sp, color = Ink.faint))
-                if (mbps >= HEAVY_MBPS) Text("Needs ${mbps.toInt()} Mb/s", style = Type.meta.copy(fontSize = 11.sp, color = if (mbps >= TOO_HEAVY_MBPS) Ink.danger else Ink.warn))
-                choppy?.let { Text("Choppy here ($it)", style = Type.meta.copy(fontSize = 11.sp, color = Ink.danger)) }
+                // The whole width for the name, two lines of it: the codec and group at its end tell releases apart.
+                Text(hit.name, style = Type.label.copy(fontSize = 14.sp, lineHeight = 18.sp), maxLines = 2, overflow = TextOverflow.Ellipsis)
+                Row(Modifier.padding(top = 7.dp), verticalAlignment = Alignment.CenterVertically) {
+                    hit.quality?.let { SourceTag(it) }
+                    // A film's scope is "Episode" only by default — it says nothing there, nor on an episode's own list.
+                    when (hit.scope) {
+                        Scope.SEASON -> SourceTag("Pack")
+                        Scope.COMPLETE -> SourceTag("Complete")
+                        Scope.EPISODE -> {}
+                    }
+                    Text(
+                        listOfNotNull(
+                            sizeLabel ?: bytes(hit.size).takeIf { hit.size > 0 },
+                            "${hit.seeders} seeds".takeIf { !hit.direct && !hit.external },
+                        ).joinToString("  ·  "),
+                        Modifier.weight(1f),
+                        style = Type.meta.copy(color = Ink.faint, fontSize = 12.sp),
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                    Box(Modifier.padding(start = 8.dp, end = 5.dp).size(6.dp).background(statusTint, CircleShape))
+                    Text(status, style = Type.meta.copy(fontSize = 12.sp, color = statusTint, fontWeight = FontWeight.Bold), maxLines = 1)
+                }
+                // Only what would spoil the stream, on its own line, and only when there is something to say.
+                val warning = listOfNotNull(
+                    choppy?.let { "Choppy here ($it)" to Ink.danger },
+                    if (mbps >= HEAVY_MBPS) "Needs ${mbps.toInt()} Mb/s" to (if (mbps >= TOO_HEAVY_MBPS) Ink.danger else Ink.warn) else null,
+                ).firstOrNull()
+                warning?.let { (text, color) -> Text(text, Modifier.padding(top = 4.dp), style = Type.meta.copy(fontSize = 11.sp, color = color)) }
             }
             // The download engine is a torrent client; a link is streamed only.
-            if (onDownload != null && !hit.direct && !hit.external) Tap(onDownload, Modifier.padding(start = 4.dp), CircleShape) { Lc(L.drawable.lucide_ic_download, Modifier.padding(8.dp), tint = Ink.muted, size = 20.dp) }
+            if (onDownload != null && !hit.direct && !hit.external) Tap(onDownload, Modifier.padding(start = 2.dp), CircleShape) { Lc(L.drawable.lucide_ic_download, Modifier.padding(8.dp), tint = Ink.muted, size = 19.dp) }
+            else Spacer(Modifier.width(8.dp))
         }
     }
+}
+
+/** A release's quality or kind, as a small pill ahead of its size. */
+@Composable
+private fun SourceTag(text: String) {
+    Text(
+        text,
+        Modifier.padding(end = 6.dp).background(Ink.text.copy(alpha = 0.09f), RoundedCornerShape(5.dp)).padding(horizontal = 6.dp, vertical = 2.dp),
+        style = Type.meta.copy(fontSize = 11.sp, color = Ink.text, fontWeight = FontWeight.SemiBold),
+        maxLines = 1,
+    )
 }

@@ -133,6 +133,8 @@ private val SCALES = listOf(
 
 /** The Up Next card appears this many seconds before the end and counts down. */
 private const val UP_NEXT_SECONDS = 10
+/** How long an episode that hasn't shown a picture yet ignores Next. */
+private const val NEXT_SETTLE_MS = 8_000L
 
 /** Sleep timer steps, in minutes; -1 is "at the end of this episode" — the phone's. */
 private val SLEEP = listOf(0, 15, 30, 60, -1)
@@ -254,6 +256,7 @@ private fun Player(watch: Watch, sleepState: MutableState<Int>, sleepEndsState: 
     var found by remember { mutableStateOf<List<Sub>?>(null) }
     var finding by remember { mutableStateOf(false) }
     var advanced by remember { mutableStateOf(false) }
+    val openedAt = remember { android.os.SystemClock.elapsedRealtime() }
 
     val root = remember { FocusRequester() }
     /** Whether the bar holds focus — plain, read only by the focus retry. */
@@ -366,6 +369,8 @@ private fun Player(watch: Watch, sleepState: MutableState<Int>, sleepEndsState: 
     fun goNext() {
         // A guest goes on when the leader does.
         if (next == null || advanced || guest) return
+        // A new player, its guard down: a second press while the next episode was still opening went on again.
+        if (!loaded && android.os.SystemClock.elapsedRealtime() - openedAt < NEXT_SETTLE_MS) return
         advanced = true
         watch.playSibling(next)
     }

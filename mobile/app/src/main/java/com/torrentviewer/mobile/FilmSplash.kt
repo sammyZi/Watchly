@@ -81,7 +81,8 @@ fun FilmSplash(skip: Boolean) {
     Box(
         Modifier.fillMaxSize()
             .graphicsLayer { alpha = 1f - ((clock.value - FADE_AT_MS) / FADE_MS).coerceIn(0f, 1f) }
-            .background(Color.Black)
+            // The page's own colour: a light theme opens on its paper, not a black screen.
+            .background(Ink.bg)
             // Nothing reaches the app under it.
             .clickable(interactionSource = null, indication = null) {},
         contentAlignment = Alignment.Center,

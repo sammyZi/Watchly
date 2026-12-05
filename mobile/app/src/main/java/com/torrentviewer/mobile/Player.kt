@@ -215,6 +215,8 @@ private val SCALES = listOf(
 private val SLEEP = listOf(0, 15, 30, 60, -1)
 /** The Up Next card: long enough to cancel before the credits, short enough not to sit over the last scene. */
 private const val UP_NEXT_SECONDS = 30
+/** How long an episode that hasn't shown a picture yet ignores Next: see goNext. */
+private const val NEXT_SETTLE_MS = 8_000L
 /** Press and hold the picture: this speed until the finger lifts, as YouTube does. */
 private const val HOLD_RATE = 2f
 /** Long enough that a slow tap is still a tap. */
@@ -383,6 +385,7 @@ private fun Player(watch: Watch, sleepState: MutableState<Int>, sleepEndsState: 
     var found by remember { mutableStateOf<List<Sub>?>(null) }
     var finding by remember { mutableStateOf(false) }
     var advanced by remember { mutableStateOf(false) }
+    val openedAt = remember { android.os.SystemClock.elapsedRealtime() }
     var locked by remember { mutableStateOf(false) }
     /** Fetch the whole file, or only the next few minutes past the playhead; remembered for the next video. */
     var wholeFile by remember { mutableStateOf(SettingsStore.value.value.wholeFile.also { engine.wholeFile = it }) }
@@ -473,6 +476,10 @@ private fun Player(watch: Watch, sleepState: MutableState<Int>, sleepEndsState: 
     fun goNext() {
         // A guest goes on when the leader does.
         if (advanced || guest) return
+        // Next is a new player, its guard down, with its Next button where the last one was: a second tap
+        // while the episode was still opening went on again — Next on 13 played 15. Not until this one
+        // shows a picture, or has been opening a good while (a stuck one can still be skipped).
+        if (!loaded && android.os.SystemClock.elapsedRealtime() - openedAt < NEXT_SETTLE_MS) return
         val sibling = next
         if (sibling != null) {
             advanced = true
@@ -2240,15 +2247,26 @@ private fun PausedCard(visible: Boolean, title: Title?, episode: Episode?, label
     }
 }
 
+/**
+ * The picture behind a screen that waits: the show's backdrop at once — Details just had it, so it is in the
+ * cache — and the episode's own still over it once that loads. Tried still-first, a missing still (metahub has
+ * none past season 1 for much of anime) left the screen black until its 404 came back.
+ */
+@Composable
+private fun LoadingArt(title: Title?, episode: Episode?, label: String, blur: androidx.compose.ui.unit.Dp) {
+    val soft = Modifier.fillMaxSize().then(if (Build.VERSION.SDK_INT >= 31) Modifier.blur(blur) else Modifier)
+    title?.art?.let { Artwork(it, label, soft, fill = false) }
+    // No placeholder of its own: until (unless) it lands, the backdrop shows through.
+    episode?.thumbnail?.let { Artwork(it, label, soft, fill = false) }
+}
+
 /** Before the first frame: the title's own backdrop, its logo, and a ring that fills — the TV's loading screen. */
 @Composable
 private fun Loading(title: Title?, episode: Episode?, file: TorrentFile?, starting: Boolean, progress: Progress?, via: String?, asking: Boolean, onBack: () -> Unit) {
     val percent = if (starting) 100 else progress?.buffer ?: 0
     val ring by animateFloatAsState(percent / 100f, Motion.spatial(), label = "ring")
     Box(Modifier.fillMaxSize().background(Color.Black)) {
-        (episode?.thumbnail ?: title?.art)?.let { art ->
-            Artwork(art, title?.title.orEmpty(), Modifier.fillMaxSize().then(if (Build.VERSION.SDK_INT >= 31) Modifier.blur(10.dp) else Modifier), fallback = title?.art)
-        }
+        LoadingArt(title, episode, title?.title.orEmpty(), 10.dp)
         Box(Modifier.fillMaxSize().background(Brush.horizontalGradient(0f to Color.Black.copy(alpha = 0.92f), 0.7f to Color.Black.copy(alpha = 0.6f), 1f to Color.Black.copy(alpha = 0.45f))))
         Box(Modifier.fillMaxSize().windowInsetsPadding(WindowInsets.safeDrawing).padding(horizontal = 12.dp, vertical = 8.dp)) {
             RoundIcon(L.drawable.lucide_ic_arrow_left, onBack)
@@ -2345,9 +2363,7 @@ private fun CastingCard(
 ) {
     var scrub by remember { mutableStateOf<Double?>(null) }
     Box(Modifier.fillMaxSize().background(Color.Black).pointerInput(Unit) { awaitEachGesture { awaitFirstDown().consume() } }) {
-        (episode?.thumbnail ?: title?.art)?.let { art ->
-            Artwork(art, label, Modifier.fillMaxSize().then(if (Build.VERSION.SDK_INT >= 31) Modifier.blur(16.dp) else Modifier), fallback = title?.art)
-        }
+        LoadingArt(title, episode, label, 16.dp)
         Box(Modifier.fillMaxSize().background(Color.Black.copy(alpha = 0.7f)))
         Box(Modifier.fillMaxSize().windowInsetsPadding(WindowInsets.safeDrawing).padding(horizontal = 12.dp, vertical = 8.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically) {

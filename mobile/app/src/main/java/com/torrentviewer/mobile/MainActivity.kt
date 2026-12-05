@@ -108,7 +108,11 @@ class MainActivity : FragmentActivity() {
         Ink.accent = accentOf(SettingsStore.value.value.accent)
         // The page before the first frame, so a light theme never opens on a flash of dark.
         val systemDark = (resources.configuration.uiMode and Configuration.UI_MODE_NIGHT_MASK) == Configuration.UI_MODE_NIGHT_YES
-        applyTheme(darkFor(SettingsStore.value.value.themeMode, systemDark))
+        val dark = darkFor(SettingsStore.value.value.themeMode, systemDark)
+        applyTheme(dark)
+        // Android's own blank screen before this one: the app's theme's colour from the next launch on
+        // (it remembers), so a light theme no longer opens on black and then turns to paper.
+        if (Build.VERSION.SDK_INT >= 33) splashScreen.setSplashScreenTheme(if (dark) R.style.Theme_Watchly else R.style.Theme_Watchly_Light)
         // AniList's sign-in coming back is not something to open.
         if (!com.torrentviewer.core.AniList.signIn(intent?.dataString)) incoming.value = intent?.data
         setContent {

@@ -12,4 +12,11 @@
         <item name="android:windowSplashScreenBackground" tools:targetApi="31">@android:color/black</item>
         <item name="android:windowSplashScreenAnimatedIcon" tools:targetApi="31">@android:color/transparent</item>
     </style>
+    <!-- The light theme's opening: Android's splash on the light page's paper (Ink's LIGHT bg), set per launch
+         by MainActivity (setSplashScreenTheme), so the first thing seen matches the theme. -->
+    <style name="Theme.Watchly.Light">
+        <item name="android:windowBackground">@color/paper</item>
+        <item name="android:windowSplashScreenBackground" tools:targetApi="31">@color/paper</item>
+    </style>
+    <color name="paper">#F6F2EE</color>
 </resources>

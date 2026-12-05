@@ -176,6 +176,8 @@ data class Settings(
     val themeMode: String = "system",
     /** Dark pages in pure black, for OLED screens — the phone's. */
     val amoled: Boolean = false,
+    /** Details takes its colours from the title's artwork — the phone's. */
+    val artTint: Boolean = false,
     /** The accent as ARGB, in place of the red; 0 keeps each app's own red. */
     val accent: Int = 0,
     /** Jump past an episode's intro by itself, rather than offer the button. */
@@ -313,6 +315,7 @@ object SettingsStore {
         wholeFile = o.optBoolean("streamWholeFile", false),
         themeMode = o.optString("themeMode").takeIf { it == "light" || it == "dark" } ?: "system",
         amoled = o.optBoolean("amoled", false),
+        artTint = o.optBoolean("artTint", false),
         accent = o.optInt("accent", 0),
         autoSkipIntro = o.optBoolean("autoSkipIntro", false),
         episodeAlerts = o.optBoolean("episodeAlerts", true),
@@ -335,7 +338,7 @@ object SettingsStore {
             .put("cacheMb", next.cacheCapMb).put("vlcPlayer", next.vlcPlayer)
             .put("subLang", next.subLang).put("audioLang", next.audioLang)
             .put("subSize", next.subtitles.size).put("subColor", if (next.subtitles.yellow) "yellow" else "white").put("subBackground", next.subtitles.box)
-            .put("playbackRate", next.playbackRate.toDouble()).put("playerScale", next.playerScale).put("streamWholeFile", next.wholeFile).put("themeMode", next.themeMode).put("amoled", next.amoled).put("accent", next.accent).put("autoSkipIntro", next.autoSkipIntro).put("episodeAlerts", next.episodeAlerts)
+            .put("playbackRate", next.playbackRate.toDouble()).put("playerScale", next.playerScale).put("streamWholeFile", next.wholeFile).put("themeMode", next.themeMode).put("amoled", next.amoled).put("artTint", next.artTint).put("accent", next.accent).put("autoSkipIntro", next.autoSkipIntro).put("episodeAlerts", next.episodeAlerts)
             .put("partyOn", next.partyOn).put("partyName", next.partyName).put("partyAsks", next.partyAsks).put("partyHoldSec", next.partyWaitSec).put("partySmooth", next.partySmooth)
             .put("partyShowChat", next.partyShowChat).put("partyShowReactions", next.partyShowReactions)
             .put("nuvioEngine", next.nuvioEngine)
@@ -677,7 +680,7 @@ fun Item.episodeAt(index: Int, episodes: List<Episode>): Ep? {
  * the spot over. The time left only when it is known.
  */
 fun resumeLabel(imdb: String, items: List<Item>, stremio: StremioLibrary, ep: Ep? = null): String? {
-    val local = latestPerTitle(items.filter { it.imdb == imdb }).firstOrNull()?.takeIf { it.ratio > 0.02 && it.ratio < 0.95 }
+    val local = latestPerTitle(items.filter { it.imdb == imdb }).firstOrNull()?.takeIf { it.ratio > 0.02 && it.ratio < 0.95 && !stremio.finishedSince(it) }
         ?.takeIf { item -> ep == null || item.files?.find { it.index == item.lastFileIndex }?.name?.let(::parseEpisode) == ep }
     val leftSeconds = if (local != null) {
         val i = local.lastFileIndex!!
@@ -695,7 +698,8 @@ fun resumeLabel(imdb: String, items: List<Item>, stremio: StremioLibrary, ep: Ep
  * else the one after it. Null when nothing of [title] was played, or it was the last.
  */
 fun continueEpisode(title: Title, items: List<Item>, stremio: StremioLibrary = StremioLibrary()): Episode? {
-    val last = items.filter { it.imdb == title.imdb }.sortedByDescending { it.at }.firstNotNullOfOrNull { item ->
+    // Not a spot here that another device has since finished: there, the show moved on.
+    val last = items.filter { it.imdb == title.imdb && !stremio.finishedSince(it) }.sortedByDescending { it.at }.firstNotNullOfOrNull { item ->
         val i = item.lastFileIndex ?: return@firstNotNullOfOrNull null
         item.episodeAt(i, title.episodes)?.let { at -> title.episodes.find { it.season == at.season && it.episode == at.episode } }?.let { it to item }
     } ?: return stremioContinue(title, stremio)

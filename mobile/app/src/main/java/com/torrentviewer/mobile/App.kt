@@ -16,6 +16,7 @@ import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.tween
 import androidx.compose.ui.draw.drawWithContent
+import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.graphics.drawscope.clipPath
 import androidx.compose.ui.graphics.layer.drawLayer
 import androidx.compose.ui.input.pointer.pointerInput
@@ -227,6 +228,8 @@ fun darkFor(mode: String, systemDark: Boolean) = when (mode) {
 fun ComponentActivity.applyTheme(dark: Boolean, amoled: Boolean = SettingsStore.value.value.amoled) {
     Ink.amoled = amoled
     Ink.use(dark)
+    // The window under the app in the page's colour too: what shows for a frame before Compose draws.
+    window.setBackgroundDrawable(android.graphics.drawable.ColorDrawable(Ink.bg.toArgb()))
     val bars = if (dark) SystemBarStyle.dark(android.graphics.Color.TRANSPARENT) else SystemBarStyle.light(android.graphics.Color.TRANSPARENT, android.graphics.Color.TRANSPARENT)
     enableEdgeToEdge(bars, bars)
 }

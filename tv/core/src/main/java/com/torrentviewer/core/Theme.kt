@@ -73,6 +73,7 @@ import coil3.network.NetworkHeaders
 import coil3.network.httpHeaders
 import coil3.request.ImageRequest
 import coil3.request.crossfade
+import coil3.request.allowHardware
 import com.composables.icons.lucide.R as L
 
 /**
@@ -487,3 +488,77 @@ fun android.app.Activity.preferHighRefreshRate() {
         window.attributes = window.attributes.apply { preferredDisplayModeId = best.modeId }
     }
 }
+
+/**
+ * A picture's own colour, as ARGB, for a page to take on: the hue its vivid pixels mostly share, averaged
+ * within that hue — not the plain average of all of them, which turns most posters to mud. Greys and near-black
+ * count only when nothing is vivid (a black-and-white film), and then the picture's grey is its colour.
+ */
+fun toneOf(pixels: IntArray): Int? {
+    if (pixels.isEmpty()) return null
+    val buckets = 12
+    val weight = DoubleArray(buckets)
+    val sum = Array(buckets) { DoubleArray(3) }
+    val grey = DoubleArray(3)
+    for (p in pixels) {
+        val r = (p shr 16 and 255) / 255.0
+        val g = (p shr 8 and 255) / 255.0
+        val b = (p and 255) / 255.0
+        val max = maxOf(r, g, b)
+        val min = minOf(r, g, b)
+        grey[0] += r; grey[1] += g; grey[2] += b
+        val s = if (max == 0.0) 0.0 else (max - min) / max
+        if (s < 0.2 || max < 0.15) continue
+        val d = max - min
+        val hue = when (max) {
+            r -> 60 * (((g - b) / d) % 6)
+            g -> 60 * ((b - r) / d + 2)
+            else -> 60 * ((r - g) / d + 4)
+        }.let { if (it < 0) it + 360 else it }
+        val k = (hue / (360.0 / buckets)).toInt().coerceIn(0, buckets - 1)
+        val w = s * max
+        weight[k] += w
+        sum[k][0] += r * w; sum[k][1] += g * w; sum[k][2] += b * w
+    }
+    val best = weight.indices.maxBy { weight[it] }
+    // Vivid enough to go by: a tenth of the picture's worth of fully vivid pixels.
+    val rgb = if (weight[best] >= pixels.size * 0.1 * 0.3) sum[best].map { it / weight[best] } else grey.map { it / pixels.size }
+    val (r, g, b) = rgb.map { Math.round(it * 255).toInt().coerceIn(0, 255) }
+    return (0xFF shl 24) or (r shl 16) or (g shl 8) or b
+}
+
+/**
+ * The page's colours from a picture's [tone]: top, behind the art and the buttons, and the foot it deepens to.
+ * Dark, a deep shade of it, never so bright that white text strains; light, a pale wash, so dark text still reads.
+ */
+fun pageTones(tone: Int, dark: Boolean, amoled: Boolean = false): Pair<Color, Color> {
+    val hsv = FloatArray(3)
+    val r = (tone shr 16 and 255) / 255f
+    val g = (tone shr 8 and 255) / 255f
+    val b = (tone and 255) / 255f
+    val max = maxOf(r, g, b)
+    val min = minOf(r, g, b)
+    val d = max - min
+    hsv[0] = if (d == 0f) 0f else when (max) {
+        r -> 60 * (((g - b) / d) % 6)
+        g -> 60 * ((b - r) / d + 2)
+        else -> 60 * ((r - g) / d + 4)
+    }.let { if (it < 0) it + 360 else it }
+    hsv[1] = if (max == 0f) 0f else d / max
+    val h = hsv[0]
+    val s = hsv[1].coerceAtMost(0.65f)
+    return if (dark) Color.hsv(h, s * 0.9f, 0.25f) to (if (amoled) Color.Black else Color.hsv(h, s * 0.8f, 0.07f))
+    else Color.hsv(h, s * 0.32f, 0.94f) to Color.hsv(h, s * 0.12f, 0.985f)
+}
+
+/** [toneOf] for a picture by its address: a tiny copy of it, from Coil's caches where it is already. */
+suspend fun artTone(context: android.content.Context, url: String): Int? = runCatching {
+    val result = coil3.SingletonImageLoader.get(context).execute(
+        ImageRequest.Builder(context).data(url).httpHeaders(ART_HEADERS).size(40)
+            .allowHardware(false).build(),
+    )
+    val bitmap = (result.image as? coil3.BitmapImage)?.bitmap ?: return@runCatching null
+    val pixels = IntArray(bitmap.width * bitmap.height)
+    bitmap.getPixels(pixels, 0, bitmap.width, 0, 0, bitmap.width, bitmap.height)
+    toneOf(pixels)
+}.getOrNull()

@@ -81,3 +81,12 @@ fun parseTmdbPerson(json: String): TmdbPerson {
 private val KIDS_CERTIFICATES = setOf("G", "PG", "TV-Y", "TV-Y7", "TV-Y7-FV", "TV-G", "TV-PG")
 
 fun tooOldForKids(certificate: String?): Boolean = certificate != null && certificate !in KIDS_CERTIFICATES
+
+/** TMDB's season: each episode's still, by its number, at a size for a row's thumbnail. */
+fun parseStills(json: String): Map<Int, String> =
+    JSONObject(json).optJSONArray("episodes")?.let { all ->
+        (0 until all.length()).mapNotNull { i ->
+            val e = all.optJSONObject(i) ?: return@mapNotNull null
+            image("w300", e.optString("still_path").takeIf { !e.isNull("still_path") })?.let { e.optInt("episode_number") to it }
+        }.toMap()
+    }.orEmpty()

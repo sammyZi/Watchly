@@ -811,4 +811,26 @@ class LibTest {
         // Each episode its own torrent: nothing to ask, the card plays on.
         assertEquals(listOf("d"), releaseChoices(listOf(e14, e12), e12).map { it.uri })
     }
+
+    @Test
+    fun aPicturesToneIsItsVividHueNotTheMuddyAverage() {
+        // A dark poster with a red third and a little blue: red, as it is, not the grey-brown of the average.
+        val red = 0xFFC81E1E.toInt()
+        val pixels = IntArray(60) { i -> if (i < 20) red else if (i < 25) 0xFF2040C0.toInt() else 0xFF101010.toInt() }
+        assertEquals(red, toneOf(pixels))
+        // Black and white: its grey.
+        assertEquals(0xFF808080.toInt(), toneOf(IntArray(10) { 0xFF808080.toInt() }))
+    }
+
+    @Test
+    fun anEpisodeFinishedOnAnotherDeviceIsNoLongerResumedHere() {
+        val here = Item("a", "Show S02", at = 100, imdb = "tt9", kind = "tv", files = listOf(StoredFile(0, "Show.S02E14.mkv", 1, true, false, null)), lastFileIndex = 0)
+        // 14 watched there, and 17 left part-way there since: Nuvio drops the show's finish time for that.
+        val movedOn = StremioLibrary(episodes = mapOf("tt9" to setOf(Ep(2, 14))), paused = listOf(Paused("tt9", "Show", null, Ep(2, 17), 40.0, at = 200)))
+        assertTrue(movedOn.finishedSince(here))
+        // Watched there, but nothing since this play: a rewatch here still resumes.
+        assertFalse(movedOn.copy(paused = listOf(Paused("tt9", "Show", null, Ep(2, 17), 40.0, at = 50))).finishedSince(here))
+        // Not watched there at all.
+        assertFalse(StremioLibrary(paused = listOf(Paused("tt9", "Show", null, Ep(2, 17), 40.0, at = 200))).finishedSince(here))
+    }
 }
