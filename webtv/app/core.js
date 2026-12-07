@@ -1,0 +1,303 @@
+// The Android TV app's building blocks for the web: Focusable, TvButton, Chip, Field, Sheet, Avatar,
+// IMDb marks, Facts, the toast — and the stores. Plain ES2017 for Chrome 56 (Tizen 4) and up.
+'use strict';
+
+/* ---------- DOM ---------- */
+function h(tag, props, kids) {
+  const bits = tag.split('.');
+  const el = document.createElement(bits[0] || 'div');
+  if (bits.length > 1) el.className = bits.slice(1).join(' ');
+  for (const k in props || {}) {
+    const v = props[k];
+    if (v == null || v === false) continue;
+    if (k === 'text') el.textContent = v;
+    else if (k === 'bg') { if (v) el.style.backgroundImage = 'url(' + JSON.stringify(v) + ')'; }
+    else if (k === 'style') el.style.cssText = v;
+    else if (k.indexOf('on') === 0) el[k] = v;
+    else el.setAttribute(k, v === true ? '' : v);
+  }
+  add(el, kids);
+  if (el.classList.contains('f') && !el.hasAttribute('tabindex')) el.tabIndex = -1;
+  return el;
+}
+function add(el, kids) {
+  [].concat(kids == null ? [] : kids).forEach(c => {
+    if (c == null || c === false) return;
+    if (Array.isArray(c)) return add(el, c);
+    el.appendChild(typeof c === 'object' ? c : document.createTextNode(String(c)));
+  });
+  return el;
+}
+function clear(el) { while (el.firstChild) el.removeChild(el.firstChild); return el; }
+function swap(el, kids) { return add(clear(el), kids); }
+
+const SVGNS = 'http://www.w3.org/2000/svg';
+function icon(name, size) {
+  const s = document.createElementNS(SVGNS, 'svg');
+  s.setAttribute('class', 'i');
+  s.setAttribute('viewBox', '0 0 24 24');
+  s.style.width = s.style.height = (size || 20) + 'rem';
+  (ICONS[name] || []).forEach(d => {
+    const p = document.createElementNS(SVGNS, 'path');
+    p.setAttribute('d', d);
+    s.appendChild(p);
+  });
+  return s;
+}
+
+/* ---------- Stores: global, and per profile as Android's Kv.useProfile ---------- */
+const store = {
+  get(k, d) { try { const v = localStorage.getItem('watchly.' + k); return v ? JSON.parse(v) : d; } catch (e) { return d; } },
+  set(k, v) { try { if (v == null) localStorage.removeItem('watchly.' + k); else localStorage.setItem('watchly.' + k, JSON.stringify(v)); } catch (e) { /* full: kept for this run */ } }
+};
+const guestMemory = {};
+const pstore = {
+  who: null,
+  key(k) { return 'p.' + (pstore.who ? pstore.who.id : 'none') + '.' + k; },
+  get(k, d) { if (pstore.who && pstore.who.guest) return k in guestMemory ? guestMemory[k] : d; return store.get(pstore.key(k), d); },
+  set(k, v) { if (pstore.who && pstore.who.guest) guestMemory[k] = v; else store.set(pstore.key(k), v); }
+};
+
+/* ---------- Words ---------- */
+function pad2(n) { return (n < 10 ? '0' : '') + n; }
+function clock(s) {
+  s = Math.max(0, Math.floor(s || 0));
+  const hh = Math.floor(s / 3600), mm = Math.floor(s / 60) % 60;
+  return (hh ? hh + ':' + pad2(mm) : mm) + ':' + pad2(s % 60);
+}
+function delta(s) { return (s >= 0 ? '+' : '−') + clock(Math.abs(s)); }
+function leftLabel(s) { const m = Math.max(1, Math.round(s / 60)); return m >= 60 ? Math.floor(m / 60) + 'h ' + (m % 60) + 'm left' : m + 'm left'; }
+function timeOfDay(d) { return d.toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' }); }
+function bytes(n) {
+  if (!n) return '';
+  const u = ['B', 'KB', 'MB', 'GB', 'TB'];
+  let i = 0;
+  while (n >= 1024 && i < u.length - 1) { n /= 1024; i++; }
+  return (n >= 10 || i < 3 ? Math.round(n) : n.toFixed(1)) + ' ' + u[i];
+}
+function speed(bps) { return bps >= 1048576 ? (bps / 1048576).toFixed(1) + ' MB/s' : Math.round(bps / 1024) + ' KB/s'; }
+function enc(s) { return encodeURIComponent(s); }
+function epCode(s, e) { return 'S' + s + ':E' + e; }
+function ago(at) {
+  const m = Math.floor((Date.now() - at) / 60000);
+  return m < 1 ? 'now' : m < 60 ? m + ' min ago' : m < 1440 ? Math.floor(m / 60) + ' h ago' : Math.floor(m / 1440) + ' d ago';
+}
+function plural(n, one, many) { return n + ' ' + (n === 1 ? one : many || one + 's'); }
+
+/* ---------- Toast: bottom right, the red alert mark, seven seconds ---------- */
+let toastTimer;
+function toast(msg) {
+  const t = document.getElementById('toast');
+  swap(t, [icon('circle-alert', 20), h('div.t-label', { text: msg })]);
+  t.className = 'on';
+  clearTimeout(toastTimer);
+  toastTimer = setTimeout(() => { t.className = ''; }, 7000);
+}
+
+/* ---------- Focus and scrolling ---------- */
+// Containers scroll by transform, as Compose's lists do: .track (a row, the focused card held at its left
+// edge), .vscroll (a page: minimal scroll, or pinned to a [data-pin] block), .homerows (the row on top).
+function offsetIn(el, box) {
+  let x = 0, y = 0;
+  for (let n = el; n && n !== box; n = n.offsetParent) { x += n.offsetLeft; y += n.offsetTop; }
+  return { x, y };
+}
+function slideTo(inner, axis, v) {
+  inner['_' + axis] = v;
+  inner.style.transform = 'translate(' + (-(inner._x || 0)) + 'px,' + (-(inner._y || 0)) + 'px)';
+}
+TV.reveal = function (el) {
+  const track = el.closest('.track');
+  if (track) {
+    const inner = track.firstElementChild;
+    const cs = getComputedStyle(track);
+    const room = track.clientWidth - parseFloat(cs.paddingLeft) - parseFloat(cs.paddingRight);
+    const cell = el.closest('.track > .in > *') || el;
+    const x = offsetIn(cell, inner).x;
+    slideTo(inner, 'x', Math.max(0, Math.min(x, inner.scrollWidth - room)));
+  }
+  const rows = el.closest('.homerows');
+  if (rows) {
+    const row = el.closest('.trow') || el;
+    slideTo(rows.firstElementChild, 'y', offsetIn(row, rows.firstElementChild).y);
+    return;
+  }
+  const vs = el.closest('.vscroll');
+  if (vs) {
+    const inner = vs.firstElementChild;
+    const pin = el.closest('[data-pin]');
+    let y;
+    if (pin && vs.contains(pin)) y = offsetIn(pin, inner).y - Number(pin.getAttribute('data-pin') || 0) * remPx();
+    else {
+      const at = offsetIn(el, inner).y, cur = inner._y || 0, hgt = vs.clientHeight, m = Number(vs.getAttribute('data-margin') || 60) * remPx();
+      y = cur;
+      if (at - cur < m) y = at - m;
+      else if (at + el.offsetHeight - cur > hgt - m) y = at + el.offsetHeight - hgt + m;
+    }
+    slideTo(inner, 'y', Math.max(0, Math.min(y, Math.max(0, inner.scrollHeight - vs.clientHeight))));
+  }
+};
+function remPx() { return window.innerWidth / 960; }
+function vscroll(kids, cls) { return h('div.vscroll' + (cls || ''), null, h('div.in', null, kids)); }
+function track(kids, cls) { return h('div.track' + (cls || ''), null, h('div.in', null, kids)); }
+
+/* ---------- Components ---------- */
+function tvButton(label, onClick, o) {
+  o = o || {};
+  return h('button.f.fx.tvbtn' + (o.primary ? '.primary.ring' : ''), { onclick: onClick, onfocus: o.onFocus, 'data-first': o.first }, [o.icon ? icon(o.icon, 18) : null, h('span', { text: label })]);
+}
+function chip(label, on, onClick, o) {
+  o = o || {};
+  return h('button.f.fx.chip' + (on ? '.on' : ''), { onclick: onClick, 'data-first': o.first, onfocus: o.onFocus }, [o.icon ? icon(o.icon, 16) : null, h('span', { text: label })]);
+}
+// One of several, as a row of chips; coming in from above or below lands on the one in force.
+function options(values, current, label, onPick) {
+  const row = h('div.chiprow', { 'data-row': '1' });
+  values.forEach(v => {
+    const c = chip(label(v), v === current, () => { onPick(v); Array.prototype.forEach.call(row.children, x => x.classList.toggle('on', x === c)); });
+    if (v === current) row._last = c;
+    row.appendChild(c);
+  });
+  return row;
+}
+// A text box the remote lands on; OK opens the TV's keyboard (the input itself takes focus).
+function field(placeholder, o) {
+  o = o || {};
+  const input = h('input' + (o.secret ? '.secret' : ''), { type: o.secret ? 'password' : 'text', placeholder, tabindex: '-1', autocomplete: 'off', spellcheck: 'false', inputmode: o.digits ? 'numeric' : null });
+  if (o.value) input.value = o.value;
+  const trail = h('div');
+  const wrap = h('div.f.field', { style: o.width ? 'width:' + o.width + 'rem' : null, 'data-first': o.first }, [o.icon ? icon(o.icon, 22) : null, input, trail]);
+  wrap.onclick = () => { wrap.classList.add('editing'); input.focus(); };
+  input.addEventListener('blur', () => wrap.classList.remove('editing'));
+  input.addEventListener('input', () => { if (o.onInput) o.onInput(input.value); });
+  input._submit = () => { if (o.onSubmit) o.onSubmit(input.value); };
+  input._wrap = wrap;
+  wrap.input = input;
+  wrap.trail = trail;
+  return wrap;
+}
+function imdbMark(r) { return r ? h('div.imdbmark', null, [h('b', { text: 'IMDb' }), h('span', { text: r })]) : null; }
+function imdbBadge(r) { return h('div.imdbbadge', null, [h('b', { text: 'IMDb' }), h('span', { text: r })]); }
+function progressLine(frac, height) {
+  return h('div.progress', { style: height ? 'height:' + height + 'rem' : null }, h('i', { style: 'width:' + Math.round(Math.max(0, Math.min(1, frac)) * 100) + '%' }));
+}
+// Year · runtime · genres, dot-separated, the rating badge first.
+function factsOf(m) {
+  const out = [];
+  const year = m.releaseInfo || m.year;
+  if (year) out.push(String(year));
+  if (m.runtime) out.push(m.runtime);
+  if (m.type === 'series' && m.videos) {
+    const seasons = {};
+    m.videos.forEach(v => { if (v.season > 0) seasons[v.season] = 1; });
+    const n = Object.keys(seasons).length;
+    if (n) out.push(plural(n, 'Season'));
+  }
+  (m.genres || m.genre || []).slice(0, 3).forEach(g => out.push(g));
+  return out;
+}
+function facts(m, cls) {
+  return h('div.facts' + (cls || ''), null, [m.imdbRating ? imdbBadge(m.imdbRating) : null].concat(factsOf(m).map((f, i) => h('span.fact', { text: (i ? '  •  ' : '') + f }))));
+}
+// The title's logo when there is one, else its name set large.
+function titleMark(m, maxH, maxW, style) {
+  const name = h('div.' + (style || 't-hero') + '.clamp2', { text: m.name || '' });
+  const url = logoOf(m);
+  if (!url) return name;
+  const box = h('div', null, name);
+  const img = new Image();
+  img.className = 'titlemark';
+  img.style.height = maxH + 'rem';
+  img.style.width = maxW + 'rem';
+  img.onload = () => swap(box, img);
+  img.src = url;
+  return box;
+}
+function spinner(size) { return h('div.spin', { style: size ? 'width:' + size + 'rem;height:' + size + 'rem' : null }); }
+
+/* ---------- Avatars: the Open Peeps people and the dressed animals, on the profile's colour ---------- */
+const PEOPLE = ['nova', 'theo', 'raj', 'maya', 'leo', 'kofi', 'ivy', 'rosa', 'amara', 'sana', 'jin', 'omar', 'zoe', 'gus', 'dev', 'kai'];
+const PROFILE_ICONS = PEOPLE.concat(['ari', 'bea', 'gia', 'iris', 'kemi', 'mila', 'nico', 'quinn', 'ravi', 'tess', 'uma', 'suki']).map(n => 'people/' + n)
+  .concat(['bear', 'fox', 'pig', 'owl', 'lion', 'cat', 'elephant', 'cow', 'dog', 'panda', 'rabbit', 'koala', 'tiger', 'monkey', 'penguin', 'frog'].map(n => 'animals/' + n));
+const COLOURS = ['#e50914', '#2b8cff', '#f5a623', '#3ecf8e', '#a855f7', '#ff6b6b'];
+function personOf(p) {
+  if (p.icon && PROFILE_ICONS.indexOf(p.icon) >= 0) return p.icon;
+  let sum = 0;
+  (p.id + p.name).split('').forEach(c => { sum += c.charCodeAt(0); });
+  return 'people/' + PEOPLE[sum % PEOPLE.length];
+}
+function hexA(hex, a) {
+  const n = parseInt(hex.slice(1), 16);
+  return 'rgba(' + (n >> 16 & 255) + ',' + (n >> 8 & 255) + ',' + (n & 255) + ',' + a + ')';
+}
+function avatarImage(iconName, colour, size) {
+  const src = /^(https?:|data:)/.test(iconName) ? iconName : 'img/' + iconName + '.png';
+  return h('div.avatar', { style: 'width:' + size + 'rem;height:' + size + 'rem;border-radius:' + size * 0.22 + 'rem' }, [
+    h('div.tint', { style: 'background:' + hexA(colour || COLOURS[0], 0.28) }),
+    h('img', { src, alt: '', style: /^(https?:|data:)/.test(iconName) ? 'object-fit:cover' : null })
+  ]);
+}
+function avatar(p, size) {
+  if (p.guest) {
+    return h('div.avatar.guest', { style: 'width:' + size + 'rem;height:' + size + 'rem;border-radius:' + size * 0.22 + 'rem' }, [
+      h('div.tint', { style: 'background:' + hexA('#7a7a7a', 0.28) }), icon('user', size * 0.5)
+    ]);
+  }
+  return avatarImage(p.icon && /^(https?:|data:)/.test(p.icon) ? p.icon : personOf(p), p.colour, size);
+}
+
+/* ---------- Layers: pages and the panels over them (a sheet, a panel in the player) ---------- */
+// Each layer: { el, onKey(k) -> true if handled, onBack(), root }. The top one gets the keys.
+const layers = [];
+function topLayer() { return layers[layers.length - 1]; }
+function openLayer(l, parent) {
+  const prev = topLayer();
+  if (prev) prev.last = document.activeElement;
+  layers.push(l);
+  (parent || document.getElementById('app')).appendChild(l.el);
+  focusFirst(l);
+  return l;
+}
+function closeLayer(l) {
+  const i = layers.indexOf(l);
+  if (i < 0) return;
+  layers.splice(i, 1);
+  if (l.onClose) l.onClose();
+  if (l.el.parentNode) l.el.parentNode.removeChild(l.el);
+  const t = topLayer();
+  if (t && i === layers.length) {
+    if (t.last && t.el.contains(t.last) && t.last.getClientRects().length) TV.focus(t.last);
+    else focusFirst(t);
+    if (t.onShow) t.onShow();
+  }
+}
+function focusFirst(l) {
+  const root = l.root || l.el;
+  const target = root.querySelector('.f[data-first]') || root.querySelector('.f');
+  if (target) TV.focus(target);
+}
+
+// A choice, down the right edge: the remote stays in it until a pick or Back.
+function sheet(title, opts, selected, onPick, o) {
+  o = o || {};
+  const list = h('div.in');
+  const box = vscroll(list);
+  box.setAttribute('data-margin', '80');
+  const el = h('div.sheetwrap', null, h('div.sheet', null, [h('div.t-display', { text: title }), box]));
+  const layer = { el, root: el.querySelector('.sheet'), onBack() { closeLayer(layer); if (o.onDismiss) o.onDismiss(); } };
+  function paint(options, sel) {
+    clear(list);
+    if (!options.length) list.appendChild(o.busy ? h('div', { style: 'display:flex;justify-content:center;padding-top:40rem' }, spinner(44)) : h('div.note', { text: o.empty || 'Nothing to choose from.' }));
+    options.forEach(op => {
+      const on = sel !== undefined && op.value === sel;
+      list.appendChild(h('button.f.fx.opt' + (on ? '.on' : ''), {
+        'data-first': on || null,
+        onclick() { if (!o.stay) closeLayer(layer); onPick(op.value); }
+      }, [h('div.chk', null, on ? icon('check', 20) : null), h('div.tx', null, [h('div.lbl.clamp2', { text: op.label }), op.hint ? h('div.hint', { text: op.hint }) : null])]));
+    });
+  }
+  paint(opts, selected);
+  layer.repaint = (options, sel) => { paint(options, sel); focusFirst(layer); };
+  openLayer(layer, o.parent);
+  return layer;
+}

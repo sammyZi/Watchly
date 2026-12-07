@@ -1,0 +1,50 @@
+// node test/party.test.js — party.js against Party.kt's recipe, done here with Node's own crypto:
+// the same room id and key from a code, and AES-GCM messages either side can open.
+'use strict';
+const assert = require('assert');
+const fs = require('fs');
+const path = require('path');
+const vm = require('vm');
+const nodeCrypto = require('crypto');
+
+const ctx = vm.createContext({ crypto: globalThis.crypto, TextEncoder, TextDecoder, performance, console, setTimeout, clearTimeout, KEY: {} });
+vm.runInContext(fs.readFileSync(path.join(__dirname, '..', 'app', 'party.js'), 'utf8') + '\nthis.api = { sha256, codeRoom, seal, unseal, partyCodeOf, catchUpRate, magnetHash, toHex };', ctx);
+const api = ctx.api;
+
+// Party.kt codeRoom, with Node's SHA-256.
+function kotlinRoom(code) {
+  const sha = b => nodeCrypto.createHash('sha256').update(b).digest();
+  let h = sha(Buffer.from('watchly-party:' + code));
+  for (let i = 0; i < 100000; i++) h = sha(h);
+  return { id: sha(Buffer.concat([Buffer.from('room'), h])).subarray(0, 16).toString('hex'), key: sha(Buffer.concat([Buffer.from('key'), h])).subarray(0, 16) };
+}
+
+for (const s of ['', 'abc', 'x'.repeat(55), 'y'.repeat(56), 'z'.repeat(64), 'q'.repeat(200)]) {
+  assert.strictEqual(api.toHex(api.sha256(new TextEncoder().encode(s))), nodeCrypto.createHash('sha256').update(s).digest('hex'), 'sha256 of ' + s.length + ' bytes');
+}
+const code = 'K7Q2M9XD', mine = api.codeRoom(code), theirs = kotlinRoom(code);
+assert.strictEqual(mine.id, theirs.id);
+assert.strictEqual(api.toHex(mine.key), theirs.key.toString('hex'));
+assert.strictEqual(api.partyCodeOf(' k7q2-m9xd '), 'K7Q2M9XD');
+assert.strictEqual(api.partyCodeOf('K7Q2-M9X'), null);
+assert.strictEqual(api.partyCodeOf('i0lo-ABCD'), '1010ABCD');
+assert.strictEqual(api.catchUpRate(0.1, 1), 1);
+assert.strictEqual(api.catchUpRate(1, 1), 1.08);
+assert.strictEqual(api.magnetHash('magnet:?xt=urn:btih:08ADA5A7A6183AAE1E09D831DF6748D566095A10&dn=x'), '08ada5a7a6183aae1e09d831df6748d566095a10');
+const b32 = hex => { let bits = ''; Buffer.from(hex, 'hex').forEach(b => { bits += b.toString(2).padStart(8, '0'); }); return bits.match(/.{5}/g).map(x => 'ABCDEFGHIJKLMNOPQRSTUVWXYZ234567'[parseInt(x, 2)]).join(''); };
+assert.strictEqual(api.magnetHash('magnet:?xt=urn:btih:' + b32('08ada5a7a6183aae1e09d831df6748d566095a10')), '08ada5a7a6183aae1e09d831df6748d566095a10');
+
+(async () => {
+  const key = await globalThis.crypto.subtle.importKey('raw', mine.key, { name: 'AES-GCM' }, false, ['encrypt', 'decrypt']);
+  // Sealed here, opened as Kotlin does (iv 12 + ciphertext + tag 16).
+  const sealed = Buffer.from(await api.seal(key, '{"t":"hello"}'), 'hex');
+  const d = nodeCrypto.createDecipheriv('aes-128-gcm', theirs.key, sealed.subarray(0, 12));
+  d.setAuthTag(sealed.subarray(sealed.length - 16));
+  assert.strictEqual(Buffer.concat([d.update(sealed.subarray(12, sealed.length - 16)), d.final()]).toString(), '{"t":"hello"}');
+  // Sealed as Kotlin does, opened here; and noise from a stranger opens to nothing.
+  const iv = nodeCrypto.randomBytes(12), c = nodeCrypto.createCipheriv('aes-128-gcm', theirs.key, iv);
+  const ct = Buffer.concat([c.update('{"t":"chat"}'), c.final()]);
+  assert.strictEqual(await api.unseal(key, Buffer.concat([iv, ct, c.getAuthTag()]).toString('hex')), '{"t":"chat"}');
+  assert.strictEqual(await api.unseal(key, nodeCrypto.randomBytes(40).toString('hex')), null);
+  console.log('ok: codes, room id and key, sealing both ways');
+})().catch(e => { console.error(e); process.exit(1); });

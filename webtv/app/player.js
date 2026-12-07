@@ -1,0 +1,581 @@
+// The player, as Player.kt has it: Opening while the torrent's file list comes in, the loading ring until
+// the first frame, then the top bar, the seek bar and the control row over the film, the ±10 s flash,
+// the paused card, Up next, and the panels: audio & subtitles, sources, speed, stats.
+'use strict';
+let playing = null;
+let sleepStep = 0, sleepT = 0;
+const SLEEP = [0, 15, 30, 60, -1]; // minutes; -1 is "at the end of this episode"
+const SCALES = [['fit', 'Best fit'], ['zoom', 'Zoom to fill'], ['stretch', 'Stretch'], ['16:9', '16:9'], ['4:3', '4:3'], ['original', 'Original']];
+
+// The picture's fit, the one last picked kept for every film (the phone's playerScale).
+function applyFit(f) {
+  const v = document.getElementById('video');
+  const W = window.innerWidth, H = window.innerHeight;
+  const box = f === '16:9' ? [Math.min(W, H * 16 / 9), Math.min(H, W * 9 / 16)] : f === '4:3' ? [Math.min(W, H * 4 / 3), Math.min(H, W * 3 / 4)] : null;
+  v.style.objectFit = { zoom: 'cover', stretch: 'fill', original: 'none', '16:9': 'fill', '4:3': 'fill' }[f] || 'contain';
+  v.style.width = box ? box[0] + 'px' : '';
+  v.style.height = box ? box[1] + 'px' : '';
+  v.style.left = box ? (W - box[0]) / 2 + 'px' : '';
+  v.style.top = box ? (H - box[1]) / 2 + 'px' : '';
+  if (TV.platform === 'tizen' && window.webapis && webapis.avplay) {
+    try {
+      const sw = screen.width || 1920, sh = screen.height || 1080, k = sw / W;
+      webapis.avplay.setDisplayMethod(f === 'stretch' || box ? 'PLAYER_DISPLAY_MODE_FULL_SCREEN' : f === 'zoom' ? 'PLAYER_DISPLAY_MODE_CROPPED_FULL' : 'PLAYER_DISPLAY_MODE_LETTER_BOX');
+      if (box) webapis.avplay.setDisplayRect(Math.round((W - box[0]) / 2 * k), Math.round((H - box[1]) / 2 * k), Math.round(box[0] * k), Math.round(box[1] * k));
+      else webapis.avplay.setDisplayRect(0, 0, sw, sh);
+    } catch (e) { /* this set has fewer modes: letterbox stays */ }
+  }
+}
+
+/* ---------- A release to a URL this TV can play ---------- */
+function resolveStream(ctx, hit) {
+  if (hit.direct) return Promise.resolve({ url: hit.stream.url });
+  if (hit.external) return Promise.reject(new Error('This one opens in another app.'));
+  const s = hit.stream, hash = s.infoHash.toLowerCase();
+  const q = (s.sources || []).filter(x => /^tracker:/.test(x)).map(x => '&tr=' + enc(x.slice(8))).join('') + (settings().addTrackers ? '' : '&x=0');
+  return TV.service().then(base => TV.getJSON(base + '/' + hash + '/create?idx=' + (s.fileIdx != null ? s.fileIdx : -1) + (ctx.season ? '&s=' + ctx.season + '&e=' + ctx.episode : '') + q, 75000).then(r => {
+    let idx = r.idx;
+    // A watch party's film: the leader's file, by name, whatever this engine numbers it.
+    if (hit.wantFile) { const i = r.files.findIndex(f => fileBase(f.name) === fileBase(hit.wantFile)); if (i >= 0) idx = i; }
+    if (idx < 0) throw new Error('No video in this release.');
+    return { url: base + '/' + hash + '/' + idx + '?' + q.slice(1), base, hash, idx, file: r.files[idx] };
+  }));
+}
+
+/* ---------- Subtitles: SRT or WebVTT to cues ---------- */
+// An MKV's own cue ([ms, ms, text]) as the player shows it: ASS styling and line codes gone.
+function embeddedCue(c) { return { s: c[0] / 1000, e: (c[0] + c[1]) / 1000, text: String(c[2]).replace(/\{[^}]*\}/g, '').replace(/\\[Nn]/g, '\n').replace(/<[^>]+>/g, '').trim() }; }
+function parseSubs(text) {
+  const cues = [];
+  const t = s => { const m = /(\d+):(\d+):(\d+)[,.](\d+)|(\d+):(\d+)[,.](\d+)/.exec(s); if (!m) return 0; return m[1] ? +m[1] * 3600 + +m[2] * 60 + +m[3] + +m[4] / 1000 : +m[5] * 60 + +m[6] + +m[7] / 1000; };
+  text.replace(/\r/g, '').split(/\n\s*\n/).forEach(b => {
+    const lines = b.split('\n');
+    const i = lines.findIndex(l => l.indexOf('-->') >= 0);
+    if (i < 0) return;
+    const p = lines[i].split('-->');
+    const words = lines.slice(i + 1).join('\n').replace(/<[^>]+>/g, '').replace(/\{[^}]+\}/g, '').trim();
+    if (words) cues.push({ s: t(p[0]), e: t(p[1]), text: words });
+  });
+  return cues.sort((a, b) => a.s - b.s);
+}
+function subtitlesFor(ctx, hit) {
+  const own = ((hit.stream && hit.stream.subtitles) || []).map(x => ({ id: x.id || x.url, url: x.url, lang: x.lang, from: 'Release' }));
+  const type = ctx.meta.type === 'series' ? 'series' : 'movie';
+  return Promise.all(serving('subtitles', type, ctx.videoId).map(a => TV.getJSON(a.url + '/subtitles/' + type + '/' + enc(ctx.videoId) + '.json', 20000)
+    .then(r => (r.subtitles || []).map(x => ({ id: x.id || x.url, url: x.url, lang: x.lang, from: a.name })), () => [])))
+    .then(l => own.concat([].concat.apply([], l)).filter(x => x.url));
+}
+
+/* ---------- From Home or Library: straight back to the spot, on the release it was left on ---------- */
+function resumeEntry(e) {
+  const meta = { id: e.id, type: e.type, name: e.name, poster: e.poster, background: e.background, logo: e.logo };
+  const hit = e.stream ? toHits([e.stream], e.type, { name: '' })[0] : null;
+  if (!hit || hit.external) return openTitle(meta);
+  playHit({ meta, videoId: e.videoId, season: e.season, episode: e.episode, epTitle: e.epTitle, still: e.still, start: e.t }, hit, [hit]);
+}
+
+function setRate(r) {
+  try {
+    if (TV.platform === 'tizen' && window.webapis && webapis.avplay) webapis.avplay.setSpeed(r);
+    else document.getElementById('video').playbackRate = r;
+  } catch (e) { /* this TV plays at one speed */ }
+}
+
+/* ---------- The player ---------- */
+function playHit(ctx, hit, allHits) {
+  if (playing) playing.close(true);
+  const m = ctx.meta;
+  const series = m.type === 'series' && ctx.season != null;
+  const epLine = series ? epCode(ctx.season, ctx.episode) + (ctx.epTitle ? '  ·  ' + ctx.epTitle : '') : '';
+  const torrent = !hit.direct;
+  const set = settings();
+  let p = null, closed = false, started = false, bar = false, hideT = 0, pausedT = 0, saveT = 0, tick = 0, statsT = 0;
+  let stats = null, rate = 1, cues = [], subOn = null, subShift = 0, subs = null, showStats = false, upNext = null, upCancelled = false;
+  let scrubAt = null, scrubN = 0, scrubT = 0, flashSum = 0, flashT = 0;
+  let src = null, ownT = 0, ownSubs = []; // the file's own subtitle tracks, from the engine as it streams
+  let fileAudio = []; // an .mkv's audio tracks, as the engine read them: for a player that can't list them itself
+
+  const el = h('div.page.player');
+  const subsEl = h('div.subs' + (set.subtitles.yellow ? '.yellow' : '') + (set.subtitles.box ? '.box' : ''));
+  const stall = h('div.stall', null, spinner(56));
+  const title = h('div.t-display.one', { text: m.name, style: 'font-size:26rem;line-height:32rem' });
+  const clockEl = h('div.t-title'), endsEl = h('div.t-meta'), pill = h('div.pill');
+  const tmL = h('div.tm.l', { text: '0:00' }), tmR = h('div.tm.r', { text: '0:00' });
+  const fill = h('div.fill'), knob = h('div.knob'), bubble = h('div.bubble', null, [h('div.b'), h('div.d')]);
+  const seek = h('div.f.seekbar', null, [tmL, h('div.trk', null, [h('div.rail2', null, fill), knob, bubble]), tmR]);
+  const controls = h('div.controls', { 'data-row': '1' });
+  const flashBox = h('div');
+  const pausedCard = h('div.paused');
+  const over = h('div.pover', null, [h('div.ptopshade'),
+    h('div.ptop', null, [h('div.l', null, [title, epLine ? h('div.t-body.muted.one', { text: epLine, style: 'margin-top:4rem' }) : null]), h('div.r', null, [clockEl, endsEl, torrent ? pill : null])]),
+    h('div.pfoot', null, [seek, controls])]);
+  const statsEl = h('div.statspanel', { style: 'display:none' });
+  const cover = h('div.opening', null, [h('div.blur', { bg: wideOf(m) }), h('div.dim'), h('div.mid', null, [
+    titleMark(m, 96, 460), epLine ? h('div.t-title', { text: epLine, style: 'margin:-12rem 0 20rem' }) : null, spinner(44),
+    h('div.t-title', { text: 'Opening…', style: 'margin-top:18rem' }),
+    h('div.t-meta', { text: torrent ? 'Finding peers and reading the file list' : 'Connecting to the server' })])]);
+  const partyBox = h('div.partybox');
+  add(el, [subsEl, stall, flashBox, pausedCard, partyBox, over, statsEl, cover]);
+
+  const layer = { el, root: el, page: true, onKey, onBack: back, onClose: () => cleanup() };
+  playing = { close: quiet => { if (!closed) { save(); closeLayer(layer); } } };
+  openLayer(layer);
+  TV.focus(seek);
+
+  // The watch party's side of this player: party.js, PartyDriver.kt's rules.
+  const media = () => partyMediaOf(ctx, hit, src && src.file ? src.file.name : '');
+  const drv = partyDriver({
+    time: () => p ? p.time() : 0,
+    paused: () => !p || p.paused(),
+    loaded: () => started,
+    starved: () => el.classList.contains('stalled'),
+    rate: () => rate,
+    fileName: () => src && src.file ? src.file.name : '',
+    imdb: () => isImdb(m.id) ? m.id : null,
+    media,
+    setPaused: on => { if (!p) return; if (on) p.pause(); else p.play(); setTimeout(paintControls, 50); },
+    steerRate: r => setRate(r),
+    showRate: r => { rate = r; paintControls(); },
+    jump: s => { if (p) p.seek(s); },
+    say: t => toast(t),
+    repaint: () => paintControls()
+  }, partyBox, el);
+
+  /* ---- Opening, then loading until the first frame ---- */
+  Promise.all([resolveStream(ctx, hit), TV.player()]).then(r => {
+    if (closed) return;
+    src = r[0];
+    p = r[1];
+    ctx.hit = hit; ctx.stream = hit.stream;
+    swap(cover, [h('div.loading', null, [h('div.blur', { bg: wideOf(m) }), h('div.shade'), h('div.rowx', null, [
+      h('div.l', null, [titleMark(m, 96, 460), epLine ? h('div.t-title', { text: epLine, style: 'margin-top:14rem' }) : null,
+        h('div.live', null, [h('div.d'), h('div.t-body.muted', { text: torrent ? 'Looking for peers…' : 'Buffering…' })])]),
+      ringPct()])])]);
+    document.body.classList.add('playing');
+    p.on(event);
+    p.load(src.url, ctx.start || 0);
+    applyFit(set.playerScale);
+    if (rate !== 1) setRate(rate);
+    if (torrent) { pollStats(); statsT = setInterval(pollStats, 1000); }
+    tick = setInterval(update, 250);
+    saveT = setInterval(() => save(false), 10000);
+    subtitlesFor(ctx, hit).then(list => {
+      subs = ownSubs.concat(list);
+      const want = set.subLang && subs.filter(x => langCode(x.lang) === set.subLang)[0];
+      if (want && !subOn) pickSub(want);
+    });
+    // The file's own tracks: an .mkv's header comes in with the first bytes the player reads.
+    if (src.base && /\.mkv$/i.test(src.file ? src.file.name : '')) {
+      let tries = 0;
+      const look = () => {
+        if (closed || tries++ > 30) return;
+        TV.getJSON(src.base + '/' + src.hash + '/' + src.idx + '/subs', 5000).then(r => {
+          if (closed) return;
+          if (!r.tracks) { setTimeout(look, 2000); return; }
+          ownSubs = r.tracks.map(t => ({ id: 'own' + t.number, own: t.number, lang: t.language, from: 'In the video' + (t.name ? ' · ' + t.name : '') }));
+          fileAudio = r.audio || [];
+          if (subs) subs = ownSubs.concat(subs.filter(x => !x.own));
+          const want = set.subLang && !subOn && ownSubs.filter(x => langCode(x.lang) === set.subLang)[0];
+          if (want) pickSub(want);
+        }, () => setTimeout(look, 2000));
+      };
+      setTimeout(look, 1500);
+    }
+  }, e => fail(e.message));
+
+  function ringPct() {
+    const c = 2 * Math.PI * 54;
+    return h('div.ringpct', null, [(() => {
+      const s = document.createElementNS(SVGNS, 'svg');
+      s.setAttribute('viewBox', '0 0 120 120');
+      [['bgc', 0], ['fgc', c]].forEach(x => {
+        const ci = document.createElementNS(SVGNS, 'circle');
+        ci.setAttribute('class', x[0]); ci.setAttribute('cx', 60); ci.setAttribute('cy', 60); ci.setAttribute('r', 54);
+        if (x[1]) { ci.setAttribute('stroke-dasharray', c); ci.setAttribute('stroke-dashoffset', c); }
+        s.appendChild(ci);
+      });
+      return s;
+    })(), h('div.pct', { text: '0%' })]);
+  }
+  function paintLoading() {
+    const ring = cover.querySelector('.ringpct');
+    if (!ring || !stats || !stats.open) return;
+    // What's lined up from where the film starts, as on Android; an older service only says what came in all.
+    const need = Math.max(1, Math.min(set.prepareMb * 1048576, stats.left == null ? Infinity : stats.left));
+    const pct = Math.min(99, Math.round((stats.ahead == null ? stats.downloaded : stats.ahead) / need * 100));
+    ring.querySelector('.fgc').setAttribute('stroke-dashoffset', 2 * Math.PI * 54 * (1 - pct / 100));
+    ring.querySelector('.pct').textContent = pct + '%';
+    cover.querySelector('.live .d').className = 'd' + (stats.peers ? ' on' : '');
+    cover.querySelector('.live .t-body').textContent = stats.peers ? 'Connected to ' + plural(stats.peers, 'peer') + '  ·  ' + speed(stats.down) : 'Looking for peers…';
+  }
+  function pollStats() {
+    TV.service().then(b => TV.getJSON(b + '/stats', 3000)).then(s => { stats = s; paintLoading(); paintPill(); }, () => {});
+  }
+  function paintPill() {
+    if (!stats || !stats.open) return;
+    swap(pill, [icon('download', 14), speed(stats.down), h('div.sp'), icon('users', 14), String(stats.peers)]);
+  }
+
+  function event(kind, detail) {
+    if (closed) return;
+    if (kind === 'buffering') el.classList.toggle('stalled', !!detail && started);
+    if (kind === 'playing' && !started) {
+      started = true;
+      clear(cover); cover.style.display = 'none';
+      pickAudio();
+      // Samsung: the file's own subtitle tracks, from AVPlay itself.
+      if (p.textTracks && !ownSubs.length) {
+        ownSubs = p.textTracks().map(t => ({ id: 'own' + t.id, native: t.id, lang: t.lang, from: 'In the video' }));
+        if (subs) subs = ownSubs.concat(subs.filter(x => !x.own && x.native == null));
+        const want = set.subLang && !subOn && ownSubs.filter(x => langCode(x.lang) === set.subLang)[0];
+        if (want) pickSub(want);
+      }
+      showBar();
+    }
+    if (kind === 'playing') el.classList.remove('stalled');
+    if (kind === 'ended') {
+      save();
+      if (!nextEp() || SLEEP[sleepStep] < 0) { if (SLEEP[sleepStep] < 0) sleepStep = 0; close(); } else playEpisode(nextEp(), 0);
+    }
+    if (kind === 'error') fail(detail);
+    if (kind === 'subtitle' && subOn && subOn.native != null && p) {
+      const now = p.time();
+      cues = detail.text ? [embeddedCue([now * 1000, detail.duration || 3000, detail.text])] : [];
+    }
+  }
+  function fail(msg) {
+    if (closed) return;
+    close();
+    toast(msg || 'This source didn’t play. Try another.');
+  }
+  function cleanup() {
+    closed = true;
+    [hideT, pausedT, scrubT, flashT].forEach(clearTimeout);
+    [tick, saveT, statsT, ownT].forEach(clearInterval);
+    drv.stop();
+    if (p) p.stop();
+    setRate(1);
+    document.body.classList.remove('playing');
+    if (playing && playing.layer === layer) playing = null;
+  }
+  playing.layer = layer;
+  playing.pause = () => { if (p) { p.pause(); showBar(); paintControls(); } };
+  // Out of the film is out of the party — ended, for its leader. (Another film replacing this one goes by playing.close.)
+  function close() { if (closed) return; save(); closeLayer(layer); if (Party.room) Party.leave(); }
+  // Every few seconds to this TV; to the signed-in accounts when the film is left or the episode changes.
+  function save(final) { if (p && started) { saveSpot(ctx, p.time(), p.duration()); if (final !== false) syncAll('spot', ctx, p.time(), p.duration()); } }
+
+  /* ---- The bar ---- */
+  function showBar(focusEl) {
+    bar = true;
+    el.classList.add('bar');
+    pausedCard.classList.remove('on');
+    clearTimeout(pausedT);
+    if (focusEl) TV.focus(focusEl);
+    armHide();
+  }
+  function armHide() {
+    clearTimeout(hideT);
+    hideT = setTimeout(hideBar, 5000);
+  }
+  function hideBar() {
+    if (layers.indexOf(layer) < 0 || topLayer() !== layer || scrubAt != null) return armHide();
+    bar = false;
+    el.classList.remove('bar');
+    TV.focus(seek);
+    if (p && p.paused()) pausedT = setTimeout(paintPaused, 800);
+  }
+  function paintPaused() {
+    if (bar || !p || !p.paused()) return;
+    const t = p.time(), d = p.duration();
+    swap(pausedCard, h('div.col', null, [
+      h('div.t-over.muted', { text: 'You’re watching' }), h('div', { style: 'margin:12rem 0' }, titleMark(m, 90, 420)),
+      epLine ? h('div.t-title', { text: epLine }) : null, facts(m, '.gap10'),
+      m.description ? h('div.t-body.muted.clamp4.gap14', { text: m.description }) : null,
+      d ? h('div.gap20', { style: 'width:420rem' }, progressLine(t / d, 4)) : null,
+      d ? h('div.t-meta.gap10', { text: clock(t) + ' of ' + clock(d) + '  ·  Ends at ' + timeOfDay(new Date(Date.now() + (d - t) * 1000 / rate)) + ' if you resume now' }) : null,
+      h('div.t-label.gap20', { text: 'Paused', style: 'letter-spacing:1.4rem;text-transform:uppercase' })]));
+    pausedCard.classList.add('on');
+  }
+  function toggle() {
+    if (!p) return;
+    if (drv.onToggle()) { setTimeout(paintControls, 50); return; }
+    if (p.paused()) p.play(); else p.pause();
+    setTimeout(paintControls, 50);
+  }
+
+  /* ---- Controls ---- */
+  function ctl(name, label, onClick, o) {
+    o = o || {};
+    return h('button.f.ctl' + (o.big ? '.big' : ''), { onclick: () => { onClick(); armHide(); }, 'data-k': name }, [
+      h('div.disc', null, [icon(o.icon, o.big ? 30 : 24), o.badge ? h('div.badge', { text: o.badge }) : null]), h('div.lab', { text: label }), o.on ? h('div.ondot') : null]);
+  }
+  function paintControls() {
+    const at = controls.contains(document.activeElement) ? document.activeElement.getAttribute('data-k') : null;
+    const paused = p ? p.paused() : false;
+    // Subtitles second, one press from Pause.
+    const list = [ctl('play', paused ? 'Play' : 'Pause', toggle, { icon: paused ? 'play' : 'pause', big: true }),
+      ctl('tracks', 'Audio & subtitles', tracksPanel, { icon: 'captions', on: !!subOn }),
+      ctl('back', 'Back 10 seconds', () => jump(-10), { icon: 'rotate-ccw', badge: '10' }),
+      ctl('fwd', 'Forward 10 seconds', () => jump(10), { icon: 'rotate-cw', badge: '10' })];
+    if (series) {
+      if (prevEp()) list.push(ctl('prev', 'Previous episode', () => playEpisode(prevEp(), 0), { icon: 'skip-back' }));
+      if (nextEp()) list.push(ctl('next', 'Next episode', () => playEpisode(nextEp(), 0), { icon: 'skip-forward' }));
+      list.push(ctl('eps', 'Episodes', episodesPanel, { icon: 'list' }));
+    }
+    if (drv.guest() && drv.detached()) list.push(ctl('catch', 'Catch up with the party', () => drv.catchUp(), { icon: 'users', on: true }));
+    if (Party.enabled()) {
+      const r = Party.room;
+      list.push(ctl('party', r ? 'Watch party · ' + Math.max(r.people, Object.keys(r.members).length) + (r.unread ? ' · new messages' : '') : Party.last ? 'Rejoin the watch party' : 'Watch party', () => {
+        // The party just left, back again: a guest straight in, a leader's same room reopened.
+        if (!Party.room && Party.last) { Party.rejoin(); paintControls(); return; }
+        if (!Party.room && !media()) return toast('Only a torrent can be watched together — this one is a plain link.');
+        partyPanel(drv, el, m.name, media);
+      }, { icon: 'popcorn', on: !!r }));
+    }
+    list.push(ctl('speed', 'Speed' + (rate !== 1 ? ' · ' + rate + '×' : ''), speedSheet, { icon: 'gauge', on: rate !== 1 }),
+      ctl('src', 'Change stream', sourcesSheet, { icon: 'layers' }),
+      ctl('more', 'More', moreSheet, { icon: 'ellipsis', on: showStats }));
+    swap(controls, list);
+    const back = at && controls.querySelector('[data-k="' + at + '"]');
+    if (back) TV.focus(back);
+    controls._last = back || controls.firstChild;
+  }
+  paintControls();
+
+  function update() {
+    if (!p || !started) return;
+    const t = scrubAt != null ? scrubAt : p.time(), d = p.duration();
+    const frac = d ? Math.max(0, Math.min(1, t / d)) : 0;
+    fill.style.width = frac * 100 + '%';
+    knob.style.left = frac * 100 + '%';
+    bubble.style.left = frac * 100 + '%';
+    tmL.textContent = clock(t);
+    tmR.textContent = d ? '−' + clock(d - t) : '';
+    const now = new Date();
+    clockEl.textContent = timeOfDay(now);
+    endsEl.textContent = d ? 'Ends at ' + timeOfDay(new Date(now.getTime() + (d - p.time()) * 1000 / rate)) : '';
+    const live = p.time() + subShift;
+    const cue = cues.filter(c => c.s <= live && c.e >= live).map(c => c.text).join('\n');
+    if (subsEl.textContent !== cue) swap(subsEl, cue ? h('span', { text: cue, style: 'font-size:' + SUB_SIZES[settings().subtitles.size] + 'rem' }) : null);
+    if (series && d > 60 && d - p.time() <= 10 && !upNext && !upCancelled && SLEEP[sleepStep] >= 0 && nextEp() && !p.paused()) showUpNext();
+    if (showStats) paintStats();
+  }
+
+  /* ---- Seeking: the bar scrubs with growing steps; with the bar hidden, ±10 s and the flash ---- */
+  function scrub(dir) {
+    if (!p) return;
+    scrubN++;
+    const step = scrubN < 4 ? 10 : scrubN < 8 ? 30 : scrubN < 12 ? 60 : 120;
+    const d = p.duration() || 1e9;
+    scrubAt = Math.max(0, Math.min(d - 1, (scrubAt != null ? scrubAt : p.time()) + dir * step));
+    seek.classList.add('scrub');
+    bubble.firstChild.textContent = clock(scrubAt);
+    bubble.lastChild.textContent = delta(scrubAt - p.time());
+    update();
+    clearTimeout(scrubT);
+    scrubT = setTimeout(() => { if (!drv.onSeek(scrubAt)) p.seek(scrubAt); scrubAt = null; scrubN = 0; seek.classList.remove('scrub'); armHide(); }, 700);
+  }
+  function jump(s) {
+    if (!p || drv.onSeek(p.time() + s)) return;
+    p.seek(p.time() + s);
+    flashSum = flashT ? flashSum + s : s;
+    clearTimeout(flashT);
+    flashT = setTimeout(() => { flashT = 0; swap(flashBox, null); }, 950);
+    const fwd = flashSum > 0;
+    swap(flashBox, h('div.flash.' + (fwd ? 'fwd' : 'back'), null, h('div.fb', null, [
+      h('div.ringbox', null, [h('div.pulse'), h('div.disc', null, [icon(fwd ? 'rotate-cw' : 'rotate-ccw', 60), h('b', { text: String(Math.abs(s)) })])]),
+      h('div.words', { text: (fwd ? '+' : '−') + Math.abs(flashSum) + ' seconds' })])));
+  }
+
+  /* ---- Keys ---- */
+  function onKey(k) {
+    if (k === 'play') { if (p && p.paused()) toggle(); return true; }
+    if (k === 'pause') { if (p && !p.paused()) toggle(); showBar(); return true; }
+    if (k === 'playpause') { toggle(); if (p && p.paused()) showBar(); return true; }
+    if (k === 'ff' || k === 'rw') { jump(k === 'ff' ? 10 : -10); return true; }
+    if (k === 'stop') { close(); return true; }
+    if (k === 'back') return false;
+    if (!started) return true;
+    if (upNext && upNext.contains(document.activeElement)) { if (k === 'up' || k === 'down') return true; return false; }
+    if (!bar) {
+      if (k === 'left' || k === 'right') { jump(k === 'right' ? 10 : -10); return true; }
+      if (k === 'ok') { toggle(); showBar(controls.querySelector('[data-k="play"]')); return true; }
+      showBar(k === 'down' ? controls.querySelector('[data-k="play"]') : seek);
+      return true;
+    }
+    armHide();
+    if (document.activeElement === seek) {
+      if (k === 'left' || k === 'right') { scrub(k === 'right' ? 1 : -1); return true; }
+      if (k === 'ok') { toggle(); return true; }
+      if (k === 'up') return true;
+    }
+    if (k === 'up' && controls.contains(document.activeElement)) { TV.focus(seek); return true; }
+    return false;
+  }
+  function back() {
+    if (upNext) { cancelUpNext(); return; }
+    if (bar && started) { clearTimeout(hideT); hideBar(); return; }
+    close();
+  }
+
+  /* ---- Episodes ---- */
+  function episodes() { return episodesOf(ctx.meta).filter(v => v.season > 0 || ctx.season === 0); }
+  function epIndex() { return episodes().findIndex(v => v.id === ctx.videoId); }
+  function nextEp() { const l = episodes(), i = epIndex(); return i >= 0 ? l[i + 1] : null; }
+  function prevEp() { const l = episodes(), i = epIndex(); return i > 0 ? l[i - 1] : null; }
+  if (series && !(m.videos && m.videos.length)) getMeta('series', m.id).then(full => { ctx.meta = full; paintControls(); }, () => {});
+  function playEpisode(v, from) {
+    save();
+    const next = { meta: ctx.meta, videoId: v.id, season: v.season, episode: v.episode, epTitle: v.name || v.title || '', still: v.thumbnail, start: from };
+    const e = spotOf(v.id);
+    if (!from && e && inProgress(e)) next.start = e.t;
+    swap(cover, [h('div.blur', { bg: v.thumbnail || wideOf(m) }), h('div.dim'), h('div.mid', null, [titleMark(m, 96, 460),
+      h('div.t-title', { text: epCode(v.season, v.episode) + (next.epTitle ? '  ·  ' + next.epTitle : ''), style: 'margin:-12rem 0 20rem' }), spinner(44),
+      h('div.t-title', { text: 'Finding sources…', style: 'margin-top:18rem' })])]);
+    cover.style.display = '';
+    if (p) p.pause();
+    findSources('series', v.id).then(r => {
+      if (closed) return;
+      const prefer = hit.quality ? r.hits.filter(x => !x.external && x.quality === hit.quality)[0] : null;
+      const best = prefer || r.hits.filter(x => !x.external)[0];
+      if (!best) { toast('No sources found for ' + epCode(v.season, v.episode) + '.'); cover.style.display = 'none'; if (p) p.play(); return; }
+      playHit(next, best, r.hits);
+    });
+  }
+  function episodesPanel() {
+    const l = episodes();
+    const season = ctx.season;
+    sheet('Season ' + season, l.filter(v => v.season === season).map(v => {
+      const r = ratioOf(v.id);
+      return { value: v.id, label: v.episode + '.  ' + (v.name || v.title || 'Episode ' + v.episode), hint: v.id === ctx.videoId ? 'Playing' : r >= WATCHED_AT ? 'Watched' : r > 0.02 ? Math.round(r * 100) + '% watched' : '' };
+    }), ctx.videoId, id => { if (id !== ctx.videoId) playEpisode(l.filter(v => v.id === id)[0], 0); }, { parent: el });
+  }
+
+  /* ---- Up next: ten seconds before the end ---- */
+  function showUpNext() {
+    const v = nextEp();
+    let n = 10;
+    const fb = h('div.fillbar', { style: 'width:0%' });
+    const go = h('button.f.fx.playfill', { onclick: () => { cancelUpNext(true); playEpisode(v, 0); } }, [fb, icon('play', 18), h('span', { text: 'Play' })]);
+    const label = go.querySelector('span');
+    upNext = h('div.upnext', null, [h('div.still.art', { bg: v.thumbnail || wideOf(m) }), h('div.col', null, [
+      h('div.t-over.muted', { text: 'Up next' }), h('div.t-title.one', { text: epCode(v.season, v.episode) + '  ·  ' + (v.name || v.title || '') , style: 'margin:4rem 0 12rem' }),
+      h('div.row', { 'data-row': '1', style: 'gap:10rem' }, [go, h('button.f.fx.tvbtn', { onclick: () => cancelUpNext() }, h('span', { text: 'Cancel' }))])])]);
+    el.appendChild(upNext);
+    TV.focus(go);
+    upNext.timer = setInterval(() => {
+      n--;
+      fb.style.width = (10 - n) * 10 + '%';
+      label.textContent = 'Play ' + n + 's';
+      if (n <= 0) { cancelUpNext(true); playEpisode(v, 0); }
+    }, 1000);
+    label.textContent = 'Play ' + n + 's';
+  }
+  function cancelUpNext(going) {
+    if (!upNext) return;
+    clearInterval(upNext.timer);
+    el.removeChild(upNext);
+    upNext = null;
+    if (!going) { upCancelled = true; TV.focus(seek); }
+  }
+
+  /* ---- Audio & subtitles ---- */
+  function pickAudio() {
+    if (!set.audioLang || !p) return;
+    const name = langName(set.audioLang).toLowerCase();
+    const t = p.audioTracks().filter(x => { const l = x.label.toLowerCase(); return l.indexOf(name) >= 0 || l.indexOf(set.audioLang) === 0; })[0];
+    if (t && !t.on) p.setAudio(t.id);
+  }
+  function pickSub(s) {
+    subOn = s;
+    cues = [];
+    clearInterval(ownT);
+    if (p && p.setText) p.setText(s && s.native != null ? s.native : -1);
+    paintControls();
+    if (!s || s.native != null) return;
+    if (s.own) {
+      // Read as it streams: asked again every few seconds for the cues that have come in since.
+      const get = () => TV.getJSON(src.base + '/' + src.hash + '/' + src.idx + '/subs?track=' + s.own, 5000).then(r => {
+        if (subOn === s) cues = r.cues.map(embeddedCue).filter(c => c.text).sort((a, b) => a.s - b.s);
+      }, () => {});
+      get();
+      ownT = setInterval(get, 4000);
+      return;
+    }
+    fetch(s.url).then(r => r.text()).then(t => { if (subOn === s) cues = parseSubs(t); if (!cues.length) toast('Couldn’t read those subtitles.'); }, () => toast('Couldn’t load those subtitles.'));
+  }
+  function tracksPanel() {
+    const panel = h('div.tracks');
+    const tl = { el: panel, root: panel, onBack: () => closeLayer(tl) };
+    function rowBtn(label, on, onClick, first) {
+      return h('button.f.fx.trow2' + (on ? '.on' : ''), { onclick: onClick, 'data-first': first || null }, [h('div.ck', null, on ? icon('check', 20) : null), h('div.lb', { text: label })]);
+    }
+    function paint() {
+      const audio = p ? p.audioTracks() : [];
+      const named = a => [langName(a.language), a.name].filter(Boolean).join('  ·  ');
+      const audioCol = audio.length > 1 ? audio.map(a => rowBtn(a.label, a.on, () => { p.setAudio(a.id); paint(); }))
+        // The file has more, but this player won't say or switch: they're listed, the first is what plays.
+        : fileAudio.length > 1 ? fileAudio.map((a, i) => rowBtn(named(a), !i, () => toast('This player plays the first audio track only.')))
+          .concat(h('div.t-meta.faint', { text: 'This player plays the first audio track only.', style: 'padding:10rem 14rem' }))
+          : [h('div.t-meta.faint', { text: 'This file has one audio track.', style: 'padding:10rem 14rem' })];
+      const subRows = [rowBtn('Off', !subOn, () => { pickSub(null); paint(); }, !subOn)].concat((subs || []).map(s => rowBtn(langName(s.lang) + (s.from ? '  ·  ' + s.from : ''), subOn === s, () => { pickSub(s); paint(); }, subOn === s)));
+      if (!subs) subRows.push(h('div.row', { style: 'padding:10rem 14rem' }, [spinner(22), h('div.t-meta', { text: '   Finding subtitles…' })]));
+      const sizes = Object.keys(SUB_SIZES), st = settings().subtitles;
+      const sizeAt = sizes.indexOf(st.size);
+      const setSize = d => { const n = sizes[Math.max(0, Math.min(sizes.length - 1, sizeAt + d))]; setSettings({ subtitles: Object.assign({}, st, { size: n }) }); subsEl.textContent = ''; paint(); };
+      const shift = d => { subShift = Math.round((subShift + d) * 10) / 10; paint(); };
+      const focused = panel.contains(document.activeElement) ? Array.prototype.indexOf.call(panel.querySelectorAll('.f'), document.activeElement) : -1;
+      swap(panel, h('div.cols', null, [
+        h('div.tcol', null, [h('div.t-display', { text: 'Audio' }), vscroll(audioCol)]),
+        h('div.tcol', null, [h('div.t-display', { text: 'Subtitles' }), vscroll(subRows),
+          h('div.steprow', { 'data-row': '1' }, [h('div.k', { text: 'Size' }), h('button.f.fx.step', { onclick: () => setSize(-1) }, icon('minus', 20)), h('div.v', { text: st.size[0].toUpperCase() + st.size.slice(1) }), h('button.f.fx.step', { onclick: () => setSize(1) }, icon('plus', 20))]),
+          h('div.steprow', { 'data-row': '1' }, [h('div.k', { text: 'Timing' }), h('button.f.fx.step', { onclick: () => shift(-0.1) }, icon('minus', 20)), h('div.v' + (subShift ? '.off' : ''), { text: (subShift > 0 ? '+' : '') + subShift.toFixed(1) + 's' }), h('button.f.fx.step', { onclick: () => shift(0.1) }, icon('plus', 20))])])]));
+      const all = panel.querySelectorAll('.f');
+      if (focused >= 0 && all[focused]) TV.focus(all[focused]); else focusFirst(tl);
+    }
+    openLayer(tl, el);
+    paint();
+  }
+
+  /* ---- Sources, speed, more ---- */
+  function sourcesSheet() {
+    const list = allHits.filter(x => !x.external);
+    sheet('Change stream', list.map(x => ({ value: x.id, label: x.name, hint: [x.quality, bytes(x.size), x.seeders ? plural(x.seeders, 'seed') : '', x.addon].filter(Boolean).join('  ·  ') })), hit.id, id => {
+      if (id === hit.id) return;
+      const c = Object.assign({}, ctx, { start: p ? p.time() : ctx.start });
+      playHit(c, list.filter(x => x.id === id)[0], allHits);
+    }, { parent: el });
+  }
+  function speedSheet() {
+    if (!drv.canPickSpeed()) return toast('The leader sets the speed in a watch party');
+    sheet('Speed', [0.5, 0.75, 1, 1.25, 1.5, 2].map(v => ({ value: v, label: v === 1 ? 'Normal' : v + '×' })), rate, v => { rate = v; setRate(v); paintControls(); }, { parent: el });
+  }
+  function moreSheet() {
+    const fit = SCALES.filter(s => s[0] === settings().playerScale)[0] || SCALES[0];
+    sheet('More', [{ value: 'fit', label: 'Picture: ' + fit[1], hint: 'Kept for every film' },
+      { value: 'sleep', label: 'Sleep timer: ' + sleepLabel(), hint: 'Pause after a while, or stop after this episode' },
+      { value: 'stats', label: showStats ? 'Hide stats for nerds' : 'Stats for nerds', hint: 'Peers, speed, the file and the picture' },
+      { value: 'over', label: 'Start over', hint: 'From the beginning' }], undefined, v => {
+      if (v === 'fit') sheet('Picture', SCALES.map(s => ({ value: s[0], label: s[1] })), fit[0], f => { setSettings({ playerScale: f }); applyFit(f); }, { parent: el });
+      if (v === 'sleep') {
+        sleepStep = (sleepStep + 1) % SLEEP.length;
+        clearTimeout(sleepT);
+        // Outlives the episode, as on the phone: a timed one still pauses the next.
+        if (SLEEP[sleepStep] > 0) sleepT = setTimeout(() => { if (playing && playing.pause) playing.pause(); sleepStep = 0; }, SLEEP[sleepStep] * 60000);
+        toast(SLEEP[sleepStep] === 0 ? 'Sleep timer off' : SLEEP[sleepStep] < 0 ? 'Stop after this episode' : 'Pause in ' + SLEEP[sleepStep] + ' min');
+      }
+      if (v === 'stats') { showStats = !showStats; statsEl.style.display = showStats ? '' : 'none'; paintControls(); }
+      if (v === 'over' && p) p.seek(0);
+    }, { parent: el });
+  }
+  function sleepLabel() { const s = SLEEP[sleepStep]; return s === 0 ? 'Off' : s < 0 ? 'End of episode' : s + ' min'; }
+  function paintStats() {
+    const v = document.getElementById('video');
+    const row = (k, val) => val ? h('div', null, [h('span.k', { text: k }), val]) : null;
+    swap(statsEl, [row('Release', hit.name), row('Addon', hit.addon), row('Picture', v && v.videoWidth ? v.videoWidth + '×' + v.videoHeight : ''),
+      row('Position', p ? clock(p.time()) + ' / ' + clock(p.duration()) : ''),
+      stats && stats.open ? [row('Peers', String(stats.peers)), row('Speed', speed(stats.down)), row('Downloaded', bytes(stats.downloaded) || '0 B'),
+        row('Pieces', stats.have + ' of ' + stats.pieces)] : row('Source', 'Direct link')]);
+  }
+}

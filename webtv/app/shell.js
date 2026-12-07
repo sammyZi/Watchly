@@ -1,0 +1,351 @@
+// The shell, as App.kt has it: the terms, Who's watching, the first-launch tour, then the tabs under the
+// navigation rail with pages stacked over them; Back takes one off. Keys go to the top layer.
+'use strict';
+const appEl = document.getElementById('app');
+const TABS = [['Search', 'search', searchPage], ['Home', 'house', homePage], ['Library', 'history', libraryPage], ['Notifications', 'bell', notificationsPage], ['Settings', 'settings', settingsPage]];
+let tabName = 'Home', tabLayer = null, rail = null;
+
+/* ---------- Pages ---------- */
+function viewFirst(l) {
+  const v = l.view;
+  const t = v && v.first ? v.first() : null;
+  if (t) return TV.focus(t);
+  if (v && v.waits) { if (document.activeElement) document.activeElement.blur(); return; } // Home: the first card, once a row has one
+  focusFirst(l);
+}
+function refocus(v) {
+  const l = v.layer;
+  if (!l || l !== topLayer()) return;
+  if (!l.root.contains(document.activeElement) && !(rail && rail.contains(document.activeElement))) viewFirst(l);
+}
+function pageLayers() { return layers.filter(l => l.page); }
+function openPage(view) {
+  if (!view.el.classList.contains('page')) view.el.classList.add('page', 'stop');
+  const under = pageLayers().pop();
+  const l = { el: view.el, root: view.el, view, page: true, onBack: () => { if (view.onBack && view.onBack()) return; closePage(l); }, onClose: view.onClose, onShow: view.onShow };
+  view.layer = l;
+  if (under) under.last = document.activeElement;
+  openLayer(l);
+  if (under) under.el.style.display = 'none';
+  viewFirst(l);
+  return l;
+}
+function closePage(l) {
+  const pages = pageLayers();
+  const under = pages[pages.indexOf(l) - 1];
+  if (under) under.el.style.display = '';
+  closeLayer(l);
+  if (under && under.view && under.view.onShow) under.view.onShow();
+}
+function openTitle(m) { openPage(detailPage(m)); }
+
+/* ---------- Tabs and the rail ---------- */
+function showTab(name) {
+  layers.slice().reverse().forEach(l => closeLayer(l));
+  tabName = name;
+  const t = TABS.filter(x => x[0] === name)[0];
+  const view = t[2]();
+  const content = h('div.page', null, view.el);
+  rail = navRail();
+  const el = h('div.page', null, [content, rail]);
+  const l = { el, root: content, view, page: true, rail, onClose: view.onClose,
+    onBack: () => { if (view.onBack && view.onBack()) return; if (tabName !== 'Home') showTab('Home'); else TV.exit(); } };
+  view.layer = l;
+  tabLayer = l;
+  layers.push(l);
+  appEl.appendChild(el);
+  viewFirst(l);
+}
+function refreshTab() { const had = tabName; showTab(had); }
+function navRail() {
+  const who = pstore.who;
+  const tabs = TABS.map(t => {
+    const n = t[0] === 'Notifications' ? unread() : 0;
+    const b = h('button.f.tab' + (t[0] === tabName ? '.on' : ''), { onclick: () => { if (t[0] !== tabName) showTab(t[0]); else leaveRail(); } }, [
+      h('div.ic', null, [icon(t[1], 21), n ? h('div.dot') : null]),
+      h('div.lbl', { text: n ? t[0] + ' (' + n + ')' : t[0] })
+    ]);
+    b.dataset.tab = t[0];
+    return b;
+  });
+  // Under the pages, apart from them: an action, not a place.
+  const join = Party.enabled() && !Party.room ? [h('div.railsep'), h('button.f.tab.join', { onclick: () => { leaveRail(); joinPartyScreen(); } }, [h('div.ic', null, icon('users', 21)), h('div.lbl', { text: 'Join a party' })])] : [];
+  const el = h('div.rail', null, [h('div.frost'), h('div.col', null, [
+    h('button.f.fx.ring.who', { onclick: () => switchProfile() }, [avatar(who, 36), h('div.name', { text: who.name })]),
+    h('div.grow')
+  ].concat(tabs).concat(join).concat([h('div.grow2')]))]);
+  el.addEventListener('focusin', () => el.classList.add('open'));
+  el.addEventListener('focusout', e => { if (!el.contains(e.relatedTarget)) el.classList.remove('open'); });
+  return el;
+}
+function enterRail() {
+  if (!rail) return;
+  tabLayer.pageLast = document.activeElement;
+  TV.focus(rail.querySelector('.tab.on') || rail.querySelector('.tab'));
+}
+function leaveRail() {
+  rail.classList.remove('open');
+  const back = tabLayer.pageLast;
+  if (back && tabLayer.root.contains(back) && back.getClientRects().length) TV.focus(back);
+  else viewFirst(tabLayer);
+}
+
+/* ---------- Who's watching ---------- */
+function posterWall() {
+  const wall = h('div.wall');
+  Promise.all([catalog(shelfUrl('movie')), catalog(shelfUrl('series'))]).then(l => {
+    const posters = l[0].slice(0, 14).concat(l[1].slice(0, 14)).filter(m => m.poster);
+    if (!posters.length) return;
+    const per = Math.ceil(posters.length / 3);
+    const rows = [0, 1, 2].map(r => {
+      const row = posters.slice(r * per, r * per + per);
+      return h('div.wrow' + (r % 2 ? '.back' : ''), null, row.concat(row).map(m => h('div.p.art', { bg: m.poster })));
+    });
+    swap(wall, [h('div.tilt', null, rows), h('div.wash')]);
+  }, () => {});
+  return wall;
+}
+function updateProfile(id, patch) {
+  const list = profiles().map(p => { if (p.id !== id) return p; const q = Object.assign({}, p, patch); if (patch.pin === null) delete q.pin; return q; });
+  saveProfiles(list);
+  if (pstore.who && pstore.who.id === id) pstore.who = list.filter(p => p.id === id)[0];
+}
+function profilesScreen(onPick, onCancel) {
+  const box = h('div.center');
+  const el = h('div.page.profiles', null, [posterWall(), box]);
+  let mode = profiles().length ? 'pick' : 'edit', editing = null, pinFor = null;
+  const l = { el, root: el, page: true, onBack: () => {
+    if (mode !== 'pick' && profiles().length) { mode = 'pick'; paint(); return; }
+    if (onCancel) { closeLayer(l); onCancel(); } else TV.exit();
+  } };
+  function tile(name, onClick, face, badge) {
+    const t = h('div.tile', null, [h('button.f.fx.ring.face', { onclick: onClick, onfocus: () => t.classList.add('has'), onblur: () => t.classList.remove('has') }, [face, badge ? h('div.badge', null, icon(badge, 16)) : null]), h('div.nm', { text: name })]);
+    return t;
+  }
+  function paint() {
+    if (mode === 'pick' || mode === 'manage') {
+      const managing = mode === 'manage';
+      const list = profiles();
+      const tiles = h('div.tiles', { 'data-row': '1' }, list.map(p => tile(p.name, () => {
+        if (managing) { editing = p; mode = 'edit'; paint(); }
+        else if (p.pin) { pinFor = p; mode = 'pin'; paint(); }
+        else pick(p);
+      }, avatar(p, 130), managing ? 'pencil' : p.pin ? 'lock' : null)).concat(managing ? [] : [
+        tile('Guest', () => pick(GUEST), avatar(GUEST, 130)),
+        list.length < 6 ? tile('Add profile', () => { editing = null; mode = 'edit'; paint(); }, h('div.addtile', null, icon('plus', 48))) : null
+      ]));
+      swap(box, h('div.picker', null, [
+        h('div.t-hero', { text: managing ? 'Manage profiles' : 'Who’s watching?' }), tiles,
+        h('div.row', { 'data-row': '1', style: 'gap:14rem' }, [tvButton(managing ? 'Done' : 'Manage profiles', () => { mode = managing ? 'pick' : 'manage'; paint(); }, { icon: managing ? 'check' : 'pencil' }), onCancel && !managing ? tvButton('Back', () => l.onBack()) : null])
+      ]));
+      TV.focus(tiles.querySelector('.face'));
+    } else if (mode === 'edit') editor(editing);
+    else if (mode === 'pin') pinPad(pinFor);
+  }
+  function pick(p) { closeLayer(l); onPick(p); }
+  function editor(p) {
+    let name = p ? p.name : '', ic = p ? (p.icon || personOf(p)) : PROFILE_ICONS[0], colour = p ? p.colour : COLOURS[0], kids = p ? !!p.kids : false;
+    const preview = h('div');
+    const paintPreview = () => swap(preview, avatarImage(ic, colour, 160));
+    const nameField = field('Name', { value: name, first: true, onInput: v => { name = v.slice(0, 20); } });
+    const icons = h('div.icons');
+    const paintIcons = () => swap(icons, PROFILE_ICONS.map(a => h('button.f.fx.ring.ic' + (a === ic ? '.on' : ''), { onclick: () => { ic = a; paintIcons(); paintPreview(); TV.focus(icons.querySelector('.ic.on')); } }, avatarImage(a, colour, 56))));
+    const colours = h('div.colours', { 'data-row': '1' });
+    const paintColours = () => { swap(colours, COLOURS.map(c => h('button.f.fx.ring.c', { style: 'background:' + c, onclick: () => { colour = c; paintColours(); paintIcons(); paintPreview(); TV.focus(colours.querySelector('[data-on]')); }, 'data-on': c === colour || null }, c === colour ? icon('check', 20) : null))); colours._last = colours.querySelector('[data-on]'); };
+    const link = field('Link to an image', { width: 340 });
+    const kidsNote = h('div.t-meta.faint', { style: 'margin-top:8rem' });
+    const kidsRow = h('div.chiprow', { 'data-row': '1' });
+    const paintKids = () => {
+      swap(kidsRow, [chip('Kids profile', kids, () => { kids = true; paintKids(); TV.focus(kidsRow.firstChild); }, { icon: kids ? 'check' : null }), chip('Everything', !kids, () => { kids = false; paintKids(); TV.focus(kidsRow.lastChild); })]);
+      kidsRow._last = kids ? kidsRow.firstChild : kidsRow.lastChild;
+      kidsNote.textContent = kids ? 'Family films and series only. No addons, stream search or links from other apps — give your own profile a PIN so it stays that way.' : 'Every title, addons and stream search included.';
+    };
+    paintPreview(); paintIcons(); paintColours(); paintKids();
+    const form = vscroll([
+      h('div.t-display', { text: p ? 'Edit profile' : 'Add a profile' }),
+      h('div.t-meta', { text: p ? 'Change the name, the face or the colour.' : 'Its own library, My List and resume points.', style: 'margin:4rem 0 20rem' }),
+      nameField,
+      h('div.t-over', { text: 'Icon', style: 'margin:22rem 0 10rem' }), icons,
+      h('div.row', { 'data-row': '1', style: 'margin-top:14rem;gap:12rem' }, [link, tvButton('Use link', () => {
+        const u = link.input.value.trim();
+        if (!/^https?:\/\//.test(u)) return toast('Couldn’t load that picture.');
+        const img = new Image();
+        img.onload = () => { ic = u; paintPreview(); };
+        img.onerror = () => toast('Couldn’t load that picture.');
+        img.src = u;
+      }, { icon: 'link' })]),
+      h('div.t-over', { text: 'Colour', style: 'margin:20rem 0 10rem' }), colours,
+      h('div.t-over', { text: 'Kids', style: 'margin:20rem 0 10rem' }), kidsRow, kidsNote
+    ], '.formscroll');
+    form.style.height = '400rem';
+    form.setAttribute('data-margin', '40');
+    const buttons = h('div.row', { 'data-row': '1', style: 'margin-top:24rem;gap:12rem' }, [
+      tvButton('Save', () => {
+        name = nameField.input.value.trim().slice(0, 20);
+        if (!name) return toast('Give the profile a name');
+        if (p) { updateProfile(p.id, { name, icon: ic, colour, kids }); mode = 'pick'; paint(); }
+        else {
+          const np = { id: 'p' + Date.now().toString(36), name, icon: ic, colour, kids };
+          saveProfiles(profiles().concat([np]));
+          pick(np);
+        }
+      }, { icon: 'check', primary: true }),
+      profiles().length ? tvButton('Cancel', () => { mode = 'pick'; paint(); }) : null,
+      p ? tvButton('Delete profile', () => { saveProfiles(profiles().filter(x => x.id !== p.id)); mode = profiles().length ? 'pick' : 'edit'; editing = null; paint(); }, { icon: 'trash-2' }) : null
+    ]);
+    swap(box, h('div.editor', null, [preview, h('div.form', null, [form, buttons])]));
+    TV.focus(nameField);
+  }
+  function pinPad(p) {
+    let wrong = false;
+    const say = h('div.t-body', { text: 'Enter your PIN to open this profile.', style: 'margin:6rem 0 22rem' });
+    const f = field('• • • •', { secret: true, digits: true, width: 220, first: true, onInput: v => {
+      const d = v.replace(/\D/g, '').slice(0, 4);
+      f.input.value = d;
+      if (d.length === 4) {
+        if (d === p.pin) pick(p);
+        else { wrong = true; f.input.value = ''; say.textContent = 'That’s not the PIN. Try again.'; say.className = 't-body danger'; }
+      }
+    } });
+    swap(box, h('div.pinpad', null, [avatar(p, 110), h('div.t-display', { text: p.name, style: 'margin-top:16rem' }), say, f, h('div', { style: 'margin-top:24rem' }, tvButton('Back', () => { mode = 'pick'; paint(); }))]));
+    TV.focus(f);
+    f.click();
+  }
+  openLayer(l);
+  paint();
+}
+function enterProfile(p) {
+  pstore.who = p;
+  applyAccent();
+  trackersLoad();
+  Promise.all([stremioLoad(), nuvioLoad()]).then(() => { if (tabLayer && tabName === 'Home' && topLayer() === tabLayer) refreshTab(); });
+  if (p.kids) loadFamily();
+  setTimeout(() => episodeAlerts(toast), 8000);
+  if (!store.get('toured', false) && !p.guest) return welcome(() => { store.set('toured', true); showTab('Home'); });
+  showTab('Home');
+}
+function switchProfile() {
+  const was = pstore.who;
+  profilesScreen(p => { if (p.guest) for (const k in guestMemory) delete guestMemory[k]; enterProfile(p); }, () => { pstore.who = was; });
+}
+
+/* ---------- The tour: a welcome over a wall of what's trending, then genres ---------- */
+function welcome(done) {
+  const posters = h('div.posters');
+  const shade = h('div.shade');
+  const words = h('div.words');
+  const el = h('div.page.welcome', null, [posters, shade, words]);
+  let picked = settings().genres.slice();
+  const l = { el, root: el, page: true, onBack: () => { if (step === 2) { step = 1; paint(); } } };
+  let step = 1;
+  Promise.all([catalog(shelfUrl('movie')), catalog(shelfUrl('series'))]).then(r => {
+    const all = r[0].slice(0, 12).concat(r[1].slice(0, 12)).filter(m => m.poster);
+    swap(posters, [0, 1].map(i => h('div.r', null, all.slice(i * 8, i * 8 + 8).map(m => h('div.p.art', { bg: m.poster })))));
+  }, () => {});
+  function paint() {
+    shade.style.background = 'linear-gradient(to bottom, rgba(0,0,0,' + (step === 2 ? .8 : .35) + ') 0%, rgba(0,0,0,.85) 45%, #000 100%)';
+    if (step === 1) {
+      swap(words, [h('div.brand', { text: 'WATCHLY' }), h('div.t-hero', { text: 'Your media player' }),
+        h('div.lead', { text: 'Browse trending films, series and anime, and play them from the addons and servers you choose. Watchly comes with none.', style: 'margin-bottom:26rem' }),
+        tvButton('Get started', () => { step = 2; paint(); }, { icon: 'arrow-right', primary: true, first: true })]);
+    } else {
+      const chips = h('div.chips', null, GENRES.map(g => {
+        const on = picked.indexOf(g) >= 0;
+        return chip(g, on, () => { picked = on ? picked.filter(x => x !== g) : picked.concat([g]); const at = Array.prototype.indexOf.call(chips.children, document.activeElement); paint(); TV.focus(words.querySelector('.chips').children[at]); }, { icon: on ? 'check' : null });
+      }));
+      swap(words, [h('div.brand', { text: 'WATCHLY' }), h('div.t-hero', { text: 'What do you like?' }),
+        h('div.lead', { text: 'Pick a few — your home screen leads with them. Change them any time in Settings.', style: 'margin-bottom:20rem' }), chips,
+        h('div.row', { 'data-row': '1', style: 'margin-top:24rem;gap:12rem' }, [
+          tvButton(picked.length ? 'Continue with ' + picked.length : 'Continue', () => { setSettings({ genres: GENRES.filter(g => picked.indexOf(g) >= 0) }); closeLayer(l); done(); }, { icon: 'arrow-right', primary: true }),
+          tvButton('Skip', () => { closeLayer(l); done(); })])]);
+    }
+    focusFirst(l);
+  }
+  openLayer(l);
+  paint();
+}
+
+/* ---------- The terms, before anything else ---------- */
+function agreement(done) {
+  loadLegal().then(j => {
+    const agreed = store.get('agreed', null);
+    if (agreed === j.updated) return done();
+    const inner = h('div.in');
+    const el = h('div.page.agree', null, vscroll(inner));
+    inner.style.padding = 'calc(var(--sy) + 30rem) calc(var(--sx) + 24rem)';
+    let reading = null;
+    const l = { el, root: el, page: true, onBack: () => { if (reading) { reading = null; paint(); } else TV.exit(); } };
+    function paint() {
+      if (reading) {
+        swap(inner, [h('div.row', { style: 'gap:18rem;margin-bottom:24rem' }, [tvButton('Back', () => { reading = null; paint(); }, { icon: 'arrow-left', first: true }), h('div.t-display', { text: reading[0] })]),
+          h('div.legal', null, [h('div.t-meta.faint', { text: j.updated, style: 'margin-bottom:14rem' })].concat(j[reading[1]].map(s => h('button.f.sec', { style: 'display:block;text-align:left' }, [h('div.t-label', { text: s.heading }), h('div.t-body', { text: s.text })]))))]);
+      } else {
+        swap(inner, [h('div.t-display', { text: agreed ? 'Our terms have changed' : 'Before you start' }),
+          h('div.lead', { text: j.summary, style: 'margin-top:14rem' }), h('div.lead', { text: j.accept, style: 'margin-top:12rem' }),
+          h('div.row', { 'data-row': '1', style: 'margin-top:28rem;gap:14rem' }, [
+            tvButton('I accept', () => { store.set('agreed', j.updated); closeLayer(l); done(); }, { icon: 'check', primary: true, first: true }),
+            tvButton('Privacy policy', () => { reading = ['Privacy policy', 'privacy']; paint(); }, { icon: 'shield' }),
+            tvButton('Terms and conditions', () => { reading = ['Terms and conditions', 'terms']; paint(); }, { icon: 'file-text' }),
+            tvButton('Legal notice', () => { reading = ['Legal notice', 'notice']; paint(); }, { icon: 'scale' })])]);
+      }
+      slideTo(inner, 'y', 0);
+      focusFirst(l);
+    }
+    openLayer(l);
+    paint();
+  }, () => done());
+}
+
+/* ---------- Keys ---------- */
+let keyCount = 0;
+document.addEventListener('keydown', e => {
+  keyCount++;
+  const k = TV.keyName(e);
+  const a = document.activeElement;
+  if (a && a.tagName === 'INPUT') {
+    // Typing: the keyboard has the keys; Enter / Done submits, and Up / Down / Back leave the box.
+    if (k === 'ok' || k === 'done') { e.preventDefault(); a._submit(); TV.focus(a._wrap); return; }
+    if (k === 'cancel' || (k === 'back' && e.keyCode !== 8) || k === 'up' || k === 'down') {
+      e.preventDefault();
+      TV.focus(a._wrap);
+      const l0 = topLayer();
+      if (k === 'up' || k === 'down') TV.move(l0.root || l0.el, k);
+      return;
+    }
+    return;
+  }
+  const l = topLayer();
+  if (!k || !l) return;
+  e.preventDefault();
+  if (l.onKey && l.onKey(k)) return;
+  const inRail = l.rail && l.rail.contains(a);
+  if (k === 'left' || k === 'right' || k === 'up' || k === 'down') {
+    if (inRail) {
+      if (k === 'right') leaveRail();
+      else if (k === 'up' || k === 'down') TV.move(l.rail, k);
+      return;
+    }
+    const moved = TV.move(l.root || l.el, k);
+    if (!moved && k === 'left' && l.rail) enterRail();
+    return;
+  }
+  if (k === 'ok') { if (a && (l.el.contains(a)) && a.click) a.click(); return; }
+  if (k === 'back') {
+    if (inRail) return leaveRail();
+    if (l.onBack) l.onBack(); else closeLayer(l);
+  }
+});
+// A mouse or a Magic Remote pointer: pointing focuses, on a real move only.
+document.addEventListener('mousemove', e => {
+  const f = e.target.closest && e.target.closest('.f');
+  const l = topLayer();
+  if (f && l && l.el.contains(f) && document.activeElement !== f) { try { f.focus({ preventScroll: true }); } catch (x) { f.focus(); } }
+});
+document.addEventListener('wheel', e => {
+  const l = topLayer();
+  if (l) TV.move(l.root || l.el, e.deltaY > 0 ? 'down' : 'up');
+});
+
+/* ---------- Boot ---------- */
+applyAccent();
+agreement(() => profilesScreen(enterProfile, null));

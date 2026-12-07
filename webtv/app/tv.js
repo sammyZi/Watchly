@@ -1,0 +1,306 @@
+// What differs between an LG TV, a Samsung TV and a desktop browser: remote keys, starting the
+// torrent service, and the video player. Plain ES2017 with no ?. or ?? — Samsung 2018 sets run Chrome 56.
+var TV = (function () {
+  'use strict';
+  var isTizen = !!window.tizen;
+  var isWebOS = !!window.PalmSystem;
+  var SERVICE = 'http://127.0.0.1:6987';
+  var WEBOS_SERVICE = 'luna://com.watchly.tv.service';
+
+  // ---- Remote keys ----
+  var KEYS = {
+    37: 'left', 38: 'up', 39: 'right', 40: 'down', 13: 'ok',
+    461: 'back', 10009: 'back', 27: 'back', 8: 'back',
+    415: 'play', 19: 'pause', 10252: 'playpause', 179: 'playpause', 413: 'stop', 417: 'ff', 412: 'rw',
+    65376: 'done', 65385: 'cancel' // Samsung's on-screen keyboard
+  };
+  function keyName(e) { return KEYS[e.keyCode] || null; }
+
+  if (isTizen) {
+    try {
+      tizen.tvinputdevice.registerKeyBatch(['MediaPlayPause', 'MediaPlay', 'MediaPause', 'MediaStop', 'MediaFastForward', 'MediaRewind']);
+    } catch (e) { /* older firmware: the remote's own keys still work */ }
+  }
+
+  function exit() {
+    try {
+      if (isTizen) tizen.application.getCurrentApplication().exit();
+      else if (isWebOS) window.PalmSystem.platformBack();
+      // A desktop browser: nothing to leave to.
+    } catch (e) { /* nothing to leave to */ }
+  }
+
+  // ---- Network ----
+  function getJSON(url, ms, opts) {
+    return Promise.race([
+      fetch(url, opts).then(function (r) {
+        if (!r.ok) return r.json().catch(function () { return {}; }).then(function (b) { throw new Error(b.error || ('HTTP ' + r.status)); });
+        return r.json();
+      }),
+      new Promise(function (_, reject) { setTimeout(function () { reject(new Error('Timed out')); }, ms || 15000); })
+    ]);
+  }
+  function postJSON(url, body, ms) {
+    return getJSON(url, ms, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
+  }
+
+  // ---- The torrent service ----
+  var bridges = []; // webOS drops a call whose bridge is collected, so the keep-alive's stays here
+  function luna(uri, params, cb) {
+    var b = new window.PalmServiceBridge();
+    b.onservicecallback = function (m) { if (cb) { try { cb(JSON.parse(m)); } catch (e) { cb({ returnValue: false }); } } };
+    b.call(uri, JSON.stringify(params || {}));
+    bridges.push(b);
+    return b;
+  }
+
+  function launch() {
+    if (isWebOS) {
+      luna(WEBOS_SERVICE + '/start', {});
+      luna(WEBOS_SERVICE + '/keepAlive', { subscribe: true });
+    } else if (isTizen) {
+      var id = tizen.application.getCurrentApplication().appInfo.packageId + '.Torrent';
+      var tryOp = function (op, next) {
+        try {
+          tizen.application.launchAppControl(new tizen.ApplicationControl(op), id, null, function () { if (next) next(); });
+        } catch (e) { if (next) next(); }
+      };
+      tryOp('http://tizen.org/appcontrol/operation/default', function () { tryOp('http://tizen.org/appcontrol/operation/service'); });
+    }
+    // A browser: `npm run service` on the same PC.
+  }
+
+  /** Resolves once the service answers; rejects with what to tell the viewer after ~15 s. */
+  var ready = null;
+  function service() {
+    if (ready) return ready;
+    launch();
+    ready = new Promise(function (resolve, reject) {
+      var tries = 0;
+      (function poll() {
+        getJSON(SERVICE + '/status', 2000).then(function () { resolve(SERVICE); }, function () {
+          if (++tries < 15) return setTimeout(poll, 1000);
+          ready = null;
+          reject(new Error(isTizen || isWebOS
+            ? 'Torrent streaming did not start on this TV (Samsung needs a 2019 or later set).'
+            : 'Torrent service not running: start it with `npm run service`.'));
+        });
+      })();
+    });
+    return ready;
+  }
+  window.addEventListener('pagehide', function () {
+    try { navigator.sendBeacon(SERVICE + '/stop'); } catch (e) { /* the service is gone already */ }
+  });
+
+  // ---- Players: one interface, AVPlay on Samsung and <video> everywhere else ----
+  // on(fn) gets fn('ready'|'buffering'|'playing'|'ended'|'error', detail).
+
+  function html5Player() {
+    var v = document.getElementById('video');
+    var emit = function () {};
+    v.addEventListener('waiting', function () { emit('buffering', true); });
+    v.addEventListener('playing', function () { emit('buffering', false); emit('playing'); });
+    // A jump that lands sends canplay, not always playing: the spinner went on turning over a film that played.
+    var lastT = -1;
+    v.addEventListener('canplay', function () { emit('buffering', false); });
+    v.addEventListener('timeupdate', function () { if (!v.paused && v.currentTime !== lastT) emit('buffering', false); lastT = v.currentTime; });
+    v.addEventListener('loadedmetadata', function () { emit('ready'); });
+    v.addEventListener('ended', function () { emit('ended'); });
+    v.addEventListener('error', function () {
+      if (!v.getAttribute('src')) return;
+      var code = v.error ? v.error.code : 0;
+      emit('error', code === 4 ? 'This TV cannot play this file’s format' : 'Playback failed (' + code + ')');
+    });
+    return {
+      on: function (fn) { emit = fn; },
+      load: function (url, start) {
+        v.style.display = 'block';
+        v.src = url;
+        if (start > 0) {
+          var once = function () { v.removeEventListener('loadedmetadata', once); v.currentTime = start; };
+          v.addEventListener('loadedmetadata', once);
+        }
+        var p = v.play();
+        if (p && p.catch) p.catch(function () { /* autoplay refused: the viewer presses OK */ });
+      },
+      play: function () { var p = v.play(); if (p && p.catch) p.catch(function () {}); },
+      pause: function () { v.pause(); },
+      paused: function () { return v.paused; },
+      time: function () { return v.currentTime || 0; },
+      duration: function () { return isFinite(v.duration) ? v.duration : 0; },
+      seek: function (s) { v.currentTime = Math.max(0, s); },
+      stop: function () { v.pause(); v.removeAttribute('src'); v.load(); v.style.display = 'none'; },
+      audioTracks: function () {
+        var t = v.audioTracks, out = [];
+        if (!t) return out;
+        for (var i = 0; i < t.length; i++) out.push({ id: i, label: t[i].label || t[i].language || 'Track ' + (i + 1), on: t[i].enabled });
+        return out;
+      },
+      setAudio: function (id) { var t = v.audioTracks; for (var i = 0; t && i < t.length; i++) t[i].enabled = i === id; }
+    };
+  }
+
+  function avPlayer() {
+    var av = window.webapis.avplay;
+    var emit = function () {};
+    var obj = document.createElement('object');
+    obj.type = 'application/avplayer';
+    obj.id = 'avplay';
+    document.body.insertBefore(obj, document.body.firstChild);
+    document.addEventListener('visibilitychange', function () {
+      try { if (document.hidden) av.suspend(); else av.restore(); } catch (e) { /* not open */ }
+    });
+    function state() { try { return av.getState(); } catch (e) { return 'NONE'; } }
+    return {
+      on: function (fn) { emit = fn; },
+      load: function (url, start) {
+        try { av.stop(); av.close(); } catch (e) { /* nothing open */ }
+        obj.style.display = 'block';
+        try {
+          av.open(url);
+          av.setDisplayRect(0, 0, 1920, 1080);
+          av.setDisplayMethod('PLAYER_DISPLAY_MODE_LETTER_BOX');
+          av.setListener({
+            onbufferingstart: function () { emit('buffering', true); },
+            onbufferingcomplete: function () { emit('buffering', false); },
+            onstreamcompleted: function () { emit('ended'); },
+            onerror: function (e) { emit('error', 'Playback failed (' + e + ')'); },
+            oncurrentplaytime: function () {},
+            // The file's own subtitles, shown by the app: AVPlay hands over each line as it comes up.
+            onsubtitlechange: function (duration, text) { emit('subtitle', { text: String(text || ''), duration: Number(duration) || 0 }); },
+            onevent: function () {}
+          });
+          av.prepareAsync(function () {
+            var go = function () { av.play(); emit('ready'); emit('playing'); };
+            if (start > 0) av.seekTo(Math.floor(start * 1000), go, go); else go();
+          }, function (e) { emit('error', 'This TV cannot play this file (' + e + ')'); });
+        } catch (e) {
+          emit('error', 'Playback failed (' + (e.name || e) + ')');
+        }
+      },
+      play: function () { try { av.play(); } catch (e) {} },
+      pause: function () { try { av.pause(); } catch (e) {} },
+      paused: function () { return state() !== 'PLAYING'; },
+      time: function () { try { return av.getCurrentTime() / 1000; } catch (e) { return 0; } },
+      duration: function () { try { return av.getDuration() / 1000; } catch (e) { return 0; } },
+      seek: function (s) { try { av.seekTo(Math.max(0, Math.floor(s * 1000))); } catch (e) { /* mid-seek: the next press lands */ } },
+      stop: function () { try { av.stop(); av.close(); } catch (e) {} obj.style.display = 'none'; },
+      audioTracks: function () {
+        var out = [];
+        try {
+          var cur = -1;
+          av.getCurrentStreamInfo().forEach(function (s) { if (s.type === 'AUDIO') cur = s.index; });
+          av.getTotalTrackInfo().forEach(function (t) {
+            if (t.type !== 'AUDIO') return;
+            var x = {};
+            try { x = JSON.parse(t.extra_info); } catch (e) {}
+            out.push({ id: t.index, label: (x.language || 'Track ' + (out.length + 1)) + (x.channels ? ' · ' + x.channels + 'ch' : ''), on: t.index === cur });
+          });
+        } catch (e) { /* not ready yet */ }
+        return out;
+      },
+      setAudio: function (id) { try { av.setSelectTrack('AUDIO', id); } catch (e) {} },
+      textTracks: function () {
+        var out = [];
+        try {
+          av.getTotalTrackInfo().forEach(function (t) {
+            if (t.type !== 'TEXT') return;
+            var x = {};
+            try { x = JSON.parse(t.extra_info); } catch (e) {}
+            out.push({ id: t.index, lang: x.track_lang || '' });
+          });
+        } catch (e) { /* not ready yet */ }
+        return out;
+      },
+      // -1: none.
+      setText: function (id) {
+        try {
+          if (id < 0) av.setSilentSubtitle(true);
+          else { av.setSelectTrack('TEXT', id); av.setSilentSubtitle(false); }
+        } catch (e) { /* this file's track can't be switched to */ }
+      }
+    };
+  }
+
+  var player = null;
+  function getPlayer() {
+    if (!player) player = isTizen && window.webapis && window.webapis.avplay ? avPlayer() : html5Player();
+    return player;
+  }
+
+  // ---- Samsung's webapis.js comes from the TV itself, before the player is first needed ----
+  var webapisLoaded = new Promise(function (resolve) {
+    if (!isTizen) return resolve();
+    var s = document.createElement('script');
+    s.src = '$WEBAPIS/webapis/webapis.js';
+    s.onload = s.onerror = function () { resolve(); };
+    document.head.appendChild(s);
+  });
+
+  // ---- Spatial navigation: arrows move to the nearest .f element that way ----
+  function visible(el) { return el.getClientRects().length > 0; }
+
+  function move(root, dir) {
+    var cur = document.activeElement;
+    var all = Array.prototype.filter.call(root.querySelectorAll('.f'), visible);
+    if (!all.length) return false;
+    if (!cur || !root.contains(cur) || !cur.classList.contains('f')) { focus(all[0]); return true; }
+    var r = cur.getBoundingClientRect();
+    var best = null, bestScore = Infinity;
+    all.forEach(function (el) {
+      if (el === cur) return;
+      var b = el.getBoundingClientRect();
+      var primary, off;
+      var cx = (r.left + r.right) / 2, cy = (r.top + r.bottom) / 2;
+      // Only what lies wholly past this one's middle counts as that way: a neighbour a fraction of a
+      // pixel taller must not pass for the row above.
+      if (dir === 'right' || dir === 'left') {
+        // As Android's FocusFinder: it must also start past this one's edge — a chip above whose left edge
+        // lines up with this card's is not "to the left".
+        if (dir === 'right' ? b.left < cx || b.right <= r.right + 1 : b.right > cx || b.left >= r.left - 1) return;
+        primary = dir === 'right' ? b.left - r.right : r.left - b.right;
+        off = Math.max(r.top, b.top) > Math.min(r.bottom, b.bottom) ? Math.abs((b.top + b.bottom) / 2 - cy) : 0;
+      } else {
+        if (dir === 'down' ? b.top < cy || b.bottom <= r.bottom + 1 : b.bottom > cy || b.top >= r.top - 1) return;
+        primary = dir === 'down' ? b.top - r.bottom : r.top - b.bottom;
+        off = Math.abs((b.left + b.right) / 2 - cx);
+      }
+      var score = Math.max(0, primary) * 2 + off;
+      if (score < bestScore) { bestScore = score; best = el; }
+    });
+    if (!best) return false;
+    // Coming into a row from above or below: back to where the row was left, else its first item.
+    var row = best.closest('[data-row]');
+    if (row && !row.contains(cur) && (dir === 'up' || dir === 'down')) {
+      best = row._last && row.contains(row._last) && visible(row._last) ? row._last : row.querySelector('.f') || best;
+    }
+    focus(best);
+    return true;
+  }
+
+  // Pages scroll by transforms (see app's reveal), never by the browser: a focus that scrolled an
+  // overflow box itself (Chrome 56 has no preventScroll) is put back.
+  function focus(el) {
+    if (!el) return;
+    try { el.focus({ preventScroll: true }); } catch (e) { el.focus(); }
+    for (var p = el.parentElement; p; p = p.parentElement) { if (p.scrollTop) p.scrollTop = 0; if (p.scrollLeft) p.scrollLeft = 0; }
+    var row = el.closest('[data-row]');
+    if (row) row._last = el;
+    if (api.reveal) api.reveal(el);
+  }
+
+  var api = {
+    platform: isTizen ? 'tizen' : isWebOS ? 'webos' : 'browser',
+    keyName: keyName,
+    exit: exit,
+    getJSON: getJSON,
+    postJSON: postJSON,
+    service: service,
+    player: function () { return webapisLoaded.then(getPlayer); },
+    move: move,
+    focus: focus,
+    reveal: null
+  };
+  return api;
+})();

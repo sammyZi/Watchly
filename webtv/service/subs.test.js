@@ -1,0 +1,48 @@
+// node service/subs.test.js — an MKV's own subtitles, read from the bytes as they stream: from the start, then
+// from a jump into the middle (a new range, as the player asks for after a seek).
+'use strict';
+var assert = require('assert');
+var PassThrough = require('stream').PassThrough;
+var server = require('./server');
+
+function el(id, payload) {
+  if (typeof payload === 'string') payload = Buffer.from(payload);
+  var size = Buffer.alloc(8); size[0] = 1; size.writeUIntBE(payload.length, 2, 6); // 8-byte size
+  return Buffer.concat([Buffer.from(id, 'hex'), size, payload]);
+}
+function uint(n, bytes) { var b = Buffer.alloc(bytes || 4); b.writeUIntBE(n, 0, bytes || 4); return b; }
+function cluster(ms, text, dur) {
+  var block = Buffer.concat([Buffer.from([0x81]), uint(0, 2), Buffer.from([0]), Buffer.from(text)]);
+  return el('1f43b675', Buffer.concat([el('e7', uint(ms)), el('a0', Buffer.concat([el('a1', block), el('9b', uint(dur))]))]));
+}
+var head = Buffer.concat([
+  el('1a45dfa3', Buffer.concat([el('4282', 'matroska'), el('4287', uint(4, 1)), el('4285', uint(2, 1))])),
+  Buffer.from('1853806701ffffffffffffff', 'hex'), // Segment, size unknown
+  el('1549a966', el('2ad7b1', uint(1000000))),
+  el('1654ae6b', Buffer.concat([
+    el('ae', Buffer.concat([el('d7', uint(1, 1)), el('83', uint(0x11, 1)), el('86', 'S_TEXT/UTF8'), el('536e', 'Full Subtitles')])), // no Language: English
+    el('ae', Buffer.concat([el('d7', uint(2, 1)), el('83', uint(2, 1)), el('86', 'A_AAC'), el('22b59c', 'jpn')])),
+    el('ae', Buffer.concat([el('d7', uint(3, 1)), el('83', uint(2, 1)), el('86', 'A_AAC'), el('536e', 'Dub')]))
+  ]))
+]);
+var first = cluster(1000, 'Hello there', 500), filler = cluster(30000, 'In between', 800), later = cluster(60000, 'Much later', 700);
+
+function serve(bytes, done) {
+  var s = new PassThrough();
+  server.tapSubtitles('f', s);
+  s.resume();
+  s.on('end', function () { setTimeout(done, 50); });
+  s.end(bytes);
+}
+
+serve(Buffer.concat([head, first]), function () {
+  var got = server.subsOf('f');
+  assert.deepStrictEqual(got.tracks, [{ number: 1, language: 'eng', name: 'Full Subtitles', type: 'utf8' }]);
+  assert.deepStrictEqual(got.audio, [{ number: 2, language: 'jpn', name: '' }, { number: 3, language: 'eng', name: 'Dub' }]);
+  assert.deepStrictEqual(got.cues[1][1000], [1000, 500, 'Hello there']);
+  // A jump: the next range starts partway through a cluster before the one wanted.
+  serve(Buffer.concat([filler.slice(5), later]), function () {
+    assert.deepStrictEqual(got.cues[1][60000], [60000, 700, 'Much later']);
+    console.log('ok: tracks and cues, from the start and after a jump');
+  });
+});

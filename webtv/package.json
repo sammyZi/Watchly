@@ -1,0 +1,25 @@
+{
+  "name": "watchly-webtv",
+  "private": true,
+  "version": "0.1.0",
+  "description": "Watchly for LG webOS and Samsung Tizen TVs",
+  "scripts": {
+    "service": "node service/server.js",
+    "app": "npx --yes serve@14.2.4 -l 5173 app",
+    "package": "node build.mjs",
+    "keys": "node build.mjs keys"
+  },
+  "dependencies": {
+    "matroska-subtitles": "^3.3.2",
+    "torrent-stream": "^1.2.1"
+  },
+  "devDependencies": {
+    "esbuild": "^0.25.10"
+  },
+  "overrides": {
+    "ip": "1.1.5",
+    "k-rpc-socket": {
+      "bencode": "2.0.1"
+    }
+  }
+}

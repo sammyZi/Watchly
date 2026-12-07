@@ -1,0 +1,410 @@
+// The accounts a profile can sign in to besides Stremio: Nuvio (Nuvio.kt), and the tracking services Simkl and
+// MDBList (Trackers.kt). Each pulls where films were left, what was finished and its library, and each is told
+// what is played, finished, unticked and saved here. Per profile; the guest's are forgotten with the app.
+'use strict';
+
+/* ---------- What every account says, together (Trackers.kt's syncedNow) ---------- */
+const nuvioLib = { list: [], paused: [], films: {}, episodes: {} };
+const trackLib = { films: {}, episodes: {} };
+function syncedList() { const seen = {}; return stremioLib.list.concat(nuvioLib.list).filter(m => !seen[m.id] && (seen[m.id] = 1)); }
+function syncedPaused() { const seen = {}; return stremioLib.paused.concat(nuvioLib.paused).sort((a, b) => b.mtime - a.mtime).filter(m => !seen[m.id] && (seen[m.id] = 1)); }
+function syncedFilm(id) { return !!(stremioLib.films[id] || nuvioLib.films[id] || trackLib.films[id]); }
+// "tt1:1:2": an episode some account has as watched.
+function syncedEp(videoId) {
+  const p = /^(tt\d+):(\d+):(\d+)$/.exec(videoId || '');
+  if (!p) return syncedFilm(videoId);
+  const k = p[2] + ':' + p[3];
+  return !!((nuvioLib.episodes[p[1]] || {})[k] || (trackLib.episodes[p[1]] || {})[k]);
+}
+// A video id as the accounts take it.
+function partsOf(videoId, type) {
+  const p = /^(tt\d+):(\d+):(\d+)$/.exec(videoId || '');
+  return p ? { imdb: p[1], type: 'series', ep: { season: Number(p[2]), episode: Number(p[3]) } } : { imdb: videoId, type: type || 'movie', ep: null };
+}
+const syncers = []; // { spot(ctx, t, d), watched(items, name), unwatched(items), list(m, on) }
+function syncAll(what, a, b, c) { syncers.forEach(s => { try { if (s[what]) s[what](a, b, c); } catch (e) { /* one account down never troubles the rest */ } }); }
+
+function timed(p, ms) { return Promise.race([p, new Promise((_, no) => setTimeout(() => no(new Error('Timed out')), ms || 30000))]); }
+
+/* ---------- Nuvio: its public API (nuvio.tv/docs), email and password — it has no link code ---------- */
+const NUVIO = 'https://api.nuvio.tv';
+const NUVIO_KEY = 'sb_publishable_1Clq8rlTVACkdcZuqr6_AD__xUUC_EN'; // Nuvio's publishable key, in its API docs for public clients
+const NPAGE = 500;
+let nuvioPending = null;
+function nuvioSession() { return pstore.get('nuvio', null); }
+function nuvioHeaders(s) { const hd = { apikey: NUVIO_KEY, 'Content-Type': 'application/json' }; if (s) hd.Authorization = 'Bearer ' + s.access; return hd; }
+function nuvioFetch(path, s, body, method) {
+  return timed(fetch(NUVIO + path, { method: method || 'POST', headers: nuvioHeaders(s), body: method === 'GET' ? undefined : JSON.stringify(body || {}) }).then(r => r.text().then(t => {
+    let j = null;
+    try { j = t ? JSON.parse(t) : null; } catch (e) { /* not JSON */ }
+    if (!r.ok) {
+      const mins = Math.max(1, Math.ceil((Number(r.headers.get('retry-after')) || 60) / 60));
+      const e = new Error(r.status === 429 ? 'Nuvio has paused sign-ins from your network after too many tries — try again in ' + plural(mins, 'minute') + '.'
+        : (j && (j.msg || j.error_description || j.message)) || 'Nuvio answered ' + r.status);
+      e.code = r.status;
+      throw e;
+    }
+    return j;
+  })));
+}
+function nuvioParse(j, email) { return { access: j.access_token, refresh: j.refresh_token, expires: Date.now() + (j.expires_in || 3600) * 1000, email: (j.user && j.user.email) || email }; }
+function nuvioSave(s) {
+  pstore.set('nuvio', s);
+  if (!s) { nuvioLib.list = []; nuvioLib.paused = []; nuvioLib.films = {}; nuvioLib.episodes = {}; }
+}
+// Signed in: the account's profiles come back; with one it is chosen here, with more the caller asks which.
+function nuvioSignIn(email, password) {
+  return nuvioFetch('/auth/v1/token?grant_type=password', null, { email: email.trim(), password }).then(j => {
+    const s = nuvioParse(j, email.trim());
+    return nuvioFetch('/rest/v1/rpc/sync_pull_profiles', s, {}).catch(() => []).then(list => {
+      const all = (list || []).map(p => ({ index: p.profile_index || 1, name: p.name || 'Profile ' + (p.profile_index || 1), colour: p.avatar_color_hex, primaryAddons: !!p.uses_primary_addons })).sort((a, b) => a.index - b.index);
+      nuvioPending = s;
+      if (all.length <= 1) return nuvioChoose(all[0] || { index: 1, name: 'Main', primaryAddons: false }).then(() => all);
+      return all;
+    });
+  });
+}
+function nuvioProfiles() {
+  return nuvioRpc('sync_pull_profiles', {}, false).then(list => (list || []).map(p => ({ index: p.profile_index || 1, name: p.name || 'Profile ' + (p.profile_index || 1), colour: p.avatar_color_hex, primaryAddons: !!p.uses_primary_addons })).sort((a, b) => a.index - b.index));
+}
+// Watch as [p]: its library and where films were left are pulled, and its addons come across.
+function nuvioChoose(p) {
+  const s = nuvioPending || nuvioSession();
+  if (!s) return Promise.resolve(0);
+  nuvioPending = null;
+  nuvioSave(Object.assign({}, s, { profile: p.index, addons: p.primaryAddons ? 1 : p.index, profileName: p.name }));
+  return nuvioLoad().then(() => nuvioImportAddons()).catch(() => 0);
+}
+function nuvioSignOut() {
+  const s = nuvioSession();
+  nuvioSave(null);
+  if (s) nuvioFetch('/auth/v1/logout', s, {}).catch(() => {});
+}
+// A refused refresh means the session was ended there: signed out here too.
+function nuvioRefreshed() {
+  const old = nuvioSession();
+  if (!old) return Promise.resolve(null);
+  return nuvioFetch('/auth/v1/token?grant_type=refresh_token', null, { refresh_token: old.refresh }).then(j => {
+    const n = nuvioParse(j, old.email);
+    const s = Object.assign({}, old, { access: n.access, refresh: n.refresh, expires: n.expires });
+    nuvioSave(s);
+    return s;
+  }, e => { if (e.code === 400 || e.code === 401) nuvioSave(null); return null; });
+}
+function nuvioAuthed(call) {
+  const now = nuvioSession();
+  if (!now) return Promise.resolve(null);
+  return (now.expires - Date.now() < 60000 ? nuvioRefreshed() : Promise.resolve(now)).then(s => {
+    if (!s) return null;
+    return call(s).catch(e => { if (e.code !== 401) throw e; return nuvioRefreshed().then(again => again ? call(again) : null); });
+  });
+}
+function nuvioRpc(name, body, profiled) {
+  return nuvioAuthed(s => { if (profiled !== false) body.p_profile_id = s.profile; return nuvioFetch('/rest/v1/rpc/' + name, s, body); });
+}
+function nuvioPages(get) {
+  const all = [];
+  const step = i => get(i).then(page => { if (page == null) return null; page.forEach(x => all.push(x)); return page.length < NPAGE || i >= 39 ? all : step(i + 1); });
+  return step(0);
+}
+function nuvioLoad() {
+  if (!nuvioSession()) return Promise.resolve();
+  return Promise.all([
+    nuvioRpc('sync_pull_watch_progress', { p_limit: 200 }),
+    nuvioPages(i => nuvioRpc('sync_pull_watched_items', { p_page: i + 1, p_page_size: NPAGE })),
+    nuvioPages(i => nuvioRpc('sync_pull_library', { p_limit: NPAGE, p_offset: i * NPAGE }))
+  ]).then(r => {
+    const tt = x => String(x.content_id || '').indexOf('tt') === 0;
+    const lib = (r[2] || []).filter(tt), names = {}, finished = {};
+    lib.forEach(x => { names[x.content_id] = x.name; });
+    nuvioLib.films = {}; nuvioLib.episodes = {};
+    (r[1] || []).filter(tt).forEach(w => {
+      if (w.content_type === 'movie') nuvioLib.films[w.content_id] = 1;
+      else if (w.season != null && w.episode != null) (nuvioLib.episodes[w.content_id] = nuvioLib.episodes[w.content_id] || {})[w.season + ':' + w.episode] = 1;
+      finished[w.content_id] = Math.max(finished[w.content_id] || 0, w.watched_at || 0);
+    });
+    nuvioLib.paused = (r[0] || []).filter(tt).map(p => {
+      if (!(p.duration > 0)) return null;
+      const part = p.position / p.duration;
+      if (part < 0.02 || part >= WATCHED_AT) return null;
+      const series = p.content_type !== 'movie';
+      const vm = /:(\d+):(\d+)$/.exec(p.video_id || '');
+      const ep = p.season != null && p.episode != null ? { season: p.season, episode: p.episode } : vm ? { season: Number(vm[1]), episode: Number(vm[2]) } : null;
+      if (series && !ep) return null;
+      return { id: p.content_id, type: series ? 'series' : 'movie', name: names[p.content_id] || '', progress: part * 100, ep: series ? ep : null, mtime: p.last_watched || 0, t: p.position / 1000 };
+    }).filter(Boolean).sort((a, b) => b.mtime - a.mtime);
+    nuvioLib.list = lib.map(x => ({ id: x.content_id, type: x.content_type === 'movie' ? 'movie' : 'series', name: x.name, poster: x.poster, year: x.release_info || '', at: x.added_at || 0 })).sort((a, b) => b.at - a.at);
+    // Names Nuvio's progress rows lack, from the catalogue.
+    return Promise.all(nuvioLib.paused.filter(p => !p.name).slice(0, 20).map(p => getMeta(p.type, p.id).then(m => { p.name = m.name; p.background = m.background; }, () => {})))
+      .then(() => nuvioBacklog());
+  }).catch(() => {});
+}
+// What this TV played or ticked that the Nuvio profile hasn't got: sent on every open (nuvioBacklog, markedBacklog).
+function nuvioBacklog() {
+  const watched = [], progress = [];
+  latestPerTitle().forEach(e => {
+    if (!isImdb(e.id) || !e.d) return;
+    const r = e.t / e.d, ep = e.season != null ? { season: e.season, episode: e.episode } : null;
+    const row = { content_id: e.id, content_type: ep ? 'series' : 'movie' };
+    if (ep) { row.season = ep.season; row.episode = ep.episode; }
+    if (r >= WATCHED_AT) {
+      if (ep ? (nuvioLib.episodes[e.id] || {})[ep.season + ':' + ep.episode] : nuvioLib.films[e.id]) return;
+      row.title = e.name; row.watched_at = e.at;
+      watched.push(row);
+    } else if (r >= 0.02 && !nuvioLib.paused.some(p => p.id === e.id && p.mtime >= e.at - 30000)) {
+      row.video_id = e.videoId; row.position = Math.round(e.t * 1000); row.duration = Math.round(e.d * 1000); row.last_watched = e.at;
+      progress.push(row);
+    }
+  });
+  Object.keys(marks()).forEach(vid => {
+    const x = partsOf(vid);
+    if (!isImdb(x.imdb) || (x.ep ? (nuvioLib.episodes[x.imdb] || {})[x.ep.season + ':' + x.ep.episode] : nuvioLib.films[x.imdb])) return;
+    const row = { content_id: x.imdb, content_type: x.ep ? 'series' : 'movie', title: x.imdb, watched_at: marks()[vid] };
+    if (x.ep) { row.season = x.ep.season; row.episode = x.ep.episode; }
+    watched.push(row);
+  });
+  return nuvioPushWatched(watched).then(() => progress.length ? nuvioRpc('sync_push_watch_progress', { p_entries: progress }) : null).catch(() => {});
+}
+function nuvioKey(r) { return r.season != null ? r.content_id + '_s' + r.season + 'e' + r.episode : r.content_id; }
+// Watched rows, 500 to a call as Nuvio's own clients send them, and each no longer part-way there either.
+function nuvioPushWatched(rows) {
+  let p = Promise.resolve();
+  for (let i = 0; i < rows.length; i += NPAGE) {
+    const some = rows.slice(i, i + NPAGE);
+    p = p.then(() => nuvioRpc('sync_push_watched_items', { p_items: some })).then(() => nuvioRpc('sync_delete_watch_progress', { p_keys: some.map(nuvioKey) }));
+  }
+  return p;
+}
+function nuvioImportAddons() {
+  return nuvioAuthed(s => nuvioFetch('/rest/v1/addons?select=url,enabled&profile_id=eq.' + s.addons + '&order=sort_order', s, null, 'GET')).then(rows => {
+    let added = 0;
+    return Promise.all((rows || []).map(row => {
+      const base = addonBase(row.url || '');
+      if (!base || /cinemeta/.test(base) || addons.some(a => a.url === base)) return null;
+      return addAddon(base).then(() => { added++; }, () => {});
+    })).then(() => added);
+  });
+}
+/* ---------- Simkl and MDBList (Trackers.kt): a device code signs in, a saved queue sends what was finished ---------- */
+const HISTORY_BATCH = 500, RATE_LIMIT_WAIT_MS = 30000;
+function formBody(o) { return Object.keys(o).map(k => encodeURIComponent(k) + '=' + encodeURIComponent(o[k])).join('&'); }
+// { status, json } for any answer; a network failure rejects.
+function trackFetch(url, o) {
+  return timed(fetch(url, o).then(r => r.text().then(t => { let j = null; try { j = t ? JSON.parse(t) : null; } catch (e) { /* not JSON */ } return { status: r.status, ok: r.ok, json: j }; })), o && o.ms);
+}
+// The film, or the episodes 500 to a body, each body one show with its seasons: what /sync/history and /sync/watched take.
+function historyBodies(imdb, eps, at, anime) {
+  const out = [];
+  if (eps.indexOf(null) >= 0) out.push({ movies: [{ ids: { imdb }, watched_at: at }] });
+  const list = eps.filter(Boolean);
+  for (let i = 0; i < list.length; i += HISTORY_BATCH) {
+    const seasons = {};
+    list.slice(i, i + HISTORY_BATCH).forEach(e => { (seasons[e.season] = seasons[e.season] || []).push({ number: e.episode, watched_at: at }); });
+    const show = { ids: { imdb }, seasons: Object.keys(seasons).map(s => ({ number: Number(s), episodes: seasons[s] })) };
+    if (anime) show.use_tvdb_anime_seasons = true;
+    out.push({ shows: [show] });
+  }
+  return out;
+}
+function addEp(lib, imdb, s, e) { (lib.episodes[imdb] = lib.episodes[imdb] || {})[s + ':' + e] = 1; }
+function parseSimkl(j, lib) {
+  ['movies', 'shows', 'anime'].forEach(type => ((j && j[type]) || []).forEach(item => {
+    const media = item.movie || item.show, imdb = media && media.ids && media.ids.imdb;
+    if (!imdb) return;
+    if (type === 'movies' || item.anime_type === 'movie') { if (item.status === 'completed') lib.films[imdb] = 1; return; }
+    (item.seasons || []).forEach(s => (s.episodes || []).forEach(e => {
+      if (e.watched === false) return;
+      if (e.tvdb) addEp(lib, imdb, e.tvdb.season, e.tvdb.episode); else addEp(lib, imdb, s.number, e.number);
+    }));
+  }));
+}
+function parseMdblist(j, lib) {
+  ((j && j.movies) || []).forEach(row => { const imdb = row.movie && row.movie.ids && row.movie.ids.imdb; if (imdb) lib.films[imdb] = 1; });
+  ((j && j.episodes) || []).forEach(row => {
+    const e = row.episode, imdb = e && e.show && e.show.ids && e.show.ids.imdb;
+    if (imdb) addEp(lib, imdb, e.season, e.number);
+  });
+  return j && j.pagination && j.pagination.next_cursor;
+}
+function makeTracker(c) {
+  const key = c.name.toLowerCase();
+  const t = { name: c.name, site: c.site, lib: { films: {}, episodes: {} }, clientId: KEY[c.keyName] || '' };
+  let flushing = false;
+  const url = path => c.api + path + (c.simkl ? (path.indexOf('?') >= 0 ? '&' : '?') + 'client_id=' + encodeURIComponent(t.clientId) + '&app-name=watchly&app-version=2' : '');
+  const post = (path, form) => trackFetch(url(path), { method: 'POST', headers: { 'Content-Type': 'application/x-www-form-urlencoded', Accept: 'application/json' }, body: formBody(form) });
+  const tokens = () => pstore.get(key, null);
+  function save(next) {
+    pstore.set(key, next);
+    if (!next) { t.lib = { films: {}, episodes: {} }; ['-queue', '-library', '-activities'].forEach(s => pstore.set(key + s, null)); }
+    mergeTrackers();
+  }
+  function parseTokens(j) { return j && j.access_token ? { access: j.access_token, refresh: j.refresh_token || null, expires: Date.now() + (j.expires_in || 7 * 86400) * 1000 } : null; }
+  t.connected = () => !!tokens();
+  t.load = () => { const l = tokens() && pstore.get(key + '-library', null); t.lib = l || { films: {}, episodes: {} }; mergeTrackers(); flush(); t.pull(); };
+  t.start = () => post(c.device, { client_id: t.clientId, scope: c.scope }).then(r => {
+    if (!r.ok || !r.json || !r.json.user_code) throw new Error('Couldn’t reach ' + c.name + '.');
+    const o = r.json;
+    return { device: o.device_code, user: o.user_code, uri: o.verification_uri, full: o.verification_uri_complete || o.verification_uri, expires: o.expires_in || 300, interval: o.interval || 5 };
+  });
+  // Polls until approved (true), or refused or out of time (false); [live]() false stops it.
+  t.await = (code, live) => {
+    const deadline = Date.now() + code.expires * 1000;
+    let wait = code.interval;
+    const step = () => new Promise(ok => setTimeout(ok, wait * 1000)).then(() => {
+      if (!live() || Date.now() > deadline) return false;
+      return post(c.token, { grant_type: 'urn:ietf:params:oauth:grant-type:device_code', client_id: t.clientId, device_code: code.device }).then(r => {
+        const tk = r.ok && parseTokens(r.json);
+        if (tk) { if (!live()) return false; save(tk); t.pull(); return true; }
+        const err = r.json && r.json.error;
+        if (err === 'slow_down') wait += 5;
+        if (['access_denied', 'expired_token', 'invalid_client', 'invalid_grant'].indexOf(err) >= 0) return false;
+        return step();
+      }, () => step());
+    });
+    return step();
+  };
+  t.disconnect = () => {
+    const gone = tokens();
+    if (!gone) return;
+    save(null);
+    post(c.revoke, { token: gone.access, client_id: t.clientId }).catch(() => {});
+  };
+  // A refused refresh means the app was taken away there: signed out here too.
+  function refreshed() {
+    const old = tokens();
+    if (!old) return Promise.resolve(null);
+    if (!old.refresh) { save(null); return Promise.resolve(null); }
+    return post(c.token, { grant_type: 'refresh_token', client_id: t.clientId, refresh_token: old.refresh }).then(r => {
+      const tk = r.ok && parseTokens(r.json);
+      if (!tk) { if (r.status === 400 || r.status === 401) save(null); return null; }
+      if (!tk.refresh) tk.refresh = old.refresh;
+      save(tk);
+      return tk;
+    });
+  }
+  function authed(call) {
+    const now = tokens();
+    if (!now) return Promise.resolve(null);
+    return (now.expires - Date.now() < 86400000 ? refreshed() : Promise.resolve(now)).then(tk => {
+      if (!tk) return null;
+      return call(tk).then(r => r.status === 401 ? refreshed().then(again => again ? call(again) : null) : r);
+    });
+  }
+  const send = (tk, path, body) => trackFetch(url(path), { method: body === undefined ? 'GET' : 'POST', ms: 60000, headers: { Authorization: 'Bearer ' + tk.access, 'Content-Type': 'application/json' }, body: body === undefined ? undefined : body });
+  const queued = () => pstore.get(key + '-queue', []);
+  // Sends the queue in order; no network or a busy service leaves the rest for next time.
+  function flush() {
+    if (flushing || !tokens()) return;
+    flushing = true;
+    const next = () => {
+      const body = queued()[0];
+      if (!body) { flushing = false; return; }
+      const path = body.charAt(0) === '-' ? c.history + '/remove' : c.history;
+      authed(tk => send(tk, path, body.replace(/^-/, ''))).then(r => {
+        if (!r) { flushing = false; return; }
+        if (r.status === 429) { setTimeout(next, RATE_LIMIT_WAIT_MS); return; }
+        if (r.status >= 500) { flushing = false; return; }
+        pstore.set(key + '-queue', queued().slice(1)); // sent, or refused for good
+        next();
+      }, () => { flushing = false; });
+    };
+    next();
+  }
+  // What is watched there: asked only when its activities moved, as both services require.
+  t.pull = () => {
+    if (!tokens()) return;
+    const get = path => authed(tk => send(tk, path)).then(r => { if (!r || !r.ok) throw new Error(c.name + ' answered ' + (r ? r.status : 'signed out')); return r.json; });
+    get(c.activities).then(act => {
+      const a = JSON.stringify(act);
+      if (a === pstore.get(key + '-activities', null)) return;
+      const lib = { films: {}, episodes: {} };
+      return c.read(get, lib).then(() => {
+        if (!tokens()) return;
+        t.lib = lib;
+        pstore.set(key + '-library', lib);
+        pstore.set(key + '-activities', a);
+        mergeTrackers();
+      });
+    }).catch(() => {});
+  };
+  function queue(bodies) { if (!tokens() || !bodies.length) return; pstore.set(key + '-queue', queued().concat(bodies)); flush(); }
+  t.syncer = {
+    watched(items) { groupByTitle(items).forEach(g => queue(historyBodies(g.imdb, g.eps, new Date().toISOString(), c.simkl).map(b => JSON.stringify(b)))); },
+    unwatched(items) {
+      groupByTitle(items).forEach(g => {
+        g.eps.forEach(e => { if (e) delete (t.lib.episodes[g.imdb] || {})[e.season + ':' + e.episode]; else delete t.lib.films[g.imdb]; });
+        queue(historyBodies(g.imdb, g.eps, null, c.simkl).map(b => '-' + JSON.stringify(b)));
+      });
+      mergeTrackers();
+    }
+  };
+  return t;
+}
+function groupByTitle(items) {
+  const by = {};
+  items.filter(x => isImdb(x.imdb)).forEach(x => { (by[x.imdb] = by[x.imdb] || []).push(x.ep); });
+  return Object.keys(by).map(imdb => ({ imdb, eps: by[imdb] }));
+}
+const TRACKERS = [
+  makeTracker({ name: 'Simkl', site: 'simkl.com', keyName: 'SIMKL_CLIENT_ID', api: 'https://api.simkl.com', device: '/oauth2/device', token: '/oauth2/token', revoke: '/oauth2/revoke', history: '/sync/history', activities: '/sync/activities', scope: 'media:read media:write', simkl: true,
+    read: (get, lib) => Promise.all([
+      get('/sync/all-items/movies/completed?extended=ids_only'),
+      get('/sync/all-items/shows?extended=full&include_all_episodes=yes'),
+      get('/sync/all-items/anime?extended=full_anime_seasons&include_all_episodes=yes')
+    ]).then(all => all.forEach(j => parseSimkl(j, lib))) }),
+  makeTracker({ name: 'MDBList', site: 'mdblist.com', keyName: 'MDBLIST_CLIENT_ID', api: 'https://api.mdblist.com', device: '/oauth/device-authorization/', token: '/oauth/token/', revoke: '/oauth/revoke_token/', history: '/sync/watched', activities: '/sync/last_activities', scope: 'write',
+    read: (get, lib) => {
+      const pages = (type, cursor, n) => get('/sync/watched?mediatype=' + type + '&limit=1000' + (cursor ? '&cursor=' + encodeURIComponent(cursor) : '')).then(j => {
+        const next = parseMdblist(j, lib);
+        return next && n < 30 ? pages(type, next, n + 1) : null;
+      });
+      return pages('movie', null, 1).then(() => pages('episode', null, 1));
+    } })
+];
+// Every tracker's watched, as one: what syncedFilm and syncedEp read.
+function mergeTrackers() {
+  trackLib.films = {}; trackLib.episodes = {};
+  TRACKERS.forEach(t => {
+    Object.keys(t.lib.films).forEach(id => { trackLib.films[id] = 1; });
+    Object.keys(t.lib.episodes).forEach(id => Object.keys(t.lib.episodes[id]).forEach(k => { (trackLib.episodes[id] = trackLib.episodes[id] || {})[k] = 1; }));
+  });
+}
+function trackersLoad() { TRACKERS.forEach(t => t.load()); }
+TRACKERS.forEach(t => syncers.push(t.syncer));
+
+syncers.push({
+  spot(ctx, t, d) {
+    if (!nuvioSession() || !d || t < 5 || t / d >= WATCHED_AT || !isImdb(ctx.meta.id)) return;
+    const x = partsOf(ctx.videoId, ctx.meta.type);
+    const e = { content_id: x.imdb, content_type: x.ep ? 'series' : 'movie', video_id: ctx.videoId, position: Math.round(t * 1000), duration: Math.round(d * 1000), last_watched: Date.now() };
+    if (x.ep) { e.season = x.ep.season; e.episode = x.ep.episode; }
+    nuvioLib.paused = [{ id: x.imdb, type: e.content_type, name: ctx.meta.name, progress: t / d * 100, ep: x.ep, mtime: Date.now(), t }].concat(nuvioLib.paused.filter(p => p.id !== x.imdb));
+    nuvioRpc('sync_push_watch_progress', { p_entries: [e] }).catch(() => {});
+  },
+  watched(items, name) {
+    if (!nuvioSession()) return;
+    const rows = items.filter(x => isImdb(x.imdb)).map(x => {
+      if (x.ep) (nuvioLib.episodes[x.imdb] = nuvioLib.episodes[x.imdb] || {})[x.ep.season + ':' + x.ep.episode] = 1; else nuvioLib.films[x.imdb] = 1;
+      nuvioLib.paused = nuvioLib.paused.filter(p => p.id !== x.imdb);
+      const r = { content_id: x.imdb, content_type: x.ep ? 'series' : 'movie', title: name || x.imdb, watched_at: Date.now() };
+      if (x.ep) { r.season = x.ep.season; r.episode = x.ep.episode; }
+      return r;
+    });
+    nuvioPushWatched(rows).catch(() => {});
+  },
+  unwatched(items) {
+    if (!nuvioSession()) return;
+    const keys = items.filter(x => isImdb(x.imdb)).map(x => {
+      if (x.ep) delete (nuvioLib.episodes[x.imdb] || {})[x.ep.season + ':' + x.ep.episode]; else delete nuvioLib.films[x.imdb];
+      return x.ep ? { content_id: x.imdb, season: x.ep.season, episode: x.ep.episode } : { content_id: x.imdb };
+    });
+    for (let i = 0; i < keys.length; i += NPAGE) nuvioRpc('sync_delete_watched_items', { p_keys: keys.slice(i, i + NPAGE) }).catch(() => {});
+  },
+  list(m, on) {
+    if (!nuvioSession() || !isImdb(m.id)) return;
+    const type = m.type === 'movie' ? 'movie' : 'series';
+    nuvioLib.list = on ? [{ id: m.id, type, name: m.name, poster: posterOf(m), year: m.releaseInfo || m.year || '', at: Date.now() }].concat(nuvioLib.list.filter(x => x.id !== m.id)) : nuvioLib.list.filter(x => x.id !== m.id);
+    (on ? nuvioRpc('sync_push_library_items', { p_items: [{ content_id: m.id, content_type: type, name: m.name, poster: posterOf(m) || null, release_info: m.releaseInfo || m.year || null, added_at: Date.now() }] })
+      : nuvioRpc('sync_delete_library_items', { p_keys: [{ content_id: m.id, content_type: type }] })).catch(() => {});
+  }
+});
