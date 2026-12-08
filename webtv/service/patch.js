@@ -53,7 +53,53 @@ var ENGINE = [
   ['if (!p.set(reservation, block, wire)) return onupdatetick()',
     'if (!p.set(reservation, block, wire)) {\n' +
     '          if (critical[index]) engine.selection.forEach(function (s) { if (index >= s.from && index <= s.to) s.notify() })\n' +
-    '          return onupdatetick()\n        }']
+    '          return onupdatetick()\n        }'],
+  // The DHT asked again every 5 minutes, not 15: a film past its first peers found no more for a quarter hour.
+  // (Trackers keep the interval each one sets.)
+  ['    port: DEFAULT_PORT,\n    announce: opts.trackers\n',
+    '    port: DEFAULT_PORT,\n    intervalMs: 5 * 60 * 1000,\n    announce: opts.trackers\n'],
+  // A piece part-way in is held in memory whole until it is in: 80 peers each on their own 4 MB piece ran a
+  // 1.3 GB LG out of memory, over and over. At most 64 MB of pieces are open at once (4 at the least); the
+  // rest wait until those finish. Pieces already in don't count, so the film still downloads far ahead.
+  ['    var pieceRemainder = (torrent.length % pieceLength) || pieceLength\n',
+    '    var pieceRemainder = (torrent.length % pieceLength) || pieceLength\n' +
+    '    var OPEN_MAX = Math.max(4, Math.floor((opts.openBytes || 64 * 1024 * 1024) / pieceLength))\n' +
+    // A piece played and let go of (store.js's rolling cache): it is fetched again if the film goes back to it.
+    '    engine.forget = function (i) {\n' +
+    '      if (!engine.bitfield.get(i)) return\n' +
+    '      engine.bitfield.set(i, false)\n' +
+    '      pieces[i] = piece(i === torrent.pieces.length - 1 ? pieceRemainder : pieceLength)\n' +
+    '    }\n'],
+  // engine.stopAt (server.js, with a rolling cache): nothing past it is fetched, but what a read is waiting on.
+  ['        for (var j = next.from + next.offset; j <= next.to; j++) {\n          if (!wire.peerPieces[j] || !rank(j)) continue\n',
+    '        var open = 0\n' +
+    '        for (var j = next.from + next.offset; j <= next.to; j++) {\n' +
+    '          if (!engine.bitfield.get(j) && ++open > OPEN_MAX) break\n' +
+    '          if (engine.stopAt != null && j > engine.stopAt && !critical[j]) break\n' +
+    '          if (!wire.peerPieces[j] || !rank(j)) continue\n']
+];
+
+// PEX (ut_pex), as libtorrent on Android: peers name the peers they know. Trackers and the DHT alone found
+// fewer peers than the Android TV app; this takes the names in (none are sent back).
+var PEX = [
+  ['  return function (wire) {\n    var metadata = engine.metadata\n',
+    '  return function (wire) {\n    var metadata = engine.metadata\n' +
+    '    wire.on(\'extended\', function (id, ext) {\n' +
+    '      if (id !== 2) return\n' +
+    '      var msg\n' +
+    '      try { msg = bncode.decode(ext) } catch (err) { return }\n' +
+    '      var added = msg.added, added6 = msg.added6, i, port\n' +
+    '      for (i = 0; added && i + 6 <= added.length; i += 6) {\n' +
+    '        port = added.readUInt16BE(i + 4)\n' +
+    '        if (port) engine.connect(added[i] + \'.\' + added[i + 1] + \'.\' + added[i + 2] + \'.\' + added[i + 3] + \':\' + port)\n' +
+    '      }\n' +
+    '      for (i = 0; added6 && i + 18 <= added6.length; i += 18) {\n' +
+    '        port = added6.readUInt16BE(i + 16)\n' +
+    '        if (port) engine.connect(\'[\' + added6.slice(i, i + 16).toString(\'hex\').match(/.{4}/g).join(\':\') + \']:\' + port)\n' +
+    '      }\n' +
+    '    })\n'],
+  ['{m: {ut_metadata: 1}, metadata_size: metadata.length} : {m: {ut_metadata: 1}})',
+    '{m: {ut_metadata: 1, ut_pex: 2}, metadata_size: metadata.length} : {m: {ut_metadata: 1, ut_pex: 2}})']
 ];
 
 var FILE_STREAM = [
@@ -61,6 +107,9 @@ var FILE_STREAM = [
     '  if (!this._engine.bitfield.get(this._piece)) {\n' +
     '    this._engine.critical(this._piece, this._critical)\n' +
     '    if (this._engine.want) this._engine.want(this._piece, this._offset)\n' +
+    // The piece before is still being read from disk (its _piece++ came first): its bytes go out first. A part
+    // of this one pushed now made that read drop its whole piece, and a read to the end of a file never ended.
+    '    if (this._notifying) return\n' +
     '    var part = this._engine.partial && this._engine.partial(this._piece, this._offset)\n' +
     '    if (!part || !part.length) return\n' +
     '    if (this._missing < part.length) part = part.slice(0, this._missing)\n' +
@@ -75,12 +124,27 @@ var FILE_STREAM = [
     '  }\n']
 ];
 
-/** The files edited, by the end of their path. */
-var FILES = /torrent-stream[\\/](index|lib[\\/]file-stream)\.js$/;
+// peer-wire-swarm read an address as host:port split at its colon, so an IPv6 peer ([2401:…]:6881) was dialled
+// at a host of "[2401". The port is after the last colon, and the host's brackets go.
+var SWARM = [
+  ['	var port = Number(addr.split(\':\')[1]);\n',
+    '	var port = Number(addr.slice(addr.lastIndexOf(\':\') + 1));\n'],
+  ['	var parts = addr.split(\':\');\n',
+    '	var parts = [addr.slice(0, addr.lastIndexOf(\':\')).replace(/^\\[|\\]$/g, \'\'), addr.slice(addr.lastIndexOf(\':\') + 1)];\n'],
+  // A tracker hands the TV its own IPv6 address: both ends of that wire are the TV, holding two peer slots.
+  ['		clearTimeout(handshakeTimeout);\n		onhandshake(infoHash, peerId);\n',
+    '		clearTimeout(handshakeTimeout);\n		if (peerId.toString(\'hex\') === swarm.peerId.toString(\'hex\')) return connection.destroy();\n' +
+    '		onhandshake(infoHash, peerId);\n']
+];
 
-/** A file of torrent-stream with Watchly's edits. Throws if a new version moved the code it edits. */
+/** The files edited, by the end of their path. */
+var FILES = /(torrent-stream[\\/](index|lib[\\/](file-stream|exchange-metadata))|peer-wire-swarm[\\/]index)\.js$/;
+
+/** A file of torrent-stream (or its swarm) with Watchly's edits. Throws if a new version moved the code it edits. */
 function patch(src, file) {
-  var edits = /file-stream\.js$/.test(file || '') ? FILE_STREAM : ENGINE;
+  file = file || '';
+  var edits = /peer-wire-swarm[\\/]index\.js$/.test(file) ? SWARM : /file-stream\.js$/.test(file) ? FILE_STREAM
+    : /exchange-metadata\.js$/.test(file) ? PEX : ENGINE;
   src = src.replace(/\r\n/g, '\n');
   edits.forEach(function (e) {
     if (src.split(e[0]).length !== 2) throw new Error('torrent-stream changed: "' + e[0].trim().split('\n')[0] + '" not found once');

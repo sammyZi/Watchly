@@ -126,7 +126,7 @@ function playHit(ctx, hit, allHits) {
     h('div.ptop', null, [h('div.l', null, [title, epLine ? h('div.t-body.muted.one', { text: epLine, style: 'margin-top:4rem' }) : null]), h('div.r', null, [clockEl, endsEl, torrent ? pill : null])]),
     h('div.pfoot', null, [seek, controls])]);
   const statsEl = h('div.statspanel', { style: 'display:none' });
-  const cover = h('div.opening', null, [h('div.blur', { bg: wideOf(m) }), h('div.dim'), h('div.mid', null, [
+  const cover = h('div.opening', null, [h('div.blur', { bg: cardArt(wideOf(m)) }), h('div.dim'), h('div.mid', null, [
     titleMark(m, 96, 460), epLine ? h('div.t-title', { text: epLine, style: 'margin:-12rem 0 20rem' }) : null, spinner(44),
     h('div.t-title', { text: 'Opening…', style: 'margin-top:18rem' }),
     h('div.t-meta', { text: torrent ? 'Finding peers and reading the file list' : 'Connecting to the server' })])]);
@@ -143,6 +143,22 @@ function playHit(ctx, hit, allHits) {
   playing = { close: quiet => { if (!closed) { save(); closeLayer(layer); } } };
   openLayer(layer);
   TV.focus(seek);
+  // A Magic Remote pointer: moving it brings the bar up, a click on the bar's track jumps there, and a
+  // click on the picture plays or pauses.
+  el.addEventListener('mousemove', () => { if (!started) return; if (bar) armHide(); else showBar(); });
+  el.addEventListener('click', e => {
+    if (!started || !p) return;
+    const trk = seek.querySelector('.trk'), r = trk.getBoundingClientRect(), d = p.duration();
+    if (trk.contains(e.target) || (seek.contains(e.target) && e.clientX >= r.left && e.clientX <= r.right)) {
+      if (!d) return;
+      const t = Math.max(0, Math.min(d - 1, (e.clientX - r.left) / r.width * d));
+      if (!drv.onSeek(t)) p.seek(t);
+      update(); showBar();
+      return;
+    }
+    if (e.target.closest('.f')) return;
+    toggle(); showBar();
+  });
 
   // The watch party's side of this player: party.js, PartyDriver.kt's rules.
   const media = () => partyMediaOf(ctx, hit, src && src.file ? src.file.name : '');
@@ -169,7 +185,7 @@ function playHit(ctx, hit, allHits) {
     src = r[0];
     p = r[1];
     ctx.hit = hit; ctx.stream = hit.stream;
-    swap(cover, [h('div.loading', null, [h('div.blur', { bg: wideOf(m) }), h('div.shade'), h('div.rowx', null, [
+    swap(cover, [h('div.loading', null, [h('div.blur', { bg: cardArt(wideOf(m)) }), h('div.shade'), h('div.rowx', null, [
       h('div.l', null, [titleMark(m, 96, 460), epLine ? h('div.t-title', { text: epLine, style: 'margin-top:14rem' }) : null,
         h('div.live', null, [h('div.d'), h('div.t-body.muted', { text: torrent ? 'Looking for peers…' : 'Buffering…' })])]),
       ringPct()])])]);
@@ -474,7 +490,7 @@ function playHit(ctx, hit, allHits) {
     const next = { meta: ctx.meta, videoId: v.id, season: v.season, episode: v.episode, epTitle: v.name || v.title || '', still: v.thumbnail, start: from };
     const e = spotOf(v.id);
     if (!from && e && inProgress(e)) next.start = e.t;
-    swap(cover, [h('div.blur', { bg: v.thumbnail || wideOf(m) }), h('div.dim'), h('div.mid', null, [titleMark(m, 96, 460),
+    swap(cover, [h('div.blur', { bg: cardArt(v.thumbnail || wideOf(m)) }), h('div.dim'), h('div.mid', null, [titleMark(m, 96, 460),
       h('div.t-title', { text: epCode(v.season, v.episode) + (next.epTitle ? '  ·  ' + next.epTitle : ''), style: 'margin:-12rem 0 20rem' }), spinner(44),
       h('div.t-title', { text: 'Finding sources…', style: 'margin-top:18rem' })])]);
     cover.style.display = '';

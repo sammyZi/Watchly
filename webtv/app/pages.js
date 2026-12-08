@@ -6,7 +6,7 @@
 // 16:9 art with the name set over a fade, the way Netflix's boxart reads.
 function landscapeCard(m, o) {
   o = o || {};
-  return h('button.f.fx.ring.lcard.art', { bg: o.art || wideOf(m), onclick: o.onClick || (() => openTitle(m)), onfocus: o.onFocus, 'data-first': o.first }, [
+  return h('button.f.fx.ring.lcard.art', { bg: cardArt(o.art || wideOf(m)), onclick: o.onClick || (() => openTitle(m)), onfocus: o.onFocus, 'data-first': o.first }, [
     imdbMark(o.noRating ? null : m.imdbRating),
     h('div.scrim-bottom'),
     h('div.words', null, [
@@ -457,7 +457,7 @@ function detailPage(preview) {
         const r = ratioOf(v.id);
         const isSel = v.id === sel;
         row.appendChild(h('div.epcard', null, [
-          h('button.f.fx.ring.still.art', { bg: v.thumbnail || wideOf(m), onclick: () => { forEp = v.id; loadSources(v).then(() => { const f = srcBlock.querySelector('.source'); if (f) TV.focus(f); }); paintSection(); } }, [
+          h('button.f.fx.ring.still.art', { bg: cardArt(v.thumbnail || wideOf(m)), onclick: () => { forEp = v.id; loadSources(v).then(() => { const f = srcBlock.querySelector('.source'); if (f) TV.focus(f); }); paintSection(); } }, [
             busy && isSel ? h('div.busy', null, spinner(30)) : null,
             isSel && !busy ? h('div.bar4.sel') : r >= WATCHED_AT ? h('div.bar4.done') : r > 0.02 ? h('div.bar4', null, h('i', { style: 'width:' + Math.round(r * 100) + '%' })) : null
           ]),
@@ -654,7 +654,7 @@ function libraryPage() {
   function keep(series) { return kind == null || kind === series; }
   function libCard(m, o) {
     return h('div.libcell', null, [
-      h('button.f.fx.ring.libcard.art', { bg: o.art || wideOf(m), onclick: o.onClick || (() => openTitle(m)), onfocus: o.onFocus }, [
+      h('button.f.fx.ring.libcard.art', { bg: cardArt(o.art || wideOf(m)), onclick: o.onClick || (() => openTitle(m)), onfocus: o.onFocus }, [
         h('div.scrim-bottom'),
         h('div.words', null, [m.name ? h('div.name.one', { text: m.name }) : null, h('div.stamp.one' + (o.good ? '.good' : ''), { text: o.stamp || '' }), o.progress ? progressLine(o.progress) : null])
       ]),

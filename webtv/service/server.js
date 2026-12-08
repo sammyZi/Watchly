@@ -7,6 +7,9 @@ var http = require('http');
 var os = require('os');
 var path = require('path');
 var zlib = require('zlib');
+var pieceStore = require('./store');
+var announce6 = require('./announce6');
+var dht6 = require('./dht6');
 var torrentStream = (function () {
   // Loaded from disk (a PC): its source is edited on the way in. In the TV bundle build.mjs has done it already.
   var Module = require('module'), load = Module._extensions['.js'], p = require('./patch');
@@ -34,6 +37,8 @@ var TRACKERS = [
 ];
 // As on Android: 200 peers, 80 on a TV short of memory. Dials in flight count too, and most tracker peers are dead.
 var PEERS = os.totalmem() < 2 * 1024 * 1024 * 1024 ? 80 : 200;
+// Each tracker asked for 200 peers, as libtorrent asks: the tracker client's own 50 left the TV short of Android.
+try { require('bittorrent-tracker/lib/common').DEFAULT_ANNOUNCE_PEERS = 200; } catch (e) { /* asks for 50 */ }
 var PEERS_DIR = path.join(CACHE, 'peers');
 
 // The peers a torrent last had, dialled first next time it opens: as Android's peer cache, a reopened film starts in seconds.
@@ -59,19 +64,21 @@ process.on('uncaughtException', function (e) {
 });
 
 // One film's pieces are kept, as Android's "Storage for one film": closing the app keeps them, so a film resumed
-// later starts from the disk; opening another film deletes them.
-// ponytail: a whole film can stay on disk; a rolling cache like the Android TV app's when TVs run out of room.
-var current = null; // { hash, engine, ready: [callbacks] | null }
-var KEPT = path.join(CACHE, 'kept.json'); // { hash, have: [piece indexes] }
+// later starts from the disk; opening another film deletes them. Each piece is a file (store.js). With a budget
+// (WATCHLY_BUDGET_MB, a TV's), they are a rolling cache as on Android TV: pieces played go once the film holds
+// more, and nothing is fetched more than half the budget past where the player reads.
+var current = null; // { hash, engine, ready: [callbacks] | null, reader }
+var BUDGET = (Number(process.env.WATCHLY_BUDGET_MB) || 0) * 1048576; // 0: the whole film may stay (a PC)
+var piecesDir = function (hash) { return path.join(CACHE, hash, 'pieces'); };
 
-function saveKept(c) {
-  var e = c.engine, have = [];
-  if (!e.bitfield || !e.torrent) return;
-  for (var i = 0; i < e.torrent.pieces.length; i++) if (e.bitfield.get(i)) have.push(i);
-  try { fs.writeFileSync(KEPT, JSON.stringify({ hash: c.hash, have: have })); } catch (err) { /* no room: it downloads again */ }
-}
-function keptOf(hash) {
-  try { var k = JSON.parse(fs.readFileSync(KEPT, 'utf8')); return k.hash === hash && fs.existsSync(path.join(CACHE, hash)) ? k.have : null; } catch (e) { return null; }
+function trim(c) {
+  var e = c.engine, st = e.store && e.store.store, r = c.reader;
+  if (!BUDGET || !e.torrent || !st || !st.used || !e.forget) return;
+  var at = r && !r._destroyed ? r._piece : null;
+  e.stopAt = at == null ? null : at + Math.max(4, Math.floor(BUDGET / 2 / e.torrent.pieceLength));
+  if (at == null || st.used() <= BUDGET) return;
+  st.have().filter(function (i) { return i < at - 1; }).sort(function (a, b) { return a - b; })
+    .some(function (i) { st.forget(i); e.forget(i); return st.used() <= BUDGET * 0.9; });
 }
 /** Every film's files but this one's (and the peer lists): what a crash or a power cut left behind goes too. */
 function dropOthers(hash) {
@@ -88,8 +95,10 @@ function stop(done, keep) {
   embedded = {};
   if (!c) return done && done();
   clearInterval(c.keep);
+  clearInterval(c.trim);
+  if (c.v6) c.v6();
   savePeers(c);
-  if (keep && !c.ready) { saveKept(c); return c.engine.destroy(function () { if (done) done(); }); }
+  if (keep && !c.ready) return c.engine.destroy(function () { if (done) done(); });
   c.engine.remove(false, function () { c.engine.destroy(function () { if (done) done(); }); });
 }
 
@@ -100,24 +109,32 @@ function open(hash, trackers, cb) {
   }
   stop();
   dropOthers(hash);
-  var have = keptOf(hash);
   var engine = torrentStream('magnet:?xt=urn:btih:' + hash, {
     path: path.join(CACHE, hash),
+    storage: pieceStore(piecesDir(hash)),
     trackers: trackers,
     connections: PEERS,
     // A peer that leaves a request unanswered this long is dropped and its piece asked of others. torrent-stream
     // waits 30 s: one dead peer holding the piece the player is on froze the film for that long, over and over.
     timeout: 12000,
     verify: false,
-    have: have || [] // patch.js: what this film had last time, on disk already
+    have: pieceStore.pieces(piecesDir(hash)) // patch.js: what this film had last time, on disk already
   });
   // Open the port the trackers and the DHT are told of (6881, as Android, or a free one if it's taken), on this
   // tick so discovery announces it: without it, peers that dial in found nothing listening — outgoing peers only.
-  try { engine.listen(function () { console.log('peers can connect on port ' + engine.port); }); } catch (e) { /* outgoing peers only */ }
+  try {
+    engine.listen(function () {
+      console.log('peers can connect on port ' + engine.port);
+      if (current !== c) return;
+      var dial = function (a) { engine.connect(a); };
+      var stops = [announce6(trackers, hash, engine.port, dial), dht6(hash, engine.port, dial)];
+      c.v6 = function () { stops.forEach(function (s) { s(); }); };
+    });
+  } catch (e) { /* outgoing peers only */ }
   var c = current = { hash: hash, engine: engine, ready: [cb] };
   loadPeers(hash).forEach(function (a) { engine.connect(a); });
-  // Every 30 s, so a TV switched off at the wall (no /stop) still finds its pieces next time.
-  c.keep = setInterval(function () { savePeers(c); if (!c.ready) saveKept(c); }, 30000);
+  c.keep = setInterval(function () { savePeers(c); }, 30000);
+  c.trim = setInterval(function () { if (!c.ready) trim(c); }, 2000);
   var fail = setTimeout(function () { finish(new Error('No peers sent the file list in 60 s')); }, 60000);
   function finish(err) {
     clearTimeout(fail);
@@ -268,6 +285,7 @@ function serveFile(req, res, file, key) {
   var engine = current && current.engine;
   var before = engine ? engine.selection.slice() : [];
   var stream = file.createReadStream({ start: start, end: end });
+  if (current) { current.reader = stream; trim(current); } // the rolling cache counts from the newest read
   if (engine) lead(engine, before, stream);
   var asked = Date.now();
   stream.once('data', function () { console.log('read ' + (start / 1048576).toFixed(1) + ' MB of ' + (size / 1048576).toFixed(0) + ': first bytes in ' + (Date.now() - asked) + ' ms'); });
@@ -303,7 +321,8 @@ function stats() {
     down: Math.round(swarm.downloadSpeed()),
     downloaded: swarm.downloaded,
     pieces: e.torrent ? e.torrent.pieces.length : 0,
-    have: have
+    have: have,
+    mem: Math.round(process.memoryUsage().rss / 1048576) // MB: what the service holds, for a TV short of memory
   };
 }
 

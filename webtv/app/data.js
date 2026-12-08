@@ -34,6 +34,11 @@ const SUB_SIZES = { small: 20, normal: 26, large: 32, huge: 40 };
 function isImdb(id) { return /^tt\d+/.test(id || ''); }
 function posterOf(m) { return m.poster || (isImdb(m.id) ? IMG + '/poster/medium/' + m.id + '/img' : ''); }
 function wideOf(m) { return m.background || (isImdb(m.id) ? IMG + '/background/medium/' + m.id + '/img' : '') || m.poster || ''; }
+// A card's art at card size: metahub's medium is 1920x1080 (8 MB decoded) where a card shows 420px, and Home
+// holds hundreds of cards — that sank a TV. Small is 480x270; TMDB's original or w1280 becomes w500.
+function cardArt(url) {
+  return String(url || '').replace(/(metahub\.space\/background\/)(medium|large)\//, '$1small/').replace(/(image\.tmdb\.org\/t\/p\/)(original|w1280|w780)\//, '$1w500/');
+}
 function logoOf(m) { return m.logo || (isImdb(m.id) ? IMG + '/logo/medium/' + m.id + '/img' : ''); }
 
 /* ---------- Network with a memory: what came last time shows at once, offline included ---------- */

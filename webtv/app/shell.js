@@ -70,7 +70,7 @@ function navRail() {
   });
   // Under the pages, apart from them: an action, not a place.
   const join = Party.enabled() && !Party.room ? [h('div.railsep'), h('button.f.tab.join', { onclick: () => { leaveRail(); joinPartyScreen(); } }, [h('div.ic', null, icon('users', 21)), h('div.lbl', { text: 'Join a party' })])] : [];
-  const el = h('div.rail', null, [h('div.frost'), h('div.col', null, [
+  const el = h('div.rail', null, [h('div.col', null, [
     h('button.f.fx.ring.who', { onclick: () => switchProfile() }, [avatar(who, 36), h('div.name', { text: who.name })]),
     h('div.grow')
   ].concat(tabs).concat(join).concat([h('div.grow2')]))]);
@@ -335,12 +335,24 @@ document.addEventListener('keydown', e => {
     if (l.onBack) l.onBack(); else closeLayer(l);
   }
 });
-// A mouse or a Magic Remote pointer: pointing focuses, on a real move only.
+// A mouse or a Magic Remote pointer: pointing focuses, on a real move only. The Magic Remote's pointer
+// jitters, so it never takes focus off what holds it — a text box being typed in kept losing the keyboard.
+// Resting on a card half off screen brings it in: the only way a pointer scrolls a row.
+let pointerAt = '', restT = 0, okAt = 0;
 document.addEventListener('mousemove', e => {
+  const xy = e.screenX + ',' + e.screenY;
+  if (xy === pointerAt) return; // the page moved under a still pointer
+  pointerAt = xy;
   const f = e.target.closest && e.target.closest('.f');
   const l = topLayer();
-  if (f && l && l.el.contains(f) && document.activeElement !== f) { try { f.focus({ preventScroll: true }); } catch (x) { f.focus(); } }
+  if (!f || !l || !l.el.contains(f) || f.contains(document.activeElement)) return;
+  try { f.focus({ preventScroll: true }); } catch (x) { f.focus(); }
+  clearTimeout(restT);
+  restT = setTimeout(() => { if (document.activeElement === f) TV.focus(f); }, 400);
 });
+// With the pointer showing, OK may come as both the key and a click: the key acted, so the click is dropped.
+document.addEventListener('keydown', e => { if (TV.keyName(e) === 'ok') okAt = Date.now(); });
+document.addEventListener('click', e => { if (Date.now() - okAt < 400) { e.stopPropagation(); e.preventDefault(); } }, true);
 document.addEventListener('wheel', e => {
   const l = topLayer();
   if (l) TV.move(l.root || l.el, e.deltaY > 0 ? 'down' : 'up');
