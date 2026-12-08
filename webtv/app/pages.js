@@ -291,7 +291,7 @@ function detailPage(preview) {
     const eps = episodesOf(m);
     let lang = '';
     let section = series ? 'episodes' : 'sources';
-    let qual = null, showAll = false;
+    let qual = null, addonPick = null, showAll = false;
     let hits = null, busy = false, forEp = null;
     let season = null;
     const head = h('div.dhead', { 'data-pin': '999' });
@@ -502,7 +502,7 @@ function detailPage(preview) {
     function loadSources(v) {
       const vid = v ? v.id : m.id;
       forEp = vid;
-      hits = []; busy = true; qual = null; showAll = false;
+      hits = []; busy = true; qual = null; addonPick = null; showAll = false;
       paintSources();
       return findSources(m.type, vid, some => { if (forEp === vid) { hits = some; paintSources(); } }).then(r => {
         if (forEp !== vid) return;
@@ -522,7 +522,7 @@ function detailPage(preview) {
       const all = shownHits();
       const quals = [];
       all.forEach(x => { if (x.quality && quals.indexOf(x.quality) < 0) quals.push(x.quality); });
-      const listed = qual ? all.filter(x => x.quality === qual) : all;
+      const listed = all.filter(x => (!qual || x.quality === qual) && (!addonPick || x.addon === addonPick));
       const shown = showAll ? listed : listed.slice(0, 5);
       const v = series ? eps.filter(x => x.id === forEp)[0] : null;
       const kids = [];
@@ -533,6 +533,15 @@ function detailPage(preview) {
           .concat(quals.map(q => chip(q, qual === q, () => { qual = q; showAll = false; paintSources(); }))));
         qrow._last = qrow.querySelector('.chip.on');
         kids.push(qrow);
+      }
+      // Which addon a source came from, to list one addon's alone.
+      const from = [];
+      all.forEach(x => { if (x.addon && from.indexOf(x.addon) < 0) from.push(x.addon); });
+      if (from.length > 1) {
+        const arow = h('div.qchips', { 'data-row': '1' }, [chip('All addons', !addonPick, () => { addonPick = null; showAll = false; paintSources(); })]
+          .concat(from.map(a => chip(a, addonPick === a, () => { addonPick = a; showAll = false; paintSources(); }))));
+        arow._last = arow.querySelector('.chip.on');
+        kids.push(arow);
       }
       const box = h('div.sources', { style: 'margin-top:12rem' });
       if (busy && !all.length) box.appendChild(h('div.row', null, [spinner(22), h('div.t-body', { text: '   Asking your addons…' })]));

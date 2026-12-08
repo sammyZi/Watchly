@@ -2324,9 +2324,10 @@ private fun UpNext(name: String, still: String?, fallback: String?, seconds: () 
     AnimatedVisibility(visible, modifier, enter = fadeIn() + slideInHorizontally { it / 3 }) {
         Row(Modifier.clip(RoundedCornerShape(12.dp)).background(Color(0xF2141414)).padding(12.dp), verticalAlignment = Alignment.CenterVertically) {
             Artwork(still, name, Modifier.width(150.dp).aspectRatio(16f / 9f).clip(RoundedCornerShape(6.dp)), fallback = fallback)
-            Column(Modifier.padding(start = 14.dp).width(210.dp)) {
+            // As wide as its buttons need: a fixed 210dp broke "Cancel" over two lines at a large font size.
+            Column(Modifier.padding(start = 14.dp)) {
                 Text("NEXT EPISODE", style = Type.overline.copy(color = Ink.muted))
-                Text(name, Modifier.padding(top = 4.dp, bottom = 10.dp), style = Type.label.copy(fontWeight = FontWeight.SemiBold), maxLines = 2, overflow = TextOverflow.Ellipsis)
+                Text(name, Modifier.padding(top = 4.dp, bottom = 10.dp).widthIn(max = 230.dp), style = Type.label.copy(fontWeight = FontWeight.SemiBold), maxLines = 2, overflow = TextOverflow.Ellipsis)
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     val left = seconds()
                     val fill by animateFloatAsState(1f - left / UP_NEXT_SECONDS.toFloat(), tween(900), label = "fill")
@@ -2341,7 +2342,9 @@ private fun UpNext(name: String, still: String?, fallback: String?, seconds: () 
                     }
                     Spacer(Modifier.width(8.dp))
                     Tap(onCancel, shape = RoundedCornerShape(6.dp)) {
-                        Text("Cancel", Modifier.background(Color.White.copy(alpha = 0.14f)).padding(horizontal = 14.dp, vertical = 9.dp), style = Type.label.copy(fontSize = 14.sp, fontWeight = FontWeight.SemiBold))
+                        Box(Modifier.background(Color.White.copy(alpha = 0.14f)).height(38.dp).padding(horizontal = 16.dp), contentAlignment = Alignment.Center) {
+                            Text("Cancel", style = Type.label.copy(fontSize = 14.sp, fontWeight = FontWeight.SemiBold), maxLines = 1, softWrap = false)
+                        }
                     }
                 }
             }

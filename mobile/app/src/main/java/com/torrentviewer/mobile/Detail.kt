@@ -195,9 +195,11 @@ fun DetailScreen(initial: Title, watch: Watch, onOrder: (com.torrentviewer.core.
     var hits by remember(title.imdb) { mutableStateOf<List<Hit>?>(null) }
     var busy by remember(title.imdb) { mutableStateOf(false) }
     var quality by remember(title.imdb) { mutableStateOf<String?>(null) }
+    /** The addon picked to list sources from; null is every addon. */
+    var addon by remember(title.imdb) { mutableStateOf<String?>(null) }
     /** Which request the visible sources belong to; answers arrive out of order. */
     var ticket by remember { mutableIntStateOf(0) }
-    val shown = hits.orEmpty().filter { quality == null || it.quality == quality }
+    val shown = hits.orEmpty().filter { (quality == null || it.quality == quality) && (addon == null || it.addon == addon) }
     var sheet by remember { mutableStateOf(false) }
     /** Download on a film or an episode: its releases, to pick one from. */
     var downloadSheet by remember { mutableStateOf(false) }
@@ -217,6 +219,7 @@ fun DetailScreen(initial: Title, watch: Watch, onOrder: (com.torrentviewer.core.
         busy = true
         hits = null
         quality = null
+        addon = null
         episode = ep
         episodeId = ep?.id
         val run: suspend (OnHits) -> List<Hit> = { onHits ->
@@ -549,7 +552,7 @@ fun DetailScreen(initial: Title, watch: Watch, onOrder: (com.torrentviewer.core.
                     )
                 }
             } else {
-                sources(title, episode, hits, shown, busy, quality, { quality = it }, Modifier.widthIn(max = 720.dp), language = searchLang()?.name, onDownload = { keep(it, null) }) { hit -> watch.stream(hit, title) }
+                sources(title, episode, hits, shown, busy, quality, { quality = it }, addon, { addon = it }, Modifier.widthIn(max = 720.dp), language = searchLang()?.name, onDownload = { keep(it, null) }) { hit -> watch.stream(hit, title) }
             }
         }
         // Over the art, a round back button; once the page scrolls under it, the bar frosts in with the name —
@@ -599,7 +602,7 @@ fun DetailScreen(initial: Title, watch: Watch, onOrder: (com.torrentviewer.core.
         val ep = episode
         BottomSheet(ep?.let { "S${it.season}:E${it.episode} · ${it.name}" } ?: "Sources", onDismiss = { sheet = false }) {
             LazyColumn {
-                sources(title, ep, hits, shown, busy, quality, { quality = it }, Modifier, heading = false, language = searchLang()?.name, onDownload = { hit ->
+                sources(title, ep, hits, shown, busy, quality, { quality = it }, addon, { addon = it }, Modifier, heading = false, language = searchLang()?.name, onDownload = { hit ->
                     sheet = false
                     keep(hit, ep)
                 }) { hit ->
@@ -614,7 +617,7 @@ fun DetailScreen(initial: Title, watch: Watch, onOrder: (com.torrentviewer.core.
         val ep = episode
         BottomSheet(ep?.let { "Download ${episodeTag(it.season, it.episode)}: pick a release" } ?: "Download: pick a release", onDismiss = { downloadSheet = false }) {
             LazyColumn {
-                sources(title, ep, hits, shown, busy, quality, { quality = it }, Modifier, heading = false, language = searchLang()?.name, onDownload = { hit ->
+                sources(title, ep, hits, shown, busy, quality, { quality = it }, addon, { addon = it }, Modifier, heading = false, language = searchLang()?.name, onDownload = { hit ->
                     downloadSheet = false
                     keep(hit, ep)
                 }) { hit ->
@@ -714,6 +717,8 @@ private fun LazyListScope.sources(
     busy: Boolean,
     quality: String?,
     onQuality: (String?) -> Unit,
+    addon: String?,
+    onAddon: (String?) -> Unit,
     modifier: Modifier,
     heading: Boolean = true,
     /** The language picked, by name: an empty list then says to change it. */
@@ -729,6 +734,14 @@ private fun LazyListScope.sources(
                 Row(Modifier.padding(bottom = 12.dp).horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     Chip("All", quality == null, onClick = { onQuality(null) })
                     qualities.forEach { q -> Chip(q, quality == q, onClick = { onQuality(q) }) }
+                }
+            }
+            // Which addon a source came from, to list one addon's alone.
+            val addons = hits.orEmpty().map { it.addon }.filter { it.isNotEmpty() }.distinct()
+            if (addons.size > 1) {
+                Row(Modifier.padding(bottom = 12.dp).horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Chip("All addons", addon == null, onClick = { onAddon(null) })
+                    addons.forEach { a -> Chip(a, addon == a, onClick = { onAddon(a) }) }
                 }
             }
             when {
@@ -970,6 +983,7 @@ fun Source(hit: Hit, modifier: Modifier = Modifier, runtimeSeconds: Double = 0.0
                         listOfNotNull(
                             sizeLabel ?: bytes(hit.size).takeIf { hit.size > 0 },
                             "${hit.seeders} seeds".takeIf { !hit.direct && !hit.external },
+                            hit.addon.takeIf { it.isNotEmpty() },
                         ).joinToString("  ·  "),
                         Modifier.weight(1f),
                         style = Type.meta.copy(color = Ink.faint, fontSize = 12.sp),

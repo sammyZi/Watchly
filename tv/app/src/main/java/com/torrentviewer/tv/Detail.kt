@@ -126,7 +126,10 @@ fun DetailScreen(initial: Title, watch: Watch, onBack: () -> Unit, onOrder: (Wat
     /** Which request the visible sources belong to; answers arrive out of order. */
     var ticket by remember { mutableIntStateOf(0) }
     val qualities = hits.orEmpty().mapNotNull { it.quality }.distinct().sortedBy { QUALITY_ORDER.indexOf(it).let { i -> if (i < 0) 9 else i } }
-    val shown = hits.orEmpty().filter { quality == null || it.quality == quality }
+    /** The addon picked to list sources from; null is every addon. */
+    var addon by remember(title.imdb) { mutableStateOf<String?>(null) }
+    val addons = hits.orEmpty().map { it.addon }.filter { it.isNotEmpty() }.distinct()
+    val shown = hits.orEmpty().filter { (quality == null || it.quality == quality) && (addon == null || it.addon == addon) }
     /** The releases' language, by its code; empty is any language. */
     var lang by rememberSaveable(title.imdb) { mutableStateOf("") }
     fun searchLang() = LANGS.find { it.code == lang }
@@ -138,7 +141,7 @@ fun DetailScreen(initial: Title, watch: Watch, onBack: () -> Unit, onOrder: (Wat
     val play = remember { FocusRequester() }
     val firstSource = remember { FocusRequester() }
     /** Every source, not only the first few; again for each episode and quality. */
-    var allSources by remember(title.imdb, episode?.id, quality) { mutableStateOf(false) }
+    var allSources by remember(title.imdb, episode?.id, quality, addon) { mutableStateOf(false) }
     /** The first source past the few: where "Show all" leaves the remote. */
     val nextSource = remember { FocusRequester() }
     /** The tab on show, by its name; kept over a page a card on it opened. */
@@ -159,6 +162,7 @@ fun DetailScreen(initial: Title, watch: Watch, onBack: () -> Unit, onOrder: (Wat
         busy = true
         hits = null
         quality = null
+        addon = null
         episode = ep
         episodeId = ep?.id
         val run: suspend (OnHits) -> List<Hit> = { onHits ->
@@ -467,6 +471,10 @@ fun DetailScreen(initial: Title, watch: Watch, onBack: () -> Unit, onOrder: (Wat
                     if (qualities.size > 1) {
                         // Up from the releases, which are as wide as the page: the quality on show.
                         Options(listOf<String?>(null) + qualities, quality, { it ?: "All" }, Modifier.padding(bottom = 14.dp)) { quality = it }
+                    }
+                    if (addons.size > 1) {
+                        // Which addon a source came from, to list one addon's alone.
+                        Options(listOf<String?>(null) + addons, addon, { it ?: "All addons" }, Modifier.padding(bottom = 14.dp)) { addon = it }
                     }
                     when {
                         busy && shown.isEmpty() -> Row(verticalAlignment = Alignment.CenterVertically) {

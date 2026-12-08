@@ -40,6 +40,8 @@ public sealed class DetailView : UserControl, IDisposable
     int? season;
     bool wholeSeason;
     string? wanted;
+    /// <summary>The addon picked to list sources from; null is every addon.</summary>
+    string? wantedAddon;
     /// <summary>The releases' language; null is any.</summary>
     Lang? lang;
     bool plotOpen;
@@ -251,6 +253,7 @@ public sealed class DetailView : UserControl, IDisposable
             if (t.IsFaulted) error = t.Exception?.GetBaseException().Message;
             sourceKey = key;
             if (wanted is not null && !sources.Any(h => h.Quality == wanted)) wanted = null;
+            if (wantedAddon is not null && !sources.Any(h => h.Addon == wantedAddon)) wantedAddon = null;
             Render();
         }));
     }
@@ -289,7 +292,7 @@ public sealed class DetailView : UserControl, IDisposable
         var progress = shell.EpisodeProgress(title.Episodes);
         var resume = title.Kind == "movie" ? shell.FilmProgress(title.Imdb) : null;
         var fresh = sourceKey == PickKey;
-        var shown = wanted is not null ? sources?.Where(h => h.Quality == wanted).ToList() : sources;
+        var shown = sources?.Where(h => (wanted is null || h.Quality == wanted) && (wantedAddon is null || h.Addon == wantedAddon)).ToList();
         var best = fresh ? shown?.FirstOrDefault() : null;
         var bestTorrent = fresh ? shown?.FirstOrDefault(h => h.IsTorrent) : null;
         // A film left part-way on Stremio, never here, still says Resume: the release picked starts at that spot.
@@ -877,6 +880,20 @@ public sealed class DetailView : UserControl, IDisposable
             }
             block.Children.Add(chips);
         }
+        // Which addon a source came from, to list one addon's alone.
+        var addons = sources?.Select(h => h.Addon).Where(a => a.Length > 0).Distinct().ToList() ?? new List<string>();
+        if (fresh && addons.Count > 1)
+        {
+            var chips = new WrapPanel { Margin = new Thickness(0, 0, 0, 4) };
+            foreach (var a in addons.Prepend(null))
+            {
+                var captured = a;
+                var chip = Ui.Chip(a ?? "All addons", wantedAddon == a, () => { wantedAddon = captured; Render(); });
+                chip.Margin = new Thickness(0, 0, 8, 8);
+                chips.Children.Add(chip);
+            }
+            block.Children.Add(chips);
+        }
 
         FrameworkElement Note(string text, string brush = "Faint")
         {
@@ -956,7 +973,8 @@ public sealed class DetailView : UserControl, IDisposable
             lines.Children.Add(Ui.Text($"Choppy here ({choppy}) — this PC's graphics can't decode it", "Meta", "Danger", 12, FontWeights.SemiBold));
         dock.Children.Add(lines);
 
-        var row = Ui.Button(Ui.Card(dock, "Surface", 8, new Thickness(14, 11, 8, 11)), () => Start(captured, false), "Row");
+        // See-through, so the backdrop art shows behind the list.
+        var row = Ui.Button(Ui.Card(dock, "TintLo", 8, new Thickness(14, 11, 8, 11)), () => Start(captured, false), "Row");
         row.Tag = 8;
         row.Margin = new Thickness(0, 0, 0, 8);
         return row;
