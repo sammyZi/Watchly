@@ -1,0 +1,32 @@
+{
+  "paging": {
+    "page": 1,
+    "count": 1,
+    "maxPage": 1,
+    "itemsTotal": 1
+  },
+  "packages": [
+    {
+      "id": "com.watchly.tv",
+      "title": "Watchly",
+      "iconUri": "https://raw.githubusercontent.com/sammyZi/Watchly/main/webtv/app/img/icon-130.png",
+      "manifest": {
+        "id": "com.watchly.tv",
+        "version": "2.5.0",
+        "type": "web",
+        "title": "Watchly",
+        "appDescription": "Watchly for LG TVs: films, series and anime, streamed by its own torrent service.",
+        "iconUri": "https://raw.githubusercontent.com/sammyZi/Watchly/main/webtv/app/img/icon-130.png",
+        "sourceUrl": "https://github.com/sammyZi/Watchly",
+        "rootRequired": false,
+        "ipkUrl": "https://github.com/sammyZi/Watchly/releases/download/v2.5.0/Watchly-lg-v2.5.0.ipk",
+        "ipkHash": {
+          "sha256": "f68edd0786fb0461b9fd773708e6b4551e5f36a754b81c01a1e4c6aa90853fa0"
+        },
+        "ipkSize": 1331912
+      },
+      "pool": "main",
+      "shortDescription": "Watchly for LG TVs: films, series and anime, streamed by its own torrent service."
+    }
+  ]
+}

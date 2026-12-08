@@ -348,4 +348,4 @@ document.addEventListener('wheel', e => {
 
 /* ---------- Boot ---------- */
 applyAccent();
-agreement(() => profilesScreen(enterProfile, null));
+loadLanguage().then(() => agreement(() => profilesScreen(enterProfile, null)));

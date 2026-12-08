@@ -15,4 +15,4 @@ function start() {
 
 module.exports.onStart = start;
 module.exports.onRequest = start;
-module.exports.onExit = function () { server.stop(); };
+module.exports.onExit = function () { server.stop(null, true); }; // its film's pieces stay for next time

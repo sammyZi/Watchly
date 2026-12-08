@@ -31,9 +31,17 @@ function applyFit(f) {
 function resolveStream(ctx, hit) {
   if (hit.direct) return Promise.resolve({ url: hit.stream.url });
   if (hit.external) return Promise.reject(new Error('This one opens in another app.'));
+  // Cached on TorBox: its servers, not the swarm. Anything it can't do falls back to the peers.
+  if (torboxKey() && !TorBox.missing[hit.id]) return torboxLink(hit, ctx).then(l => l ? { url: l.url, torbox: true, file: { name: l.name, size: l.size } } : swarmStream(ctx, hit), e => { toast(e.message); return swarmStream(ctx, hit); });
+  return swarmStream(ctx, hit);
+}
+function swarmStream(ctx, hit) {
   const s = hit.stream, hash = s.infoHash.toLowerCase();
   const q = (s.sources || []).filter(x => /^tracker:/.test(x)).map(x => '&tr=' + enc(x.slice(8))).join('') + (settings().addTrackers ? '' : '&x=0');
-  return TV.service().then(base => TV.getJSON(base + '/' + hash + '/create?idx=' + (s.fileIdx != null ? s.fileIdx : -1) + (ctx.season ? '&s=' + ctx.season + '&e=' + ctx.episode : '') + q, 75000).then(r => {
+  // Where it resumes, as a share of the film: the service fetches that piece alongside the start, not after.
+  const spot = ctx.start > 0 && spotOf(ctx.videoId), d = (spot && spot.d) || (parseInt(ctx.meta && ctx.meta.runtime) || 0) * 60;
+  const at = spot !== false && d > ctx.start ? '&at='+ (ctx.start / d).toFixed(4) : '';
+  return TV.service().then(base => TV.getJSON(base + '/' + hash + '/create?idx=' + (s.fileIdx != null ? s.fileIdx : -1) + (ctx.season ? '&s=' + ctx.season + '&e=' + ctx.episode : '') + at + q, 75000).then(r => {
     let idx = r.idx;
     // A watch party's film: the leader's file, by name, whatever this engine numbers it.
     if (hit.wantFile) { const i = r.files.findIndex(f => fileBase(f.name) === fileBase(hit.wantFile)); if (i >= 0) idx = i; }
@@ -69,9 +77,17 @@ function subtitlesFor(ctx, hit) {
 /* ---------- From Home or Library: straight back to the spot, on the release it was left on ---------- */
 function resumeEntry(e) {
   const meta = { id: e.id, type: e.type, name: e.name, poster: e.poster, background: e.background, logo: e.logo };
-  const hit = e.stream ? toHits([e.stream], e.type, { name: '' })[0] : null;
-  if (!hit || hit.external) return openTitle(meta);
-  playHit({ meta, videoId: e.videoId, season: e.season, episode: e.episode, epTitle: e.epTitle, still: e.still, start: e.t }, hit, [hit]);
+  const go = (stream, t) => {
+    const hit = stream ? toHits([stream], e.type, { name: '' })[0] : null;
+    if (!hit || hit.external) return openTitle(meta);
+    playHit({ meta, videoId: e.videoId, season: e.season, episode: e.episode, epTitle: e.epTitle, still: e.still, start: t }, hit, [hit]);
+  };
+  // Played from more than one release: which (ReleasesSheet), each at its own spot.
+  const rs = releasesOf(e);
+  if (rs.length < 2) return go(e.stream, e.t);
+  sheet(e.season != null ? e.name + '  ·  ' + epCode(e.season, e.episode) : e.name, rs.map(r => ({ value: r.key, label: r.release || 'Release',
+    hint: [r.size ? bytes(r.size) : '', r.seeders ? plural(r.seeders, 'seed') : '', r.t > 30 ? leftLabel(r.d - r.t) : 'Not started'].filter(Boolean).join('  ·  ') })),
+  rs[0].key, k => { const r = rs.filter(x => x.key === k)[0]; go(r.stream, r.t); });
 }
 
 function setRate(r) {
@@ -115,7 +131,13 @@ function playHit(ctx, hit, allHits) {
     h('div.t-title', { text: 'Opening…', style: 'margin-top:18rem' }),
     h('div.t-meta', { text: torrent ? 'Finding peers and reading the file list' : 'Connecting to the server' })])]);
   const partyBox = h('div.partybox');
-  add(el, [subsEl, stall, flashBox, pausedCard, partyBox, over, statsEl, cover]);
+  // Skip intro (IntroDb): over the picture while the intro runs; OK presses it while the bar is hidden.
+  let intro = null, introSkipped = false;
+  const skipEl = h('button.f.fx.skipintro', { onclick: () => skipIntro(), style: 'display:none' }, [h('span', { text: 'Skip intro' }), icon('chevrons-right', 20)]);
+  // A Blu-ray track's pictures (PGS): its display sets in time order, and the one on screen.
+  const pgsEl = h('canvas.pgs');
+  let pics = [], picOn = null;
+  add(el, [pgsEl, subsEl, stall, flashBox, pausedCard, partyBox, skipEl, over, statsEl, cover]);
 
   const layer = { el, root: el, page: true, onKey, onBack: back, onClose: () => cleanup() };
   playing = { close: quiet => { if (!closed) { save(); closeLayer(layer); } } };
@@ -156,7 +178,7 @@ function playHit(ctx, hit, allHits) {
     p.load(src.url, ctx.start || 0);
     applyFit(set.playerScale);
     if (rate !== 1) setRate(rate);
-    if (torrent) { pollStats(); statsT = setInterval(pollStats, 1000); }
+    if (src.hash) { pollStats(); statsT = setInterval(pollStats, 1000); } else if (src.torbox) pill.style.display = 'none';
     tick = setInterval(update, 250);
     saveT = setInterval(() => save(false), 10000);
     subtitlesFor(ctx, hit).then(list => {
@@ -172,10 +194,11 @@ function playHit(ctx, hit, allHits) {
         TV.getJSON(src.base + '/' + src.hash + '/' + src.idx + '/subs', 5000).then(r => {
           if (closed) return;
           if (!r.tracks) { setTimeout(look, 2000); return; }
-          ownSubs = r.tracks.map(t => ({ id: 'own' + t.number, own: t.number, lang: t.language, from: 'In the video' + (t.name ? ' · ' + t.name : '') }));
+          ownSubs = r.tracks.map(t => ({ id: 'own' + t.number, own: t.number, pgs: t.type === 'pgs', lang: t.language, from: 'In the video' + (t.name ? ' · ' + t.name : '') }));
           fileAudio = r.audio || [];
           if (subs) subs = ownSubs.concat(subs.filter(x => !x.own));
-          const want = set.subLang && !subOn && ownSubs.filter(x => langCode(x.lang) === set.subLang)[0];
+          // A "Forced" track has only the lines in another language: a full one first.
+          const want = set.subLang && !subOn && ownSubs.filter(x => langCode(x.lang) === set.subLang).sort((a, b) => /forced/i.test(a.from) - /forced/i.test(b.from))[0];
           if (want) pickSub(want);
         }, () => setTimeout(look, 2000));
       };
@@ -202,11 +225,15 @@ function playHit(ctx, hit, allHits) {
     if (!ring || !stats || !stats.open) return;
     // What's lined up from where the film starts, as on Android; an older service only says what came in all.
     const need = Math.max(1, Math.min(set.prepareMb * 1048576, stats.left == null ? Infinity : stats.left));
-    const pct = Math.min(99, Math.round((stats.ahead == null ? stats.downloaded : stats.ahead) / need * 100));
+    // Full: the bytes are in and the player is opening them (Player.kt Loading: 100%, "Starting playback"). Nothing
+    // more is needed then, so the speed falls to 0: it isn't shown — 99% at 0 B/s read as stuck.
+    const pct = Math.min(100, Math.floor((stats.ahead == null ? stats.downloaded : stats.ahead) / need * 100));
+    const rate = stats.down >= 1024 ? '  ·  ' + speed(stats.down) : '';
     ring.querySelector('.fgc').setAttribute('stroke-dashoffset', 2 * Math.PI * 54 * (1 - pct / 100));
     ring.querySelector('.pct').textContent = pct + '%';
     cover.querySelector('.live .d').className = 'd' + (stats.peers ? ' on' : '');
-    cover.querySelector('.live .t-body').textContent = stats.peers ? 'Connected to ' + plural(stats.peers, 'peer') + '  ·  ' + speed(stats.down) : 'Looking for peers…';
+    cover.querySelector('.live .t-body').textContent = pct >= 100 ? 'Starting playback' + rate + (stats.peers ? '  ·  ' + plural(stats.peers, 'peer') : '')
+      : stats.peers ? 'Connected to ' + plural(stats.peers, 'peer') + rate : 'Looking for peers…';
   }
   function pollStats() {
     TV.service().then(b => TV.getJSON(b + '/stats', 3000)).then(s => { stats = s; paintLoading(); paintPill(); }, () => {});
@@ -223,6 +250,7 @@ function playHit(ctx, hit, allHits) {
       started = true;
       clear(cover); cover.style.display = 'none';
       pickAudio();
+      introOf(m.id, series ? ctx.season : null, series ? ctx.episode : null).then(x => { if (!closed) intro = x; });
       // Samsung: the file's own subtitle tracks, from AVPlay itself.
       if (p.textTracks && !ownSubs.length) {
         ownSubs = p.textTracks().map(t => ({ id: 'own' + t.id, native: t.id, lang: t.lang, from: 'In the video' }));
@@ -356,10 +384,25 @@ function playHit(ctx, hit, allHits) {
     clockEl.textContent = timeOfDay(now);
     endsEl.textContent = d ? 'Ends at ' + timeOfDay(new Date(now.getTime() + (d - p.time()) * 1000 / rate)) : '';
     const live = p.time() + subShift;
+    if (pics.length || picOn) showPic(live);
     const cue = cues.filter(c => c.s <= live && c.e >= live).map(c => c.text).join('\n');
     if (subsEl.textContent !== cue) swap(subsEl, cue ? h('span', { text: cue, style: 'font-size:' + SUB_SIZES[settings().subtitles.size] + 'rem' }) : null);
     if (series && d > 60 && d - p.time() <= 10 && !upNext && !upCancelled && SLEEP[sleepStep] >= 0 && nextEp() && !p.paused()) showUpNext();
     if (showStats) paintStats();
+    if (intro) {
+      // An intro that ends past the video is someone else's cut: left alone.
+      const at = p.time(), inIt = at >= intro.start && at < intro.end - 1 && !(d > 0 && intro.end >= d - 5);
+      // By itself once per episode, as Android: rewound into it, the button instead.
+      if (inIt && set.autoSkipIntro && !introSkipped && !p.paused()) { introSkipped = true; skipIntro(); toast('Skipped intro'); return; }
+      skipEl.style.display = inIt && !upNext ? '' : 'none';
+    }
+  }
+  function skipIntro() {
+    if (!p || !intro) return;
+    introSkipped = true;
+    if (!drv.onSeek(intro.end)) p.seek(intro.end);
+    skipEl.style.display = 'none';
+    if (document.activeElement === skipEl) TV.focus(seek);
   }
 
   /* ---- Seeking: the bar scrubs with growing steps; with the bar hidden, ±10 s and the flash ---- */
@@ -400,6 +443,7 @@ function playHit(ctx, hit, allHits) {
     if (upNext && upNext.contains(document.activeElement)) { if (k === 'up' || k === 'down') return true; return false; }
     if (!bar) {
       if (k === 'left' || k === 'right') { jump(k === 'right' ? 10 : -10); return true; }
+      if (k === 'ok' && skipEl.style.display !== 'none') { skipIntro(); return true; }
       if (k === 'ok') { toggle(); showBar(controls.querySelector('[data-k="play"]')); return true; }
       showBar(k === 'down' ? controls.querySelector('[data-k="play"]') : seek);
       return true;
@@ -408,7 +452,7 @@ function playHit(ctx, hit, allHits) {
     if (document.activeElement === seek) {
       if (k === 'left' || k === 'right') { scrub(k === 'right' ? 1 : -1); return true; }
       if (k === 'ok') { toggle(); return true; }
-      if (k === 'up') return true;
+      if (k === 'up') { clearTimeout(hideT); hideBar(); return true; } // Player.kt: up from the seek bar puts the bar away
     }
     if (k === 'up' && controls.contains(document.activeElement)) { TV.focus(seek); return true; }
     return false;
@@ -487,13 +531,36 @@ function playHit(ctx, hit, allHits) {
     const t = p.audioTracks().filter(x => { const l = x.label.toLowerCase(); return l.indexOf(name) >= 0 || l.indexOf(set.audioLang) === 0; })[0];
     if (t && !t.on) p.setAudio(t.id);
   }
+  // A set stays up until the next one (often an empty set that clears it), or 10 s if the next hasn't streamed in.
+  function showPic(live) {
+    let i = pics.length - 1;
+    while (i >= 0 && pics[i].s > live) i--;
+    const on = i >= 0 && (i + 1 < pics.length || live - pics[i].s < 10) ? pics[i] : null;
+    if (on === picOn) return;
+    picOn = on;
+    try { PGS.draw(pgsEl, on ? PGS.decode(Uint8Array.from(atob(on.data), ch => ch.charCodeAt(0))) : { w: pgsEl.width, h: pgsEl.height, objects: [] }); } catch (e) { /* a set it can't read shows nothing */ }
+  }
   function pickSub(s) {
     subOn = s;
     cues = [];
+    pics = [];
+    if (picOn) showPic(-1);
     clearInterval(ownT);
     if (p && p.setText) p.setText(s && s.native != null ? s.native : -1);
     paintControls();
     if (!s || s.native != null) return;
+    if (s.pgs) {
+      // Pictures: only the sets that came in since the last ask, as a track runs to megabytes.
+      let got = 0;
+      const get = () => TV.getJSON(src.base + '/' + src.hash + '/' + src.idx + '/subs?track=' + s.own + '&since=' + got, 5000).then(r => {
+        if (subOn !== s || !r.sets) return;
+        got = r.count;
+        pics = pics.concat(r.sets.map(x => ({ s: x[0] / 1000, data: x[1] }))).sort((a, b) => a.s - b.s);
+      }, () => {});
+      get();
+      ownT = setInterval(get, 4000);
+      return;
+    }
     if (s.own) {
       // Read as it streams: asked again every few seconds for the cues that have come in since.
       const get = () => TV.getJSON(src.base + '/' + src.hash + '/' + src.idx + '/subs?track=' + s.own, 5000).then(r => {
@@ -503,7 +570,48 @@ function playHit(ctx, hit, allHits) {
       ownT = setInterval(get, 4000);
       return;
     }
-    fetch(s.url).then(r => r.text()).then(t => { if (subOn === s) cues = parseSubs(t); if (!cues.length) toast('Couldn’t read those subtitles.'); }, () => toast('Couldn’t load those subtitles.'));
+    // SubDL's are ZIPs, and some addons' are Latin-1: the service unpacks and decodes those.
+    (s.zip ? TV.service().then(b => TV.getJSON(b + '/subfile?url=' + enc(s.url), 30000)).then(r => { if (r.error) throw new Error(r.error); return r.text; }) : fetch(s.url).then(r => r.text())).then(t => { if (subOn === s) cues = parseSubs(t); if (!cues.length) toast('Couldn’t read those subtitles.'); }, () => toast('Couldn’t load those subtitles.'));
+  }
+  // Sync to this line: the press is when a line began; the nearest line in the file is moved to it.
+  let syncNote = '', anchored = null;
+  function syncLine() {
+    if (!p || !cues.length) { syncNote = 'No line near that moment. Press just as someone starts speaking.'; return; }
+    const was = -subShift * 1000;
+    const hit2 = syncMatch(cues.map(c => Math.round(c.s * 1000)), p.time() * 1000, was, anchored);
+    if (!hit2) { syncNote = 'No line near that moment. Press just as someone starts speaking.'; return; }
+    anchored = hit2.lineMs;
+    if (Math.abs(hit2.delayMs - was) < 150) { syncNote = 'Already in sync.'; return; }
+    subShift = -Math.round(hit2.delayMs / 100) / 10;
+    syncNote = 'Synced. Subtitles now show ' + Math.abs(hit2.delayMs / 1000).toFixed(1) + ' s ' + (hit2.delayMs >= 0 ? 'later' : 'earlier') + '.';
+  }
+  // Find subtitles (SubtitleSearchSheet): the addons' and SubDL's, in a language, best match first.
+  function findSubs(after) {
+    let lang = set.subLang || (subOn && langCode(subOn.lang)) || 'eng', found = null, asked = 0;
+    const opts = () => [{ value: '\u0000lang', label: 'Language: ' + langName(lang), hint: 'Change' }].concat(found == null ? [{ value: '\u0000wait', label: 'Searching…' }]
+      : found.length ? found.map(s => ({ value: s.url, label: s.name || langName(s.lang), hint: [langName(s.lang), s.from].filter(Boolean).join('  ·  ') })) : [{ value: '\u0000none', label: 'Nothing found in this language' }]);
+    const l = sheet('Find subtitles', opts(), undefined, v => {
+      if (v === '\u0000lang') return sheet('Language', LANGS.map(x => ({ value: x[0], label: x[1] })), lang, c => { lang = c; search(); }, { parent: el });
+      if (v.charAt(0) === '\u0000') return;
+      const s = found.filter(x => x.url === v)[0];
+      closeLayer(l);
+      if (!subs) subs = [];
+      if (subs.indexOf(s) < 0) subs.push(s);
+      pickSub(s);
+      toast('Added ' + langName(s.lang));
+      if (after) after();
+    }, { parent: el, stay: true });
+    function search() {
+      const n = ++asked;
+      found = null; l.repaint(opts());
+      const fromAddons = (subs || []).filter(s => s.url && !s.own && langCode(s.lang) === lang).map(s => Object.assign({ name: s.from }, s));
+      subdlSearch(ctx, lang).catch(e => { toast(e.message); return []; }).then(more => {
+        if (n !== asked) return;
+        found = rankSubtitles(fromAddons.concat(more), lang, hit.release || hit.name);
+        l.repaint(opts());
+      });
+    }
+    search();
   }
   function tracksPanel() {
     const panel = h('div.tracks');
@@ -521,6 +629,9 @@ function playHit(ctx, hit, allHits) {
           : [h('div.t-meta.faint', { text: 'This file has one audio track.', style: 'padding:10rem 14rem' })];
       const subRows = [rowBtn('Off', !subOn, () => { pickSub(null); paint(); }, !subOn)].concat((subs || []).map(s => rowBtn(langName(s.lang) + (s.from ? '  ·  ' + s.from : ''), subOn === s, () => { pickSub(s); paint(); }, subOn === s)));
       if (!subs) subRows.push(h('div.row', { style: 'padding:10rem 14rem' }, [spinner(22), h('div.t-meta', { text: '   Finding subtitles…' })]));
+      subRows.push(rowBtn('Find subtitles online…', false, () => findSubs(paint)));
+      if (subOn && subOn.native == null) subRows.push(rowBtn('Sync to this line — press as someone starts speaking', false, () => { syncLine(); paint(); }));
+      if (syncNote) subRows.push(h('div.t-meta.faint', { text: syncNote, style: 'padding:6rem 14rem' }));
       const sizes = Object.keys(SUB_SIZES), st = settings().subtitles;
       const sizeAt = sizes.indexOf(st.size);
       const setSize = d => { const n = sizes[Math.max(0, Math.min(sizes.length - 1, sizeAt + d))]; setSettings({ subtitles: Object.assign({}, st, { size: n }) }); subsEl.textContent = ''; paint(); };
@@ -539,14 +650,39 @@ function playHit(ctx, hit, allHits) {
   }
 
   /* ---- Sources, speed, more ---- */
+  // Change stream (SourcesPanel): the other releases down the right, by quality, as on the title page.
   function sourcesSheet() {
-    const list = allHits.filter(x => !x.external);
-    sheet('Change stream', list.map(x => ({ value: x.id, label: x.name, hint: [x.quality, bytes(x.size), x.seeders ? plural(x.seeders, 'seed') : '', x.addon].filter(Boolean).join('  ·  ') })), hit.id, id => {
-      if (id === hit.id) return;
-      const c = Object.assign({}, ctx, { start: p ? p.time() : ctx.start });
-      playHit(c, list.filter(x => x.id === id)[0], allHits);
-    }, { parent: el });
+    const list = allHits.filter(x => !x.external && x.id !== hit.id);
+    const quals = ['4K', '2160p', '1080p', '720p', '480p'].filter(q => list.some(x => x.quality === q));
+    let qual = null;
+    const rows = h('div.in', { style: 'display:flex;flex-direction:column;gap:8rem' });
+    const chips = h('div.chips', { 'data-row': '1', style: 'margin:0 0 16rem;flex:none' });
+    const box = h('div.sheet', { style: 'width:560rem' }, [h('div.t-display', { text: 'Change stream' }), quals.length ? chips : null, h('div.vscroll', { 'data-margin': '80' }, rows)]);
+    const l = { el: h('div.sheetwrap', null, box), root: box, onBack: () => closeLayer(l) };
+    function paint() {
+      swap(chips, [null].concat(quals).map(q => chip(q || 'All', qual === q, () => { qual = q; paint(); TV.focus(chips.querySelector('.chip.on')); })));
+      chips._last = chips.querySelector('.chip.on');
+      const shown = qual ? list.filter(x => x.quality === qual) : list;
+      swap(rows, shown.length ? shown.map(x => sourceRow(x, () => {
+        closeLayer(l);
+        playHit(Object.assign({}, ctx, { start: p ? p.time() : ctx.start }), x, allHits);
+      }, { runtime: p ? p.duration() : 0 })) : h('div.note', { text: qual ? 'None in ' + qual + '.' : looked ? 'No other release found.' : 'Finding sources…' }));
+    }
+    paint();
+    openLayer(l, el);
+    // Resumed from Home or Library, or joined in a party, the player has only the release it plays: the others are
+    // looked up here, as the title page does, and the sheet opens again with them.
+    if (!list.length && !looked) {
+      looked = true;
+      findSources(ctx.meta.type === 'series' ? 'series' : 'movie', ctx.videoId).then(r => {
+        allHits = allHits.concat(r.hits.filter(x => !allHits.some(y => y.id === x.id)));
+        if (closed || !l.el.parentNode) return;
+        closeLayer(l);
+        sourcesSheet();
+      }, () => { if (l.el.parentNode) paint(); });
+    }
   }
+  let looked = false;
   function speedSheet() {
     if (!drv.canPickSpeed()) return toast('The leader sets the speed in a watch party');
     sheet('Speed', [0.5, 0.75, 1, 1.25, 1.5, 2].map(v => ({ value: v, label: v === 1 ? 'Normal' : v + '×' })), rate, v => { rate = v; setRate(v); paintControls(); }, { parent: el });
@@ -572,10 +708,23 @@ function playHit(ctx, hit, allHits) {
   function sleepLabel() { const s = SLEEP[sleepStep]; return s === 0 ? 'Off' : s < 0 ? 'End of episode' : s + ' min'; }
   function paintStats() {
     const v = document.getElementById('video');
-    const row = (k, val) => val ? h('div', null, [h('span.k', { text: k }), val]) : null;
-    swap(statsEl, [row('Release', hit.name), row('Addon', hit.addon), row('Picture', v && v.videoWidth ? v.videoWidth + '×' + v.videoHeight : ''),
-      row('Position', p ? clock(p.time()) + ' / ' + clock(p.duration()) : ''),
-      stats && stats.open ? [row('Peers', String(stats.peers)), row('Speed', speed(stats.down)), row('Downloaded', bytes(stats.downloaded) || '0 B'),
-        row('Pieces', stats.have + ' of ' + stats.pieces)] : row('Source', 'Direct link')]);
+    const row = (k, val) => val ? h('div.r', null, [h('span.k', { text: k }), h('span.v', null, [val])]) : null;
+    // The release name says the codec; the element, the size; the file's size over its length, the average bitrate.
+    const said = videoOf(hit.release || hit.name), d = p ? p.duration() : 0;
+    const fileSize = (src && src.file && src.file.size) || hit.size;
+    const q = v && v.getVideoPlaybackQuality ? v.getVideoPlaybackQuality() : null;
+    let buffered = 0;
+    try { if (v && v.buffered.length) buffered = Math.max(0, v.buffered.end(v.buffered.length - 1) - v.currentTime); } catch (e) { /* none yet */ }
+    swap(statsEl, [row('Player', TV.platform === 'tizen' ? 'Samsung AVPlay' : TV.platform === 'webos' ? 'webOS media' : 'HTML5 video'),
+      row('Video', [said ? said.codec : null, v && v.videoWidth ? v.videoWidth + '×' + v.videoHeight : said ? said.width + '×' + said.height : null, said && said.fps !== 24 ? said.fps + ' fps' : null].filter(Boolean).join('  ·  ')),
+      row('Audio', p && p.audioTracks ? (p.audioTracks().filter(a => a.on)[0] || {}).label || '' : ''),
+      row('Bitrate', [fileSize && d ? (fileSize * 8 / d / 1e6).toFixed(1) + ' Mb/s average' : null, stats && stats.open ? speed(stats.down) + ' arriving' : null].filter(Boolean).join('  ·  ')),
+      row('Frames', q ? q.totalVideoFrames + ' shown  ·  ' + q.droppedVideoFrames + ' dropped' : ''),
+      row('Buffer', buffered ? buffered.toFixed(1) + ' s' : ''),
+      row('Position', p ? clock(p.time()) + ' / ' + clock(d) : ''),
+      row('Release', hit.name), row('Addon', hit.addon),
+      src && src.torbox ? row('Source', 'TorBox') : stats && stats.open ? [row('Swarm', plural(stats.peers, 'peer') + '  ·  ' + (bytes(stats.downloaded) || '0 B') + ' in'),
+        row('Pieces', stats.have + ' of ' + stats.pieces)] : row('Source', 'Direct link'),
+      row('File', [fileSize ? bytes(fileSize) : null, src && src.file ? String(src.file.name).split(/[\/]/).pop() : null].filter(Boolean).join('  ·  '))]);
   }
 }

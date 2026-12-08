@@ -6,7 +6,16 @@ var fs = require('fs');
 var http = require('http');
 var os = require('os');
 var path = require('path');
-var torrentStream = require('torrent-stream');
+var zlib = require('zlib');
+var torrentStream = (function () {
+  // Loaded from disk (a PC): its source is edited on the way in. In the TV bundle build.mjs has done it already.
+  var Module = require('module'), load = Module._extensions['.js'], p = require('./patch');
+  Module._extensions['.js'] = function (m, file) {
+    if (!p.FILES.test(file)) return load(m, file);
+    m._compile(p.patch(fs.readFileSync(file, 'utf8'), file), file);
+  };
+  try { return require('torrent-stream'); } finally { Module._extensions['.js'] = load; }
+})();
 var SubtitleStream = null;
 try { SubtitleStream = require('matroska-subtitles').SubtitleStream; } catch (e) { /* no MKV subtitles on this TV; films still play */ }
 
@@ -41,17 +50,46 @@ function savePeers(c) {
   } catch (e) { /* no room: the trackers and the DHT find them again */ }
 }
 
-// ponytail: one torrent at a time, its files deleted when the next one opens or on /stop;
-// a rolling cache like the Android TV app's when TVs run out of room on long films.
-var current = null; // { hash, engine, ready: [callbacks] | null }
+// The peer port's server has no error handler of its own (peer-wire-swarm): a port taken between the check and
+// the bind would end the service. Such a film carries on with outgoing peers only; any other error still ends it.
+process.on('uncaughtException', function (e) {
+  if (e && e.syscall === 'listen') return console.warn('peer port: ' + e.message + ' — outgoing peers only');
+  console.error(e && e.stack || e);
+  process.exit(1);
+});
 
-function stop(done) {
+// One film's pieces are kept, as Android's "Storage for one film": closing the app keeps them, so a film resumed
+// later starts from the disk; opening another film deletes them.
+// ponytail: a whole film can stay on disk; a rolling cache like the Android TV app's when TVs run out of room.
+var current = null; // { hash, engine, ready: [callbacks] | null }
+var KEPT = path.join(CACHE, 'kept.json'); // { hash, have: [piece indexes] }
+
+function saveKept(c) {
+  var e = c.engine, have = [];
+  if (!e.bitfield || !e.torrent) return;
+  for (var i = 0; i < e.torrent.pieces.length; i++) if (e.bitfield.get(i)) have.push(i);
+  try { fs.writeFileSync(KEPT, JSON.stringify({ hash: c.hash, have: have })); } catch (err) { /* no room: it downloads again */ }
+}
+function keptOf(hash) {
+  try { var k = JSON.parse(fs.readFileSync(KEPT, 'utf8')); return k.hash === hash && fs.existsSync(path.join(CACHE, hash)) ? k.have : null; } catch (e) { return null; }
+}
+/** Every film's files but this one's (and the peer lists): what a crash or a power cut left behind goes too. */
+function dropOthers(hash) {
+  var rimraf = require('rimraf');
+  try {
+    fs.readdirSync(CACHE).forEach(function (n) { if (/^[0-9a-f]{40}$/.test(n) && n !== hash) rimraf(path.join(CACHE, n), function () {}); });
+  } catch (e) { /* no cache yet */ }
+}
+
+/** keep: the app is closing — this film's pieces stay for next time. Otherwise they go with it. */
+function stop(done, keep) {
   var c = current;
   current = null;
   embedded = {};
   if (!c) return done && done();
   clearInterval(c.keep);
   savePeers(c);
+  if (keep && !c.ready) { saveKept(c); return c.engine.destroy(function () { if (done) done(); }); }
   c.engine.remove(false, function () { c.engine.destroy(function () { if (done) done(); }); });
 }
 
@@ -61,6 +99,8 @@ function open(hash, trackers, cb) {
     return;
   }
   stop();
+  dropOthers(hash);
+  var have = keptOf(hash);
   var engine = torrentStream('magnet:?xt=urn:btih:' + hash, {
     path: path.join(CACHE, hash),
     trackers: trackers,
@@ -68,11 +108,16 @@ function open(hash, trackers, cb) {
     // A peer that leaves a request unanswered this long is dropped and its piece asked of others. torrent-stream
     // waits 30 s: one dead peer holding the piece the player is on froze the film for that long, over and over.
     timeout: 12000,
-    verify: false
+    verify: false,
+    have: have || [] // patch.js: what this film had last time, on disk already
   });
+  // Open the port the trackers and the DHT are told of (6881, as Android, or a free one if it's taken), on this
+  // tick so discovery announces it: without it, peers that dial in found nothing listening — outgoing peers only.
+  try { engine.listen(function () { console.log('peers can connect on port ' + engine.port); }); } catch (e) { /* outgoing peers only */ }
   var c = current = { hash: hash, engine: engine, ready: [cb] };
   loadPeers(hash).forEach(function (a) { engine.connect(a); });
-  c.keep = setInterval(function () { savePeers(c); }, 30000);
+  // Every 30 s, so a TV switched off at the wall (no /stop) still finds its pieces next time.
+  c.keep = setInterval(function () { savePeers(c); if (!c.ready) saveKept(c); }, 30000);
   var fail = setTimeout(function () { finish(new Error('No peers sent the file list in 60 s')); }, 60000);
   function finish(err) {
     clearTimeout(fail);
@@ -128,6 +173,34 @@ function tapSubtitles(key, stream) {
     var val = function (e, id) { for (var i = 0; i < e.Children.length; i++) if (e.Children[i].id === id) return e.Children[i].data; };
     s.audio = chunk.Children.filter(function (e) { return e.id === 0xAE && e.Children && val(e, 0x83) === 2; }) // TrackEntry, TrackType audio
       .map(function (e) { return { number: val(e, 0xD7), language: val(e, 0x22B59C) || 'eng', name: val(e, 0x536E) || '' }; });
+    // Blu-ray subtitles (PGS) are pictures: the reader above takes text only. The app draws them (app/pgs.js).
+    var pgs = chunk.Children.filter(function (e) { return e.id === 0xAE && e.Children && String(val(e, 0x86)) === 'S_HDMV/PGS'; });
+    s.pgs = s.pgs || {};
+    pgs.forEach(function (e) {
+      var n = val(e, 0xD7), enc = find(e, [0x6D80, 0x6240, 0x5034]); // ContentEncodings › ContentEncoding › ContentCompression
+      s.pgs[n] = s.pgs[n] || { sets: [], seen: {}, want: false, zip: !!enc && !val(enc, 0x4254), strip: enc && val(enc, 0x4254) === 3 ? val(enc, 0x4255) : null };
+    });
+    s.tracks = (s.tracks || []).filter(function (x) { return x.type !== 'pgs'; }).concat(pgs.map(function (e) {
+      return { number: val(e, 0xD7), language: val(e, 0x22B59C) || 'eng', name: val(e, 0x536E) || '', type: 'pgs' };
+    }));
+  });
+  var find = function (e, path) {
+    for (var i = 0; e && i < path.length; i++) e = e.Children && e.Children.filter(function (c) { return c.id === path[i]; })[0];
+    return e;
+  };
+  // A picked PGS track's display sets as they stream past, each once (a read back over them sends them again).
+  // ponytail: kept in memory for the film, a few MB a track; only tracks the app asked for are kept.
+  if (t.decoder) t.decoder.on('data', function (chunk) {
+    var b = chunk.id === 0xA3 ? chunk : chunk.id === 0xA0 && chunk.Children ? chunk.Children.filter(function (c) { return c.id === 0xA1; })[0] : null;
+    var tr = b && s.pgs && s.pgs[b.track];
+    if (!tr || !tr.want || t._currentClusterTimecode == null) return;
+    var ms = Math.round((b.value + t._currentClusterTimecode) * t.timecodeScale);
+    if (tr.seen[ms]) return;
+    var data = Buffer.from(b.payload);
+    try { if (tr.zip) data = zlib.inflateSync(data); } catch (e) { return; }
+    if (tr.strip) data = Buffer.concat([Buffer.from(tr.strip), data]);
+    tr.seen[ms] = true;
+    tr.sets.push([ms, data.toString('base64')]);
   });
   t.on('subtitle', function (c, n) { (s.cues[n] = s.cues[n] || {})[c.time] = [c.time, c.duration, c.text]; });
   t.on('error', function () { dead = true; }); // a parse that goes wrong stops reading subtitles, never the film
@@ -144,7 +217,8 @@ function lead(engine, before, stream) {
   var mine = null, i;
   for (i = 0; i < engine.selection.length; i++) if (before.indexOf(engine.selection[i]) < 0) mine = engine.selection[i];
   if (!mine) return;
-  for (i = 0; i < engine.selection.length; i++) if (engine.selection[i] !== mine) engine.selection[i].priority = 0;
+  // The pieces fetched ahead (prefetch) keep their turn: the player is about to ask for them too.
+  for (i = 0; i < engine.selection.length; i++) if (engine.selection[i] !== mine && !engine.selection[i].ahead) engine.selection[i].priority = 0;
   engine.selection.splice(engine.selection.indexOf(mine), 1);
   engine.selection.unshift(mine);
   // torrent-stream lets go of a read's range only at the first priority, so a read put back is let go of here.
@@ -152,6 +226,23 @@ function lead(engine, before, stream) {
   stream.on('close', gone);
   stream.on('end', gone);
   stream.on('error', gone);
+}
+
+// What the player reads before its first frame, one piece after another as it asks: the start (the header), an
+// MKV's end (its index — Chromium and AVPlay both read it first) and the resume spot. Big packs have 16 MB pieces,
+// so that chain took half a minute. As Android's piece deadlines, they are all asked for at once, as the film opens.
+function prefetch(engine, file, at) {
+  var RUN = 2 * 1024 * 1024; // what the player reads at each spot before it moves on
+  var spots = [0];
+  if (/\.mkv$/i.test(file.name)) spots.push(Math.max(0, file.length - RUN));
+  if (at > 0 && at < 1) spots.push(Math.floor(file.length * at));
+  spots.forEach(function (pos) {
+    var before = engine.selection.slice();
+    var s = file.createReadStream({ start: pos, end: Math.min(pos + RUN, file.length) - 1 });
+    engine.selection.forEach(function (x) { if (before.indexOf(x) < 0) x.ahead = true; });
+    s.on('error', function () {});
+    s.resume();
+  });
 }
 
 function serveFile(req, res, file, key) {
@@ -178,6 +269,8 @@ function serveFile(req, res, file, key) {
   var before = engine ? engine.selection.slice() : [];
   var stream = file.createReadStream({ start: start, end: end });
   if (engine) lead(engine, before, stream);
+  var asked = Date.now();
+  stream.once('data', function () { console.log('read ' + (start / 1048576).toFixed(1) + ' MB of ' + (size / 1048576).toFixed(0) + ': first bytes in ' + (Date.now() - asked) + ' ms'); });
   stream.pipe(res);
   if (ext === 'mkv') tapSubtitles(key, stream);
   res.on('close', function () { stream.destroy(); });
@@ -195,7 +288,9 @@ function stats() {
     var len = e.torrent.pieceLength, from = at.file.offset + at.pos, stop = at.file.offset + at.file.length;
     var p = Math.floor(from / len);
     while (p * len < stop && e.bitfield.get(p)) p++;
-    ahead = Math.max(0, Math.min(p * len, stop) - from);
+    // and the blocks in from the piece still coming (patch.js), as the player is handed them
+    var off = Math.max(0, from - p * len), part = p * len < stop && e.partial && e.partial(p, off);
+    ahead = Math.max(0, Math.min(p * len + (part ? off + part.length : 0), stop) - from);
     left = stop - from;
   }
   return {
@@ -212,6 +307,139 @@ function stats() {
   };
 }
 
+/* ---------- Subtitle files found online: fetched here, unzipped (SubDL sends ZIPs), as text ---------- */
+function fetchBuf(url, cb, hops) {
+  var lib = /^https:/.test(url) ? require('https') : http;
+  var req = lib.get(url, function (r) {
+    if (r.statusCode >= 300 && r.statusCode < 400 && r.headers.location && (hops || 0) < 5) {
+      r.resume();
+      return fetchBuf(require('url').resolve(url, r.headers.location), cb, (hops || 0) + 1);
+    }
+    if (r.statusCode !== 200) { r.resume(); return cb(new Error('HTTP ' + r.statusCode)); }
+    var parts = [], n = 0;
+    r.on('data', function (d) { n += d.length; if (n > 10 * 1024 * 1024) { req.abort(); return cb(new Error('too big')); } parts.push(d); });
+    r.on('end', function () { cb(null, Buffer.concat(parts)); });
+  });
+  req.on('error', cb);
+  req.setTimeout(20000, function () { req.abort(); });
+}
+var SUB_FILE = /\.(srt|vtt|ass|ssa|sub)$/i;
+// The first subtitle file in a ZIP, by its central directory; null when there is none.
+function unzipFirst(buf) {
+  var end = -1, i;
+  for (i = buf.length - 22; i >= Math.max(0, buf.length - 65557); i--) if (buf.readUInt32LE(i) === 0x06054b50) { end = i; break; }
+  if (end < 0) return null;
+  var count = buf.readUInt16LE(end + 10), at = buf.readUInt32LE(end + 16);
+  for (i = 0; i < count && at + 46 <= buf.length; i++) {
+    if (buf.readUInt32LE(at) !== 0x02014b50) return null;
+    var method = buf.readUInt16LE(at + 10), size = buf.readUInt32LE(at + 20);
+    var nameLen = buf.readUInt16LE(at + 28), skip = nameLen + buf.readUInt16LE(at + 30) + buf.readUInt16LE(at + 32);
+    var name = buf.toString('utf8', at + 46, at + 46 + nameLen), local = buf.readUInt32LE(at + 42);
+    at += 46 + skip;
+    if (!SUB_FILE.test(name)) continue;
+    var from = local + 30 + buf.readUInt16LE(local + 26) + buf.readUInt16LE(local + 28);
+    var data = buf.slice(from, from + size);
+    if (method === 0) return data;
+    if (method === 8) return zlib.inflateRawSync(data);
+    return null;
+  }
+  return null;
+}
+// UTF-8, else the Windows-1252-ish Latin-1 most older subtitle files are in.
+function subText(buf) {
+  if (buf[0] === 0xEF && buf[1] === 0xBB && buf[2] === 0xBF) buf = buf.slice(3);
+  var s = buf.toString('utf8');
+  return s.indexOf('�') >= 0 ? buf.toString('binary') : s;
+}
+
+/* ---------- KeyDrop.kt: a key, a link or the phone's whole library sent from a phone ---------- */
+// While open, a second server on the home network serves one small page at an address holding a one-time code
+// (the QR on the TV), and the page posts the text back. The phone's request waits while the app checks it, so the
+// phone hears how it went. Nothing goes through the internet; a wrong code gets nothing.
+// ponytail: plain HTTP on the home network, as any TV's own pairing page is; TLS would need a certificate the phone trusts.
+var drop = null; // { server, token, address, what, app, all, asks, queue: [{id, key, res}], waiting: [res], seq }
+function lanAddress() {
+  var nets = os.networkInterfaces(), out = null;
+  Object.keys(nets).forEach(function (k) {
+    nets[k].forEach(function (a) {
+      var v4 = a.family === 'IPv4' || a.family === 4; // Node 18 said 4 for a while
+      if (!out && v4 && !a.internal && /^(10\.|192\.168\.|172\.(1[6-9]|2\d|3[01])\.)/.test(a.address)) out = a.address;
+    });
+  });
+  return out;
+}
+function esc(s) { return String(s).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;'); }
+function dropPage(title, body) {
+  return '<!doctype html><html><head><meta charset=utf-8>\n<meta name=viewport content="width=device-width,initial-scale=1"><title>Watchly TV · ' + esc(title) + '</title><style>\n' +
+    'body{margin:0;padding:28px 20px;background:#0b0b0d;color:#f2f2f2;font:16px/1.45 system-ui,sans-serif}\n' +
+    'h1{font-size:22px;margin:0 0 6px}small{color:#8a8a90}label{display:block;margin:18px 0 10px;color:#c9c9cf}\n' +
+    'input{box-sizing:border-box;width:100%;padding:14px;border-radius:10px;border:1px solid #333;background:#16161a;color:#fff;font:15px ui-monospace,monospace}\n' +
+    'button{margin-top:14px;width:100%;padding:14px;border:0;border-radius:10px;background:#e50914;color:#fff;font-size:16px;font-weight:600}\n' +
+    '.note{padding:12px 14px;border-radius:10px;background:#1c1c22;color:#f2f2f2}\n' +
+    '.app{display:block;margin-top:18px;padding:14px;border-radius:10px;background:#e50914;color:#fff;font-weight:600;text-align:center;text-decoration:none}</style></head><body><small>Watchly TV</small><h1>' +
+    esc(title) + '</h1>' + body + '</body></html>';
+}
+function dropForm(d, note) {
+  var what = d.what.charAt(0).toUpperCase() + d.what.slice(1);
+  return dropPage(what, (note ? '<p class=note>' + esc(note) + '</p>' : '') +
+    (d.app ? '<a class=app href="watchly://tv-addons?to=' + encodeURIComponent(d.address) + (d.all ? '&all=1' : '') + (d.asks ? '&what=' + encodeURIComponent(d.asks) : '') + '">' + esc(d.app) + '</a>' +
+      '<p><small>Opens Watchly on this phone, which asks before it sends anything.</small></p>' : '') +
+    '<form method=post action="/' + d.token + '"><label for=k>' + (d.app ? 'Or paste' : 'Paste') + ' your ' + esc(d.what) + ', then Save. It goes straight to the TV.</label>' +
+    '<input id=k name=key autocomplete=off autocapitalize=off spellcheck=false autofocus><button>Save</button></form>');
+}
+function dropAnswer(res, html, code) {
+  res.writeHead(code || 200, { 'Content-Type': 'text/html; charset=utf-8', 'Cache-Control': 'no-store', Connection: 'close' });
+  res.end(html);
+}
+function dropHand(d) { // the next thing the phone sent, to an app that is asking
+  while (d.waiting.length && d.queue.some(function (q) { return !q.handed; })) {
+    var q = d.queue.filter(function (x) { return !x.handed; })[0];
+    q.handed = true;
+    json(d.waiting.shift(), 200, { id: q.id, key: q.key });
+  }
+}
+function dropClose() {
+  var d = drop;
+  drop = null;
+  if (!d) return;
+  d.waiting.forEach(function (r) { json(r, 200, { closed: true }); });
+  d.queue.forEach(function (q) { if (q.res) dropAnswer(q.res, dropForm(d, 'The TV closed this. Scan the code on the TV again.')); });
+  try { d.server.close(); } catch (e) { /* already shut */ }
+}
+function dropOpen(q, cb) {
+  dropClose();
+  var ip = lanAddress();
+  if (!ip) return cb(new Error('The TV isn’t on a home network'));
+  var d = { token: require('crypto').randomBytes(12).toString('hex'), what: String(q.what || 'key'), app: q.app || null, all: q.all === '1', asks: q.asks || null, queue: [], waiting: [], seq: 0 };
+  d.server = http.createServer(function (req, res) {
+    if (req.url.split('?')[0] !== '/' + d.token) return dropAnswer(res, dropPage('Nothing here', '<p>This link isn’t open on the TV any more. Scan the code on the TV again.</p>'), 404);
+    if (req.method === 'GET') return dropAnswer(res, dropForm(d));
+    if (req.method !== 'POST') return dropAnswer(res, dropPage('Not that', '<p>Open the page from the QR code on the TV.</p>'), 405);
+    // Room for an addon link with its whole config (kilobytes), or the phone's whole library.
+    var cap = d.all ? 8 << 20 : 65536, parts = [], n = 0, over = false;
+    req.on('data', function (c) { n += c.length; if (n > cap) over = true; else parts.push(c); });
+    req.on('end', function () {
+      if (drop !== d) return dropAnswer(res, dropForm(d, 'The TV closed this. Scan the code on the TV again.'));
+      if (over) return dropAnswer(res, dropForm(d, 'That’s too much to send.'));
+      var body = Buffer.concat(parts).toString('utf8'), key = '';
+      body.split('&').forEach(function (p) { if (p.indexOf('key=') === 0) { try { key = decodeURIComponent(p.slice(4).replace(/\+/g, ' ')); } catch (e) { key = ''; } } });
+      key = key.trim();
+      if (!key) return dropAnswer(res, dropForm(d, 'Paste it first.'));
+      var item = { id: ++d.seq, key: key, res: res };
+      d.queue.push(item);
+      // The app answers with what to tell the phone; if it never does, the phone hears so.
+      item.timer = setTimeout(function () { if (item.res) { dropAnswer(item.res, dropForm(d, 'The TV didn’t answer. Is Watchly open on it?')); item.res = null; } }, 60000);
+      dropHand(d);
+    });
+  });
+  d.server.on('error', function (e) { if (drop === d) drop = null; cb(e); cb = function () {}; });
+  d.server.listen(0, ip, function () {
+    d.address = 'http://' + ip + ':' + d.server.address().port + '/' + d.token;
+    drop = d;
+    cb(null, d.address);
+  });
+}
+
 var server = http.createServer(function (req, res) {
   var remote = (req.socket.remoteAddress || '').replace(/^::ffff:/, '');
   // Only this TV's own app may ask: anything on the home network gets nothing.
@@ -224,7 +452,36 @@ var server = http.createServer(function (req, res) {
   }
   if (u.pathname === '/status') return json(res, 200, { ok: true, version: 1 });
   if (u.pathname === '/stats') return json(res, 200, stats());
-  if (u.pathname === '/stop') return stop(function () { json(res, 200, { ok: true }); });
+  if (u.pathname === '/stop') return stop(function () { json(res, 200, { ok: true }); }, true); // the app is closing
+  // /subfile?url=  →  { text }: a subtitle file found online, unzipped.
+  if (u.pathname === '/subfile') {
+    if (!/^https?:\/\//.test(u.query.url || '')) return json(res, 400, { error: 'no url' });
+    return fetchBuf(u.query.url, function (err, buf) {
+      if (err) return json(res, 502, { error: err.message });
+      var zip = buf.length > 4 && buf.readUInt32LE(0) === 0x04034b50;
+      var file = zip ? unzipFirst(buf) : buf;
+      if (!file) return json(res, 422, { error: 'no subtitles in it' });
+      json(res, 200, { text: subText(file) });
+    });
+  }
+  // The phone page: /drop/open?what=&app=&all=1&asks=  →  { url } for the QR; /drop/next  →  { id, key }, or {}
+  // after 25 s (ask again); /drop/answer?id=&said=  tells the phone; /drop/close.
+  if (u.pathname === '/drop/open') return dropOpen(u.query, function (err, url) { json(res, err ? 503 : 200, err ? { error: err.message } : { url: url }); });
+  if (u.pathname === '/drop/close') { dropClose(); return json(res, 200, { ok: true }); }
+  if (u.pathname === '/drop/next') {
+    var d = drop;
+    if (!d) return json(res, 200, { closed: true });
+    d.waiting.push(res);
+    var t = setTimeout(function () { var at = d.waiting.indexOf(res); if (at >= 0) { d.waiting.splice(at, 1); json(res, 200, {}); } }, 25000);
+    res.on('close', function () { clearTimeout(t); var at = d.waiting.indexOf(res); if (at >= 0) d.waiting.splice(at, 1); });
+    return dropHand(d);
+  }
+  if (u.pathname === '/drop/answer') {
+    var item = drop && drop.queue.filter(function (q) { return q.id === Number(u.query.id); })[0];
+    if (item && item.res) { clearTimeout(item.timer); dropAnswer(item.res, dropForm(drop, u.query.said || 'Saved.')); item.res = null; }
+    if (drop) drop.queue = drop.queue.filter(function (q) { return q.res; });
+    return json(res, 200, { ok: true });
+  }
 
   var hash = (parts[0] || '').toLowerCase();
   if (!/^[0-9a-f]{40}$/.test(hash)) return json(res, 404, { error: 'not found' });
@@ -236,6 +493,7 @@ var server = http.createServer(function (req, res) {
     return open(hash, trackers, function (err, engine) {
       if (err) return json(res, 504, { error: err.message });
       var idx = pick(engine.files, Number(u.query.idx === undefined ? -1 : u.query.idx), Number(u.query.s) || 0, Number(u.query.e) || 0);
+      if (idx >= 0) prefetch(engine, engine.files[idx], Number(u.query.at) || 0); // at: where it resumes, 0–1
       json(res, 200, {
         idx: idx,
         files: engine.files.map(function (f) { return { name: f.name, length: f.length }; })
@@ -246,6 +504,12 @@ var server = http.createServer(function (req, res) {
   var idx = Number(parts[1]);
   if (parts[2] === 'subs') {
     var s = embedded[hash + '/' + idx] || { tracks: null, cues: {} };
+    // A PGS track: kept from the first ask on, and sent from the `since`-th set, as the sets run to megabytes.
+    var pg = s.pgs && s.pgs[u.query.track];
+    if (pg) {
+      pg.want = true;
+      return json(res, 200, { tracks: s.tracks, audio: s.audio || null, count: pg.sets.length, sets: pg.sets.slice(Number(u.query.since) || 0) });
+    }
     var got = s.cues[u.query.track] || {};
     return json(res, 200, { tracks: s.tracks, audio: s.audio || null, cues: Object.keys(got).map(function (k) { return got[k]; }) });
   }
@@ -265,7 +529,7 @@ function start(cb) {
   server.listen(PORT, process.env.WATCHLY_ANY_HOST ? '0.0.0.0' : '127.0.0.1', function () { if (cb) cb(null, PORT); });
 }
 
-module.exports = { start: start, stop: stop, port: PORT, tapSubtitles: tapSubtitles, subsOf: subsOf, lead: lead };
+module.exports = { start: start, stop: stop, port: PORT, tapSubtitles: tapSubtitles, subsOf: subsOf, lead: lead, unzipFirst: unzipFirst, subText: subText };
 
 if (require.main === module) {
   start(function (err) {

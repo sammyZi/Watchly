@@ -68,6 +68,12 @@ function codeRoom(code) {
 }
 // An older invite link (https://…/j/<id>#<key> or watchly://party/<id>?k=<key>): its two 32-hex runs.
 function parseInvite(link) { const r = String(link || '').toLowerCase().match(/[0-9a-f]{32}/g); return r && r.length >= 2 ? [r[0], r[1]] : null; }
+// Room.link on Android: the film's id and name after the ?, for a chat app's preview; the key after the #, which no server sees.
+function partyLink(r) {
+  const m = r.film || (r.lastTold && r.lastTold.media);
+  const q = m && /^tt\d{1,10}$/.test(m.imdb || '') ? '?i=' + m.imdb + '&t=' + enc(String(m.title || '').slice(0, 80)) : '';
+  return KEY.PARTY_URL.replace(/\/+$/, '') + '/j/' + r.id + q + '#' + r.keyHex;
+}
 // Hex of iv (12) + ciphertext + tag (16), as Kotlin and .NET write it.
 function seal(key, text) {
   const iv = randomBytes(12);
@@ -630,7 +636,9 @@ function partyPanel(drv, parent, film, media) {
           h('div.t-title.bold', { text: r.leader ? 'Your watch party' : 'Watch party' }),
           h('div.t-meta' + (r.connected ? '.faint' : '.warnc'), { text: r.connected ? Math.max(people.length, r.people) + ' watching · encrypted' : 'Reconnecting…', style: 'margin-bottom:14rem' }),
           r.code ? h('div', null, [h('div.t-over', { text: 'Party code' }), h('div.t-display.pcode', { text: showPartyCode(r.code) }),
-            h('div.t-meta.faint', { text: 'Join with it in Watchly: Settings → Watch party.', style: 'margin:4rem 0 16rem' })]) : null,
+            h('div.t-meta.faint', { text: 'Join with it in Watchly: Settings → Watch party.', style: 'margin:4rem 0 14rem' })]) : null,
+          r.keyHex ? QR.canvas(partyLink(r), r.code ? 140 : 200) : null,
+          r.keyHex ? h('div.t-meta.faint', { text: r.code ? 'Or scan with a phone.' : 'Scan with a phone to join — it opens Watchly.', style: 'margin:8rem 0 16rem' }) : null,
           heldFor.length ? h('div.t-meta.warnc', { text: 'Waiting for ' + heldFor.join(', '), style: 'margin-bottom:8rem' }) : null,
           heldFor.length && r.leader ? h('div', { style: 'margin-bottom:10rem' }, tvButton('Go on without them', () => { drv.goOnWithout(); paint(); })) : null,
           tvButton(r.leader ? 'End party' : 'Leave', () => { Party.leave(); closeLayer(l); }, { icon: 'log-out' })

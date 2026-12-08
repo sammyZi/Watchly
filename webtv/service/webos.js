@@ -26,7 +26,7 @@ service.register(
   function (message) {
     delete holders[message.uniqueToken];
     if (Object.keys(holders).length) return;
-    server.stop();
+    server.stop(null, true); // the app closed: its film's pieces stay for next time
     if (activity) service.activityManager.complete(activity);
     activity = null;
   }

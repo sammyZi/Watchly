@@ -44,5 +44,42 @@ serve(Buffer.concat([head, first]), function () {
   serve(Buffer.concat([filler.slice(5), later]), function () {
     assert.deepStrictEqual(got.cues[1][60000], [60000, 700, 'Much later']);
     console.log('ok: tracks and cues, from the start and after a jump');
+    pgs();
   });
 });
+
+// A Blu-ray (PGS) track, zlib-compressed as mkvmerge writes it: its pictures kept once asked for, and drawn by
+// app/pgs.js — a 2×2 object at (1, 0) of a 4×2 frame, its top row white, its bottom row clear.
+function pgs() {
+  var seg = function (type, data) { return Buffer.concat([Buffer.from([type]), uint(data.length, 2), Buffer.from(data)]); };
+  var rle = [0, 0x82, 1, 0, 0, 0, 2, 0, 0];
+  var set = Buffer.concat([
+    seg(0x16, [0, 4, 0, 2, 0x10, 0, 0, 0x80, 0, 0, 1, 0, 0, 0, 0, 0, 1, 0, 0]),
+    seg(0x14, [0, 0, 1, 235, 128, 128, 255]),
+    seg(0x15, [0, 0, 0, 0xC0, 0, 0, 4 + rle.length, 0, 2, 0, 2].concat(rle)),
+    seg(0x80, [])
+  ]);
+  var compressed = el('6d80', el('6240', el('5034', el('4254', uint(0, 1)))));
+  var pgsHead = Buffer.concat([head, el('1654ae6b',
+    el('ae', Buffer.concat([el('d7', uint(4, 1)), el('83', uint(0x11, 1)), el('86', 'S_HDMV/PGS'), el('536e', 'SDH'), compressed])))]);
+  var block = Buffer.concat([Buffer.from([0x84]), uint(250, 2), Buffer.from([0x80]), require('zlib').deflateSync(set)]);
+  var clusterPgs = el('1f43b675', Buffer.concat([el('e7', uint(5000)), el('a3', block)]));
+  var s = new PassThrough();
+  server.tapSubtitles('g', s);
+  s.resume();
+  s.write(pgsHead);
+  setTimeout(function () {
+    var got = server.subsOf('g');
+    assert.deepStrictEqual(got.tracks.filter(function (x) { return x.type === 'pgs'; }), [{ number: 4, language: 'eng', name: 'SDH', type: 'pgs' }]);
+    got.pgs[4].want = true; // the app picked it (GET /subs?track=4)
+    s.end(clusterPgs);
+    setTimeout(function () {
+      assert.strictEqual(got.pgs[4].sets.length, 1);
+      assert.strictEqual(got.pgs[4].sets[0][0], 5250);
+      var pic = require('../app/pgs.js').decode(Buffer.from(got.pgs[4].sets[0][1], 'base64'));
+      assert.deepStrictEqual([pic.w, pic.h, pic.objects.length, pic.objects[0].x, pic.objects[0].y, pic.objects[0].w, pic.objects[0].h], [4, 2, 1, 1, 0, 2, 2]);
+      assert.deepStrictEqual(Array.from(pic.objects[0].pixels), [235, 235, 235, 255, 235, 235, 235, 255, 0, 0, 0, 0, 0, 0, 0, 0]);
+      console.log('ok: a PGS track kept and drawn');
+    }, 50);
+  }, 50);
+}

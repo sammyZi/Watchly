@@ -361,15 +361,289 @@ const TRACKERS = [
       return pages('movie', null, 1).then(() => pages('episode', null, 1));
     } })
 ];
+/* ---------- AniList (AniList.kt), for anime: signed in from the phone, which sends its own sign-in ---------- */
+// AniList has its own ids and an entry per season, often per half of one (cours); the app goes by IMDb and seasons.
+// Fribb's anime-lists ties them: the entry, its IMDb title and its TVDB season. Kept a week as lines.
+const ANILIST_API = 'https://graphql.anilist.co';
+const ANILIST_MAP = 'https://raw.githubusercontent.com/Fribb/anime-lists/master/anime-list-mini.json';
+const ANILIST_WAIT_MS = 60000; // calibration knob: AniList's rate limit resets each minute
+const AniList = { lib: { films: {}, episodes: {}, upNext: [], seen: [] }, byImdb: null, byId: null, parts: {}, flushing: false, mapping: null, onChange: null };
+function aniTokens() { const t = pstore.get('anilist', null); return t && t.expires > Date.now() ? t : null; }
+function aniIsFilm(a) { return a.type === 'MOVIE'; }
+function aniIsSeries(a) { return a.type === 'TV' || a.type === 'TV_SHORT' || a.type === 'ONA'; }
+function aniGql(query, variables, token) {
+  token = token || (aniTokens() || {}).access;
+  const headers = { 'Content-Type': 'application/json', Accept: 'application/json' };
+  if (token) headers.Authorization = 'Bearer ' + token;
+  return trackFetch(ANILIST_API, { method: 'POST', headers, body: JSON.stringify({ query, variables: variables || {} }), ms: 30000 }).then(r => {
+    const why = r.json && r.json.errors && r.json.errors[0] && r.json.errors[0].message;
+    if (!r.ok || why) {
+      // A token taken away on AniList's side: signed out here too, so it asks again.
+      if ((r.status === 401 || /token/i.test(why || '')) && token && aniTokens() && token === aniTokens().access) aniSave(null);
+      const e = new Error(why || 'AniList answered ' + r.status);
+      e.code = r.status;
+      throw e;
+    }
+    return r.json.data;
+  });
+}
+function aniUseLines(lines) {
+  const byImdb = {}, byId = {};
+  lines.forEach(l => {
+    const p = l.split(' ');
+    if (p.length !== 4) return;
+    const a = { imdb: p[0], id: Number(p[1]), season: Number(p[2]), type: p[3] };
+    (byImdb[a.imdb] = byImdb[a.imdb] || []).push(a);
+    byId[a.id] = a;
+  });
+  AniList.byImdb = byImdb; AniList.byId = byId;
+}
+// Only the entries with an AniList id and an IMDb title, as "tt… id season type".
+function aniMappingLines(list) {
+  const out = [];
+  (list || []).forEach(x => {
+    if (!(x.anilist_id > 0) || !x.type) return;
+    const season = x.season && typeof x.season.tvdb === 'number' ? x.season.tvdb : -1;
+    [].concat(x.imdb_id || []).forEach(i => { if (/^tt\d+$/.test(i)) out.push(i + ' ' + x.anilist_id + ' ' + season + ' ' + x.type); });
+  });
+  return out;
+}
+// One load at a time: sync and a page at once fetched the 6 MB list twice.
+function aniMapping() {
+  if (AniList.byImdb) return Promise.resolve(true);
+  if (AniList.mapping) return AniList.mapping;
+  const kept = store.get('anilist-map', null);
+  if (kept && Date.now() - kept.at < WEEK) { aniUseLines(kept.lines.split('\n')); return Promise.resolve(true); }
+  AniList.mapping = TV.getJSON(ANILIST_MAP, 120000).then(list => {
+    const lines = aniMappingLines(list);
+    store.set('anilist-map', { at: Date.now(), lines: lines.join('\n') });
+    aniUseLines(lines);
+    return true;
+  }, () => { if (kept) { aniUseLines(kept.lines.split('\n')); return true; } return false; }).then(ok => { AniList.mapping = null; return ok; });
+  return AniList.mapping;
+}
+function aniStart(d) { return d ? (d.year || 9999) * 10000 + (d.month || 12) * 100 + (d.day || 31) : Infinity; }
+// Each part's episode count and start, by id: to put a season's parts in order.
+function aniLearnParts(ids) {
+  const want = ids.filter(id => !(id in AniList.parts));
+  let p = Promise.resolve();
+  for (let i = 0; i < want.length; i += 50) {
+    const chunk = want.slice(i, i + 50);
+    p = p.then(() => aniGql('query($ids:[Int]){Page(perPage:50){media(id_in:$ids){id episodes startDate{year month day}}}}', { ids: chunk })).then(d => {
+      ((d.Page && d.Page.media) || []).forEach(m => { AniList.parts[m.id] = { n: m.episodes == null ? null : m.episodes, start: aniStart(m.startDate) }; });
+    });
+  }
+  return p;
+}
+function aniCoursSorted(imdb, season) {
+  return (AniList.byImdb[imdb] || []).filter(a => aniIsSeries(a) && a.season === season).map(a => a.id)
+    .sort((a, b) => ((AniList.parts[a] || {}).start || Infinity) - ((AniList.parts[b] || {}).start || Infinity))
+    .map(id => ({ id, n: AniList.parts[id] ? AniList.parts[id].n : null }));
+}
+function aniCours(imdb, season) {
+  const ids = (AniList.byImdb[imdb] || []).filter(a => aniIsSeries(a) && a.season === season).map(a => a.id);
+  return (ids.length > 1 ? aniLearnParts(ids) : Promise.resolve()).then(() => aniCoursSorted(imdb, season));
+}
+// Which part of a season [episode] falls in, and its number in that part; the last part takes whatever is past the others.
+function aniCourOf(cours, episode) {
+  let offset = 0;
+  for (let i = 0; i < cours.length; i++) {
+    const n = cours[i].n;
+    if (n == null || i === cours.length - 1 || episode <= offset + n) return [cours[i].id, Math.max(1, episode - offset)];
+    offset += n;
+  }
+  return null;
+}
+// The season's episodes a part's progress covers: its own, counted on from the parts before it.
+function aniEpisodesOf(cours, id, progress) {
+  let offset = 0;
+  for (const c of cours) {
+    if (c.id === id) { const out = []; for (let i = 1; i <= progress; i++) out.push(offset + i); return out; }
+    if (c.n == null) return [];
+    offset += c.n;
+  }
+  return [];
+}
+// The AniList entry and the episode's number in it (1 for a film); null when the mapping doesn't know it.
+function aniTarget(imdb, season, episode) {
+  const all = AniList.byImdb[imdb] || [];
+  if (episode < 0) { const f = all.filter(aniIsFilm)[0] || (all.length === 1 ? all[0] : null); return Promise.resolve(f ? [f.id, 1] : null); }
+  return aniCours(imdb, season).then(c => aniCourOf(c, episode));
+}
+// Of each entry's queued watches only the furthest is sent: a whole anime ticked is one call an entry.
+function aniFurthestOnly(targets) {
+  const best = {};
+  targets.forEach((t, i) => { if (t && (best[t[0]] == null || targets[best[t[0]]][1] < t[1])) best[t[0]] = i; });
+  return targets.map((t, i) => !t || best[t[0]] === i);
+}
+function aniSave(next) {
+  pstore.set('anilist', next);
+  if (!next) { AniList.lib = { films: {}, episodes: {}, upNext: [], seen: [] }; ['anilist-queue', 'anilist-library', 'anilist-caught'].forEach(k => pstore.set(k, null)); }
+  mergeTrackers();
+  if (AniList.onChange) AniList.onChange();
+}
+// A sign-in sent over from Watchly on a phone ({anilist, expires}): what to tell the phone.
+function aniSignInFrom(text) {
+  let o = null;
+  try { o = JSON.parse(String(text).trim()); } catch (e) { /* not JSON */ }
+  if (!o || !o.anilist) return Promise.resolve('That isn’t an AniList sign-in — send it from Watchly on the phone.');
+  if (!(o.expires > Date.now())) return Promise.resolve('That AniList sign-in has run out — sign in again on the phone.');
+  const owner = pstore.who;
+  return aniGql('query{Viewer{id name}}', {}, o.anilist).then(d => {
+    if (owner !== pstore.who) return 'The TV changed profile — send it again.';
+    aniSave({ access: o.anilist, expires: o.expires, user: d.Viewer.id, name: d.Viewer.name });
+    aniPull(); aniCatchUp(); aniFlush();
+    return 'Signing the TV in to AniList — you can close this page.';
+  }, e => 'AniList didn’t take it: ' + e.message);
+}
+const aniQueue = () => pstore.get('anilist-queue', []);
+function aniEnqueue(items) {
+  if (!aniTokens() || !items.length) return;
+  const seen = {};
+  pstore.set('anilist-queue', aniQueue().concat(items).filter(x => { const k = JSON.stringify(x); return !seen[k] && (seen[k] = 1); }));
+  aniFlush();
+}
+// Once per sign-in: what was played or ticked here before it, else it would never go.
+function aniCatchUp() {
+  if (!aniTokens() || pstore.get('anilist-caught', false)) return;
+  pstore.set('anilist-caught', true);
+  const out = [];
+  entries().forEach(e => { if (isImdb(e.id) && e.d && e.t / e.d >= WATCHED_AT) out.push({ imdb: e.id, season: e.season != null ? e.season : -1, episode: e.season != null ? e.episode : -1 }); });
+  Object.keys(marks()).forEach(v => { const x = partsOf(v); if (isImdb(x.imdb)) out.push({ imdb: x.imdb, season: x.ep ? x.ep.season : -1, episode: x.ep ? x.ep.episode : -1 }); });
+  aniEnqueue(out);
+}
+// The queue down to what still needs sending; not with an unticking in it, which goes in order.
+function aniCompact() {
+  const q = aniQueue();
+  if (q.length < 2 || q.some(x => x.undo)) return Promise.resolve();
+  return Promise.all(q.map(x => x.episode >= 0 ? aniTarget(x.imdb, x.season, x.episode).catch(() => null) : Promise.resolve(null))).then(targets => {
+    const keep = aniFurthestOnly(targets);
+    pstore.set('anilist-queue', q.filter((x, i) => keep[i]).concat(aniQueue().slice(q.length)));
+  });
+}
+// Progress only goes up, and a title finished there before is left be: this may be a rewatch.
+function aniSend(x) {
+  return aniTarget(x.imdb, x.season, x.episode).then(t => {
+    if (!t) return;
+    return aniGql('query($id:Int){Media(id:$id){episodes mediaListEntry{progress status}}}', { id: t[0] }).then(d => {
+      const entry = d.Media.mediaListEntry, total = d.Media.episodes;
+      if (entry && entry.status === 'COMPLETED') return;
+      const next = Math.max(t[1], (entry && entry.progress) || 0);
+      const status = (total != null && next >= total) || x.episode < 0 ? 'COMPLETED' : 'CURRENT';
+      return aniGql('mutation($id:Int,$p:Int,$s:MediaListStatus){SaveMediaListEntry(mediaId:$id,progress:$p,status:$s){id}}', { id: t[0], p: x.episode < 0 ? (total || 1) : next, s: status });
+    });
+  });
+}
+// Unticked: a film comes off the list; a series' progress goes back to before the episode, if it was past it.
+function aniUnsend(x) {
+  return aniTarget(x.imdb, x.season, x.episode).then(t => {
+    if (!t) return;
+    return aniGql('query($id:Int){Media(id:$id){mediaListEntry{id progress}}}', { id: t[0] }).then(d => {
+      const entry = d.Media.mediaListEntry;
+      if (!entry || (x.episode >= 0 && entry.progress < t[1])) return;
+      if (x.episode < 0 || t[1] <= 1) return aniGql('mutation($id:Int){DeleteMediaListEntry(id:$id){deleted}}', { id: entry.id });
+      return aniGql('mutation($id:Int,$p:Int){SaveMediaListEntry(mediaId:$id,progress:$p,status:CURRENT){id}}', { id: t[0], p: t[1] - 1 });
+    });
+  });
+}
+function aniFlush() {
+  if (AniList.flushing || !aniTokens()) return;
+  AniList.flushing = true;
+  const owner = pstore.who;
+  let compacted = -1;
+  const done = () => { AniList.flushing = false; };
+  const next = () => {
+    if (owner !== pstore.who || !aniTokens()) return done();
+    const again = aniQueue().length !== compacted ? aniCompact().then(() => { compacted = aniQueue().length; }) : Promise.resolve();
+    again.then(() => {
+      const x = aniQueue()[0];
+      if (!x) return done();
+      return (x.undo ? aniUnsend(x) : aniSend(x)).then(() => { pstore.set('anilist-queue', aniQueue().slice(1)); next(); }, e => {
+        if (e.code === 429) return setTimeout(next, ANILIST_WAIT_MS); // rate-limited: wait out the minute and go on
+        if (!e.code || e.code >= 500) return done(); // offline or AniList down: the rest next time
+        pstore.set('anilist-queue', aniQueue().slice(1)); // refused for good
+        next();
+      });
+    }).catch(done);
+  };
+  aniMapping().then(ok => ok ? next() : done(), done);
+}
+// The anime list, back as films and episodes by IMDb title and season, and what is being watched there.
+function aniPull() {
+  const tk = aniTokens();
+  if (!tk || !tk.user) return Promise.resolve();
+  const owner = pstore.who;
+  return aniMapping().then(ok => {
+    if (!ok) return;
+    const rows = [];
+    const chunk = c => aniGql('query($u:Int,$c:Int){MediaListCollection(userId:$u,type:ANIME,chunk:$c,perChunk:500){hasNextChunk lists{entries{mediaId progress status updatedAt media{episodes title{english romaji} startDate{year month day}}}}}}', { u: tk.user, c })
+      .then(d => {
+        const col = d.MediaListCollection;
+        (col.lists || []).forEach(l => (l.entries || []).forEach(e => rows.push(e)));
+        return col.hasNextChunk && c < 20 ? chunk(c + 1) : null;
+      });
+    return chunk(1).then(() => {
+      rows.forEach(e => { if (e.media) AniList.parts[e.mediaId] = { n: e.media.episodes == null ? null : e.media.episodes, start: aniStart(e.media.startDate) }; });
+      // The parts of a season not on the list still count toward where the others start.
+      const split = {};
+      rows.forEach(e => { const a = AniList.byId[e.mediaId]; if (a && aniIsSeries(a) && a.season >= 0) (AniList.byImdb[a.imdb] || []).forEach(b => { if (aniIsSeries(b) && b.season === a.season) split[b.id] = 1; }); });
+      return aniLearnParts(Object.keys(split).map(Number));
+    }).then(() => {
+      if (owner !== pstore.who || !aniTokens()) return;
+      const lib = { films: {}, episodes: {}, upNext: [], seen: [] }, seen = {};
+      rows.forEach(e => {
+        const a = AniList.byId[e.mediaId];
+        if (!a) return;
+        const done = e.status === 'COMPLETED', t = e.media && e.media.title;
+        const name = t ? t.english || t.romaji : null, at = (e.updatedAt || 0) * 1000;
+        if (aniIsFilm(a)) { if (done) { lib.films[a.imdb] = 1; if (name) (seen[a.imdb] = seen[a.imdb] || []).push({ name, at, type: 'movie' }); } return; }
+        if (!aniIsSeries(a) || a.season < 0) return;
+        const part = AniList.parts[a.id] || {};
+        const count = done ? (part.n != null ? part.n : e.progress) : e.progress;
+        const eps = aniEpisodesOf(aniCoursSorted(a.imdb, a.season), a.id, count);
+        eps.forEach(n => addEp(lib, a.imdb, a.season, n));
+        if (eps.length && name) (seen[a.imdb] = seen[a.imdb] || []).push({ name, at, type: 'series', season: a.season, episode: eps[eps.length - 1] });
+        if ((e.status === 'CURRENT' || e.status === 'REPEATING') && e.progress > 0 && (part.n == null || e.progress < part.n) && name)
+          lib.upNext.push({ id: a.imdb, type: 'series', name, ep: { season: a.season, episode: (eps[eps.length - 1] || 0) + 1 }, mtime: at, progress: 0, upNext: true });
+      });
+      // One show, one place to carry on: its latest season being watched. The shortest of its seasons' names is the show's.
+      const by = {};
+      lib.upNext.sort((a, b) => b.mtime - a.mtime).forEach(p => { if (!by[p.id]) by[p.id] = p; });
+      lib.upNext = Object.keys(by).map(k => by[k]).sort((a, b) => b.mtime - a.mtime);
+      lib.seen = Object.keys(seen).map(imdb => {
+        const all = seen[imdb], last = all.slice().sort((a, b) => b.at - a.at)[0];
+        return Object.assign({}, last, { id: imdb, name: all.slice().sort((a, b) => a.name.length - b.name.length)[0].name });
+      }).sort((a, b) => b.at - a.at);
+      AniList.lib = lib;
+      pstore.set('anilist-library', lib);
+      mergeTrackers();
+      if (AniList.onChange) AniList.onChange();
+    });
+  }).catch(() => {});
+}
+function aniLoad() {
+  AniList.lib = aniTokens() ? pstore.get('anilist-library', null) || { films: {}, episodes: {}, upNext: [], seen: [] } : { films: {}, episodes: {}, upNext: [], seen: [] };
+  if (aniTokens()) { aniCatchUp(); aniFlush(); aniPull(); }
+}
+syncers.push({
+  watched(items) { aniEnqueue(items.filter(x => isImdb(x.imdb)).map(x => ({ imdb: x.imdb, season: x.ep ? x.ep.season : -1, episode: x.ep ? x.ep.episode : -1 }))); },
+  unwatched(items) {
+    if (!aniTokens()) return;
+    items.filter(x => isImdb(x.imdb)).forEach(x => { if (x.ep) delete (AniList.lib.episodes[x.imdb] || {})[x.ep.season + ':' + x.ep.episode]; else delete AniList.lib.films[x.imdb]; });
+    mergeTrackers();
+    aniEnqueue(items.filter(x => isImdb(x.imdb)).map(x => ({ imdb: x.imdb, season: x.ep ? x.ep.season : -1, episode: x.ep ? x.ep.episode : -1, undo: true })));
+  }
+});
+
 // Every tracker's watched, as one: what syncedFilm and syncedEp read.
 function mergeTrackers() {
   trackLib.films = {}; trackLib.episodes = {};
-  TRACKERS.forEach(t => {
+  TRACKERS.concat([AniList]).forEach(t => {
     Object.keys(t.lib.films).forEach(id => { trackLib.films[id] = 1; });
     Object.keys(t.lib.episodes).forEach(id => Object.keys(t.lib.episodes[id]).forEach(k => { (trackLib.episodes[id] = trackLib.episodes[id] || {})[k] = 1; }));
   });
 }
-function trackersLoad() { TRACKERS.forEach(t => t.load()); }
+function trackersLoad() { TRACKERS.forEach(t => t.load()); aniLoad(); }
 TRACKERS.forEach(t => syncers.push(t.syncer));
 
 syncers.push({

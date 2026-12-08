@@ -1,0 +1,95 @@
+// node test/data.test.js — the pure pieces of data.js against their Android originals: search ranking,
+// Sync to this line, subtitle ranking, "Choppy here", Upcoming, TorBox's file choice, the phone backup.
+'use strict';
+const assert = require('assert');
+const fs = require('fs');
+const path = require('path');
+const vm = require('vm');
+// Arrays and objects made in the vm are another realm's: compared as JSON.
+const deep = (a, b) => assert.deepStrictEqual(JSON.parse(JSON.stringify(a)), b);
+
+const mem = {};
+const ctx = vm.createContext({
+  console, setTimeout, clearTimeout, Promise, JSON, Date, Math, URL,
+  navigator: { language: 'en-GB' },
+  localStorage: { getItem: k => (k in mem ? mem[k] : null), setItem: (k, v) => { mem[k] = String(v); }, removeItem: k => { delete mem[k]; } },
+  document: { documentElement: { style: { setProperty() {} } }, createElement: () => ({ style: {} }), getElementById: () => null, addEventListener() {} },
+  // An AV1 decoder up to 1080p only, as many 2019 sets.
+  MediaSource: { isTypeSupported: t => !/av01\.0\.13M/.test(t) },
+  SCALES: [['fit', 'Best fit'], ['zoom', 'Zoom to fill']],
+  TV: { platform: 'web', getJSON: () => Promise.reject(new Error('offline')) },
+  stremioLib: { list: [], paused: [], films: {} }, nuvioLib: { list: [], paused: [], films: {} }
+});
+ctx.window = ctx;
+const read = f => fs.readFileSync(path.join(__dirname, '..', 'app', f), 'utf8');
+vm.runInContext(read('core.js') + '\n' + read('data.js') + '\nthis.pstore = pstore; this.store = store;', ctx);
+const run = js => vm.runInContext(js, ctx);
+run('pstore.who = { id: "p1", name: "Sam" }; function syncedList() { return []; } function stremioWatched() {} function syncAll() {} function syncedEp() { return false; }');
+
+// Search (Meta.kt): place + match + popularity, films and series alternating.
+const m = (id, name) => ({ id, name });
+const ranked = run('rankSearch')('the office', [m('tt1', 'Office Space'), m('tt2', 'The Office')], [m('tt3', 'The Office'), m('tt4', 'Office Girls')], [m('tt9', 'Post Office')], ['tt1'], ['tt3']);
+deep(ranked.map(x => x.id), ['tt3', 'tt1', 'tt2', 'tt4', 'tt9']); // popular outweighs an exact name, as on Android
+
+// Sync to this line: the line nearest the press (less the reaction) moves to it; the anchored line is skipped.
+const sync = run('syncMatch');
+deep(sync([10000, 20000], 12250, 0, null), { delayMs: 2000, lineMs: 10000 });
+deep(sync([10000, 20000], 12250, 0, 10000), { delayMs: -8000, lineMs: 20000 });
+assert.strictEqual(sync([10000], 60000, 0, null), null);
+
+// Subtitles: the language asked for, then the most words shared with the release.
+const subs = [{ url: 'a', lang: 'spa', name: 'Film.2020.1080p.WEB' }, { url: 'b', lang: 'eng', name: 'Film 2020 720p' }, { url: 'c', lang: 'eng', name: 'Film.2020.1080p.WEB.x264' }, { url: 'c', lang: 'eng', name: 'dupe' }];
+deep(run('rankSubtitles')(subs, 'eng', 'Film.2020.1080p.WEB.x264-GRP').map(s => s.url), ['c', 'b', 'a']);
+assert.strictEqual(run('subdlLang')('eng'), 'EN');
+assert.strictEqual(run('subdlLang')('fre'), 'FR');
+
+// Choppy: AV1 at 4K is beyond this decoder; at 1080p it is fine; a name with no codec says nothing.
+assert.strictEqual(run('choppy')('Film.2020.2160p.WEB.AV1-GRP'), 'AV1 4K');
+assert.strictEqual(run('choppy')('Film.2020.1080p.WEB.AV1-GRP'), null);
+assert.strictEqual(run('choppy')('Film.2020.1080p.WEB'), null);
+deep(JSON.parse(JSON.stringify(run('videoOf')('Show.S01E01.720p.60fps.x265'))), { codec: 'HEVC', width: 1280, height: 720, fps: 60 });
+
+// Upcoming: in the window, soonest first, specials out, each title once.
+const show = { id: 'tt5', type: 'series', name: 'Show', videos: [
+  { season: 0, episode: 1, released: '2026-12-08T00:00:00Z' }, { season: 2, episode: 5, released: '2026-12-10T00:00:00Z', name: 'The Long Night' },
+  { season: 2, episode: 6, released: '2026-12-17T00:00:00Z' }, { season: 1, episode: 1, released: '2025-01-01T00:00:00Z' }] };
+const film = { id: 'tt6', type: 'movie', name: 'Film', released: '2026-12-09T00:00:00Z' };
+const up = run('upcomingOf')([show, film], '2026-12-07', '2027-02-05');
+deep(up.map(c => c.meta.id + ' ' + c.date), ['tt6 2026-12-09', 'tt5 2026-12-10']);
+assert.strictEqual(run('upcomingWhat')(up[1]), 'S2 E5 · The Long Night');
+assert.strictEqual(run('upcomingLabel')('2026-12-08', Date.parse('2026-12-07T12:00:00Z')), 'Tomorrow');
+
+// TorBox: the addon's filename, else the episode, else the biggest video; its own copy found by size and name.
+const files = [{ name: 'Pack/Show.S01E01.mkv', size: 5 }, { name: 'Pack/Show.S01E02.mkv', size: 4 }, { name: 'Pack/sample.mkv', size: 1 }, { name: 'Pack/info.nfo', size: 9 }];
+const hit = f => ({ stream: { behaviorHints: f ? { filename: f } : {} } });
+assert.strictEqual(run('torboxPickFile')(files, hit(null), 1, 2).name, 'Pack/Show.S01E02.mkv');
+assert.strictEqual(run('torboxPickFile')(files, hit('sample.mkv'), 1, 2).name, 'Pack/sample.mkv');
+assert.strictEqual(run('torboxPickFile')(files, hit(null), 0, 0).name, 'Pack/Show.S01E01.mkv');
+assert.strictEqual(run('torboxMatch')([{ id: 7, name: 'Show.S01E02.mkv', size: 4 }, { id: 8, name: 'x.mkv', size: 4 }], 'Pack/Show.S01E02.mkv', 4).id, 7);
+
+// The phone's backup: history to resume spots, saved to My List, the phone's own setting names.
+const backup = { app: 'watchly', version: 1, data: {
+  'torrent-history': JSON.stringify([{ uri: 'magnet:?xt=urn:btih:' + 'a'.repeat(40), imdb: 'tt5', kind: 'tv', titleName: 'Show', torrentName: 'Show.S01.1080p',
+    files: [{ index: 3, name: 'Show/Show.S01E04.mkv', size: 900 }], positions: { 3: 600 }, durations: { 3: 1800 }, played: { 3: 1700000000000 } }]),
+  saved: JSON.stringify([{ imdb: 'tt6', kind: 'movie', title: 'Film', at: 5 }]),
+  searches: JSON.stringify(['dune']),
+  settings: JSON.stringify({ subLang: 'EN', playerScale: 'Zoom to fill', subSize: 'large', subColor: 'yellow', partyHoldSec: 45, autoSkipIntro: true,
+    addons: [{ url: 'https://addon.example/manifest.json', on: false, manifest: JSON.stringify({ id: 'x', name: 'X', version: '1', resources: ['stream'], types: ['movie'] }) }] })
+} };
+assert.strictEqual(run('restoreBackup')(JSON.stringify(backup)), 4);
+const h = run('history()')['tt5:1:4'];
+assert.strictEqual(h.t, 600);
+assert.strictEqual(h.stream.infoHash, 'a'.repeat(40));
+assert.strictEqual(h.stream.behaviorHints.filename, 'Show.S01E04.mkv');
+assert.strictEqual(run('myList()')[0].id, 'tt6');
+const s = run('settings()');
+assert.strictEqual(s.subLang, 'eng');
+assert.strictEqual(s.playerScale, 'zoom');
+deep(JSON.parse(JSON.stringify(s.subtitles)), { size: 'large', yellow: true, box: false });
+assert.strictEqual(s.partyWaitSec, 30);
+assert.strictEqual(s.autoSkipIntro, true);
+assert.strictEqual(run('addons.length'), 1);
+assert.strictEqual(run('addons[0].on'), false);
+assert.throws(() => run('restoreBackup')('{"app":"other"}'), /isn’t a Watchly backup/);
+
+console.log('data ok');

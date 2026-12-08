@@ -2,6 +2,57 @@
 // IMDb marks, Facts, the toast — and the stores. Plain ES2017 for Chrome 56 (Tizen 4) and up.
 'use strict';
 
+/* ---------- The app's words in the viewer's language (I18n.kt) ---------- */
+// i18n/en.txt lists every phrase, one a line, {} where a name or number goes; each <tag>.txt has the same lines
+// translated, with {1} {2}… for those parts. Applied as text is drawn (h's text and placeholder, add's strings),
+// so a film's title, not in the list, shows as it is.
+const LANGUAGES = { en: 'English', es: 'Español', pt: 'Português', fr: 'Français', de: 'Deutsch', it: 'Italiano', ru: 'Русский', tr: 'Türkçe',
+  ar: 'العربية', hi: 'हिन्दी', id: 'Bahasa Indonesia', ja: '日本語', ko: '한국어', zh: '简体中文' };
+const ENGLISH_NAMES = { en: 'English', es: 'Spanish', pt: 'Portuguese', fr: 'French', de: 'German', it: 'Italian', ru: 'Russian', tr: 'Turkish', ar: 'Arabic', hi: 'Hindi', id: 'Indonesian', ja: 'Japanese', ko: 'Korean', zh: 'Chinese' };
+const I18N = { exact: null, forms: [], seen: {}, size: 0 };
+// The picked language, "" for the TV's own; for every profile, as on Android.
+function pickedLanguage() { return store.get('language', ''); }
+function languageTag() {
+  const own = String(navigator.language || 'en').slice(0, 2).toLowerCase();
+  return pickedLanguage() || (LANGUAGES[own] ? own : 'en');
+}
+function useLanguage(en, to) {
+  const exact = {}, forms = [];
+  // A file a line short would shift every word after it: then nothing is translated rather than wrongly.
+  if (to.length === en.length) en.forEach((e, i) => {
+    if (e.indexOf('{}') >= 0) forms.push([new RegExp('^' + e.split('{}').map(p => p.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')).join('(.+?)') + '$'), to[i], e.replace(/\{\}/g, '').length]);
+    else exact[e] = to[i];
+  });
+  forms.sort((a, b) => b[2] - a[2]); // most words first: "{} of {} watched" before "{} watched"
+  I18N.exact = exact; I18N.forms = forms; I18N.seen = {}; I18N.size = 0;
+}
+function loadLanguage() {
+  const tag = languageTag();
+  if (tag === 'en') { I18N.exact = null; return Promise.resolve(); }
+  const lines = t => fetch('i18n/' + t + '.txt').then(r => r.text()).then(s => s.replace(/\r/g, '').replace(/\n$/, '').split('\n'));
+  return Promise.all([lines('en'), lines(tag)]).then(p => useLanguage(p[0], p[1])).catch(() => { /* English, then */ });
+}
+function tr(s) {
+  if (!I18N.exact || typeof s !== 'string' || !s.trim()) return s;
+  if (s in I18N.seen) return I18N.seen[s];
+  let out = I18N.exact[s];
+  if (out == null) { const t = s.trim(); if (I18N.exact[t] != null) out = s.replace(t, I18N.exact[t]); }
+  if (out == null && s.length <= 200) { // overviews are long; no phrase with a gap is
+    for (const f of I18N.forms) {
+      const m = f[0].exec(s);
+      if (!m) continue;
+      out = f[1];
+      for (let i = 1; i < m.length; i++) out = out.split('{' + i + '}').join(I18N.exact[m[i]] != null ? I18N.exact[m[i]] : m[i]);
+      break;
+    }
+  }
+  if (out == null) out = s;
+  // ponytail: emptied at 3000 rather than kept as an LRU; titles and overviews pass through too.
+  if (++I18N.size > 3000) { I18N.seen = {}; I18N.size = 0; }
+  I18N.seen[s] = out;
+  return out;
+}
+
 /* ---------- DOM ---------- */
 function h(tag, props, kids) {
   const bits = tag.split('.');
@@ -10,7 +61,8 @@ function h(tag, props, kids) {
   for (const k in props || {}) {
     const v = props[k];
     if (v == null || v === false) continue;
-    if (k === 'text') el.textContent = v;
+    if (k === 'text') el.textContent = tr(String(v));
+    else if (k === 'placeholder') el.setAttribute(k, tr(v));
     else if (k === 'bg') { if (v) el.style.backgroundImage = 'url(' + JSON.stringify(v) + ')'; }
     else if (k === 'style') el.style.cssText = v;
     else if (k.indexOf('on') === 0) el[k] = v;
@@ -24,7 +76,7 @@ function add(el, kids) {
   [].concat(kids == null ? [] : kids).forEach(c => {
     if (c == null || c === false) return;
     if (Array.isArray(c)) return add(el, c);
-    el.appendChild(typeof c === 'object' ? c : document.createTextNode(String(c)));
+    el.appendChild(typeof c === 'object' ? c : document.createTextNode(tr(String(c))));
   });
   return el;
 }

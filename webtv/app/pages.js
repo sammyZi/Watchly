@@ -33,10 +33,24 @@ function sourceRow(hit, onClick, o) {
   const right = hit.external ? ['Opens app', 'muted'] : hit.direct ? ['Direct', 'good'] : g;
   const meta = [hit.type === 'series' || hit.scope !== 'Episode' ? hit.scope : null, hit.size ? bytes(hit.size) : null,
     !hit.direct && !hit.external ? hit.seeders + ' seeds' : null, hit.addon || null].filter(Boolean).join('   ·   ');
+  // A pack's size is many episodes; only a single file's size over the runtime is a bitrate.
+  const mbps = o.runtime > 0 && hit.size > 0 && hit.scope === 'Episode' ? hit.size * 8 / o.runtime / 1e6 : 0;
+  const slow = choppy(hit.release);
+  const rt = h('div.rt');
+  // Cached on TorBox: it plays from TorBox's servers, so the swarm's health says nothing.
+  const paintRt = () => {
+    const instant = torboxInstant(hit);
+    swap(rt, [h('div.' + (instant ? 'good' : right[1]), { text: instant ? 'Instant' : right[0] }), instant ? h('div.sub', { text: 'TorBox' }) : null,
+      o.playing ? h('div.sub', { text: 'Playing' }) : null,
+      mbps >= 40 ? h('div.' + (mbps >= 80 ? 'danger' : 'warn'), { text: 'Needs ' + Math.floor(mbps) + ' Mb/s' }) : null,
+      slow ? h('div.danger', { text: 'Choppy here (' + slow + ')' }) : null]);
+  };
+  paintRt();
+  if (!hit.direct && !hit.external) torboxCheck(hit.id, paintRt);
   return h('button.f.fx.source', { onclick: onClick, 'data-first': o.first }, [
     hit.quality ? h('div.q', { text: hit.quality }) : null,
     h('div.mid', null, [h('div.nm', { text: hit.name }), h('div.mt', { text: meta })]),
-    h('div.rt', null, [h('div.' + right[1], { text: right[0] }), o.playing ? h('div.sub', { text: 'Playing' }) : null])
+    rt
   ]);
 }
 
@@ -58,8 +72,11 @@ function homePage() {
       const pic = h('div.pic.fade', { bg: wideOf(m) });
       art.appendChild(pic);
       while (art.children.length > 2) art.removeChild(art.firstChild);
-      swap(words, [titleMark(m, 86, 380, 't-hero'), facts(m, '.gap14'), m.description ? h('div.t-body.plot.clamp3', { text: m.description }) : null]);
+      const paint = w => swap(words, [titleMark(m, 86, 380, 't-hero'), facts(w, '.gap14'), w.description ? h('div.t-body.plot.clamp3', { text: w.description }) : null]);
+      paint(m);
       words.classList.remove('rise'); void words.offsetWidth; words.classList.add('rise');
+      // A resume entry or a synced item carries no plot, year or rating: the title's own meta fills them in.
+      if (!m.description && isImdb(m.id)) getMeta(m.type === 'series' ? 'series' : 'movie', m.id.split(':')[0]).then(full => { if (hero === m && full) paint(full); }).catch(() => {});
     }, now ? 0 : 160);
   }
   const rows = [];
@@ -67,7 +84,9 @@ function homePage() {
 
   // Home.kt: 8 started here, then 8 left part-way on another app or device.
   const cw = continueWatching().slice(0, 8);
-  const paused = syncedPaused().filter(p => !latestPerTitle().some(e => e.id === p.id)).slice(0, 8);
+  // AniList's next episodes come after the apps': they carry no picture of their own.
+  const paused = syncedPaused().concat(AniList.lib.upNext.filter(u => !syncedPaused().some(p => p.id === u.id)))
+    .filter(p => !latestPerTitle().some(e => e.id === p.id)).slice(0, 8);
   if (cw.length || paused.length) rail('resume', 'Continue Watching', 'Continue Watching', (into) => {
     cw.forEach(e => into.appendChild(landscapeCard(e, {
       art: e.background || wideOf(e), stamp: resumeStamp(e), progress: e.t / e.d, noRating: true,
@@ -75,9 +94,14 @@ function homePage() {
     })));
     paused.forEach(p => into.appendChild(landscapeCard(p, {
       noRating: true, progress: p.progress / 100, onFocus: () => setHero(p),
-      stamp: [p.ep ? epCode(p.ep.season, p.ep.episode) : null, Math.round(p.progress) + '%'].filter(Boolean).join('  ·  ')
+      stamp: p.upNext ? 'Up next  ·  ' + epCode(p.ep.season, p.ep.episode) : [p.ep ? epCode(p.ep.season, p.ep.episode) : null, Math.round(p.progress) + '%'].filter(Boolean).join('  ·  ')
     })));
   });
+  // Library.kt's Upcoming: the next episodes of followed series and saved films, the next 60 days.
+  if (!kids) rail('upcoming', 'Upcoming', 'Upcoming', into => upcoming().then(list => {
+    clear(into);
+    list.forEach(c => into.appendChild(landscapeCard(c.meta, { noRating: true, stamp: tr(upcomingLabel(c.date)) + '  ·  ' + upcomingWhat(c), onFocus: () => setHero(c.meta) })));
+  }));
   const listed = myList().concat(syncedList().filter(x => !myList().some(y => y.id === x.id)));
   if (listed.length && !kids) rail('list', 'My List', 'My List', into => listed.forEach(m => into.appendChild(landscapeCard(m, { onFocus: () => setHero(m) }))));
   // What TMDB suggests for the titles this profile last played or saved: not for kids, whose rows are the family ones.
@@ -88,10 +112,17 @@ function homePage() {
   played.concat(listed.map(m => [m.id])).forEach(s => { known[s[0]] = 1; });
   Object.keys(marks()).forEach(id => { known[id] = 1; });
   [stremioLib.films, nuvioLib.films, trackLib.films].forEach(f => Object.keys(f).forEach(id => { known[id] = 1; }));
+  // A title shows once on Home (Home.kt): watched films never, and what a row above showed, the shelves skip.
+  // ponytail: claimed in the order rows finish, three at a time, not strictly top-down.
+  const onHome = {};
+  Object.keys(marks()).forEach(id => { onHome[id] = 1; });
+  [stremioLib.films, nuvioLib.films, trackLib.films].forEach(f => Object.keys(f).forEach(id => { onHome[id] = 1; }));
+  latestPerTitle().forEach(e => { if (e.type !== 'series' && e.t / e.d >= WATCHED_AT) onHome[e.id] = 1; });
+  const claim = (l, n) => l.filter(m => !onHome[m.id]).slice(0, n || 40).filter(m => (onHome[m.id] = 1));
   const you = !kids && KEY.TMDB_KEY && seeds.length ? forYou(seeds.slice(0, 4)) : null;
   if (you) rail('picks', 'Picked for you', 'Picked for you', into => you.then(y => {
     clear(into);
-    y.picks.filter(p => !known[p[0].id]).slice(0, 15).forEach(p => into.appendChild(landscapeCard(p[0], { stamp: 'Because you watched ' + p[1], onFocus: () => setHero(p[0]) })));
+    y.picks.filter(p => !known[p[0].id] && !onHome[p[0].id]).slice(0, 15).forEach(p => { onHome[p[0].id] = 1; into.appendChild(landscapeCard(p[0], { stamp: 'Because you watched ' + p[1], onFocus: () => setHero(p[0]) })); });
   }));
   if (!kids) {
     const word = { movie: 'movies', series: 'series' };
@@ -104,7 +135,7 @@ function homePage() {
           const out = [];
           for (let i = 0; i < 15; i++) lists.forEach(l => { const m = l[i]; if (m && !seen[m.id]) { seen[m.id] = 1; out.push(m); } });
           clear(into);
-          out.sort((a, b) => Number(b.imdbRating) - Number(a.imdbRating)).slice(0, 15).forEach((m, i) => into.appendChild(landscapeCard(m, { rank: i + 1, onFocus: () => setHero(m) })));
+          out.sort((a, b) => Number(b.imdbRating) - Number(a.imdbRating)).slice(0, 15).forEach((m, i) => { onHome[m.id] = 1; into.appendChild(landscapeCard(m, { rank: i + 1, onFocus: () => setHero(m) })); });
           into.appendChild(h('button.f.fx.ring.seeall', { onclick: () => openPage(topPage(type, heading)) }, [icon('list', 24), h('div.t-label', { text: 'See all' })]));
         });
       });
@@ -113,12 +144,12 @@ function homePage() {
   // One switch for them all: which titles they name changes with every film played.
   if (you) rail('because', 'Because you watched…', 'Because you watched…', into => you.then(y => {
     const row = into.closest('.trow');
-    const rails = y.rails.map(r => [r[0], r[1].filter(m => !known[m.id])]).filter(r => r[1].length >= 3);
+    const rails = y.rails.map(r => [r[0], claim(r[1].filter(m => !known[m.id]))]).filter(r => r[1].length >= 3);
     let last = row;
     clear(into);
     rails.forEach((r, i) => {
       const target = i ? h('div.in') : into;
-      if (!i) row.firstChild.textContent = 'Because you watched ' + r[0];
+      if (!i) row.firstChild.textContent = tr('Because you watched ' + r[0]);
       else { const nr = h('div.trow', { 'data-row': '1' }, [h('div.rowh.t-title.bold', { text: 'Because you watched ' + r[0] }), h('div.track.tall', null, target)]); last.parentNode.insertBefore(nr, last.nextSibling); last = nr; }
       r[1].forEach(m => target.appendChild(landscapeCard(m, { onFocus: () => setHero(m) })));
     });
@@ -130,9 +161,9 @@ function homePage() {
     return Promise.all(gs.map((g, i) => {
       const target = i ? h('div.in') : into;
       const heading = (i ? 'More ' : 'Because you watched ') + g[0].toLowerCase();
-      if (!i) row.firstChild.textContent = heading;
+      if (!i) row.firstChild.textContent = tr(heading);
       else { const r = h('div.trow', { 'data-row': '1' }, [h('div.rowh.t-title.bold', { text: heading }), h('div.track.tall', null, target)]); last.parentNode.insertBefore(r, last.nextSibling); last = r; }
-      return catalog(shelfUrl(g[1], g[0])).then(list => { clear(target); list.filter(m => !known[m.id]).slice(0, 40).forEach(m => target.appendChild(landscapeCard(m, { onFocus: () => setHero(m) }))); }, () => {});
+      return catalog(shelfUrl(g[1], g[0])).then(list => { clear(target); claim(list.filter(m => !known[m.id])).slice(0, 40).forEach(m => target.appendChild(landscapeCard(m, { onFocus: () => setHero(m) }))); }, () => {});
     }));
   }));
   const shelves = kids ? KIDS_SHELVES.map(x => ({ key: 'shelf:' + x[1] + ':' + x[2], title: x[0], url: shelfUrl(x[1], x[2]) }))
@@ -145,7 +176,7 @@ function homePage() {
     taken[sh.key] = 1;
     rail(sh.key, sh.title, sh.title, into => {
       const known = peekCatalog(sh.url);
-      const fill = metas => { clear(into); metas.slice(0, 40).forEach(m => into.appendChild(landscapeCard(m, { onFocus: () => setHero(m) }))); if (!heroWant && metas[0]) setHero(metas[0], true); };
+      const fill = metas => { metas = claim(metas); clear(into); metas.slice(0, 40).forEach(m => into.appendChild(landscapeCard(m, { onFocus: () => setHero(m) }))); if (!heroWant && metas[0]) setHero(metas[0], true); };
       if (known && known.length) fill(known);
       return catalog(sh.url).then(m => { if (!known || !known.length) fill(m); });
     });
@@ -200,17 +231,34 @@ function homePage() {
 }
 
 // A chart's whole list, as posters.
+// TopScreen.kt: films or series, a lowest rating, a genre — "Your genres" being all the profile picked.
 function topPage(type, heading) {
-  const grid = h('div.grid');
-  const page = h('div.page.stop', null, vscroll(h('div.pagebody', null, [h('div.t-display', { text: heading, style: 'margin-bottom:18rem' }), grid])));
   const s = settings();
-  Promise.all((s.genres.length ? s.genres : ['']).map(g => topRated(type, g || null))).then(lists => {
-    const seen = {};
-    [].concat.apply([], lists).filter(m => !seen[m.id] && (seen[m.id] = 1)).sort((a, b) => b.imdbRating - a.imdbRating)
-      .forEach((m, i) => grid.appendChild(posterCard(m, { sub: '#' + (i + 1) + '  ·  ' + kindYear(m), first: i === 0 })));
-    refocus(page);
-  });
-  return { el: page };
+  let kind = type, least = 0, genre = s.genres.length ? '*' : '';
+  const grid = h('div.grid'), filters = h('div', { style: 'display:flex;flex-direction:column;gap:12rem;margin-bottom:24rem' });
+  const page = h('div.page.stop', null, vscroll(h('div.pagebody', null, [h('div.t-display', { text: 'Top on IMDb', style: 'margin-bottom:18rem' }), filters, grid])));
+  const genres = options((s.genres.length ? ['*'] : []).concat([''], GENRES), genre, v => v === '*' ? 'Your genres' : v || 'All genres', v => { genre = v; paint(); });
+  genres.classList.add('chips');
+  swap(filters, [
+    options(['movie', 'series'], kind, v => v === 'movie' ? 'Films' : 'Series', v => { kind = v; paint(); }),
+    options([0, 7, 8, 9], least, v => v ? 'IMDb ' + v + '+' : 'Any rating', v => { least = v; paint(); }),
+    genres
+  ]);
+  let asked = 0;
+  function paint() {
+    const n = ++asked;
+    swap(grid, spinner(40));
+    Promise.all((genre === '*' ? s.genres : [genre]).map(g => topRated(kind, g || null, true))).then(lists => {
+      if (n !== asked) return;
+      const seen = {};
+      const out = [].concat.apply([], lists).filter(m => !seen[m.id] && (seen[m.id] = 1) && Number(m.imdbRating) >= least).sort((a, b) => b.imdbRating - a.imdbRating);
+      swap(grid, out.length ? out.map((m, i) => posterCard(m, { sub: '#' + (i + 1) + '  ·  ' + kindYear(m) })) : h('div.note', { text: 'Nothing that high here.' }));
+      refocus(view);
+    });
+  }
+  const view = { el: page };
+  paint();
+  return view;
 }
 
 /* ---------- A title ---------- */
@@ -250,6 +298,8 @@ function detailPage(preview) {
     const tabsBlock = h('div.dsec', { 'data-pin': '24' });
     const srcBlock = h('div.dsec');
     swap(listIn, [head, tabsBlock, srcBlock]);
+    // Below the header the tabs, seasons and episodes lie over the art: it dims there, so grey words stay readable.
+    el.addEventListener('focusin', e => el.classList.toggle('low', !head.contains(e.target)));
 
     function upNext() {
       const real = eps.filter(v => v.season > 0);
@@ -310,11 +360,16 @@ function detailPage(preview) {
       if (had >= 0 && buttons.children[had]) TV.focus(buttons.children[had]);
     }
 
+    // TMDB's cast, makers and recommendations, and a film's collection: they come in after the page.
+    let tm = null, order = null;
+    const stills = {};
     function paintTabs() {
       const tabs = [series ? ['episodes', 'Episodes'] : ['sources', 'Sources']];
-      if ((m.cast || []).length || (m.credits_cast || []).length) tabs.push(['cast', 'Cast']);
+      if (order) tabs.push(['collection', 'Collection']);
+      if ((tm && tm.cast.length) || (m.cast || []).length) tabs.push(['cast', 'Cast']);
       tabs.push(['similar', 'More like this']);
       const row = h('div.tabs', { 'data-row': '1' });
+      const was = tabsBlock.querySelector('.stab:focus');
       tabs.forEach(t => {
         const b = h('button.f.fx.stab' + (t[0] === section ? '.on' : ''), {
           onfocus() { if (section !== t[0]) { section = t[0]; paintSection(); Array.prototype.forEach.call(row.children, c => c.classList.toggle('on', c === b)); } },
@@ -327,15 +382,44 @@ function detailPage(preview) {
       swap(tabsBlock, [row, body]);
       tabsBlock.body = body;
       paintSection();
+      if (was) TV.focus(row._last);
     }
+    // Repainted for what came in, unless the viewer is inside the tab's body.
+    function arrived() { if (!tabsBlock.body || !tabsBlock.body.contains(document.activeElement)) paintTabs(); }
+    tmdbTitle(m.id, m.type).then(t => {
+      if (!t) return;
+      tm = t;
+      if (!m.certification && t.cert) m.certification = t.cert;
+      paintHead();
+      arrived();
+    });
+    if (!series) orderOf(m.id).then(o => { if (o) { order = o; arrived(); } });
 
     function paintSection() {
       const body = tabsBlock.body;
       clear(body);
       if (section === 'episodes') paintEpisodes(body);
       else if (section === 'cast') paintCast(body);
+      else if (section === 'collection') paintCollection(body);
       else if (section === 'similar') paintSimilar(body);
       paintSources();
+    }
+
+    // WatchOrders.kt: the films in the order to watch them, this one among them.
+    function paintCollection(body) {
+      const seen = id => ratioOf(id) >= WATCHED_AT || !!(stremioLib.films[id] || nuvioLib.films[id] || trackLib.films[id]);
+      const row = h('div.in');
+      order.films.forEach(() => row.appendChild(h('div.placeholder')));
+      add(body, [h('div.t-title.bold', { text: order.name, style: 'margin-top:18rem' }), h('div.t-meta.faint', { text: orderLine(order, seen) }),
+        order.story ? h('div.t-body.muted.clamp3', { text: order.story, style: 'max-width:860rem;margin-top:6rem' }) : null,
+        h('div.track.prow.tall', { 'data-row': '1' }, row)]);
+      Promise.all(order.films.map(id => getMeta('movie', id).catch(() => ({ id, type: 'movie', name: id })))).then(ms => {
+        if (!body.contains(row)) return;
+        const had = row.contains(document.activeElement);
+        swap(row, ms.map((x, i) => posterCard(x, { sub: (i + 1) + '  ·  ' + (x.id === m.id ? tr('This film') : seen(x.id) ? tr('Watched') : String(x.releaseInfo || x.year || '').slice(0, 4)),
+          onClick: x.id === m.id ? () => TV.focus(head.querySelector('.tvbtn')) : null })));
+        if (had) refocus(page);
+      });
     }
 
     function paintEpisodes(body) {
@@ -351,10 +435,19 @@ function detailPage(preview) {
       const inSeason = eps.filter(v => v.season === season);
       const out = inSeason.filter(v => ratioOf(v.id) < WATCHED_AT);
       const done = !out.length;
+      // A whole season reaches every service signed in: asked first (BulkMarkSheet).
       chipsIn.appendChild(chip(done ? 'Season ' + season + ' watched' : 'Mark season ' + season + ' watched', done, () => {
-        setMarked(inSeason.map(v => v.id), !done);
-        paintSection();
-        paintHead();
+        const ids = (done ? inSeason : out).map(v => v.id);
+        sheet(done ? 'Unmark season ' + season + '?' : 'Mark season ' + season + ' watched?', [
+          { value: 'yes', label: done ? 'Unmark ' + ids.length + ' episodes' : 'Mark ' + ids.length + ' episodes watched', hint: 'Stremio, Nuvio, AniList, Simkl and MDBList too' },
+          { value: 'no', label: 'Cancel' }], undefined, v => {
+          if (v !== 'yes') return;
+          setMarked(ids, !done);
+          toast(ids.length + (done ? ' episodes unmarked' : ' episodes marked watched'));
+          paintSection();
+          paintHead();
+          TV.focus(tabsBlock.querySelector('.seasons .chip:last-child'));
+        });
       }));
       const chips = h('div.track.seasons', { 'data-row': '1' }, chipsIn);
       chips.firstChild._last = null;
@@ -377,14 +470,18 @@ function detailPage(preview) {
       if (remembered) epsRow._last = remembered;
       chips._last = chipsIn.querySelector('.chip.on');
       add(body, [chips, epsRow]);
+      // TMDB's stills, where metahub has none (much of anime past season 1): laid on in place, focus kept.
+      const lay = map => Array.prototype.forEach.call(row.querySelectorAll('.still'), (b, i) => { const u = map[inSeason[i].episode]; if (u) b.style.backgroundImage = 'url(' + JSON.stringify(u) + ')'; });
+      const sn = season;
+      if (stills[sn]) lay(stills[sn]);
+      else if (sn > 0) tmdbStills(m.id, sn).then(map => { stills[sn] = map; if (body.contains(row)) lay(map); });
     }
 
     function paintCast(body) {
-      const people = (m.credits_cast || []).length ? m.credits_cast.slice(0, 20).map(p => ({ name: p.name, character: p.character, photo: p.profile_path ? 'https://image.tmdb.org/t/p/w185' + p.profile_path : '' }))
-        : m.cast.map(n => ({ name: n }));
+      const people = tm && tm.cast.length ? tm.cast.map(p => ({ id: p.id, name: p.name, character: p.role, photo: p.photo })) : m.cast.map(n => ({ name: n }));
       const row = h('div.in');
       people.forEach(p => row.appendChild(h('div.person', null, [
-        h('button.f.fx.ring.face', { bg: p.photo, onclick() {} }, p.photo ? null : p.name.split(' ').map(w => w[0]).slice(0, 2).join('')),
+        h('button.f.fx.ring.face', { bg: p.photo, onclick() { if (p.id) openPage(personPage(p)); } }, p.photo ? null : p.name.split(' ').map(w => w[0]).slice(0, 2).join('')),
         h('div.nm.one', { text: p.name, style: 'max-width:120rem' }), p.character ? h('div.ch.one', { text: p.character, style: 'max-width:120rem' }) : null
       ])));
       body.appendChild(h('div.track.prow.tall', { 'data-row': '1' }, row));
@@ -394,6 +491,8 @@ function detailPage(preview) {
       const row = h('div.in');
       for (let i = 0; i < 5; i++) row.appendChild(h('div.placeholder'));
       body.appendChild(h('div.track.prow.tall', { 'data-row': '1' }, row));
+      // TMDB's recommendations for this title; without them, its first genre's catalogue.
+      if (tm && tm.similar.length) return swap(row, tm.similar.map(c => posterCard({ name: c.name, poster: c.poster, imdbRating: c.rating }, { sub: c.year, onClick: () => openTmdbCard(c) })));
       const g = (m.genres || m.genre || [])[0];
       catalog(shelfUrl(m.type, g)).then(list => {
         swap(row, list.filter(x => x.id !== m.id).slice(0, 20).map(x => landscapeCard(x)));
@@ -442,7 +541,7 @@ function detailPage(preview) {
         const ctx = ctxFor(v);
         ctx.start = resumeAt(ctx.videoId);
         playHit(ctx, x, all);
-      })));
+      }, { runtime: (parseInt(m.runtime, 10) || 0) * 60 })));
       if (busy && all.length) box.appendChild(h('div.row', null, [spinner(22), h('div.t-meta', { text: 'Finding more…' })]));
       kids.push(box);
       if (!showAll && listed.length > 5) kids.push(h('div', { style: 'margin-top:12rem' }, tvButton('Show all ' + listed.length + ' sources', () => {
@@ -461,6 +560,25 @@ function detailPage(preview) {
     page.repaint = () => { paintHead(); if (section === 'episodes') paintSection(); };
   }
   return page;
+}
+
+/* ---------- A person (PersonScreen.kt): what they acted in, directed or created, best known first ---------- */
+function personPage(p) {
+  const grid = h('div.grid', null, spinner(40));
+  const top = h('div.row', { style: 'gap:24rem;align-items:flex-start;margin-bottom:26rem' }, [
+    h('div.face.art', { bg: p.photo, style: 'width:120rem;height:120rem;border-radius:50%;flex:none;background-color:var(--surface2)' }),
+    h('div', { style: 'min-width:0;max-width:720rem' }, h('div.t-display', { text: p.name }))]);
+  const el = h('div.page.stop', null, vscroll(h('div.pagebody', null, [top, grid])));
+  const view = { el };
+  tmdbPerson(p.id).then(o => {
+    swap(top.lastChild, [h('div.t-display', { text: o.name }), o.knownFor ? h('div.t-meta.faint', { text: o.knownFor, style: 'margin-top:4rem' }) : null,
+      o.about ? h('div.t-body.muted.clamp4', { text: o.about, style: 'margin-top:10rem' }) : null]);
+    if (o.photo) top.firstChild.style.backgroundImage = 'url(' + JSON.stringify(o.photo) + ')';
+    swap(grid, o.credits.length ? o.credits.map((c, i) => posterCard({ name: c.name, poster: c.poster, imdbRating: c.rating }, { sub: c.year, first: i === 0, onClick: () => openTmdbCard(c) }))
+      : h('div.note', { text: 'Nothing listed.' }));
+    refocus(view);
+  }, () => swap(grid, h('div.note', { text: 'Couldn’t reach TMDB.' })));
+  return view;
 }
 
 /* ---------- Search ---------- */
@@ -584,8 +702,10 @@ function libraryPage() {
     if (st.length) kids.push(h('div.t-title.bold', { text: 'From Stremio  ·  ' + st.length, style: 'margin:14rem 0 16rem' }), h('div.libgrid', null, st.map(p => libCard(p, { progress: p.progress / 100, stamp: [p.ep ? epCode(p.ep.season, p.ep.episode) : null, Math.round(p.progress) + '% in', 'on Stremio'].filter(Boolean).join('  ·  ') }))));
     const l = listed.filter(x => keep(x.type === 'series'));
     if (l.length) kids.push(h('div.t-title.bold', { text: 'My List  ·  ' + l.length, style: 'margin:14rem 0 16rem' }), h('div.libgrid', null, l.map(x => libCard(x, { stamp: [x.type === 'series' ? 'Series' : 'Film', x.year].filter(Boolean).join('  ·  ') }))));
-    const w = watched.filter(x => keep(false));
-    if (w.length) kids.push(h('div.t-title.bold', { text: 'Watched  ·  ' + w.length, style: 'margin:14rem 0 16rem' }), h('div.libgrid', null, w.map(x => libCard(x, { art: x.background, stamp: 'Watched', good: true }))));
+    // With AniList: what it has as watched, not played here, after the films played here.
+    const w = watched.filter(x => keep(false)).map(x => [x, 'Watched']).concat(AniList.lib.seen.filter(x => keep(x.type === 'series') && !items.some(e => e.id === x.id))
+      .map(x => [x, ['AniList', x.season != null ? epCode(x.season, x.episode) : null].filter(Boolean).join('  ·  ')]));
+    if (w.length) kids.push(h('div.t-title.bold', { text: 'Watched  ·  ' + w.length, style: 'margin:14rem 0 16rem' }), h('div.libgrid', null, w.map(x => libCard(x[0], { art: x[0].background, stamp: x[1], good: true }))));
     const had = document.activeElement && body.contains(document.activeElement) ? document.activeElement.textContent : null;
     swap(body, kids);
     if (had != null) { const same = Array.prototype.filter.call(body.querySelectorAll('.f'), x => x.textContent === had)[0]; TV.focus(same || body.querySelector('.f')); }
@@ -751,6 +871,66 @@ function nuvioCard() {
 }
 
 // A watch-tracking account (Pages.kt TrackerSection): one button that changes its label, and the code to approve.
+// PhoneKey (KeyDrop.kt): a QR the phone scans to send a key — or a backup, or addons — to this TV over the Wi-Fi.
+// onKey(text) → the line the phone is shown (or a Promise of it; a throw's message). o: { label, app, all, asks, several, done }.
+function phoneKey(what, onKey, o) {
+  o = o || {};
+  const box = h('div', { style: 'margin-top:14rem' });
+  let url = null, note = '', run = 0;
+  const call = path => TV.service().then(b => TV.getJSON(b + path, 30000));
+  function stop() { if (url) call('/drop/close').catch(() => {}); url = null; run++; }
+  function wait(mine) {
+    call('/drop/next').then(r => {
+      if (mine !== run) return;
+      if (r.closed) { url = null; return paint(); }
+      if (!r.key) return wait(mine);
+      Promise.resolve().then(() => onKey(r.key)).then(said => said, e => (e && e.message) || 'That didn\'t work.').then(said => {
+        const told = call('/drop/answer?id=' + r.id + '&said=' + enc(tr(said)));
+        if (o.several) return wait(mine);
+        told.then(stop, stop).then(() => { paint(); if (o.done) o.done(); });
+      });
+    }, () => { if (mine === run) setTimeout(() => wait(mine), 2000); });
+  }
+  function start() {
+    const mine = ++run;
+    note = '';
+    call('/drop/open?what=' + enc(what) + (o.app ? '&app=' + enc(o.app) : '') + (o.all ? '&all=1' : '') + (o.asks ? '&asks=' + enc(o.asks) : '')).then(r => {
+      if (mine !== run) return;
+      if (!r.url) { note = 'The TV isn\'t on a network a phone can reach.'; return paint(); }
+      url = r.url; paint(); wait(mine);
+    }, () => { if (mine === run) { note = 'The TV isn\'t on a network a phone can reach.'; paint(); } });
+  }
+  function paint() {
+    const had = box.contains(document.activeElement);
+    swap(box, [
+      h('div.row', { 'data-row': '1' }, tvButton(url ? (o.several ? 'Done' : 'Cancel') : o.label || 'Show QR code', () => { if (url) { stop(); paint(); } else start(); }, { icon: url ? (o.several ? 'check' : 'x') : 'smartphone' })),
+      url ? h('div.qrbox', { style: 'margin-top:16rem' }, [QR.canvas(url, 168), h('div.t-meta.faint', { style: 'max-width:480rem;margin-left:24rem', text: o.app
+        ? 'Scan with your phone\'s camera and tap "' + o.app + '" on the page that opens — or paste one ' + what + ' there. Your phone needs to be on the same Wi-Fi as the TV.'
+        : 'Scan with your phone\'s camera, paste your ' + what + ' on the page that opens, and tap Save. Your phone needs to be on the same Wi-Fi as the TV.' })]) : null,
+      note ? h('div.t-meta.faint', { text: note, style: 'margin-top:10rem' }) : null
+    ]);
+    if (had) TV.focus(box.querySelector('.tvbtn'));
+    // The QR opens below its button, which keeps focus: the page scrolls to show it whole, not just the button.
+    if (url) TV.reveal(box);
+  }
+  paint();
+  box._stop = stop;
+  return box;
+}
+
+// AniList: its sign-in is a browser page, so the phone signs in and sends it here.
+function aniListCard(repaint) {
+  const me = aniTokens();
+  return h('div', { style: 'margin-bottom:30rem' }, [
+    h('div.row', { 'data-row': '1', style: 'align-items:center' }, [
+      h('div', { bg: 'https://www.google.com/s2/favicons?sz=64&domain=anilist.co', style: 'width:44rem;height:44rem;border-radius:10rem;background-size:contain;background-repeat:no-repeat;background-position:center' }),
+      h('div', { style: 'width:360rem;padding:0 16rem' }, [h('div.t-title.bold', { text: 'AniList' }), h('div.t-meta' + (me ? '.good' : '.faint'), { text: me ? 'Connected as ' + me.name : 'Anime only · signed in from your phone' })]),
+      me ? tvButton('Disconnect', () => { aniSave(null); repaint(); }, { icon: 'link' }) : null
+    ]),
+    me ? null : phoneKey('AniList sign-in', aniSignInFrom, { label: 'Sign in with phone', app: 'Send AniList sign-in from Watchly on this phone', asks: 'anilist', done: repaint })
+  ]);
+}
+
 function trackerCard(t) {
   const box = h('div', { style: 'margin-bottom:30rem' });
   let code = null, note = '', run = 0;
@@ -775,16 +955,15 @@ function trackerCard(t) {
         t.clientId ? tvButton(on ? 'Disconnect' : code ? 'Cancel' : 'Connect', () => { if (on) t.disconnect(); else if (code) stop(); else return connect(); paint(); },
           { icon: on ? 'link' : code ? 'x' : 'smartphone' }) : null
       ]),
-      code ? h('div.qrbox', { style: 'margin-top:16rem' }, h('div', { style: 'max-width:560rem' }, [
-        h('div.t-meta.faint', { text: 'On your phone or computer, go to' }),
-        h('div.t-display', { text: code.uri.replace(/^https?:\/\//, ''), style: 'margin:8rem 0' }),
-        h('div.t-meta.faint', { text: 'and enter this code:' }),
+      code ? h('div.qrbox', { style: 'margin-top:16rem' }, [QR.canvas(code.full, 168), h('div', { style: 'max-width:520rem;margin-left:24rem' }, [
+        h('div.t-meta.faint', { text: 'Scan with your phone\'s camera and approve, or enter this code on ' + code.uri.replace(/^https?:\/\//, '') }),
         h('div.code', { text: code.user }),
         h('div.t-meta.faint', { text: 'This page notices by itself once you’ve approved.' })
-      ])) : null,
+      ])]) : null,
       note ? h('div.t-meta.faint', { text: note, style: 'margin-top:10rem' }) : null
     ].filter(Boolean));
     if (had) TV.focus(box.querySelector('.tvbtn'));
+    if (code) TV.reveal(box); // its QR whole, as phoneKey's
   }
   paint();
   box._stop = stop;
@@ -808,7 +987,9 @@ function settingsPage() {
         entry('play', 'Playback', 'Languages and subtitle style', 'subtitles audio', () => open('Playback')),
         Party.available() && !kidsOn() ? entry('popcorn', 'Watch party', 'Join one, and how yours runs', 'together friends group sync invite', () => open('Watch party')) : null,
         kidsOn() ? null : entry('puzzle', 'Addons', 'Where streams and subtitles come from', 'stremio debrid', () => open('Addons'))].filter(Boolean),
-      [entry('link', 'Integrations', 'Simkl and MDBList', 'tracking watched sync', () => open('Integrations'))],
+      [entry('link', 'Integrations', 'Simkl, MDBList and AniList', 'tracking watched sync anime', () => open('Integrations')),
+        kidsOn() ? null : entry('key', 'Services', 'SubDL and TorBox keys', 'debrid subtitles api key', () => open('Services')),
+        pstore.who.guest ? null : entry('smartphone', 'Copy from phone', 'Settings, lists and history from Watchly on your phone', 'backup restore import transfer', () => open('Copy from phone'))].filter(Boolean),
       [entry('scale', 'Legal notice', 'Watchly is a media player only', 'disclaimer copyright dmca', () => open('Legal notice')),
         entry('shield', 'Privacy policy', 'What stays here and what is sent', 'data', () => open('Privacy policy')),
         entry('file-text', 'Terms and conditions', 'The rules for using Watchly', 'agreement licence', () => open('Terms and conditions'))]
@@ -868,6 +1049,14 @@ function settingsPage() {
         });
         kids.push(section('Accent colour', 'The colour of buttons, highlights and progress bars, in place of the red.', row));
         kids.push(section('Colours from artwork', 'A title’s page takes on the colours of its picture.', options([true, false], s.artTint, v => v ? 'On' : 'Off', v => setSettings({ artTint: v }))));
+        const own = LANGUAGES[String(navigator.language || 'en').slice(0, 2).toLowerCase()] || 'English';
+        kids.push(section('App language', 'Watchly\'s words in your language. Titles and descriptions come from the catalogues as they are.',
+          h('div.chiprow', { 'data-row': '1' }, chip(pickedLanguage() ? LANGUAGES[pickedLanguage()] : tr('Device language') + '  ·  ' + own, true, () => {
+            sheet('App language', [{ value: '', label: 'Device language', hint: own }].concat(Object.keys(LANGUAGES).map(k => ({ value: k, label: LANGUAGES[k], hint: ENGLISH_NAMES[k] }))), pickedLanguage(), v => {
+              store.set('language', v || null);
+              loadLanguage().then(() => refreshTab());
+            });
+          }, { icon: 'languages' }))));
         kids.push(section('Genres on the home screen', 'Leave all off to build the home screen from what you have watched.', h('div.chips', { style: 'max-width:900rem' }, GENRES.map(g => {
           const on = s.genres.indexOf(g) >= 0;
           return chip(g, on, () => { setSettings({ genres: on ? s.genres.filter(x => x !== g) : GENRES.filter(x => x === g || s.genres.indexOf(x) >= 0) }); paint(); }, { icon: on ? 'check' : null });
@@ -878,6 +1067,7 @@ function settingsPage() {
       if (page === 'Integrations') {
         kids.push(h('div.t-meta.faint', { text: 'What you finish here is marked watched on your accounts, and what they have watched shows here. You approve on your phone or computer, so your password never comes to Watchly.', style: 'margin-bottom:24rem;max-width:760rem' }));
         TRACKERS.forEach(t => kids.push(trackerCard(t)));
+        kids.push(aniListCard(paint));
       }
       if (page === 'Streaming') {
         kids.push(section('Buffer before playing', 'Larger starts slower but is steadier on a weak swarm.', options([1, 4, 8, 16], s.prepareMb, v => v + ' MB', v => setSettings({ prepareMb: v }))));
@@ -901,8 +1091,28 @@ function settingsPage() {
         kids.push(section('Subtitle style', 'Size, colour and a box behind the words.', h('div', { style: 'display:flex;flex-direction:column;gap:10rem' }, [
           options(Object.keys(SUB_SIZES), st.size, v => v.charAt(0).toUpperCase() + v.slice(1), v => setSettings({ subtitles: Object.assign({}, settings().subtitles, { size: v }) })), colours])));
         kids.push(section('Picture', 'How the film fills the screen. The last one picked in the player is kept for every film.', options(SCALES.map(x => x[0]), s.playerScale, v => SCALES.filter(x => x[0] === v)[0][1], v => setSettings({ playerScale: v }))));
+        kids.push(section('Skip intro', 'Where an episode\'s intro is known, jump past it by itself instead of showing the Skip intro button. Once per episode — rewind to watch it.',
+          options([true, false], s.autoSkipIntro, v => v ? 'Automatically' : 'Show the button', v => setSettings({ autoSkipIntro: v }))));
       }
-      if (page === 'Addons') kids.push(section('Your addons', 'Add an addon by its link — a public one, your debrid service’s, or your own media server’s. Watchly comes with none.', addonsList()));
+      if (page === 'Addons') {
+        kids.push(section('Your addons', 'Add an addon by its link — a public one, your debrid service’s, or your own media server’s. Watchly comes with none.', addonsList()));
+        kids.push(section('From your phone', 'Watchly on your phone sends its whole list, or paste one addon link there.',
+          phoneKey('addon link', t => /^\s*\[/.test(t) ? importAddonLinks(t) : addAddon(t).then(a => 'Added ' + a.name + '.'),
+            { label: 'Copy addons from phone', app: 'Copy all addons from Watchly on this phone', several: true, done: paint })));
+      }
+      if (page === 'Services') {
+        kids.push(keySection('SubDL', subdlKey, setSubdlKey, 'Your SubDL API key', 'SubDL key',
+          'A free key from subdl.com adds its subtitles to Find subtitles. It stays on this TV.',
+          'Saved on this TV — Find subtitles searches SubDL too. Enter another to replace it.', null));
+        kids.push(keySection('TorBox', torboxKey, setTorboxKey, 'Your TorBox API key', 'TorBox key',
+          'A TorBox account plays what it has cached straight from its servers — no peers to wait for. Releases it has show "Instant". The key is on torbox.app under Settings.',
+          'Saved on this TV — cached releases play from TorBox. Enter another to replace it.', torboxAccount));
+      }
+      if (page === 'Copy from phone') {
+        kids.push(h('div.t-meta.faint', { text: 'Brings this profile\'s history, resume points, lists, searches, addons and every setting from Watchly on your phone, replacing what is here. The SubDL and TorBox keys stay put — they are not sent.', style: 'margin-bottom:10rem;max-width:760rem' }));
+        kids.push(phoneKey('backup', t => 'Copied from your phone (' + restoreBackup(t) + ' kinds of data). You can close this page.',
+          { label: 'Show QR code', app: 'Copy everything from Watchly on this phone', all: true, done: () => { applyAccent(); toast('Copied from your phone'); } }));
+      }
       if (page === 'Legal notice' || page === 'Privacy policy' || page === 'Terms and conditions') {
         const box = h('div.legal');
         kids.push(box);
@@ -914,6 +1124,19 @@ function settingsPage() {
     }
     swap(body, kids);
     refocus(view);
+  }
+  // A key for a service, typed with the remote or sent from the phone. check() → a Promise of the account line.
+  function keySection(name, get, set, placeholder, what, hintOff, hintOn, check) {
+    const has = !!get();
+    const line = h('div.t-meta.faint', { style: 'margin-top:10rem' });
+    if (has && check) { line.textContent = tr('Checking…'); check().then(t => { line.textContent = t; line.className = 't-meta good'; }, e => { line.textContent = e.message; line.className = 't-meta danger'; }); }
+    const f = field(has ? '••••••••••••' : placeholder, { secret: true, width: 420, onSubmit: v => save(v) });
+    function save(v) { if (!v.trim()) return; set(v); toast(name + ' key saved'); paint(); }
+    return section(name, has ? hintOn : hintOff, h('div', null, [
+      h('div.row', { 'data-row': '1', style: 'gap:14rem' }, [f, tvButton('Save key', () => save(f.input.value), { icon: 'check' }), has ? tvButton('Remove', () => { set(''); paint(); }, { icon: 'trash-2' }) : null]),
+      has && check ? line : null,
+      phoneKey(what, k => { set(k); return check ? check().then(t => 'Saved — your ' + what + ' is on the TV now (' + t + '). You can close this page.') : 'Saved — your ' + what + ' is on the TV now. You can close this page.'; }, { done: paint })
+    ]));
   }
   function pickLang(which) {
     const audio = which === 'audio';

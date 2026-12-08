@@ -1,7 +1,7 @@
 {
   "name": "watchly-webtv",
   "private": true,
-  "version": "0.1.0",
+  "version": "2.5.0",
   "description": "Watchly for LG webOS and Samsung Tizen TVs",
   "scripts": {
     "service": "node service/server.js",

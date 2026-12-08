@@ -125,13 +125,13 @@ function byImdb(url, metas) {
 function catalog(url) { return cached(url).then(r => kidsOnly(byImdb(url, metasOf(r)))); }
 function peekCatalog(url) { const r = peek(url); return r ? kidsOnly(byImdb(url, metasOf(r))) : null; }
 // IMDb's best: read well down the popular list and rank that, as the TV app does.
-function topRated(type, genre) {
+function topRated(type, genre, all) {
   const pages = genre === ANIME_GENRE && type === 'series' ? [0, 1, 2, 3, 4].map(i => ANIME_TOP + '/skip=' + i * 20 + '.json')
     : [0, 1, 2, 3].map(i => TOP + '/' + type + '/top/' + (genre ? 'genre=' + enc(genre === ANIME_GENRE ? 'Animation' : genre) + '&' : '') + 'skip=' + i * 50 + '.json');
   return Promise.all(pages.map(u => cached(u).then(r => byImdb(u, metasOf(r)), () => []))).then(lists => {
     const seen = {};
     return [].concat.apply([], lists).filter(m => !seen[m.id] && (seen[m.id] = 1) && Number(m.imdbRating) > 0)
-      .sort((a, b) => Number(b.imdbRating) - Number(a.imdbRating)).slice(0, 15);
+      .sort((a, b) => Number(b.imdbRating) - Number(a.imdbRating)).slice(0, all ? 200 : 15);
   }).then(kidsOnly);
 }
 function searchAll(q) {
@@ -140,10 +140,10 @@ function searchAll(q) {
     if (!a.on || /cinemeta/.test(a.url)) return;
     a.catalogs.forEach(c => { if (c.search) lists.push(cached(a.url + '/catalog/' + c.type + '/' + enc(c.id) + '/search=' + enc(q) + '.json')); });
   });
-  return Promise.all(lists.map(p => p.then(metasOf, () => []))).then(all => {
-    const out = [], seen = {};
-    for (let i = 0; i < 60; i++) all.forEach(l => { const m = l[i]; if (m && !seen[m.id]) { seen[m.id] = 1; out.push(m); } });
-    return kidsOnly(out);
+  // Meta.kt's rankSearch: an exact name first, the popular over the obscure, films and series alternating.
+  return Promise.all(lists.map(p => p.then(metasOf, () => [])).concat([popularIds('movie'), popularIds('series')])).then(all => {
+    const n = all.length;
+    return kidsOnly(rankSearch(q, all[0], all[1], [].concat.apply([], all.slice(2, n - 2)), all[n - 2], all[n - 1]).slice(0, 60));
   });
 }
 function getMeta(type, id) {
@@ -242,7 +242,7 @@ function saveProfiles(list) { store.set('profiles', list); }
 const DEFAULT_SETTINGS = {
   genres: [], accent: '', audioLang: '', subLang: '', subtitles: { size: 'normal', yellow: false, box: false },
   homeOrder: [], homeHidden: [], episodeAlerts: true, prepareMb: 4, addTrackers: true, cacheCapMb: 0,
-  playerScale: 'fit', artTint: true,
+  playerScale: 'fit', artTint: true, autoSkipIntro: false,
   partyOn: true, partyName: '', partyAsks: 'ask', partyWaitSec: 0, partyShowChat: true, partyShowReactions: true, partySmooth: true
 };
 function settings() {
@@ -416,13 +416,18 @@ function saveSpot(ctx, t, d) {
   if (!d || t < 5) return;
   const all = history();
   const m = ctx.meta;
+  const release = ctx.hit ? ctx.hit.name : '', size = ctx.hit ? ctx.hit.size : 0, seeders = ctx.hit ? ctx.hit.seeders : 0;
+  // Each release it was played from keeps its own spot: Continue Watching asks which (ReleasesSheet).
+  const releases = Object.assign({}, (all[ctx.videoId] || {}).releases);
+  if (ctx.stream) releases[ctx.hit ? ctx.hit.id : release] = { stream: ctx.stream, release, size, seeders, t, d, at: Date.now() };
+  const keys = Object.keys(releases).sort((a, b) => releases[b].at - releases[a].at);
+  keys.slice(6).forEach(k => { delete releases[k]; });
   all[ctx.videoId] = {
     id: m.id, type: m.type, name: m.name, poster: posterOf(m), background: wideOf(m), logo: m.logo || '',
     videoId: ctx.videoId, season: ctx.season, episode: ctx.episode, epTitle: ctx.epTitle || '', still: ctx.still || '',
-    t, d, at: Date.now(), stream: ctx.stream, release: ctx.hit ? ctx.hit.name : '', size: ctx.hit ? ctx.hit.size : 0, seeders: ctx.hit ? ctx.hit.seeders : 0
+    t, d, at: Date.now(), stream: ctx.stream, release, size, seeders, releases
   };
-  const keys = Object.keys(all).sort((a, b) => all[b].at - all[a].at);
-  keys.slice(400).forEach(k => { delete all[k]; });
+  Object.keys(all).sort((a, b) => all[b].at - all[a].at).slice(400).forEach(k => { delete all[k]; });
   pstore.set('history', all);
   if (t / d >= WATCHED_AT) {
     stremioWatched(m, ctx);
@@ -571,3 +576,432 @@ function episodeAlerts(onNew) {
 /* ---------- Legal ---------- */
 let legal = null;
 function loadLegal() { return legal ? Promise.resolve(legal) : fetch('data/legal.json').then(r => r.json()).then(j => (legal = j)); }
+
+/* ---------- Continue Watching: the releases a spot was played from (ReleasesSheet) ---------- */
+function releasesOf(e) {
+  const r = e.releases || {};
+  return Object.keys(r).map(k => Object.assign({ key: k }, r[k])).sort((a, b) => b.at - a.at);
+}
+
+/* ---------- Upcoming (Library.kt's Upcoming): followed series' next episodes, saved films not out yet ---------- */
+const UPCOMING_DAYS = 60;
+function dayOf(ms) { return new Date(ms).toISOString().slice(0, 10); }
+// "Thu 20 Nov" for a yyyy-mm-dd day, in the app's language; today and tomorrow by name.
+function upcomingLabel(date, now) {
+  now = now || Date.now();
+  if (date === dayOf(now)) return 'Today';
+  if (date === dayOf(now + 864e5)) return 'Tomorrow';
+  const d = new Date(date + 'T00:00:00Z'), loc = languageTag();
+  try { return d.toLocaleDateString(loc, { weekday: 'short', timeZone: 'UTC' }) + ' ' + d.getUTCDate() + ' ' + d.toLocaleDateString(loc, { month: 'short', timeZone: 'UTC' }); } catch (e) { return date; }
+}
+// From [today] to [until], soonest first; specials (season 0) left out. Each title once, at its soonest.
+function upcomingOf(metas, today, until) {
+  const out = [];
+  metas.forEach(m => {
+    if (m.type === 'series') (m.videos || []).forEach(v => {
+      const d = String(v.released || v.firstAired || '').slice(0, 10);
+      if (v.season > 0 && d >= today && d <= until) out.push({ meta: m, date: d, ep: v });
+    });
+    else { const d = String(m.released || '').slice(0, 10); if (d && d >= today && d <= until) out.push({ meta: m, date: d, ep: null }); }
+  });
+  out.sort((a, b) => a.date < b.date ? -1 : a.date > b.date ? 1 : a.meta.name < b.meta.name ? -1 : a.meta.name > b.meta.name ? 1 : ((a.ep && a.ep.season) - (b.ep && b.ep.season)) || ((a.ep && a.ep.episode) - (b.ep && b.ep.episode)));
+  const seen = {};
+  return out.filter(c => !seen[c.meta.id] && (seen[c.meta.id] = 1));
+}
+// "S2 E5 · The Long Night", or "Film" for a release.
+function upcomingWhat(c) {
+  if (!c.ep) return 'Film';
+  const n = c.ep.name || c.ep.title || '';
+  return 'S' + c.ep.season + ' E' + c.ep.episode + (n && !/^Episode/.test(n) ? ' · ' + n : '');
+}
+function upcoming() {
+  const shows = [], films = [];
+  latestPerTitle().forEach(e => { if (e.type === 'series' && isImdb(e.id) && shows.indexOf(e.id) < 0) shows.push(e.id); });
+  myList().concat(syncedList()).forEach(x => {
+    if (!isImdb(x.id)) return;
+    if (x.type === 'series') { if (shows.indexOf(x.id) < 0) shows.push(x.id); } else if (films.indexOf(x.id) < 0) films.push(x.id);
+  });
+  const now = Date.now();
+  return Promise.all(shows.slice(0, 40).map(id => getMeta('series', id).catch(() => null)).concat(films.slice(0, 40).map(id => getMeta('movie', id).catch(() => null))))
+    .then(ms => upcomingOf(ms.filter(Boolean), dayOf(now), dayOf(now + UPCOMING_DAYS * 864e5)));
+}
+
+/* ---------- TMDB for a title's page (TmdbTitle.kt): cast, who made it, recommendations, stills, people ---------- */
+const TMDB_IMG = 'https://image.tmdb.org/t/p/';
+const NOT_SHOWS = [10767, 10763]; // talk shows and news: an actor's every guest spot
+function tmdbImage(size, path) { return path ? TMDB_IMG + size + path : ''; }
+// A card for a TMDB title: what it's known by there; its IMDb id is asked for only when it's opened.
+function tmdbCard(o, kind) {
+  const poster = tmdbImage('w342', o.poster_path), name = o.title || o.name;
+  if (!poster || !name) return null;
+  return { tmdb: o.id, kind, name, poster, year: String(o.release_date || o.first_air_date || '').slice(0, 4),
+    rating: o.vote_average > 0 && o.vote_count >= 50 ? o.vote_average.toFixed(1) : '' };
+}
+function tmdbIdOf(imdb, tv) {
+  return kept('tmdbid:' + imdb, 30 * 864e5, () => tmdb('/find/' + imdb + '?external_source=imdb_id').then(f => { const hit = ((tv ? f.tv_results : f.movie_results) || [])[0]; return hit ? hit.id : null; }));
+}
+const tmdbTitles = {};
+function tmdbTitle(imdb, type) {
+  const tv = type === 'series';
+  if (!KEY.TMDB_KEY || !isImdb(imdb)) return Promise.resolve(null);
+  if (tmdbTitles[imdb]) return tmdbTitles[imdb];
+  tmdbTitles[imdb] = tmdbIdOf(imdb, tv).then(id => id && tmdb(tv ? '/tv/' + id + '?append_to_response=credits,content_ratings,recommendations' : '/movie/' + id + '?append_to_response=credits,release_dates,recommendations').then(o => {
+    const us = l => (l || []).filter(x => x.iso_3166_1 === 'US')[0];
+    const cert = tv ? (us(o.content_ratings && o.content_ratings.results) || {}).rating
+      : ((us(o.release_dates && o.release_dates.results) || {}).release_dates || []).map(x => x.certification).filter(Boolean)[0];
+    const cast = ((o.credits && o.credits.cast) || []).slice(0, 14).map(c => ({ id: c.id, name: c.name, role: c.character || '', photo: tmdbImage('w185', c.profile_path) }));
+    const made = ((o.credits && o.credits.crew) || []).filter(c => c.job === 'Director').concat(o.created_by || []);
+    const directors = made.filter((c, i) => made.findIndex(x => x.id === c.id) === i).map(c => ({ id: c.id, name: c.name }));
+    const similar = ((o.recommendations && o.recommendations.results) || []).filter(x => !x.adult).map(x => tmdbCard(x, tv ? 'tv' : 'movie')).filter(Boolean).slice(0, 15);
+    return { cert: cert || null, cast, directors, similar };
+  })).catch(() => { delete tmdbTitles[imdb]; return null; });
+  return tmdbTitles[imdb];
+}
+const tmdbPeople = {};
+// /person with combined_credits: what they acted in, directed or created, best known first, each title once.
+function tmdbPerson(id) {
+  if (tmdbPeople[id]) return tmdbPeople[id];
+  tmdbPeople[id] = tmdb('/person/' + id + '?append_to_response=combined_credits').then(o => {
+    const all = o.combined_credits || {};
+    const seen = {};
+    const credits = (all.cast || []).concat((all.crew || []).filter(c => c.job === 'Director' || c.job === 'Creator'))
+      .filter(c => !c.adult && (c.media_type === 'movie' || c.media_type === 'tv') && !(c.genre_ids || []).some(g => NOT_SHOWS.indexOf(g) >= 0))
+      .sort((a, b) => (b.popularity || 0) - (a.popularity || 0))
+      .map(c => tmdbCard(c, c.media_type)).filter(c => c && !seen[c.kind + c.tmdb] && (seen[c.kind + c.tmdb] = 1)).slice(0, 60);
+    return { name: o.name, photo: tmdbImage('w342', o.profile_path), knownFor: o.known_for_department || '', about: o.biography || '', credits };
+  }).catch(e => { delete tmdbPeople[id]; throw e; });
+  return tmdbPeople[id];
+}
+// A TMDB card opened: its IMDb id, then the title as Cinemeta has it.
+function openTmdbCard(c) {
+  tmdbImdb({ kind: c.kind, id: c.tmdb }).then(id => {
+    if (!id) return toast('Couldn’t open that one.');
+    openTitle({ id, type: c.kind === 'tv' ? 'series' : 'movie', name: c.name, poster: c.poster });
+  }, () => toast('Couldn’t reach TMDB.'));
+}
+// A season's episode stills by episode number: metahub has none past season 1 for much of anime.
+function tmdbStills(imdb, season) {
+  if (!KEY.TMDB_KEY || !isImdb(imdb)) return Promise.resolve({});
+  return kept('stills:' + imdb + ':' + season, WEEK, () => tmdbIdOf(imdb, true).then(id => id ? tmdb('/tv/' + id + '/season/' + season).then(o => {
+    const out = {};
+    (o.episodes || []).forEach(e => { if (e.still_path) out[e.episode_number] = tmdbImage('w300', e.still_path); });
+    return out;
+  }) : {})).catch(() => ({}));
+}
+
+/* ---------- Watch orders (WatchOrders.kt): the hand-kept list, else the film's TMDB collection ---------- */
+let watchOrderList = null;
+function watchOrders() { return watchOrderList || (watchOrderList = fetch('data/watch-orders.json').then(r => r.json()).then(j => j.orders || []).catch(() => [])); }
+function orderOf(imdb) {
+  return watchOrders().then(all => {
+    const mine = all.filter(o => o.films.indexOf(imdb) >= 0)[0];
+    if (mine || !KEY.TMDB_KEY) return mine || null;
+    return kept('order:' + imdb, WEEK, () => tmdbIdOf(imdb, false).then(movie => movie && tmdb('/movie/' + movie)).then(m => {
+      const coll = m && m.belongs_to_collection;
+      if (!coll) return null;
+      return tmdb('/collection/' + coll.id).then(c => {
+        const today = dayOf(Date.now()), parts = c.parts || [];
+        const out = parts.filter(p => p.release_date && p.release_date <= today).sort((a, b) => a.release_date < b.release_date ? -1 : 1);
+        return Promise.all(out.map(p => tmdbImdb({ kind: 'movie', id: p.id }).catch(() => null))).then(ids => {
+          const films = ids.filter(Boolean);
+          return films.length >= 2 && films.indexOf(imdb) >= 0 ? { id: 'tmdb-' + coll.id, name: String(c.name || '').replace(/ Collection$/, ''), films, more: out.length < parts.length, fromTmdb: true } : null;
+        });
+      });
+    }));
+  }).catch(() => null);
+}
+// "3 films · 1 watched · more coming".
+function orderLine(o, seen) {
+  const done = o.films.filter(id => seen(id)).length;
+  return [plural(o.films.length, 'film'), done ? done + ' watched' : null, o.more ? 'more coming' : null].filter(Boolean).join('  ·  ');
+}
+
+/* ---------- Intros (IntroDb): introdb.app, then TheIntroDB ---------- */
+const intros = {};
+function introOf(imdb, season, episode) {
+  if (!isImdb(imdb)) return Promise.resolve(null);
+  const key = imdb + ':' + season + ':' + episode;
+  if (key in intros) return Promise.resolve(intros[key]);
+  const at = season == null ? '' : '&season=' + season + '&episode=' + episode;
+  const sec = (seg, name) => seg[name + '_sec'] != null ? Number(seg[name + '_sec']) : seg[name + '_ms'] != null ? seg[name + '_ms'] / 1000 : null;
+  const first = season == null ? Promise.resolve(null) : TV.getJSON('https://api.introdb.app/segments?imdb_id=' + enc(imdb) + at, 8000).then(j => {
+    const seg = j && j.intro;
+    if (!seg) return null;
+    const s = sec(seg, 'start'), e = sec(seg, 'end');
+    return s != null && e != null && s >= 0 && e > s ? { start: s, end: e } : null;
+  }, () => null);
+  return first.then(found => found || TV.getJSON('https://api.theintrodb.org/v2/media?imdb_id=' + enc(imdb) + at, 8000).then(j => {
+    const seg = j && j.intro && j.intro[0];
+    if (!seg || seg.end_ms == null) return null;
+    const s = seg.start_ms == null ? 0 : seg.start_ms / 1000, e = seg.end_ms / 1000;
+    return s >= 0 && e > s ? { start: s, end: e } : null;
+  }, () => null)).then(found => { if (found) intros[key] = found; return found; });
+}
+
+/* ---------- Keys for this TV: SubDL and TorBox (Secrets), kept for every profile ---------- */
+function subdlKey() { return store.get('subdl', '') || KEY.SUBDL_KEY || ''; }
+function setSubdlKey(k) { store.set('subdl', String(k || '').trim() || null); }
+function torboxKey() { return store.get('torbox', ''); }
+function setTorboxKey(k) { store.set('torbox', String(k || '').trim() || null); TorBox.cached = {}; TorBox.missing = {}; }
+
+/* ---------- Find subtitles (SubtitleSearch.kt): SubDL by key, ranked against the release playing ---------- */
+// SubDL names languages by their two letters, upper case: "eng" → "EN".
+function subdlLang(code) { code = langCode(code); return (Object.keys(LANG_ALIASES).filter(k => k.length === 2 && LANG_ALIASES[k] === code)[0] || 'en').toUpperCase(); }
+function subdlSearch(ctx, lang) {
+  const key = subdlKey(), imdb = String(ctx.meta.id).split(':')[0];
+  if (!key || !isImdb(imdb)) return Promise.resolve([]);
+  const series = ctx.season != null;
+  return TV.getJSON('https://api.subdl.com/api/v1/subtitles?api_key=' + enc(key) + '&languages=' + subdlLang(lang) + '&subs_per_page=30&imdb_id=' + imdb +
+    '&type=' + (series ? 'tv&season_number=' + ctx.season + '&episode_number=' + ctx.episode : 'movie'), 15000).then(j => {
+    if (!j || j.status === false) throw new Error((j && j.error) || 'SubDL didn’t take the key.');
+    return (j.subtitles || []).filter(s => s.url).map(s => ({ id: 'subdl:' + s.url, url: 'https://dl.subdl.com' + s.url, zip: true, lang: langCode(String(s.lang || s.language || lang).slice(0, 2)) || lang, from: 'SubDL', name: s.release_name || s.name || '' }));
+  });
+}
+// The language asked for first, each file once, then by how many words its name shares with the release.
+function rankSubtitles(list, lang, release) {
+  const words = n => String(n || '').toLowerCase().split(/[^a-z0-9]+/).filter(w => w.length > 1);
+  const mine = words(release), seen = {};
+  const shared = s => words(s.name).filter(w => mine.indexOf(w) >= 0).length;
+  return list.filter(s => !seen[s.url] && (seen[s.url] = 1)).map((s, i) => [s, langCode(s.lang) === lang ? 0 : 1, shared(s), i])
+    .sort((a, b) => (a[1] - b[1]) || (b[2] - a[2]) || (a[3] - b[3])).map(x => x[0]);
+}
+// "Sync to this line" (SubtitleSync.kt): the delay that puts the line nearest the press at it. Milliseconds; null when none is near.
+const SYNC_REACTION_MS = 250, SYNC_WINDOW_MS = 20000;
+function syncMatch(starts, pressMs, delayMs, anchored) {
+  const heard = pressMs - SYNC_REACTION_MS;
+  let best = null;
+  starts.forEach(s => { if (s !== anchored && (best == null || Math.abs(s + delayMs - heard) < Math.abs(best + delayMs - heard))) best = s; });
+  if (best == null || Math.abs(best + delayMs - heard) > SYNC_WINDOW_MS) return null;
+  return { delayMs: heard - best, lineMs: best };
+}
+
+/* ---------- TorBox (TorBox.kt): a cached torrent plays from its servers, no peers to wait for ---------- */
+const TORBOX = 'https://api.torbox.app/v1/api';
+const TorBox = { cached: {}, missing: {}, pending: {}, timer: 0, listeners: [] };
+function torboxGet(path, ms) {
+  return fetch(TORBOX + path, { headers: { Authorization: 'Bearer ' + torboxKey() } }).then(r => r.json().catch(() => ({})).then(j => {
+    if (!r.ok || j.success === false) throw new Error(j.detail || j.error || (r.status === 401 || r.status === 403 ? 'TorBox didn’t accept the API key.' : 'TorBox answered ' + r.status + '.'));
+    return j;
+  }));
+}
+const TORBOX_PLANS = ['Free', 'Essential', 'Pro', 'Standard'];
+function torboxAccount() { return torboxGet('/user/me').then(j => { const me = j.data || {}; return [me.email, TORBOX_PLANS[me.plan]].filter(Boolean).join('  ·  ') || 'Connected'; }); }
+// The hashes TorBox holds, lower case → their files; `format=list` gives an array, `object` a map: either is read.
+function torboxCachedOf(j) {
+  const out = {}, d = j && j.data;
+  const files = o => (o.files || []).map(f => ({ name: f.name, size: f.size }));
+  if (Array.isArray(d)) d.forEach(o => { if (o.hash) out[o.hash.toLowerCase()] = files(o); });
+  else if (d && typeof d === 'object') Object.keys(d).forEach(k => { if (d[k]) out[String(d[k].hash || k).toLowerCase()] = files(d[k]); });
+  return out;
+}
+// Marks [hash] for the Instant badge, in batches: a list of sources is one request, not forty.
+function torboxCheck(hash, onDone) {
+  const h0 = String(hash || '').toLowerCase();
+  if (!torboxKey() || !/^[0-9a-f]{40}$/.test(h0) || TorBox.cached[h0] || TorBox.missing[h0]) return;
+  TorBox.pending[h0] = 1;
+  if (onDone && TorBox.listeners.indexOf(onDone) < 0) TorBox.listeners.push(onDone);
+  clearTimeout(TorBox.timer);
+  TorBox.timer = setTimeout(() => {
+    const batch = Object.keys(TorBox.pending).slice(0, 100);
+    batch.forEach(x => { delete TorBox.pending[x]; });
+    const tell = TorBox.listeners.splice(0);
+    torboxGet('/torrents/checkcached?hash=' + batch.join(',') + '&format=list&list_files=false').then(j => {
+      const found = torboxCachedOf(j);
+      batch.forEach(x => { if (found[x]) TorBox.cached[x] = 1; else TorBox.missing[x] = 1; });
+      tell.forEach(f => f());
+    }, () => {});
+  }, 250);
+}
+function torboxInstant(hit) { return !!(hit && !hit.direct && !hit.external && torboxKey() && TorBox.cached[hit.id]); }
+// Which of TorBox's files is meant: same size and name, then the only one of that size, then the name alone.
+function torboxMatch(files, name, size) {
+  const short = n => String(n).replace(/\\/g, '/').split('/').pop();
+  const same = files.filter(f => f.size === size);
+  return same.filter(f => short(f.name) === short(name))[0] || (same.length === 1 ? same[0] : null) || files.filter(f => short(f.name) === short(name))[0] || null;
+}
+const VIDEO_FILE = /\.(mkv|mp4|m4v|avi|mov|webm|ts|m2ts|wmv|flv|mpg|mpeg)$/i;
+// The file of a cached torrent to play: the addon's name for it, else the episode, else the biggest video.
+function torboxPickFile(files, hit, season, episode) {
+  const want = hit.stream.behaviorHints && hit.stream.behaviorHints.filename;
+  if (want) { const f = files.filter(x => String(x.name).split('/').pop() === want)[0]; if (f) return f; }
+  let videos = files.filter(f => VIDEO_FILE.test(f.name));
+  if (season > 0 && episode > 0) {
+    const re = new RegExp('(?:s0*' + season + '[ ._-]*e0*' + episode + '(?!\\d))|(?:\\b0*' + season + 'x0*' + episode + '(?!\\d))', 'i');
+    const hit2 = videos.filter(f => re.test(f.name));
+    if (hit2.length) videos = hit2;
+  }
+  return videos.sort((a, b) => b.size - a.size)[0] || null;
+}
+// An HTTPS link to the file on TorBox's servers, or null when it isn't cached. Added to the account only if cached.
+function torboxLink(hit, ctx) {
+  if (!torboxKey() || hit.direct || hit.external) return Promise.resolve(null);
+  const hash = hit.id;
+  return torboxGet('/torrents/checkcached?hash=' + hash + '&format=list&list_files=true').then(j => {
+    const files = torboxCachedOf(j)[hash];
+    if (!files || !files.length) { TorBox.missing[hash] = 1; return null; }
+    TorBox.cached[hash] = 1;
+    const file = torboxPickFile(files, hit, ctx.season, ctx.episode);
+    if (!file) return null;
+    const form = new FormData();
+    form.append('magnet', 'magnet:?xt=urn:btih:' + hash); form.append('seed', '3'); form.append('allow_zip', 'false'); form.append('add_only_if_cached', 'true');
+    const add = fetch(TORBOX + '/torrents/createtorrent', { method: 'POST', headers: { Authorization: 'Bearer ' + torboxKey() }, body: form })
+      .then(r => r.json()).then(m => m && m.data && m.data.torrent_id >= 0 ? m.data.torrent_id : null, () => null)
+      // Already in the account is a refusal on some plans: found there instead.
+      .then(id => id != null ? id : torboxGet('/torrents/mylist?bypass_cache=true').then(l => ((l.data || []).filter(t => String(t.hash).toLowerCase() === hash)[0] || {}).id));
+    return add.then(id => {
+      if (id == null) throw new Error('TorBox wouldn’t add this torrent.');
+      let tries = 0;
+      const ready = () => torboxGet('/torrents/mylist?id=' + id + '&bypass_cache=true').then(l => {
+        const t = Array.isArray(l.data) ? l.data[0] : l.data;
+        if (t && (t.download_present || t.download_finished) && (t.files || []).length) return t;
+        if (++tries >= 15) throw new Error('TorBox is still preparing this torrent. Try again in a minute.');
+        return new Promise(ok => setTimeout(ok, 1000)).then(ready);
+      });
+      return ready().then(t => {
+        const mine = torboxMatch((t.files || []).map(f => ({ id: f.id, name: f.name || f.short_name, size: f.size })), file.name, file.size);
+        if (!mine) throw new Error('TorBox has this torrent but not ' + String(file.name).split('/').pop() + '.');
+        return torboxGet('/torrents/requestdl?token=' + enc(torboxKey()) + '&torrent_id=' + id + '&file_id=' + mine.id + '&zip_link=false');
+      }).then(r => { if (!/^http/.test(r.data || '')) throw new Error('TorBox gave no link for that file.'); return { url: r.data, name: file.name, size: file.size }; });
+    });
+  });
+}
+
+/* ---------- "Choppy here": video this TV can't decode in hardware at its size (Decoders.kt) ---------- */
+// From the release name alone ("…2160p…48FPS.AV1…"); null when it names no codec. Unsaid, it is 1080p at 24 frames.
+function videoOf(release) {
+  const r = String(release || '').toLowerCase();
+  const has = p => new RegExp('(?:^|[^a-z0-9])(' + p + ')(?![a-z0-9])').test(r);
+  const codec = has('av1') ? 'AV1' : has('x265|h\\.?265|hevc') ? 'HEVC' : has('x264|h\\.?264|avc') ? 'H.264' : has('vp9') ? 'VP9' : null;
+  if (!codec) return null;
+  const size = has('2160p|4k|uhd') ? [3840, 2160] : has('1440p') ? [2560, 1440] : has('720p') ? [1280, 720] : has('480p') ? [854, 480] : [1920, 1080];
+  const fps = /(\d{2,3})\s?fps/.exec(r);
+  return { codec, width: size[0], height: size[1], fps: fps ? Number(fps[1]) : 24 };
+}
+const smoothKnown = {};
+function smooth(v) {
+  const big = v.height > 1080;
+  const type = { AV1: 'video/mp4; codecs="av01.0.' + (big ? '13' : '08') + 'M.08"', HEVC: 'video/mp4; codecs="hev1.1.6.L' + (big ? '153' : '120') + '.90"',
+    'H.264': 'video/mp4; codecs="avc1.6400' + (big ? '33' : '28') + '"', VP9: 'video/webm; codecs="vp09.00.' + (big ? '51' : '40') + '.08"' }[v.codec];
+  const key = type + v.fps;
+  if (!(key in smoothKnown)) {
+    let ok = true;
+    try { ok = !window.MediaSource || MediaSource.isTypeSupported(type + '; width=' + v.width + '; height=' + v.height + '; framerate=' + v.fps); } catch (e) { ok = true; }
+    smoothKnown[key] = ok;
+  }
+  return smoothKnown[key];
+}
+// "AV1", "HEVC 4K" when the release's video won't play smoothly here; null when it will, or its name doesn't say.
+function choppy(release) { const v = videoOf(release); return v && !smooth(v) ? (v.height >= 2160 ? v.codec + ' 4K' : v.codec) : null; }
+
+/* ---------- Search ranking (Meta.kt's rankSearch) ---------- */
+// Score = place + match + pull, lowest first; ties keep films and series alternating. Calibration knobs, all.
+const POPULAR_PAGES = 4;
+function searchNorm(s) { return String(s || '').toLowerCase().replace(/[^a-z0-9]+/g, ' ').trim(); }
+function rankSearch(query, films, series, extra, popFilms, popSeries) {
+  const bare = s => searchNorm(s).replace(/^the /, '');
+  const q = bare(query), popular = {}, reach = POPULAR_PAGES * 50;
+  (popFilms || []).forEach((id, i) => { if (!(id in popular)) popular[id] = i; });
+  (popSeries || []).forEach((id, i) => { popular[id] = id in popular ? Math.min(popular[id], i) : i; });
+  const score = (m, place) => {
+    const name = bare(m.name);
+    const match = !q ? 0 : name === q ? -3 : name.indexOf(q) === 0 ? -1 : (' ' + name + ' ').indexOf(' ' + q + ' ') >= 0 ? 0 : name.indexOf(q) >= 0 ? 0.5 : 1.5;
+    return place + match + (m.id in popular ? -10 * (1 - popular[m.id] / reach) : 0);
+  };
+  const order = [];
+  for (let i = 0; i < Math.max(films.length, series.length); i++) { if (films[i]) order.push([films[i], i]); if (series[i]) order.push([series[i], i]); }
+  (extra || []).forEach((m, i) => order.push([m, i + 3]));
+  const seen = {};
+  return order.filter(x => !seen[x[0].id] && (seen[x[0].id] = 1)).map((x, at) => [x[0], score(x[0], x[1]), at])
+    .sort((a, b) => (a[1] - b[1]) || (a[2] - b[2])).map(x => x[0]);
+}
+// Cinemeta's most popular, as IMDb ids, POPULAR_PAGES of its list: what search ranks by.
+function popularIds(type) {
+  return Promise.all([0, 1, 2, 3].slice(0, POPULAR_PAGES).map(i => cached(TOP + '/' + type + '/top/skip=' + i * 50 + '.json').then(r => metasOf(r).map(m => m.imdb_id || m.id), () => [])))
+    .then(l => [].concat.apply([], l));
+}
+
+/* ---------- Copy from phone (Backup.restore): the phone's backup, as this app keeps things ---------- */
+// The phone's language codes ("EN", "BR_PT") to this app's ("eng").
+function phoneLang(c) { c = String(c || '').toLowerCase(); return c === 'br_pt' ? 'por' : c ? langCode(c) : ''; }
+// {app:"watchly", version:1, data:{key: JSON string}} → how many kinds came across. Replaces what is here.
+function restoreBackup(text) {
+  let file = null;
+  try { file = JSON.parse(String(text)); } catch (e) { /* below */ }
+  if (!file || file.app !== 'watchly' || !file.data) throw new Error('That isn’t a Watchly backup.');
+  const read = k => { try { const v = file.data[k]; const j = typeof v === 'string' ? JSON.parse(v) : v; return j && typeof j === 'object' ? j : null; } catch (e) { return null; } };
+  let kinds = 0;
+  const hist = read('torrent-history');
+  if (Array.isArray(hist)) {
+    const all = {};
+    hist.forEach(it => {
+      const hash = (/btih:([0-9a-f]{40})/i.exec(it.uri || '') || [])[1];
+      if (!it.imdb || !isImdb(it.imdb)) return;
+      Object.keys(it.positions || {}).forEach(i => {
+        const t = Number(it.positions[i]), d = Number((it.durations || {})[i]);
+        if (!(d > 0) || !(t >= 5)) return;
+        const f = (it.files || []).filter(x => String(x.index) === String(i))[0] || {};
+        const ep = /\bs(\d{1,2})[ ._-]*e(\d{1,4})/i.exec(f.name || '') || /\b(\d{1,2})x(\d{1,2})\b/i.exec(f.name || '');
+        const series = it.kind === 'tv';
+        if (series && !ep) return;
+        const videoId = series ? it.imdb + ':' + Number(ep[1]) + ':' + Number(ep[2]) : it.imdb;
+        const at = Number((it.played || {})[i]) || it.at || Date.now();
+        if (all[videoId] && all[videoId].at >= at) return;
+        const stream = hash ? { infoHash: hash.toLowerCase(), name: '', title: it.torrentName || it.title || '', behaviorHints: f.name ? { filename: String(f.name).split('/').pop() } : {} } : /^https?:/.test(it.uri || '') ? { url: it.uri, name: '', title: it.title || '' } : null;
+        all[videoId] = { id: it.imdb, type: series ? 'series' : 'movie', name: it.titleName || it.title || '', poster: it.poster || '', background: it.backdrop || '', logo: '',
+          videoId, season: series ? Number(ep[1]) : undefined, episode: series ? Number(ep[2]) : undefined, epTitle: '', still: '',
+          t, d, at, stream, release: it.torrentName || it.title || '', size: f.size || 0, seeders: it.seeders || 0 };
+      });
+    });
+    pstore.set('history', all);
+    kinds++;
+  }
+  const saved = read('saved');
+  if (Array.isArray(saved)) {
+    pstore.set('list', saved.filter(x => x && isImdb(x.imdb)).map(x => ({ id: x.imdb, type: x.kind === 'tv' ? 'series' : 'movie', name: x.title || '', poster: x.poster || '', background: '', year: x.year || '', at: x.at || Date.now() })));
+    kinds++;
+  }
+  const s = read('searches');
+  if (Array.isArray(s)) { pstore.set('searches', s.filter(x => typeof x === 'string').slice(0, 6)); kinds++; }
+  const genres = read('genres');
+  const st = read('settings');
+  const patch = {};
+  if (Array.isArray(genres)) patch.genres = GENRES.filter(g => genres.indexOf(g) >= 0);
+  if (st) {
+    const has = k => st[k] !== undefined && st[k] !== null;
+    if (has('prepareMb')) patch.prepareMb = [1, 4, 8, 16].reduce((a, b) => Math.abs(b - st.prepareMb) < Math.abs(a - st.prepareMb) ? b : a, 4);
+    ['addTrackers', 'artTint', 'autoSkipIntro', 'episodeAlerts', 'partyOn', 'partySmooth', 'partyShowChat', 'partyShowReactions'].forEach(k => { if (typeof st[k] === 'boolean') patch[k] = st[k]; });
+    if (has('subLang')) patch.subLang = phoneLang(st.subLang);
+    if (has('audioLang')) patch.audioLang = phoneLang(st.audioLang);
+    if (typeof st.partyName === 'string') patch.partyName = st.partyName.slice(0, 24);
+    if (['ask', 'allow', 'off'].indexOf(st.partyAsks) >= 0) patch.partyAsks = st.partyAsks;
+    if (has('partyHoldSec')) patch.partyWaitSec = [0, 30, 60, 120].reduce((a, b) => Math.abs(b - st.partyHoldSec) < Math.abs(a - st.partyHoldSec) ? b : a, 0);
+    const scale = SCALES.filter(x => x[0] === st.playerScale || x[1] === st.playerScale)[0];
+    if (scale) patch.playerScale = scale[0];
+    if (has('subSize') || has('subColor') || has('subBackground')) patch.subtitles = { size: st.subSize in SUB_SIZES ? st.subSize : 'normal', yellow: st.subColor === 'yellow', box: st.subBackground === true };
+    if (typeof st.accent === 'number') patch.accent = st.accent ? '#' + ('00000' + (st.accent & 0xFFFFFF).toString(16)).slice(-6).toUpperCase() : '';
+    if (Array.isArray(st.addons)) {
+      st.addons.forEach(x => {
+        const base = x && addonBase(x.url);
+        let man = x && x.manifest;
+        try { if (typeof man === 'string') man = JSON.parse(man); } catch (e) { man = null; }
+        const a = base && man && toAddon(base, man, x.on !== false);
+        if (!a) return;
+        const at = addons.findIndex(y => y.url === base);
+        if (at >= 0) addons[at] = a; else addons.push(a);
+      });
+      saveAddons();
+    }
+  }
+  if (Object.keys(patch).length) { setSettings(patch); kinds++; }
+  if (!kinds) throw new Error('That backup is empty.');
+  return kinds;
+}
+// Addons from the phone app: its whole list as JSON [{url, on}], or one link pasted.
+function importAddonLinks(text) {
+  let list = null;
+  try { list = JSON.parse(text); } catch (e) { return Promise.resolve('That list didn’t read.'); }
+  const links = (Array.isArray(list) ? list : []).filter(o => o && o.url);
+  let copied = 0;
+  return links.reduce((p, o) => p.then(() => addAddon(o.url).then(a => { if (o.on === false && a.on) { a.on = false; saveAddons(); } copied++; }, () => {})), Promise.resolve())
+    .then(() => copied === links.length ? 'Copied ' + plural(copied, 'addon') + ' to the TV.' : 'Copied ' + copied + ' of ' + links.length + ' addons — the rest didn’t answer.');
+}
