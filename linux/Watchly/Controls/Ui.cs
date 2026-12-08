@@ -323,9 +323,8 @@ public static class Ui
                 new KeyFrame { Cue = new Cue(1), Setters = { new Setter(RotateTransform.AngleProperty, 360d) } },
             },
         };
-        CancellationTokenSource? cts = null;
-        arc.AttachedToVisualTree += (_, _) => { cts = new(); _ = spin.RunAsync(arc, cts.Token); };
-        arc.DetachedFromVisualTree += (_, _) => cts?.Cancel();
+        // Looping animations can't go through RunAsync; as a style it runs while the arc is shown.
+        arc.Styles.Add(new Style(x => x.OfType<Arc>()) { Animations = { spin } });
         return arc;
     }
 

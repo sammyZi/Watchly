@@ -1,0 +1,48 @@
+#!/bin/sh
+# Builds linux/out/Watchly-linux-v<version>-x86_64.AppImage. From the repo root:
+#   dotnet publish linux/Watchly -c Release -o linux/out/publish
+#   docker build -t watchly-linux linux
+#   docker run --rm -v "$PWD:/repo" watchly-linux sh /repo/linux/build-appimage.sh
+# The app is self-contained .NET; libVLC and its plugins come from Ubuntu 22.04 and
+# ride along in usr/lib. Graphics, sound and glibc stay the host's.
+set -e
+cd /repo/linux
+VERSION=$(sed -n 's:.*<Version>\(.*\)</Version>.*:\1:p' Watchly/Watchly.csproj)
+A=out/AppDir
+L=/usr/lib/x86_64-linux-gnu
+rm -rf $A && mkdir -p $A/usr/lib
+cp -a out/publish $A/app
+
+cp -L $L/libvlc.so.5 $L/libvlccore.so.9 $A/usr/lib/
+ln -s libvlc.so.5 $A/usr/lib/libvlc.so
+mkdir -p $A/usr/lib/vlc && cp -a $L/vlc/plugins $A/usr/lib/vlc/ && rm -rf $A/usr/lib/vlc/plugins/gui
+# Everything libVLC and its plugins link to, minus what every desktop already has.
+for f in $A/usr/lib/*.so.* $(find $A/usr/lib/vlc -name '*.so'); do ldd "$f" | awk '/=> \//{print $3}'; done | sort -u \
+  | grep -vE '/(libc|libm|libdl|libpthread|librt|libresolv|ld-linux-x86-64|libgcc_s|libstdc\+\+|libGL|libGLX|libEGL|libGLdispatch|libdrm|libgbm|libX[a-zA-Z0-9]*|libxcb[a-z0-9-]*|libwayland-[a-z]*|libasound|libpulse[a-z-]*|libfontconfig|libfreetype|libexpat|libz|libdbus-1|libsystemd|libudev)\.so' \
+  | while read -r lib; do cp -nL "$lib" $A/usr/lib/; done
+
+cat > $A/AppRun <<'EOF'
+#!/bin/sh
+HERE="$(dirname "$(readlink -f "$0")")"
+export LD_LIBRARY_PATH="$HERE/usr/lib${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}"
+export VLC_PLUGIN_PATH="$HERE/usr/lib/vlc/plugins"
+exec "$HERE/app/Watchly" "$@"
+EOF
+chmod +x $A/AppRun
+cat > $A/watchly.desktop <<'EOF'
+[Desktop Entry]
+Type=Application
+Name=Watchly
+Comment=Stream torrents, films and shows
+Exec=Watchly %u
+Icon=watchly
+Terminal=false
+Categories=AudioVideo;Video;Player;
+MimeType=x-scheme-handler/magnet;x-scheme-handler/stremio;x-scheme-handler/watchly;application/x-bittorrent;
+EOF
+# The .ico's largest frame becomes the icon.
+convert "../windows/Watchly/Assets/app.ico[$(identify -format '%w %p\n' ../windows/Watchly/Assets/app.ico | sort -n | tail -1 | cut -d' ' -f2)]" -resize 256x256 $A/watchly.png
+ln -sf watchly.png $A/.DirIcon
+
+ARCH=x86_64 appimagetool --no-appstream $A out/Watchly-linux-v$VERSION-x86_64.AppImage
+ls -la out/*.AppImage

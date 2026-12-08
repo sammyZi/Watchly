@@ -38,13 +38,54 @@ public partial class App : Application
         AppDomain.CurrentDomain.UnhandledException += (_, args) =>
             Log.Error("app", "Fatal: the app is closing", args.ExceptionObject as Exception);
 
+        if (Args.Contains("--smoke"))
+        {
+            desktop.ShutdownMode = Avalonia.Controls.ShutdownMode.OnExplicitShutdown;
+            Dispatcher.UIThread.Post(() => desktop.Shutdown(Smoke.Run()), DispatcherPriority.Background);
+            base.OnFrameworkInitializationCompleted();
+            return;
+        }
+
+        var shots = Array.IndexOf(Args, "--shots");
+        // Screenshot runs are for a throwaway box (CI, a container): they take the terms as read to reach the screens.
+        if (shots >= 0)
+        {
+            Store.Save("legal-accepted", Legal.Updated);
+            if (Profiles.Load().Count == 0) Store.Save("last-profile", Profiles.Add("Me", Profiles.Colours[0], "").Id);
+        }
         var window = new MainWindow(Args.FirstOrDefault(Opens));
         desktop.MainWindow = window;
+        if (shots >= 0) window.Opened += async (_, _) => await Shots(window, Args.ElementAtOrDefault(shots + 1) ?? ".", desktop);
         desktop.ShutdownMode = Avalonia.Controls.ShutdownMode.OnMainWindowClose;
         desktop.Exit += (_, _) => Log.Close();
         Listen(window);
         window.Opened += (_, _) => Views.PlayerView.Warm();
         base.OnFrameworkInitializationCompleted();
+    }
+
+    /// <summary>`--shots dir`: every tab and a title page, rendered to PNGs once real data has had time to load.</summary>
+    static async Task Shots(MainWindow w, string dir, IClassicDesktopStyleApplicationLifetime desktop)
+    {
+        Directory.CreateDirectory(dir);
+        async Task Snap(string name)
+        {
+            await Task.Delay(10000);
+            using var bmp = new Avalonia.Media.Imaging.RenderTargetBitmap(new PixelSize((int)w.Bounds.Width, (int)w.Bounds.Height));
+            bmp.Render(w);
+            bmp.Save(Path.Combine(dir, name + ".png"));
+        }
+        await Snap("start");
+        foreach (var tab in new[] { "home", "search", "addons", "history", "downloads", "settings" })
+        {
+            w.ShowTab(tab);
+            await Snap(tab);
+        }
+        w.ShowTab("home");
+        w.OpenTitle(new Title { Imdb = "tt0133093", Kind = "movie", Name = "The Matrix", Year = "1999" });
+        await Snap("detail");
+        w.OpenTitle(new Title { Imdb = "tt0903747", Kind = "tv", Name = "Breaking Bad", Year = "2008" });
+        await Snap("detail-series");
+        desktop.Shutdown();
     }
 
     public static bool Opens(string a) => TitleText.IsTorrentSource(a)

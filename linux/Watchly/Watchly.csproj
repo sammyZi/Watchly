@@ -19,6 +19,8 @@
     <RuntimeIdentifier>linux-x64</RuntimeIdentifier>
     <SelfContained>true</SelfContained>
     <AvaloniaUseCompiledBindingsByDefault>false</AvaloniaUseCompiledBindingsByDefault>
+    <!-- No ICU needed on the machine: the AppImage runs on minimal installs too. -->
+    <InvariantGlobalization>true</InvariantGlobalization>
     <!-- The shared sources say things the way the Windows build likes; their warnings are theirs. -->
     <NoWarn>$(NoWarn);CS8600;CS8601;CS8602;CS8603;CS8604;CS8618;CS8619;CS8620;CS8625;CS0618;CS1998;CS4014;CA1416;CS0067;CS0169;CS0414;CS0649</NoWarn>
   </PropertyGroup>
@@ -62,9 +64,10 @@
   </ItemGroup>
 
   <ItemGroup>
-    <AvaloniaResource Include="$(Shared)\Assets\Fonts\*.ttf" LinkBase="Assets\Fonts" />
-    <AvaloniaResource Include="$(Shared)\Assets\Reactions\*.png" LinkBase="Assets\Reactions" />
-    <AvaloniaResource Include="$(Shared)\Assets\app.ico" LinkBase="Assets" />
+    <!-- Avalonia ignores LinkBase: without Link the avares:// paths keep the ..\..\windows prefix. -->
+    <AvaloniaResource Include="$(Shared)\Assets\Fonts\*.ttf" Link="Assets\Fonts\%(Filename)%(Extension)" />
+    <AvaloniaResource Include="$(Shared)\Assets\Reactions\*.png" Link="Assets\Reactions\%(Filename)%(Extension)" />
+    <AvaloniaResource Include="$(Shared)\Assets\app.ico" Link="Assets\app.ico" />
     <!-- The icon table, read by Controls/Icon.cs from the Windows app's own file. -->
     <EmbeddedResource Include="$(Shared)\Controls\Icon.cs" LogicalName="Icon.cs" />
     <EmbeddedResource Include="$(TvCore)\resources\avatars.json" LogicalName="avatars.json" />
