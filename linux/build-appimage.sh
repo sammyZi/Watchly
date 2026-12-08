@@ -18,8 +18,10 @@ ln -s libvlc.so.5 $A/usr/lib/libvlc.so
 mkdir -p $A/usr/lib/vlc && cp -a $L/vlc/plugins $A/usr/lib/vlc/ && rm -rf $A/usr/lib/vlc/plugins/gui
 # Everything libVLC and its plugins link to, minus what every desktop already has. The PulseAudio
 # and ALSA client libraries ride along: WSL and minimal installs lack them, and VLC played silent.
+# So do libxcb's extensions (only libxcb itself is the host's): without libxcb-keysyms VLC can't
+# draw into Watchly's window and opens one of its own.
 for f in $A/usr/lib/*.so.* $(find $A/usr/lib/vlc -name '*.so'); do ldd "$f" | awk '/=> \//{print $3}'; done | sort -u \
-  | grep -vE '/(libc|libm|libdl|libpthread|librt|libresolv|ld-linux-x86-64|libgcc_s|libstdc\+\+|libGL|libGLX|libEGL|libGLdispatch|libdrm|libgbm|libX[a-zA-Z0-9]*|libxcb[a-z0-9-]*|libwayland-[a-z]*|libfontconfig|libfreetype|libexpat|libz|libdbus-1|libsystemd|libudev)\.so' \
+  | grep -vE '/(libc|libm|libdl|libpthread|librt|libresolv|ld-linux-x86-64|libgcc_s|libstdc\+\+|libGL|libGLX|libEGL|libGLdispatch|libdrm|libgbm|libX[a-zA-Z0-9]*|libxcb|libwayland-[a-z]*|libfontconfig|libfreetype|libexpat|libz|libdbus-1|libsystemd|libudev)\.so' \
   | while read -r lib; do cp -nL "$lib" $A/usr/lib/; done
 
 cat > $A/AppRun <<'EOF'
