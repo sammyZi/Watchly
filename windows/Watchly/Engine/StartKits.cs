@@ -136,6 +136,9 @@ public static class StartKits
     [DllImport("kernel32.dll", SetLastError = true)]
     static extern bool DeviceIoControl(Microsoft.Win32.SafeHandles.SafeFileHandle handle, uint code, IntPtr inBuffer, int inSize, IntPtr outBuffer, int outSize, out int returned, IntPtr overlapped);
 
+    [DllImport("libc", SetLastError = true)]
+    static extern int fallocate(int fd, int mode, long offset, long length);
+
     [StructLayout(LayoutKind.Sequential)]
     struct ZeroData { public long FileOffset; public long BeyondFinalZero; }
 
@@ -143,6 +146,14 @@ public static class StartKits
     public static bool Zero(string path, List<(long From, long To)> ranges)
     {
         using var stream = new FileStream(path, FileMode.Open, FileAccess.ReadWrite, FileShare.ReadWrite | FileShare.Delete);
+        if (!OperatingSystem.IsWindows())
+        {
+            // Linux: one fallocate per range zeroes it and frees it from the disk (PUNCH_HOLE | KEEP_SIZE).
+            var fd = (int)stream.SafeFileHandle.DangerousGetHandle();
+            var punched = true;
+            foreach (var (from, to) in ranges) punched &= fallocate(fd, 0x02 | 0x01, from, to - from) == 0;
+            return punched;
+        }
         DeviceIoControl(stream.SafeFileHandle, 0x900C4 /* FSCTL_SET_SPARSE */, IntPtr.Zero, 0, IntPtr.Zero, 0, out _, IntPtr.Zero);
         var ok = true;
         foreach (var (from, to) in ranges)

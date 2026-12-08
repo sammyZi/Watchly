@@ -53,6 +53,14 @@ static class Smoke
 
     static void Logic()
     {
+        // Linux's StartKits.Zero: fallocate punches the range, the rest of the file untouched.
+        var kit = Path.Combine(Path.GetTempPath(), "watchly-smoke-kit.bin");
+        File.WriteAllBytes(kit, Enumerable.Repeat((byte)0xff, 16384).ToArray());
+        Ok(Engine.StartKits.Zero(kit, new() { (4096, 8192) }), "start kit: range zeroed");
+        var back = File.ReadAllBytes(kit);
+        Ok(back.Length == 16384 && back[4095] == 0xff && back[4096] == 0 && back[8191] == 0 && back[8192] == 0xff, "start kit: only that range, size kept");
+        File.Delete(kit);
+
         var sealedKey = Secrets.Protect(System.Text.Encoding.UTF8.GetBytes("subdl_smoke"));
         Ok(!System.Text.Encoding.UTF8.GetString(sealedKey).Contains("subdl_smoke"), "SubDL key stored encrypted");
         Eq(System.Text.Encoding.UTF8.GetString(Secrets.Unprotect(sealedKey)), "subdl_smoke", "SubDL key reads back");

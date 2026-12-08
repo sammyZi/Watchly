@@ -900,7 +900,8 @@ public sealed class StreamSession : IAsyncDisposable
         {
             Directory.CreateDirectory(Path.GetDirectoryName(file.FullPath)!);
             using var stream = new FileStream(file.FullPath, FileMode.CreateNew, FileAccess.ReadWrite, FileShare.ReadWrite | FileShare.Delete);
-            DeviceIoControl(stream.SafeFileHandle, 0x900C4 /* FSCTL_SET_SPARSE */, IntPtr.Zero, 0, IntPtr.Zero, 0, out _, IntPtr.Zero);
+            // Linux files are sparse already: SetLength alone allocates nothing.
+            if (OperatingSystem.IsWindows()) DeviceIoControl(stream.SafeFileHandle, 0x900C4 /* FSCTL_SET_SPARSE */, IntPtr.Zero, 0, IntPtr.Zero, 0, out _, IntPtr.Zero);
             stream.SetLength(file.Length);
         }
         catch (Exception e)
