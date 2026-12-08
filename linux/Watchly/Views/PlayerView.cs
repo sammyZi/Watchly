@@ -589,10 +589,23 @@ public sealed partial class PlayerView : UserControl, IDisposable, IPartyPlayer
         Log.Player($"open {url} at {startSeconds:0.#} s");
         // Every libVLC line through the opening: a native crash there leaves only this.
         VlcLibrary.Verbose(30_000);
-        player.Play(media);
-        player.SetRate((float)rate);
+        PlayInView(player, media);
         old?.Dispose();
         Render();
+    }
+
+    /// <summary>
+    /// libVLC playing before the VideoView has made its X window opens a window of its own: the film
+    /// played beside the app. Waits for the VideoView to hand it the window first.
+    /// </summary>
+    async void PlayInView(MediaPlayer p, Media media)
+    {
+        // ponytail: polls for the handle (VideoView raises nothing when it attaches); 3 s then plays anyway.
+        for (var i = 0; i < 100 && p.XWindow == 0 && !disposed; i++) await Task.Delay(30);
+        if (disposed || p != player) return;
+        if (p.XWindow == 0) Log.Warn("player", "no video window yet: libVLC may open its own");
+        p.Play(media);
+        p.SetRate((float)rate);
     }
 
     bool firstPlay = true;

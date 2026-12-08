@@ -146,6 +146,8 @@ public sealed class HomeView : UserControl
         page.Children.Add(edit);
         page.Children.Add(editor);
         header.Child = Ui.Text("WATCHLY", "TitleText", "Accent", 20, FontWeight.Black);
+        PaintHeader();
+        Watchly.Theme.Changed += PaintHeader;
         headerBar.SetResourceReference(Border.BackgroundProperty, "PageBg");
         // The bar is as tall as the wordmark's strip, whatever that lays out at.
         header.SizeChanged += (_, e) => headerBar.Height = e.NewSize.Height;
@@ -186,6 +188,18 @@ public sealed class HomeView : UserControl
     {
         if (e.Property == IsVisibleProperty)
             Dispatcher.UIThread.Post(() => { if (IsEffectivelyVisible && dirty) Refresh(); });
+    }
+
+    /// <summary>The wordmark's fade: from black on a dark page, from the page's own colour on a light one (black read as a dirty band).</summary>
+    void PaintHeader()
+    {
+        var c = Watchly.Theme.IsLight && Watchly.Theme.Brush("Bg") is ISolidColorBrush page ? page.Color : Colors.Black;
+        header.Background = new LinearGradientBrush
+        {
+            StartPoint = new RelativePoint(0, 0, RelativeUnit.Relative),
+            EndPoint = new RelativePoint(0, 1, RelativeUnit.Relative),
+            GradientStops = { new GradientStop(Color.FromArgb(0x99, c.R, c.G, c.B), 0), new GradientStop(Color.FromArgb(0, c.R, c.G, c.B), 1) },
+        };
     }
 
     bool dirty;

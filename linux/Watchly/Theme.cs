@@ -69,6 +69,10 @@ public static class Theme
             res["AccentSoft"] = new SolidColorBrush(Color.FromArgb(IsLight ? (byte)0x22 : (byte)0x33, a.R, a.G, a.B));
             res["OnAccent"] = new SolidColorBrush(0.299 * a.R + 0.587 * a.G + 0.114 * a.B > 170 ? Colors.Black : Colors.White);
         }
+        // Fluent's own controls (switches, sliders, selections) in Watchly's accent, not the OS blue.
+        var fluent = res["Accent"] is ISolidColorBrush accentBrush ? accentBrush.Color : a;
+        foreach (var k in new[] { "SystemAccentColor", "SystemAccentColorDark1", "SystemAccentColorDark2", "SystemAccentColorDark3", "SystemAccentColorLight1", "SystemAccentColorLight2", "SystemAccentColorLight3" })
+            res[k] = fluent;
         res["PageBg"] = res["Bg"];
         res["AccentGlow"] = res["Accent"];
     }

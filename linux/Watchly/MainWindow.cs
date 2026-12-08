@@ -438,6 +438,9 @@ public sealed class MainWindow : Window
                 ShowTab(key);
             }, "Row", key == "notifications" ? "Notifications" : label);
             button.Height = 58;
+            // Every tab as wide as the dock, so the icons line up whatever their label's width.
+            button.HorizontalAlignment = HorizontalAlignment.Stretch;
+            button.HorizontalContentAlignment = HorizontalAlignment.Stretch;
             button.Margin = new Thickness(7, 1, 7, 1);
             button.CornerRadius = new CornerRadius(12);
             TabButtons.Children.Add(button);
@@ -453,6 +456,7 @@ public sealed class MainWindow : Window
         joinRule.SetResourceReference(Border.BackgroundProperty, "Stroke");
         joinTab = Ui.Button(new StackPanel { Children = { joinGlyph, joinText }, VerticalAlignment = VerticalAlignment.Center }, ShowJoinCode, "Row", "Join a watch party with its code");
         joinTab.Height = 58;
+        joinTab.HorizontalAlignment = HorizontalAlignment.Stretch;
         joinTab.Margin = new Thickness(7, 1, 7, 1);
         joinTab.CornerRadius = new CornerRadius(12);
         TabButtons.Children.Add(joinRule);

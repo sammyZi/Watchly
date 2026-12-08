@@ -521,6 +521,8 @@ public static class Ui
         var grid = new Grid { HorizontalAlignment = HorizontalAlignment.Left, Children = { name } };
         if (!Core.History.IsRemote(title.Logo)) return grid;
         var image = new Image { Stretch = Stretch.Uniform, MaxHeight = maxHeight, MaxWidth = maxWidth, HorizontalAlignment = HorizontalAlignment.Left, IsVisible = false };
+        // Most logos are white: on a light page they need a dark halo to be seen at all.
+        if (Watchly.Theme.IsLight) image.Effect = new DropShadowEffect { Color = Colors.Black, BlurRadius = 16, OffsetX = 0, OffsetY = 0, Opacity = 0.7 };
         grid.Children.Add(image);
         Images.Into(image, title.Logo, 600, ok =>
         {

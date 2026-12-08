@@ -577,6 +577,8 @@ public static class Ui
         var grid = new Grid { HorizontalAlignment = HorizontalAlignment.Left, Children = { name } };
         if (ImageUrl.Load(title.Logo, 600) is not DrawingImage { Drawing: ImageDrawing drawing } logo) return grid;
         var image = new Image { Source = logo, Stretch = Stretch.Uniform, MaxHeight = maxHeight, MaxWidth = maxWidth, HorizontalAlignment = HorizontalAlignment.Left, Visibility = Visibility.Collapsed };
+        // Most logos are white: on a light page they need a dark halo to be seen at all.
+        if (Theme.IsLight) image.Effect = new System.Windows.Media.Effects.DropShadowEffect { Color = Colors.Black, BlurRadius = 16, ShadowDepth = 0, Opacity = 0.7 };
         grid.Children.Add(image);
         void Show()
         {

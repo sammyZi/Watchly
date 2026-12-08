@@ -26,6 +26,12 @@ cat > $A/AppRun <<'EOF'
 HERE="$(dirname "$(readlink -f "$0")")"
 export LD_LIBRARY_PATH="$HERE/usr/lib${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}"
 export VLC_PLUGIN_PATH="$HERE/usr/lib/vlc/plugins"
+# WSLg draws X11 apps at 100% whatever Windows' display scaling is: take Windows' own (AppliedDPI, 96 = 100%).
+if [ -n "$WSL_DISTRO_NAME" ] && [ -z "$AVALONIA_GLOBAL_SCALE_FACTOR" ]; then
+  REG=$(command -v reg.exe || echo /mnt/c/Windows/System32/reg.exe)
+  DPI=$("$REG" query 'HKCU\Control Panel\Desktop\WindowMetrics' /v AppliedDPI 2>/dev/null | tr -d '\r' | awk '/AppliedDPI/{print $3}')
+  [ -n "$DPI" ] && export AVALONIA_GLOBAL_SCALE_FACTOR=$(awk "BEGIN{print $(printf '%d' "$DPI")/96}")
+fi
 exec "$HERE/app/Watchly" "$@"
 EOF
 chmod +x $A/AppRun

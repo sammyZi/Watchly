@@ -98,6 +98,8 @@ public sealed class HomeView : UserControl
         page.Children.Add(edit);
         page.Children.Add(editor);
         header.Child = Ui.Text("WATCHLY", "TitleText", "Accent", 20, FontWeights.Black);
+        PaintHeader();
+        Theme.Changed += PaintHeader;
         headerBar.SetResourceReference(Border.BackgroundProperty, "PageBg");
         // The bar is as tall as the wordmark's strip, whatever that lays out at.
         header.SizeChanged += (_, e) => headerBar.Height = e.NewSize.Height;
@@ -125,6 +127,13 @@ public sealed class HomeView : UserControl
 
     bool dirty;
     bool solid;
+
+    /// <summary>The wordmark's fade: from black on a dark page, from the page's own colour on a light one (black read as a dirty band).</summary>
+    void PaintHeader()
+    {
+        var c = Theme.IsLight && Application.Current.TryFindResource("BgColor") is Color page ? page : Colors.Black;
+        header.Background = new LinearGradientBrush(Color.FromArgb(0x99, c.R, c.G, c.B), Color.FromArgb(0, c.R, c.G, c.B), 90);
+    }
 
     void Header()
     {

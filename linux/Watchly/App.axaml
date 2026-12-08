@@ -16,6 +16,9 @@
 
     <!-- Every Watchly button: a plain presenter, no Fluent chrome; the class says how it looks. -->
     <Style Selector="Button.w, ToggleButton.w">
+      <!-- WPF buttons fill their slot unless told otherwise; Fluent's hug the left. The ported code expects WPF's. -->
+      <Setter Property="HorizontalAlignment" Value="Stretch" />
+      <Setter Property="VerticalAlignment" Value="Stretch" />
       <Setter Property="Background" Value="Transparent" />
       <Setter Property="Foreground" Value="{DynamicResource Text}" />
       <Setter Property="BorderThickness" Value="0" />
@@ -57,6 +60,12 @@
     <Style Selector="Button.PillAccent, Button.PillGlow"><Setter Property="Height" Value="46" /><Setter Property="CornerRadius" Value="23" /><Setter Property="Padding" Value="20,0" /><Setter Property="Background" Value="{DynamicResource Accent}" /><Setter Property="Foreground" Value="{DynamicResource OnAccent}" /><Setter Property="FontSize" Value="15" /><Setter Property="FontWeight" Value="SemiBold" /></Style>
     <Style Selector="Button.PillDanger"><Setter Property="Height" Value="46" /><Setter Property="CornerRadius" Value="23" /><Setter Property="Padding" Value="20,0" /><Setter Property="Background" Value="{DynamicResource Danger}" /><Setter Property="Foreground" Value="{DynamicResource OnAccent}" /><Setter Property="FontSize" Value="15" /><Setter Property="FontWeight" Value="SemiBold" /></Style>
     <Style Selector="ToggleButton.Chip, ToggleButton.ChoiceChip"><Setter Property="Height" Value="36" /><Setter Property="CornerRadius" Value="18" /><Setter Property="Padding" Value="16,0" /><Setter Property="Background" Value="{DynamicResource TintLo}" /><Setter Property="Foreground" Value="{DynamicResource Muted}" /><Setter Property="FontSize" Value="14" /><Setter Property="FontWeight" Value="Medium" /></Style>
+    <!-- Fluent paints the presenter itself on hover, press and checked (the OS blue); ours always shows the button's own colours, set by the classes here. -->
+    <Style Selector="Button.w /template/ ContentPresenter#PART_ContentPresenter, ToggleButton.w /template/ ContentPresenter#PART_ContentPresenter">
+      <Setter Property="Background" Value="{Binding Background, RelativeSource={RelativeSource TemplatedParent}}" />
+      <Setter Property="Foreground" Value="{Binding Foreground, RelativeSource={RelativeSource TemplatedParent}}" />
+      <Setter Property="BorderBrush" Value="{Binding BorderBrush, RelativeSource={RelativeSource TemplatedParent}}" />
+    </Style>
     <Style Selector="ToggleButton.Chip:checked, ToggleButton.ChoiceChip:checked"><Setter Property="Background" Value="{DynamicResource Accent}" /><Setter Property="Foreground" Value="{DynamicResource OnAccent}" /><Setter Property="FontWeight" Value="SemiBold" /></Style>
 
     <Style Selector="TextBox.Field">
