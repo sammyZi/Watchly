@@ -2,7 +2,7 @@
 // webOS stops idle services, so an activity keeps this one up until the last subscriber goes.
 'use strict';
 var Service = require('webos-service'); // the TV's own module
-var server = require('./server');
+var server = require('../service/server'); // the torrent service both TVs share
 
 var service = new Service('com.watchly.tv.service');
 var holders = {};

@@ -1,0 +1,12 @@
+{
+  "id": "com.watchly.tv",
+  "version": "0.0.0",
+  "vendor": "Watchly",
+  "type": "web",
+  "main": "index.html",
+  "title": "Watchly",
+  "icon": "img/icon-80.png",
+  "largeIcon": "img/icon-130.png",
+  "resolution": "1920x1080",
+  "disableBackHistoryAPI": true
+}

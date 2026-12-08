@@ -7,7 +7,7 @@ if (!Buffer.alloc) {
 }
 if (!Buffer.from || Buffer.from === Uint8Array.from) Buffer.from = function (a, b, c) { return new Buffer(a, b, c); };
 
-var server = require('./server');
+var server = require('../service/server'); // the torrent service both TVs share
 
 function start() {
   server.start(function (err) { if (err) console.error('[watchly] torrent service did not start', err); });

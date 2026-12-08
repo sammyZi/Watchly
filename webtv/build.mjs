@@ -1,5 +1,5 @@
-// Stages the TV packages in dist/: dist/tizen (a Samsung web app with its torrent service) and
-// dist/webos/app + dist/webos/service (an LG app and its JS service). Then:
+// Stages the TV packages in dist/: dist/tizen (a Samsung web app with its torrent service, from app/, service/
+// and samsung/) and dist/webos/app + dist/webos/service (an LG app and its JS service, from app/, service/, lg/). Then:
 //   Samsung: tizen package -t wgt -s <your certificate profile> -- dist/tizen
 //   LG:      node build.mjs ipk <release tag> (below)
 import { build } from 'esbuild';
@@ -41,42 +41,22 @@ async function service(entry, out, external, target) {
     banner: { js: "'use strict';" }, supported: target === 'node4' ? { 'const-and-let': true, class: true, 'for-of': true } : {} });
 }
 
-// ---- Samsung ----
-const TIZEN_ID = 'WatchlyTV0';
+// The app (app/) and the torrent service (service/) are both TVs'; samsung/ and lg/ hold what is each one's own:
+// its service entry and its manifest, whose version is package.json's.
 // serve.json is the desktop test server's (no caching), not the TVs'.
 const appOnly = { recursive: true, filter: s => !s.endsWith('serve.json') };
+
+// ---- Samsung ----
 cpSync('app', 'dist/tizen', appOnly);
-await service('service/tizen.js', 'dist/tizen/service/index.js', ['matroska-subtitles'], 'node4');
-writeFileSync('dist/tizen/config.xml', `<?xml version="1.0" encoding="UTF-8"?>
-<widget xmlns="http://www.w3.org/ns/widgets" xmlns:tizen="http://tizen.org/ns/widgets" id="http://watchly.tv/tizen" version="${version}" viewmodes="maximized">
-  <tizen:application id="${TIZEN_ID}.Watchly" package="${TIZEN_ID}" required_version="5.5"/>
-  <tizen:service id="${TIZEN_ID}.Torrent" auto-restart="false" on-boot="false">
-    <tizen:content src="service/index.js"/>
-    <tizen:name>Watchly torrent service</tizen:name>
-    <tizen:description>Streams torrents to the player over loopback</tizen:description>
-  </tizen:service>
-  <content src="index.html"/>
-  <icon src="img/icon-130.png"/>
-  <name>Watchly</name>
-  <feature name="http://tizen.org/feature/screen.size.normal.1080.1920"/>
-  <access origin="*" subdomains="true"/>
-  <tizen:privilege name="http://tizen.org/privilege/internet"/>
-  <tizen:privilege name="http://tizen.org/privilege/tv.inputdevice"/>
-  <tizen:privilege name="http://tizen.org/privilege/application.launch"/>
-  <tizen:privilege name="http://developer.samsung.com/privilege/avplay"/>
-  <tizen:setting screen-orientation="landscape" context-menu="disable" background-support="enable" encryption="disable" install-location="auto" hwkey-event="enable"/>
-  <tizen:profile name="tv-samsung"/>
-</widget>
-`);
+await service('samsung/service.js', 'dist/tizen/service/index.js', ['matroska-subtitles'], 'node4');
+writeFileSync('dist/tizen/config.xml', readFileSync('samsung/config.xml', 'utf8').replace('version="0.0.0"', `version="${version}"`));
 
 // ---- LG ----
-const WEBOS_ID = 'com.watchly.tv';
+const appinfo = Object.assign(JSON.parse(readFileSync('lg/appinfo.json', 'utf8')), { version });
+const WEBOS_ID = appinfo.id;
 cpSync('app', 'dist/webos/app', appOnly);
-writeFileSync('dist/webos/app/appinfo.json', JSON.stringify({
-  id: WEBOS_ID, version, vendor: 'Watchly', type: 'web', main: 'index.html', title: 'Watchly',
-  icon: 'img/icon-80.png', largeIcon: 'img/icon-130.png', resolution: '1920x1080', disableBackHistoryAPI: true
-}, null, 2));
-await service('service/webos.js', 'dist/webos/service/index.js', ['webos-service'], 'node8');
+writeFileSync('dist/webos/app/appinfo.json', JSON.stringify(appinfo, null, 2));
+await service('lg/service.js', 'dist/webos/service/index.js', ['webos-service'], 'node8');
 writeFileSync('dist/webos/service/package.json', JSON.stringify({ name: WEBOS_ID + '.service', version, main: 'index.js' }, null, 2));
 writeFileSync('dist/webos/service/services.json', JSON.stringify({
   id: WEBOS_ID + '.service', description: 'Watchly torrent service',
@@ -86,8 +66,8 @@ mkdirSync('dist', { recursive: true });
 console.log('dist/tizen and dist/webos are ready.');
 
 // ---- LG .ipk for a GitHub release, and its entry in the webOS Homebrew Channel repository ----
-//   node build.mjs ipk v2.6.0  →  dist/Watchly-lg-v<version>.ipk to upload to that release, and webosbrew/apps.json.
-// Homebrew Channel → Settings → Repositories: https://raw.githubusercontent.com/sammyZi/Watchly/main/webtv/webosbrew/apps.json
+//   node build.mjs ipk v2.6.0  →  dist/Watchly-lg-v<version>.ipk to upload to that release, and lg/webosbrew/apps.json.
+// Homebrew Channel → Settings → Repositories: https://raw.githubusercontent.com/sammyZi/Watchly/main/webtv/lg/webosbrew/apps.json
 // Bump package.json's version for each release, or TVs that have it aren't offered the update.
 if (process.argv[2] === 'ipk') {
   const tag = process.argv[3];
@@ -105,10 +85,9 @@ if (process.argv[2] === 'ipk') {
     ipkUrl: `https://github.com/sammyZi/Watchly/releases/download/${tag}/${ipk}`,
     ipkHash: { sha256: createHash('sha256').update(bytes).digest('hex') }, ipkSize: bytes.length
   };
-  mkdirSync('webosbrew', { recursive: true });
-  writeFileSync('webosbrew/apps.json', JSON.stringify({
+  writeFileSync('lg/webosbrew/apps.json', JSON.stringify({
     paging: { page: 1, count: 1, maxPage: 1, itemsTotal: 1 },
     packages: [{ id: WEBOS_ID, title: 'Watchly', iconUri: manifest.iconUri, manifest, pool: 'main', shortDescription: about }]
   }, null, 2) + '\n');
-  console.log(`dist/${ipk} (${bytes.length} bytes) and webosbrew/apps.json are ready: upload the .ipk to ${tag}, then commit apps.json.`);
+  console.log(`dist/${ipk} (${bytes.length} bytes) and lg/webosbrew/apps.json are ready: upload the .ipk to ${tag}, then commit apps.json.`);
 }

@@ -1,0 +1,20 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<widget xmlns="http://www.w3.org/ns/widgets" xmlns:tizen="http://tizen.org/ns/widgets" id="http://watchly.tv/tizen" version="0.0.0" viewmodes="maximized">
+  <tizen:application id="WatchlyTV0.Watchly" package="WatchlyTV0" required_version="5.5"/>
+  <tizen:service id="WatchlyTV0.Torrent" auto-restart="false" on-boot="false">
+    <tizen:content src="service/index.js"/>
+    <tizen:name>Watchly torrent service</tizen:name>
+    <tizen:description>Streams torrents to the player over loopback</tizen:description>
+  </tizen:service>
+  <content src="index.html"/>
+  <icon src="img/icon-130.png"/>
+  <name>Watchly</name>
+  <feature name="http://tizen.org/feature/screen.size.normal.1080.1920"/>
+  <access origin="*" subdomains="true"/>
+  <tizen:privilege name="http://tizen.org/privilege/internet"/>
+  <tizen:privilege name="http://tizen.org/privilege/tv.inputdevice"/>
+  <tizen:privilege name="http://tizen.org/privilege/application.launch"/>
+  <tizen:privilege name="http://developer.samsung.com/privilege/avplay"/>
+  <tizen:setting screen-orientation="landscape" context-menu="disable" background-support="enable" encryption="disable" install-location="auto" hwkey-event="enable"/>
+  <tizen:profile name="tv-samsung"/>
+</widget>
