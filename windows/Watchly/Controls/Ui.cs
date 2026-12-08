@@ -600,8 +600,9 @@ public static class Ui
     }
 
     // heroScrims' stops: gone at the left edge, whole by the art's middle; whole down to 45%, gone at the foot.
-    static readonly Brush FadeLeft = Mask(new Point(0, 0), new Point(1, 0), (0, 0), (0x26, 0.14), (0xff, 0.55));
-    static readonly Brush FadeFoot = Mask(new Point(0, 0), new Point(0, 1), (0xff, 0.45), (0, 1));
+    // Whole by a third of the way in and down to 60%: further, and a light page washed the picture out.
+    static readonly Brush FadeLeft = Mask(new Point(0, 0), new Point(1, 0), (0, 0), (0x40, 0.1), (0xff, 0.35));
+    static readonly Brush FadeFoot = Mask(new Point(0, 0), new Point(0, 1), (0xff, 0.6), (0, 1));
 
     /// <summary>
     /// Hero art fading into the page. The picture itself fades, rather than a flat page colour being

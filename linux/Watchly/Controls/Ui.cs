@@ -542,8 +542,8 @@ public static class Ui
     /// <summary>Hero art fading into the page: gone at the left edge, whole by the middle; gone at the foot.</summary>
     public static Grid FadedArt(Control picture) => new()
     {
-        OpacityMask = Mask(new RelativePoint(0, 0, RelativeUnit.Relative), new RelativePoint(0, 1, RelativeUnit.Relative), (0xff, 0.45), (0, 1)),
-        Children = { new Grid { OpacityMask = Mask(new RelativePoint(0, 0, RelativeUnit.Relative), new RelativePoint(1, 0, RelativeUnit.Relative), (0, 0), (0x26, 0.14), (0xff, 0.55)), Children = { picture } } },
+        OpacityMask = Mask(new RelativePoint(0, 0, RelativeUnit.Relative), new RelativePoint(0, 1, RelativeUnit.Relative), (0xff, 0.6), (0, 1)),
+        Children = { new Grid { OpacityMask = Mask(new RelativePoint(0, 0, RelativeUnit.Relative), new RelativePoint(1, 0, RelativeUnit.Relative), (0, 0), (0x40, 0.1), (0xff, 0.35)), Children = { picture } } },
     };
 
     /// <summary>core Facts: the IMDb badge, then year • runtime • genres.</summary>
