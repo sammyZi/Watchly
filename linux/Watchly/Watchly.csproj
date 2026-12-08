@@ -1,0 +1,89 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <!--
+    Watchly for Linux: an Avalonia shell over the Windows app's own Core/ and Engine/ (compiled from
+    windows/Watchly as they are, never copied), so addons, search, sync, TorBox, SubDL, the party and
+    the torrent engine stay one codebase. What here is Linux's own: the UI (Views/), the few Windows-only
+    pieces Core leans on (Platform/), and libVLC from the system or the AppImage.
+  -->
+  <PropertyGroup>
+    <OutputType>WinExe</OutputType>
+    <TargetFramework>net8.0</TargetFramework>
+    <Nullable>enable</Nullable>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <LangVersion>latest</LangVersion>
+    <RootNamespace>Watchly</RootNamespace>
+    <AssemblyName>Watchly</AssemblyName>
+    <Version>2.5.0</Version>
+    <Product>Watchly</Product>
+    <RuntimeIdentifier>linux-x64</RuntimeIdentifier>
+    <SelfContained>true</SelfContained>
+    <AvaloniaUseCompiledBindingsByDefault>false</AvaloniaUseCompiledBindingsByDefault>
+    <!-- The shared sources say things the way the Windows build likes; their warnings are theirs. -->
+    <NoWarn>$(NoWarn);CS8600;CS8601;CS8602;CS8603;CS8604;CS8618;CS8619;CS8620;CS8625;CS0618;CS1998;CS4014;CA1416;CS0067;CS0169;CS0414;CS0649</NoWarn>
+  </PropertyGroup>
+
+  <PropertyGroup Condition="'$(Configuration)' == 'Release'">
+    <DebugType>none</DebugType>
+    <PublishReadyToRun>true</PublishReadyToRun>
+  </PropertyGroup>
+
+  <PropertyGroup>
+    <Shared>$(MSBuildProjectDirectory)\..\..\windows\Watchly</Shared>
+    <TvCore>$(MSBuildProjectDirectory)\..\..\tv\core\src\main</TvCore>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <!-- Windows-only: Secrets (DPAPI) and Avatars (WPF drawing) have Linux twins in Platform/. -->
+    <Compile Include="$(Shared)\Core\**\*.cs" Exclude="$(Shared)\Core\Secrets.cs;$(Shared)\Core\Avatars.cs" LinkBase="Shared\Core" />
+    <Compile Include="$(Shared)\Engine\**\*.cs" LinkBase="Shared\Engine" />
+  </ItemGroup>
+
+  <!-- The keys the phone ships with, baked in from mobile/.env exactly as windows/Watchly.csproj does. -->
+  <PropertyGroup>
+    <KeysEnv Condition="Exists('..\..\mobile\.env')">$(MSBuildProjectDirectory)\..\..\mobile\.env</KeysEnv>
+    <KeysEnv Condition="'$(KeysEnv)' == '' And Exists('..\..\.env')">$(MSBuildProjectDirectory)\..\..\.env</KeysEnv>
+  </PropertyGroup>
+  <PropertyGroup Condition="'$(KeysEnv)' != ''">
+    <SubdlKey>$([System.Text.RegularExpressions.Regex]::Match($([System.IO.File]::ReadAllText('$(KeysEnv)')), '(?:EXPO_PUBLIC_)?SUBDL_KEY=(\S+)').Groups[1].Value)</SubdlKey>
+    <SimklClientId>$([System.Text.RegularExpressions.Regex]::Match($([System.IO.File]::ReadAllText('$(KeysEnv)')), 'SIMKL_CLIENT_ID=(\S+)').Groups[1].Value)</SimklClientId>
+    <MdblistClientId>$([System.Text.RegularExpressions.Regex]::Match($([System.IO.File]::ReadAllText('$(KeysEnv)')), 'MDBLIST_CLIENT_ID=(\S+)').Groups[1].Value)</MdblistClientId>
+    <AnilistClientId>$([System.Text.RegularExpressions.Regex]::Match($([System.IO.File]::ReadAllText('$(KeysEnv)')), 'ANILIST_CLIENT_ID=(\S+)').Groups[1].Value)</AnilistClientId>
+    <TmdbKey>$([System.Text.RegularExpressions.Regex]::Match($([System.IO.File]::ReadAllText('$(KeysEnv)')), 'TMDB_KEY=(\S+)').Groups[1].Value)</TmdbKey>
+    <PartyUrl>$([System.Text.RegularExpressions.Regex]::Match($([System.IO.File]::ReadAllText('$(KeysEnv)')), 'PARTY_URL=(\S+)').Groups[1].Value)</PartyUrl>
+  </PropertyGroup>
+  <ItemGroup>
+    <AssemblyMetadata Include="PartyUrl" Value="$(PartyUrl)" />
+    <AssemblyMetadata Include="SubdlKey" Value="$(SubdlKey)" />
+    <AssemblyMetadata Include="SimklClientId" Value="$(SimklClientId)" />
+    <AssemblyMetadata Include="MdblistClientId" Value="$(MdblistClientId)" />
+    <AssemblyMetadata Include="AnilistClientId" Value="$(AnilistClientId)" />
+    <AssemblyMetadata Include="TmdbKey" Value="$(TmdbKey)" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <AvaloniaResource Include="$(Shared)\Assets\Fonts\*.ttf" LinkBase="Assets\Fonts" />
+    <AvaloniaResource Include="$(Shared)\Assets\Reactions\*.png" LinkBase="Assets\Reactions" />
+    <AvaloniaResource Include="$(Shared)\Assets\app.ico" LinkBase="Assets" />
+    <!-- The icon table, read by Controls/Icon.cs from the Windows app's own file. -->
+    <EmbeddedResource Include="$(Shared)\Controls\Icon.cs" LogicalName="Icon.cs" />
+    <EmbeddedResource Include="$(TvCore)\resources\avatars.json" LogicalName="avatars.json" />
+    <EmbeddedResource Include="$(TvCore)\assets\i18n\*.txt" LogicalName="i18n/%(Filename).txt" />
+    <EmbeddedResource Include="$(TvCore)\resources\watch-orders.json" LogicalName="watch-orders.json" />
+    <EmbeddedResource Include="$(TvCore)\resources\legal.json" LogicalName="legal.json" />
+    <EmbeddedResource Include="$(TvCore)\assets\people\*.png" LogicalName="people/%(Filename).png" />
+    <EmbeddedResource Include="$(TvCore)\assets\animals\*.png" LogicalName="animals/%(Filename).png" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <PackageReference Include="Avalonia" Version="11.3.13" />
+    <PackageReference Include="Avalonia.Desktop" Version="11.3.13" />
+    <PackageReference Include="Avalonia.Themes.Fluent" Version="11.3.13" />
+    <PackageReference Include="CommunityToolkit.Mvvm" Version="8.4.2" />
+    <PackageReference Include="LibVLCSharp" Version="3.10.2" />
+    <PackageReference Include="LibVLCSharp.Avalonia" Version="3.10.2" />
+    <PackageReference Include="MonoTorrent" Version="3.0.2" />
+    <PackageReference Include="QRCoder" Version="1.6.0" />
+  </ItemGroup>
+
+</Project>

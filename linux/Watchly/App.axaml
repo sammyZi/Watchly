@@ -1,0 +1,83 @@
+<Application xmlns="https://github.com/avaloniaui"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             x:Class="Watchly.App"
+             RequestedThemeVariant="Dark">
+  <!-- windows/Watchly/Theme/Styles.xaml in Avalonia's terms: each WPF style key is a class here
+       (Ui.Text(…, "Meta") adds class "Meta"). Brushes are app resources Theme.cs fills and repaints. -->
+  <Application.Styles>
+    <FluentTheme />
+
+    <Style Selector="TextBlock.Display"><Setter Property="FontSize" Value="28" /><Setter Property="FontWeight" Value="Bold" /><Setter Property="Foreground" Value="{DynamicResource Text}" /></Style>
+    <Style Selector="TextBlock.TitleText"><Setter Property="FontSize" Value="18" /><Setter Property="FontWeight" Value="SemiBold" /><Setter Property="Foreground" Value="{DynamicResource Text}" /></Style>
+    <Style Selector="TextBlock.Body"><Setter Property="FontSize" Value="15" /><Setter Property="LineHeight" Value="22" /><Setter Property="Foreground" Value="{DynamicResource Muted}" /><Setter Property="TextWrapping" Value="Wrap" /></Style>
+    <Style Selector="TextBlock.Label"><Setter Property="FontSize" Value="15" /><Setter Property="FontWeight" Value="Medium" /><Setter Property="Foreground" Value="{DynamicResource Text}" /></Style>
+    <Style Selector="TextBlock.Meta"><Setter Property="FontSize" Value="13" /><Setter Property="FontWeight" Value="Medium" /><Setter Property="Foreground" Value="{DynamicResource Muted}" /></Style>
+    <Style Selector="TextBlock.Overline"><Setter Property="FontSize" Value="11" /><Setter Property="FontWeight" Value="Bold" /><Setter Property="Foreground" Value="{DynamicResource Faint}" /><Setter Property="LetterSpacing" Value="1" /></Style>
+
+    <!-- Every Watchly button: a plain presenter, no Fluent chrome; the class says how it looks. -->
+    <Style Selector="Button.w, ToggleButton.w">
+      <Setter Property="Background" Value="Transparent" />
+      <Setter Property="Foreground" Value="{DynamicResource Text}" />
+      <Setter Property="BorderThickness" Value="0" />
+      <Setter Property="Padding" Value="0" />
+      <Setter Property="Cursor" Value="Hand" />
+      <Setter Property="HorizontalContentAlignment" Value="Center" />
+      <Setter Property="VerticalContentAlignment" Value="Center" />
+      <Setter Property="Template">
+        <ControlTemplate>
+          <ContentPresenter Name="PART_ContentPresenter"
+                            Background="{TemplateBinding Background}"
+                            BorderBrush="{TemplateBinding BorderBrush}"
+                            BorderThickness="{TemplateBinding BorderThickness}"
+                            CornerRadius="{TemplateBinding CornerRadius}"
+                            Padding="{TemplateBinding Padding}"
+                            Content="{TemplateBinding Content}"
+                            ContentTemplate="{TemplateBinding ContentTemplate}"
+                            Foreground="{TemplateBinding Foreground}"
+                            HorizontalContentAlignment="{TemplateBinding HorizontalContentAlignment}"
+                            VerticalContentAlignment="{TemplateBinding VerticalContentAlignment}" />
+        </ControlTemplate>
+      </Setter>
+      <Setter Property="Transitions">
+        <Transitions>
+          <DoubleTransition Property="Opacity" Duration="0:0:0.12" />
+          <TransformOperationsTransition Property="RenderTransform" Duration="0:0:0.167" Easing="CubicEaseOut" />
+        </Transitions>
+      </Setter>
+    </Style>
+    <Style Selector="Button.w:pointerover, ToggleButton.w:pointerover"><Setter Property="Opacity" Value="0.88" /></Style>
+    <Style Selector="Button.w:pressed, ToggleButton.w:pressed"><Setter Property="Opacity" Value="0.6" /></Style>
+    <Style Selector="Button.w:disabled, ToggleButton.w:disabled"><Setter Property="Opacity" Value="0.4" /></Style>
+    <Style Selector="Button.Row"><Setter Property="CornerRadius" Value="8" /><Setter Property="HorizontalContentAlignment" Value="Stretch" /></Style>
+    <Style Selector="Button.Row:pointerover"><Setter Property="Background" Value="{DynamicResource TintLo}" /><Setter Property="Opacity" Value="1" /></Style>
+    <Style Selector="Button.Lift"><Setter Property="RenderTransform" Value="scale(1)" /></Style>
+    <Style Selector="Button.Lift:pointerover"><Setter Property="RenderTransform" Value="scale(1.04)" /><Setter Property="Opacity" Value="1" /></Style>
+    <Style Selector="Button.Round"><Setter Property="Width" Value="40" /><Setter Property="Height" Value="40" /><Setter Property="CornerRadius" Value="20" /><Setter Property="Background" Value="{DynamicResource SurfaceAlt}" /></Style>
+    <Style Selector="Button.Pill"><Setter Property="Height" Value="46" /><Setter Property="CornerRadius" Value="23" /><Setter Property="Padding" Value="20,0" /><Setter Property="Background" Value="{DynamicResource Tint}" /><Setter Property="FontSize" Value="15" /><Setter Property="FontWeight" Value="SemiBold" /></Style>
+    <Style Selector="Button.PillAccent, Button.PillGlow"><Setter Property="Height" Value="46" /><Setter Property="CornerRadius" Value="23" /><Setter Property="Padding" Value="20,0" /><Setter Property="Background" Value="{DynamicResource Accent}" /><Setter Property="Foreground" Value="{DynamicResource OnAccent}" /><Setter Property="FontSize" Value="15" /><Setter Property="FontWeight" Value="SemiBold" /></Style>
+    <Style Selector="Button.PillDanger"><Setter Property="Height" Value="46" /><Setter Property="CornerRadius" Value="23" /><Setter Property="Padding" Value="20,0" /><Setter Property="Background" Value="{DynamicResource Danger}" /><Setter Property="Foreground" Value="{DynamicResource OnAccent}" /><Setter Property="FontSize" Value="15" /><Setter Property="FontWeight" Value="SemiBold" /></Style>
+    <Style Selector="ToggleButton.Chip, ToggleButton.ChoiceChip"><Setter Property="Height" Value="36" /><Setter Property="CornerRadius" Value="18" /><Setter Property="Padding" Value="16,0" /><Setter Property="Background" Value="{DynamicResource TintLo}" /><Setter Property="Foreground" Value="{DynamicResource Muted}" /><Setter Property="FontSize" Value="14" /><Setter Property="FontWeight" Value="Medium" /></Style>
+    <Style Selector="ToggleButton.Chip:checked, ToggleButton.ChoiceChip:checked"><Setter Property="Background" Value="{DynamicResource Accent}" /><Setter Property="Foreground" Value="{DynamicResource OnAccent}" /><Setter Property="FontWeight" Value="SemiBold" /></Style>
+
+    <Style Selector="TextBox.Field">
+      <Setter Property="Background" Value="Transparent" />
+      <Setter Property="BorderThickness" Value="0" />
+      <Setter Property="Foreground" Value="{DynamicResource Text}" />
+      <Setter Property="CaretBrush" Value="{DynamicResource Accent}" />
+      <Setter Property="SelectionBrush" Value="{DynamicResource Accent}" />
+      <Setter Property="FontSize" Value="16" />
+      <Setter Property="Padding" Value="0" />
+      <Setter Property="MinHeight" Value="0" />
+      <Setter Property="VerticalContentAlignment" Value="Center" />
+    </Style>
+    <Style Selector="TextBox.Field:pointerover /template/ Border#PART_BorderElement, TextBox.Field:focus /template/ Border#PART_BorderElement">
+      <Setter Property="Background" Value="Transparent" />
+      <Setter Property="BorderThickness" Value="0" />
+    </Style>
+    <Style Selector="TextBox.Field:pointerover, TextBox.Field:focus"><Setter Property="Foreground" Value="{DynamicResource Text}" /></Style>
+
+    <Style Selector="ProgressBar.Bar"><Setter Property="MinHeight" Value="0" /><Setter Property="Height" Value="3" /><Setter Property="Foreground" Value="{DynamicResource Accent}" /><Setter Property="Background" Value="{DynamicResource Line}" /><Setter Property="CornerRadius" Value="2" /><Setter Property="Minimum" Value="0" /><Setter Property="Maximum" Value="1" /></Style>
+    <Style Selector="ToggleSwitch"><Setter Property="OnContent" Value="" /><Setter Property="OffContent" Value="" /></Style>
+    <Style Selector="ToolTip"><Setter Property="Background" Value="{DynamicResource SurfaceAlt}" /><Setter Property="Foreground" Value="{DynamicResource Text}" /><Setter Property="FontSize" Value="12" /></Style>
+  </Application.Styles>
+</Application>
