@@ -1147,7 +1147,7 @@ public sealed partial class PlayerView : UserControl, IDisposable, IPartyPlayer
         // Specials after the seasons.
         var seasons = show.Episodes.Select(e => e.Season).Distinct().OrderBy(s => s == 0 ? int.MaxValue : s).ToList();
         var season = seriesSeason ?? playing?.Season ?? seasons[0];
-        var seen = shell.EpisodeProgress(show.Episodes);
+        var seen = shell.EpisodeProgress(show.Episodes, show.Imdb);
         var chips = new WrapPanel { Margin = new Thickness(0, 8, 0, 6) };
         if (seasons.Count > 1)
             foreach (var s in seasons)

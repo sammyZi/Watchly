@@ -707,10 +707,13 @@ public partial class MainWindow : Window
     /// How far through each episode you are, by Cinemeta episode id — the join of
     /// episode -> torrent uri -> the history entry the player writes to, plus
     /// whatever "S01E02" in stored file names says — or, given the show's episodes,
-    /// an anime file's running number ("- 29").
+    /// an anime file's running number ("- 29"). <paramref name="show"/> owns <paramref name="episodes"/>: what the accounts
+    /// and the Watched tick have, by season and number, goes under that episode's own id, whatever its addon calls it.
     /// </summary>
-    public Dictionary<string, double> EpisodeProgress(List<Episode>? episodes = null)
+    public Dictionary<string, double> EpisodeProgress(List<Episode>? episodes = null, string? show = null)
     {
+        string IdOf(string imdb, int s, int e) =>
+            (imdb == show ? episodes?.FirstOrDefault(x => x.Season == s && x.Number == e)?.Id : null) ?? $"{imdb}:{s}:{e}";
         // One spot per episode on this PC: of every release it was played from, the one played last.
         // Stremio's (when 0) only fills in what nothing here has played.
         var @out = new Dictionary<string, double>();
@@ -743,13 +746,19 @@ public partial class MainWindow : Window
                 Record($"{entry.Imdb}:{at.Value.Season}:{at.Value.Episode}", entry.PositionOf(file.Index), entry.DurationOf(file.Index), entry.PlayedAt(file.Index));
             }
         }
-        // What Stremio has counts too: after a reinstall, this PC's own history is empty.
+        // What Stremio has counts too: after a reinstall, this PC's own history is empty. Watched there, or ticked here,
+        // beats a part-play here (core episodeProgress takes the furthest): else ticking an episode left half-way never showed.
         var stremio = Trackers.Everywhere;
         foreach (var (imdb, eps) in stremio.Episodes)
-            foreach (var (s, e) in eps) Record($"{imdb}:{s}:{e}", 1, 1);
+            foreach (var (s, e) in eps)
+            {
+                var id = IdOf(imdb, s, e);
+                @out[id] = 100;
+                when[id] = long.MaxValue;
+            }
         // Not AniList's up next (no progress): that episode hasn't been started.
         foreach (var p in stremio.Paused)
-            if (p.Ep is { } ep && p.Progress > 0) Record($"{p.Imdb}:{ep.Season}:{ep.Episode}", p.Progress, 100);
+            if (p.Ep is { } ep && p.Progress > 0) Record(IdOf(p.Imdb, ep.Season, ep.Episode), p.Progress, 100);
         return @out;
     }
 

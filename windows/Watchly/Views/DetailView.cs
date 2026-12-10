@@ -63,7 +63,7 @@ public sealed class DetailView : UserControl, IDisposable
         title = seed;
         if (seed.Kind == "tv")
         {
-            picked = GuessEpisode(seed.Imdb, shell.EpisodeProgress(title.Episodes));
+            picked = GuessEpisode(seed.Imdb, shell.EpisodeProgress(title.Episodes, title.Imdb));
             season = picked.Season;
         }
 
@@ -180,7 +180,7 @@ public sealed class DetailView : UserControl, IDisposable
         title = full;
         if (title.Kind == "tv" && title.Episodes.Count > 0)
         {
-            var progress = shell.EpisodeProgress(title.Episodes);
+            var progress = shell.EpisodeProgress(title.Episodes, title.Imdb);
             var next = title.Episodes.FirstOrDefault(e => e.Season > 0 && progress.GetValueOrDefault(e.Id) < EpisodeLinks.Watched) ?? title.Episodes[0];
             // Swap the S01E01 guess for the real next episode once Cinemeta answers.
             if (picked is null || string.IsNullOrEmpty(picked.Name))
@@ -289,7 +289,7 @@ public sealed class DetailView : UserControl, IDisposable
         }
         Tint();
 
-        var progress = shell.EpisodeProgress(title.Episodes);
+        var progress = shell.EpisodeProgress(title.Episodes, title.Imdb);
         var resume = title.Kind == "movie" ? shell.FilmProgress(title.Imdb) : null;
         var fresh = sourceKey == PickKey;
         var shown = sources?.Where(h => (wanted is null || h.Quality == wanted) && (wantedAddon is null || h.Addon == wantedAddon)).ToList();
@@ -1017,7 +1017,7 @@ public sealed class DetailView : UserControl, IDisposable
     {
         season = which;
         wholeSeason = false;
-        var progress = shell.EpisodeProgress(title.Episodes);
+        var progress = shell.EpisodeProgress(title.Episodes, title.Imdb);
         var list = title.Episodes.Where(e => e.Season == which).ToList();
         var next = list.FirstOrDefault(e => progress.GetValueOrDefault(e.Id) < EpisodeLinks.Watched) ?? list.FirstOrDefault();
         if (next is not null)
