@@ -625,8 +625,14 @@ public sealed class MainWindow : Window
         }
     }
 
-    public Dictionary<string, double> EpisodeProgress(List<Episode>? episodes = null)
+    /// <summary>
+    /// How far through each episode you are, by episode id. <paramref name="show"/> owns <paramref name="episodes"/>: what the
+    /// accounts and the Watched tick have, by season and number, goes under that episode's own id, whatever its addon calls it.
+    /// </summary>
+    public Dictionary<string, double> EpisodeProgress(List<Episode>? episodes = null, string? show = null)
     {
+        string IdOf(string imdb, int s, int e) =>
+            (imdb == show ? episodes?.FirstOrDefault(x => x.Season == s && x.Number == e)?.Id : null) ?? $"{imdb}:{s}:{e}";
         var @out = new Dictionary<string, double>();
         var when = new Dictionary<string, long>();
         void Record(string id, double? position, double? duration, long at = 0)
@@ -657,11 +663,18 @@ public sealed class MainWindow : Window
                 Record($"{entry.Imdb}:{at.Value.Season}:{at.Value.Episode}", entry.PositionOf(file.Index), entry.DurationOf(file.Index), entry.PlayedAt(file.Index));
             }
         }
+        // Watched on an account, or ticked here, beats a part-play here (core episodeProgress takes the furthest):
+        // else ticking an episode left half-way never showed.
         var stremio = Trackers.Everywhere;
         foreach (var (imdb, eps) in stremio.Episodes)
-            foreach (var (s, e) in eps) Record($"{imdb}:{s}:{e}", 1, 1);
+            foreach (var (s, e) in eps)
+            {
+                var id = IdOf(imdb, s, e);
+                @out[id] = 100;
+                when[id] = long.MaxValue;
+            }
         foreach (var p in stremio.Paused)
-            if (p.Ep is { } ep && p.Progress > 0) Record($"{p.Imdb}:{ep.Season}:{ep.Episode}", p.Progress, 100);
+            if (p.Ep is { } ep && p.Progress > 0) Record(IdOf(p.Imdb, ep.Season, ep.Episode), p.Progress, 100);
         return @out;
     }
 
