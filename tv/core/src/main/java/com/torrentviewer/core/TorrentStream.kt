@@ -266,6 +266,10 @@ private const val NET_FALLBACK_MS = 6_000L
 /** Asked again this long after, for a tracker whose name still didn't resolve the first time. */
 private const val NET_RETRY_MS = 8_000L
 
+/** How long after a network switch dropped peers are redialled without libtorrent's wait. */
+private const val REDIAL_FREE_MS = 20_000L
+private val REDIAL_TOKEN = Any()
+
 class TorrentException(message: String, cause: Throwable? = null) : Exception(message, cause)
 
 data class TorrentFile(
@@ -874,7 +878,8 @@ class TorrentStream(
                 onNetwork = network
                 if (was == null) askedOn = network
                 if (was == null || was == network || !session.isRunning) return
-                log("network changed — reopening sockets")
+                log("network changed — reopening sockets, redialling known peers at once")
+                redialFreely()
                 runCatching { session.reopenNetworkSockets() }
                 // A network that never says it is validated (some carriers) is asked anyway, a little later.
                 netHandler.postDelayed({ askForPeers(network, "no word it works, asking anyway") }, NET_FALLBACK_MS)
@@ -894,6 +899,27 @@ class TorrentStream(
         log("$why — asking for peers again")
         reannounce()
         netHandler.postDelayed({ if (onNetwork == network) reannounce() }, NET_RETRY_MS)
+    }
+
+    /** libtorrent's own wait before redialling a peer, put back once the switch is over. */
+    @Volatile private var reconnectWait = -1
+
+    /**
+     * libtorrent won't redial a peer it was connected to for (failures + 1) × 60s, and a switch
+     * drops every one at once: 84 seeds at 16MB/s became 3 at under 1MB/s, and they all came back
+     * a minute later. For a short while after a switch they are dialled straight away; then the wait
+     * returns, so a slow peer dropped for holding up a piece isn't rung again the next second.
+     */
+    private fun redialFreely() {
+        val key = settings_pack.int_types.min_reconnect_time.swigValue()
+        runCatching {
+            if (reconnectWait < 0) reconnectWait = session.settings().getInteger(key)
+            session.applySettings(SettingsPack().setInteger(key, 0))
+        }
+        netHandler.removeCallbacksAndMessages(REDIAL_TOKEN)
+        netHandler.postAtTime({
+            if (session.isRunning) runCatching { session.applySettings(SettingsPack().setInteger(key, reconnectWait)) }
+        }, REDIAL_TOKEN, android.os.SystemClock.uptimeMillis() + REDIAL_FREE_MS)
     }
 
     private fun reannounce() {
