@@ -840,6 +840,38 @@ class TorrentStream(
         session.start(params)
         session.startDht()
         log("session started, dht bootstrapping")
+        watchNetwork()
+    }
+
+    /** The network the sockets are on; null until the first is seen. */
+    @Volatile private var onNetwork: android.net.Network? = null
+    private var netWatch: android.net.ConnectivityManager.NetworkCallback? = null
+
+    /**
+     * Wi-Fi to mobile data mid-film: every peer was talking to the old address, and Android hides
+     * the change from libtorrent, which waited out each dead connection before dialling again —
+     * the speed fell away and only crept back. Told at once, it reopens its sockets and asks the
+     * trackers and the DHT for peers on the new one.
+     */
+    private fun watchNetwork() {
+        if (netWatch != null) return
+        val cm = context.getSystemService(android.net.ConnectivityManager::class.java) ?: return
+        val cb = object : android.net.ConnectivityManager.NetworkCallback() {
+            override fun onAvailable(network: android.net.Network) {
+                val was = onNetwork
+                onNetwork = network
+                if (was == null || was == network || !session.isRunning) return
+                log("network changed — reopening sockets, asking for peers again")
+                runCatching { session.reopenNetworkSockets() }
+                handle?.takeIf { it.isValid }?.let { h ->
+                    runCatching {
+                        h.forceReannounce(0, -1, TorrentHandle.IGNORE_MIN_INTERVAL)
+                        h.forceDHTAnnounce()
+                    }
+                }
+            }
+        }
+        runCatching { cm.registerDefaultNetworkCallback(cb) }.onSuccess { netWatch = cb }
     }
 
     private fun persistSession() {
