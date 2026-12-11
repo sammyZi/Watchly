@@ -260,6 +260,12 @@ private const val KICK_AHEAD_MS = 60_000L
 /** How often to look for a torrent's metadata or handle while waiting on it. */
 private const val AWAIT_STEP_MS = 50L
 
+/** A new network that never says it works is asked for peers this long after it appeared. */
+private const val NET_FALLBACK_MS = 6_000L
+
+/** Asked again this long after, for a tracker whose name still didn't resolve the first time. */
+private const val NET_RETRY_MS = 8_000L
+
 class TorrentException(message: String, cause: Throwable? = null) : Exception(message, cause)
 
 data class TorrentFile(
@@ -847,11 +853,17 @@ class TorrentStream(
     @Volatile private var onNetwork: android.net.Network? = null
     private var netWatch: android.net.ConnectivityManager.NetworkCallback? = null
 
+    /** The network the trackers were last asked on, so each new one is asked once it works. */
+    @Volatile private var askedOn: android.net.Network? = null
+    private val netHandler by lazy { Handler(android.os.Looper.getMainLooper()) }
+
     /**
      * Wi-Fi to mobile data mid-film: every peer was talking to the old address, and Android hides
      * the change from libtorrent, which waited out each dead connection before dialling again —
-     * the speed fell away and only crept back. Told at once, it reopens its sockets and asks the
-     * trackers and the DHT for peers on the new one.
+     * the speed fell away and only crept back. Told at once, it reopens its sockets; the trackers
+     * and the DHT are asked for peers once the new network works. Asked the moment it appeared,
+     * its DNS wasn't up yet: every tracker failed "Host not found", backed off, and the film sat
+     * on one peer at 56kB/s for 25s.
      */
     private fun watchNetwork() {
         if (netWatch != null) return
@@ -860,18 +872,37 @@ class TorrentStream(
             override fun onAvailable(network: android.net.Network) {
                 val was = onNetwork
                 onNetwork = network
+                if (was == null) askedOn = network
                 if (was == null || was == network || !session.isRunning) return
-                log("network changed — reopening sockets, asking for peers again")
+                log("network changed — reopening sockets")
                 runCatching { session.reopenNetworkSockets() }
-                handle?.takeIf { it.isValid }?.let { h ->
-                    runCatching {
-                        h.forceReannounce(0, -1, TorrentHandle.IGNORE_MIN_INTERVAL)
-                        h.forceDHTAnnounce()
-                    }
-                }
+                // A network that never says it is validated (some carriers) is asked anyway, a little later.
+                netHandler.postDelayed({ askForPeers(network, "no word it works, asking anyway") }, NET_FALLBACK_MS)
+            }
+
+            override fun onCapabilitiesChanged(network: android.net.Network, caps: android.net.NetworkCapabilities) {
+                if (caps.hasCapability(android.net.NetworkCapabilities.NET_CAPABILITY_VALIDATED)) askForPeers(network, "new network works")
             }
         }
         runCatching { cm.registerDefaultNetworkCallback(cb) }.onSuccess { netWatch = cb }
+    }
+
+    /** Trackers and DHT asked for peers on [network], once; then again shortly, for a tracker that still missed it. */
+    private fun askForPeers(network: android.net.Network, why: String) {
+        if (network != onNetwork || askedOn == network || !session.isRunning) return
+        askedOn = network
+        log("$why — asking for peers again")
+        reannounce()
+        netHandler.postDelayed({ if (onNetwork == network) reannounce() }, NET_RETRY_MS)
+    }
+
+    private fun reannounce() {
+        handle?.takeIf { it.isValid }?.let { h ->
+            runCatching {
+                h.forceReannounce(0, -1, TorrentHandle.IGNORE_MIN_INTERVAL)
+                h.forceDHTAnnounce()
+            }
+        }
     }
 
     private fun persistSession() {
