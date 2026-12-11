@@ -50,6 +50,11 @@ import com.torrentviewer.core.ago
 import com.torrentviewer.core.bytes
 import com.torrentviewer.core.absoluteNumber
 import com.torrentviewer.core.episodeTag
+import com.torrentviewer.core.episodeProgress
+import com.torrentviewer.core.isWatched
+import com.torrentviewer.core.Item
+import com.torrentviewer.core.StremioLibrary
+import com.torrentviewer.core.watchedFilms
 import com.torrentviewer.core.left
 import com.torrentviewer.core.pickTag
 import com.torrentviewer.core.parseEpisode
@@ -72,6 +77,9 @@ fun downloadJob(hit: Hit, from: Title?, episode: Episode? = null) = DownloadJob(
 fun DownloadsScreen(watch: Watch, onBack: () -> Unit) {
     val live by Downloads.live.collectAsState()
     val finished by Downloads.finished.collectAsState()
+    val history by com.torrentviewer.core.History.items.collectAsState()
+    val stremio by com.torrentviewer.core.WatchedEverywhere.collectAsState(com.torrentviewer.core.Stremio.library.value)
+    val seen = remember(finished, history, stremio) { finished.associate { it.path to seenOf(it, history, stremio) } }
     var cancelling by remember { mutableStateOf<LiveDownload?>(null) }
     var deleting by remember { mutableStateOf<Finished?>(null) }
 
@@ -109,8 +117,8 @@ fun DownloadsScreen(watch: Watch, onBack: () -> Unit) {
                 val from = f.imdb?.let { Title(it, f.kind ?: "movie", f.label.substringBefore(" · "), poster = f.poster) }
                 watch.playFile(f.path, f.label, from, f.poster)
             }
-            if (group.size == 1) FinishedRow(group[0], group[0].label, poster = true, { play(group[0]) }, { deleting = group[0] })
-            else ShowGroup(group.sortedBy { it.label }, play) { deleting = it }
+            if (group.size == 1) FinishedRow(group[0], group[0].label, poster = true, seen[group[0].path], { play(group[0]) }, { deleting = group[0] })
+            else ShowGroup(group.sortedBy { it.label }, seen, play) { deleting = it }
         }
     }
     // The heading scrolled away: its name and close on frost, as Details' bar.
@@ -151,16 +159,53 @@ fun DownloadsScreen(watch: Watch, onBack: () -> Unit) {
     }
 }
 
+/** How far a download was watched, 0–1, and the seconds left when it was played here. */
+private data class Seen(val progress: Double, val left: Double?) {
+    val watched get() = isWatched(progress)
+    val resuming get() = !watched && progress > 0.02
+}
+
+/**
+ * The file's own spot (a download plays under its path, as file 0), or the title's anywhere:
+ * the film watched, or the episode, on another release, device or Stremio.
+ */
+private fun seenOf(f: Finished, history: List<Item>, stremio: StremioLibrary): Seen {
+    val here = history.find { it.uri == f.file.path }
+    val at = here?.positions?.get(0)
+    val of = here?.durations?.get(0)?.takeIf { it > 0 }
+    val local = if (at != null && of != null) (at / of).coerceIn(0.0, 1.0) else 0.0
+    val elsewhere = f.imdb?.let { id ->
+        val ep = parseEpisode(f.name) ?: parseEpisode(f.label)
+        if (ep == null || f.kind == "movie") (if (id in watchedFilms(history, stremio)) 1.0 else 0.0)
+        else episodeProgress(history, id, stremio)[ep] ?: 0.0
+    } ?: 0.0
+    return Seen(maxOf(local, elsewhere), if (at != null && of != null) of - at else null)
+}
+
 @Composable
-private fun FinishedRow(f: Finished, name: String, poster: Boolean, onPlay: () -> Unit, onDelete: () -> Unit) {
+private fun FinishedRow(f: Finished, name: String, poster: Boolean, seen: Seen?, onPlay: () -> Unit, onDelete: () -> Unit) {
     Tap(onPlay, Modifier.fillMaxWidth().padding(bottom = 10.dp), RoundedCornerShape(8.dp), onLongClick = onDelete) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             if (poster) Artwork(f.poster, f.label, Modifier.width(48.dp).aspectRatio(2f / 3f).clip(RoundedCornerShape(4.dp)))
             Column(Modifier.weight(1f).padding(horizontal = 12.dp)) {
                 Text(name, style = Type.label.copy(fontWeight = FontWeight.SemiBold), maxLines = 2, overflow = TextOverflow.Ellipsis)
                 Text("${bytes(f.size)}  ·  ${ago(f.at)}", Modifier.padding(top = 2.dp), style = Type.meta.copy(fontSize = 12.sp))
+                when {
+                    seen?.watched == true -> Row(Modifier.padding(top = 4.dp), verticalAlignment = Alignment.CenterVertically) {
+                        Lc(L.drawable.lucide_ic_circle_check, tint = Ink.good, size = 14.dp)
+                        Text("Watched", Modifier.padding(start = 4.dp), style = Type.meta.copy(fontSize = 12.sp, color = Ink.good))
+                    }
+                    seen?.resuming == true -> {
+                        Text(
+                            "Resume" + (seen.left?.takeIf { it > 0 }?.let { "  ·  ${left(it)}" } ?: ""),
+                            Modifier.padding(top = 4.dp),
+                            style = Type.meta.copy(fontSize = 12.sp, color = Ink.accent, fontWeight = FontWeight.SemiBold),
+                        )
+                        ProgressLine(seen.progress.toFloat(), Modifier.padding(top = 4.dp).widthIn(max = 160.dp), height = 3.dp)
+                    }
+                }
             }
-            Lc(L.drawable.lucide_ic_play, tint = Ink.text, size = 20.dp)
+            Lc(if (seen?.resuming == true) L.drawable.lucide_ic_rotate_ccw else L.drawable.lucide_ic_play, tint = Ink.text, size = 20.dp)
             Tap(onDelete, shape = CircleShape) { Lc(L.drawable.lucide_ic_trash_2, Modifier.padding(10.dp), tint = Ink.muted, size = 20.dp) }
         }
     }
@@ -168,8 +213,9 @@ private fun FinishedRow(f: Finished, name: String, poster: Boolean, onPlay: () -
 
 /** A show's downloaded episodes under one card, folded until tapped. */
 @Composable
-private fun ShowGroup(episodes: List<Finished>, onPlay: (Finished) -> Unit, onDelete: (Finished) -> Unit) {
+private fun ShowGroup(episodes: List<Finished>, seen: Map<String, Seen>, onPlay: (Finished) -> Unit, onDelete: (Finished) -> Unit) {
     val first = episodes.first()
+    val watched = episodes.count { seen[it.path]?.watched == true }
     var open by rememberSaveable(first.imdb ?: first.label) { mutableStateOf(false) }
     Column(Modifier.fillMaxWidth().padding(bottom = 10.dp)) {
         Tap({ open = !open }, Modifier.fillMaxWidth(), RoundedCornerShape(8.dp)) {
@@ -177,13 +223,17 @@ private fun ShowGroup(episodes: List<Finished>, onPlay: (Finished) -> Unit, onDe
                 Artwork(first.poster, first.label, Modifier.width(48.dp).aspectRatio(2f / 3f).clip(RoundedCornerShape(4.dp)))
                 Column(Modifier.weight(1f).padding(horizontal = 12.dp)) {
                     Text(first.label.substringBefore(" · "), style = Type.label.copy(fontWeight = FontWeight.SemiBold), maxLines = 2, overflow = TextOverflow.Ellipsis)
-                    Text("${episodes.size} episodes  ·  ${bytes(episodes.sumOf { it.size })}", Modifier.padding(top = 2.dp), style = Type.meta.copy(fontSize = 12.sp))
+                    Text(
+                        listOfNotNull("${episodes.size} episodes", "$watched watched".takeIf { watched > 0 }, bytes(episodes.sumOf { it.size })).joinToString("  ·  "),
+                        Modifier.padding(top = 2.dp),
+                        style = Type.meta.copy(fontSize = 12.sp),
+                    )
                 }
                 Lc(if (open) L.drawable.lucide_ic_chevron_up else L.drawable.lucide_ic_chevron_down, Modifier.padding(10.dp), tint = Ink.muted, size = 20.dp)
             }
         }
         if (open) Column(Modifier.padding(top = 8.dp)) {
-            episodes.forEach { f -> FinishedRow(f, f.label.substringAfter(" · "), poster = false, { onPlay(f) }, { onDelete(f) }) }
+            episodes.forEach { f -> FinishedRow(f, f.label.substringAfter(" · "), poster = false, seen[f.path], { onPlay(f) }, { onDelete(f) }) }
         }
     }
 }

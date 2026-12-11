@@ -460,13 +460,7 @@ fun HomeScreen(state: HomeState, watch: Watch, who: Profile, onOpen: (Title) -> 
                 if (!isWide()) Tap(onProfile, Modifier.padding(start = 12.dp), shape = RoundedCornerShape(9.dp)) { Avatar(who, 40.dp) }
             }
         }
-        if (!online) {
-            Text(
-                "You're offline — showing what was saved",
-                Modifier.align(Alignment.TopCenter).statusBarsPadding().padding(top = 52.dp).background(Ink.surface2, RoundedCornerShape(8.dp)).padding(horizontal = 14.dp, vertical = 8.dp),
-                style = Type.meta.copy(color = Ink.text),
-            )
-        }
+        // Offline is said app-wide, over the dock: see OfflinePill.
     }
 
     menu?.let { item ->

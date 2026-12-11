@@ -642,6 +642,17 @@ private fun Shell(watch: Watch, incoming: MutableState<Uri?>, barHaze: dev.chris
             }
         }
 
+        // Off the network, on any page: said just over the dock, and a tap goes where films still play.
+        val dockRoom = if (isWide() || pages.lastOrNull() is Page.Detail) 0.dp else DOCK_HEIGHT + DOCK_GAP * 2
+        AnimatedVisibility(
+            !rememberOnline(),
+            Modifier.align(Alignment.BottomCenter).navigationBarsPadding().padding(bottom = dockRoom + 8.dp),
+            enter = fadeIn(tween(200)) + slideInVertically(tween(220)) { it / 2 },
+            exit = fadeOut(tween(180)),
+        ) {
+            OfflinePill { if (pages.lastOrNull() != Page.Downloads) pages.add(Page.Downloads) }
+        }
+
         UpdateCard(watch, Modifier.align(Alignment.TopCenter).statusBarsPadding())
         // The one ask for a star: on Home, never over a film, and not beside an update.
         val updating by com.torrentviewer.core.Updates.release.collectAsState()
@@ -728,6 +739,44 @@ private fun Shell(watch: Watch, incoming: MutableState<Uri?>, barHaze: dev.chris
                 },
                 onDismiss = { sendTo = null; sendAll = false; sendAniList = false },
             )
+        }
+    }
+}
+
+/**
+ * Whether the phone has a network and the services answer: the system's default network, so
+ * airplane mode or Wi-Fi dropping shows at once, and [Net.online] for a network that goes nowhere.
+ */
+@Composable
+private fun rememberOnline(): Boolean {
+    val context = LocalContext.current
+    val answering by Net.online.collectAsState()
+    var connected by remember { mutableStateOf(true) }
+    androidx.compose.runtime.DisposableEffect(context) {
+        val cm = context.getSystemService(android.net.ConnectivityManager::class.java)
+        connected = cm?.activeNetwork?.let(cm::getNetworkCapabilities)?.hasCapability(android.net.NetworkCapabilities.NET_CAPABILITY_INTERNET) ?: true
+        val callback = object : android.net.ConnectivityManager.NetworkCallback() {
+            override fun onAvailable(network: android.net.Network) { connected = true }
+            override fun onLost(network: android.net.Network) { connected = false }
+            override fun onCapabilitiesChanged(network: android.net.Network, caps: android.net.NetworkCapabilities) {
+                connected = caps.hasCapability(android.net.NetworkCapabilities.NET_CAPABILITY_INTERNET)
+            }
+        }
+        runCatching { cm?.registerDefaultNetworkCallback(callback) }
+        onDispose { runCatching { cm?.unregisterNetworkCallback(callback) } }
+    }
+    return connected && answering
+}
+
+@Composable
+private fun OfflinePill(onTap: () -> Unit) {
+    Tap(onTap, shape = RoundedCornerShape(20.dp)) {
+        Row(
+            Modifier.background(Ink.surface2, RoundedCornerShape(20.dp)).padding(horizontal = 14.dp, vertical = 9.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Lc(L.drawable.lucide_ic_wifi_off, tint = Ink.muted, size = 16.dp)
+            Text("You're offline — your downloads still play", Modifier.padding(start = 8.dp), style = Type.meta.copy(color = Ink.text))
         }
     }
 }
