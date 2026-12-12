@@ -141,7 +141,127 @@ public sealed class TorrentEngine
         StartKits.ResumeFile = hex => { try { return engine.Settings.GetFastResumePath(InfoHashes.FromV1(InfoHash.FromHex(hex))); } catch { return null; } };
         _ = Task.Run(StartKits.Prune);
         HookDht();
+        WatchNetwork();
         Log.Info("engine", $"ClientEngine initialized on {settings.HttpStreamingPrefix} (DiskCache: 128MB, MaxConn: 600, HalfOpen: 120)");
+    }
+
+    /* ------------------------------------------------------------ network switches */
+
+    /// <summary>Peers each torrent was connected to lately, and when last seen: handed back after a network switch.</summary>
+    readonly Dictionary<TorrentManager, Dictionary<Uri, (PeerInfo Info, DateTime Seen)>> lately = new();
+    string? networkSeen;
+    CancellationTokenSource? networkSettle;
+
+    /// <summary>
+    /// Wi-Fi to Ethernet or a hotspot mid-film: every peer was talking to the old address and drops at once, and
+    /// MonoTorrent dials each again straight away — on no network, so every dial fails, and a peer whose dial
+    /// failed is forgotten for good. The film was left on what the trackers gave at their next announce, minutes
+    /// on. The phone's fix, as MonoTorrent allows: once the new network answers, the peers of the last two
+    /// minutes are handed back, the router mapping is made again, and trackers and DHT are asked for more.
+    /// </summary>
+    void WatchNetwork()
+    {
+        networkSeen = NetworkSignature();
+        System.Net.NetworkInformation.NetworkChange.NetworkAddressChanged += (_, _) =>
+        {
+            // A switch is a burst of these: act once it settles.
+            var settle = new CancellationTokenSource();
+            Interlocked.Exchange(ref networkSettle, settle)?.Cancel();
+            _ = Task.Delay(1500, settle.Token).ContinueWith(t => { if (!t.IsCanceled) _ = OnNetworkChanged(); }, TaskScheduler.Default);
+        };
+        _ = Task.Run(async () =>
+        {
+            while (true)
+            {
+                await Task.Delay(5000);
+                try { await NotePeers(); } catch { }
+            }
+        });
+    }
+
+    /// <summary>This machine's addresses on the networks that are up: a new one is a switch.</summary>
+    static string NetworkSignature()
+    {
+        try
+        {
+            return string.Join(",", System.Net.NetworkInformation.NetworkInterface.GetAllNetworkInterfaces()
+                .Where(n => n.OperationalStatus == System.Net.NetworkInformation.OperationalStatus.Up
+                    && n.NetworkInterfaceType is not System.Net.NetworkInformation.NetworkInterfaceType.Loopback and not System.Net.NetworkInformation.NetworkInterfaceType.Tunnel)
+                .SelectMany(n => n.GetIPProperties().UnicastAddresses.Select(a => a.Address))
+                .Where(a => !a.IsIPv6LinkLocal)
+                .Select(a => a.ToString())
+                .OrderBy(a => a, StringComparer.Ordinal));
+        }
+        catch { return ""; }
+    }
+
+    async Task NotePeers()
+    {
+        var now = DateTime.UtcNow;
+        var managers = engine.Torrents.ToList();
+        foreach (var manager in managers)
+        {
+            var peers = await manager.GetPeersAsync();
+            lock (lately)
+            {
+                if (!lately.TryGetValue(manager, out var known)) lately[manager] = known = new();
+                foreach (var p in peers) known[p.Uri] = (new PeerInfo(p.Uri, p.PeerID, p.IsSeeder), now);
+                // ponytail: two minutes back; a switch is over in seconds.
+                foreach (var old in known.Where(k => now - k.Value.Seen > TimeSpan.FromMinutes(2)).Select(k => k.Key).ToList()) known.Remove(old);
+            }
+        }
+        lock (lately)
+            foreach (var gone in lately.Keys.Except(managers).ToList()) lately.Remove(gone);
+    }
+
+    async Task OnNetworkChanged()
+    {
+        var now = NetworkSignature();
+        if (now == networkSeen) return;
+        networkSeen = now;
+        // Offline: nothing to ask until a network comes.
+        if (now.Length == 0 || engine.Torrents.Count == 0) return;
+        Log.Torrent("network changed — mapping the port again, waiting for the new network to answer");
+        try
+        {
+            if (engine.Settings.AllowPortForwarding)
+            {
+                await engine.UpdateSettingsAsync(new EngineSettingsBuilder(engine.Settings) { AllowPortForwarding = false }.ToSettings());
+                await engine.UpdateSettingsAsync(new EngineSettingsBuilder(engine.Settings) { AllowPortForwarding = true }.ToSettings());
+            }
+        }
+        catch (Exception e) { Log.Warn("torrent", $"port mapping after a switch failed: {e.Message}"); }
+
+        // Asked before its DNS is up, every tracker fails and backs off (the phone sat on one peer for 25 s).
+        // Calibration knob: 6 s, then ask anyway, as the phone does for a network that never says it works.
+        var works = false;
+        for (var i = 0; i < 6 && !works; i++)
+        {
+            try { works = (await Dns.GetHostAddressesAsync("tracker.opentrackr.org")).Length > 0; } catch { }
+            if (!works) await Task.Delay(1000);
+        }
+        if (NetworkSignature() != now) return; // switched again meanwhile: that one asks
+        Log.Torrent(works ? "new network works — handing peers back, asking for more" : "no word the network works — asking anyway");
+        await AskForPeers(handBack: true);
+        // Again shortly, for a tracker whose name still didn't resolve the first time.
+        await Task.Delay(8000);
+        if (NetworkSignature() == now) await AskForPeers(handBack: false);
+    }
+
+    async Task AskForPeers(bool handBack)
+    {
+        foreach (var manager in engine.Torrents.ToList())
+        {
+            if (handBack)
+            {
+                List<PeerInfo> peers;
+                lock (lately) peers = lately.TryGetValue(manager, out var known) ? known.Values.Select(v => v.Info).ToList() : new();
+                // A private torrent takes peers from its tracker only: it throws.
+                try { if (peers.Count > 0) Log.Torrent($"'{manager.Name}': {await manager.AddPeersAsync(peers)} of {peers.Count} peers handed back"); } catch { }
+            }
+            try { _ = manager.TrackerManager.AnnounceAsync(CancellationToken.None); } catch { }
+            try { _ = manager.DhtAnnounceAsync(); } catch { }
+        }
     }
 
     /// <summary>

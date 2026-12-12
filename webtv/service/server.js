@@ -125,13 +125,10 @@ function open(hash, trackers, cb) {
   try {
     engine.listen(function () {
       console.log('peers can connect on port ' + engine.port);
-      if (current !== c) return;
-      var dial = function (a) { engine.connect(a); };
-      var stops = [announce6(trackers, hash, engine.port, dial), dht6(hash, engine.port, dial)];
-      c.v6 = function () { stops.forEach(function (s) { s(); }); };
+      if (current === c) startV6(c);
     });
   } catch (e) { /* outgoing peers only */ }
-  var c = current = { hash: hash, engine: engine, ready: [cb] };
+  var c = current = { hash: hash, engine: engine, trackers: trackers, ready: [cb] };
   loadPeers(hash).forEach(function (a) { engine.connect(a); });
   c.keep = setInterval(function () { savePeers(c); }, 30000);
   c.trim = setInterval(function () { if (!c.ready) trim(c); }, 2000);
@@ -148,6 +145,58 @@ function open(hash, trackers, cb) {
     finish(null);
   });
   engine.on('error', finish);
+}
+
+/** The IPv6 trackers and DHT, beside torrent-stream's IPv4 ones; started again after a network switch. */
+function startV6(c) {
+  if (c.v6) c.v6();
+  var e = c.engine, dial = function (a) { e.connect(a); };
+  var stops = [announce6(c.trackers, c.hash, e.port, dial), dht6(c.hash, e.port, dial)];
+  c.v6 = function () { stops.forEach(function (s) { s(); }); c.v6 = null; };
+}
+
+// A network switch (Wi-Fi to Ethernet, a new router or hotspot): every peer was talking to the old address and
+// drops at once. peer-wire-swarm redials each after 1, 5 and 15 s and then forgets it, and on no network every dial
+// fails: the film was left on what the trackers gave at their next announce, many minutes on. As on Android: once
+// the new network answers, the peers it last had are dialled again and the trackers and the DHT asked for more.
+var networkSeen = network();
+/** This TV's addresses: a new one is a switch. */
+function network() {
+  var all = os.networkInterfaces(), out = [];
+  Object.keys(all).forEach(function (n) {
+    all[n].forEach(function (a) { if (!a.internal && !/^fe80/i.test(a.address)) out.push(a.address); });
+  });
+  return out.sort().join(',');
+}
+// ponytail: polled, as Node has no event for it; 3 s is nothing beside the minutes it saves.
+setInterval(function () {
+  var now = network();
+  if (now === networkSeen) return;
+  networkSeen = now;
+  var c = current;
+  if (!now || !c) return; // offline: nothing to ask until a network comes
+  console.log('network changed — waiting for it to answer');
+  // Asked before its DNS is up, every tracker fails and backs off (the phone sat on one peer for 25 s).
+  // Calibration knob: 6 tries a second apart, then asked anyway.
+  var tries = 0;
+  (function wait() {
+    require('dns').lookup('tracker.opentrackr.org', function (err) {
+      if (current !== c || network() !== now) return; // another film, or switched again: that one asks
+      if (err && ++tries < 6) return setTimeout(wait, 1000);
+      console.log(err ? 'no word the network works — asking anyway' : 'new network works — redialling peers, asking for more');
+      askForPeers(c, true);
+      // Again shortly, for a tracker whose name still didn't resolve the first time.
+      setTimeout(function () { if (current === c && network() === now) askForPeers(c, false); }, 8000);
+    });
+  })();
+}, 3000).unref(); // the HTTP server keeps the service up; a test that loads this file still ends
+
+function askForPeers(c, redial) {
+  var e = c.engine, d = e.discovery;
+  if (redial) loadPeers(c.hash).forEach(function (a) { e.connect(a); });
+  try { if (d && d.tracker && d.tracker.update) d.tracker.update(); } catch (err) { /* asked at its next interval */ }
+  try { if (d && d._dhtAnnounce) d._dhtAnnounce(); } catch (err) { /* asked at its next interval */ }
+  if (c.v6) startV6(c);
 }
 
 /** The file to play: the addon's own index, else the episode's, else the biggest video. */

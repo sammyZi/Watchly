@@ -76,7 +76,9 @@ var ENGINE = [
     '        for (var j = next.from + next.offset; j <= next.to; j++) {\n' +
     '          if (!engine.bitfield.get(j) && ++open > OPEN_MAX) break\n' +
     '          if (engine.stopAt != null && j > engine.stopAt && !critical[j]) break\n' +
-    '          if (!wire.peerPieces[j] || !rank(j)) continue\n']
+    '          if (!wire.peerPieces[j] || !rank(j)) continue\n'],
+  // Its trackers and DHT, to be asked for peers again after a network switch (server.js).
+  ['  var blocked = blocklist(opts.blocklist)\n', '  engine.discovery = discovery\n  var blocked = blocklist(opts.blocklist)\n']
 ];
 
 // PEX (ut_pex), as libtorrent on Android: peers name the peers they know. Trackers and the DHT alone found

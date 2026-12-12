@@ -22,6 +22,7 @@ function load(f) {
 }
 const engineSrc = patch(fs.readFileSync(file, 'utf8'), file);
 assert.strictEqual(engineSrc.split('maxRequests()').length - 1, 2);
+assert.ok(engineSrc.includes('engine.discovery = discovery'), 'a network switch can ask its trackers and DHT again');
 assert.ok(!/BLOCK_SIZE/.test(engineSrc) && require('torrent-piece').BLOCK_LENGTH === 16384, 'hotswap cancels the block it took');
 const torrentStream = load(file);
 
