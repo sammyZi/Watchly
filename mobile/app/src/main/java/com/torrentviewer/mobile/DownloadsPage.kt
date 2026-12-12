@@ -81,7 +81,8 @@ fun DownloadsScreen(watch: Watch, onBack: () -> Unit) {
     val stremio by com.torrentviewer.core.WatchedEverywhere.collectAsState(com.torrentviewer.core.Stremio.library.value)
     val seen = remember(finished, history, stremio) { finished.associate { it.path to seenOf(it, history, stremio) } }
     var cancelling by remember { mutableStateOf<LiveDownload?>(null) }
-    var deleting by remember { mutableStateOf<Finished?>(null) }
+    /** One file, or a show's every episode at once. */
+    var deleting by remember { mutableStateOf<List<Finished>?>(null) }
 
     val list = rememberLazyListState()
     val haze = dev.chrisbanes.haze.rememberHazeState()
@@ -117,8 +118,8 @@ fun DownloadsScreen(watch: Watch, onBack: () -> Unit) {
                 val from = f.imdb?.let { Title(it, f.kind ?: "movie", f.label.substringBefore(" · "), poster = f.poster) }
                 watch.playFile(f.path, f.label, from, f.poster)
             }
-            if (group.size == 1) FinishedRow(group[0], group[0].label, poster = true, seen[group[0].path], { play(group[0]) }, { deleting = group[0] })
-            else ShowGroup(group.sortedBy { it.label }, seen, play) { deleting = it }
+            if (group.size == 1) FinishedRow(group[0], group[0].label, poster = true, seen[group[0].path], { play(group[0]) }, { deleting = group })
+            else ShowGroup(group.sortedBy { it.label }, seen, play, onDeleteAll = { deleting = group }) { deleting = listOf(it) }
         }
     }
     // The heading scrolled away: its name and close on frost, as Details' bar.
@@ -145,13 +146,14 @@ fun DownloadsScreen(watch: Watch, onBack: () -> Unit) {
             onDismiss = { cancelling = null },
         )
     }
-    deleting?.let { f ->
+    deleting?.let { files ->
+        val one = files.singleOrNull()
         Sheet(
-            title = "Delete ${f.label}?",
-            options = listOf(Option(true, "Delete from this phone", bytes(f.size)), Option(false, "Keep it")),
+            title = if (one != null) "Delete ${one.label}?" else "Delete all ${files.size} episodes of ${files.first().label.substringBefore(" · ")}?",
+            options = listOf(Option(true, "Delete from this phone", bytes(files.sumOf { it.size })), Option(false, if (one != null) "Keep it" else "Keep them")),
             selected = null,
             onPick = {
-                if (it) Downloads.delete(f)
+                if (it) files.forEach(Downloads::delete)
                 deleting = null
             },
             onDismiss = { deleting = null },
@@ -213,7 +215,7 @@ private fun FinishedRow(f: Finished, name: String, poster: Boolean, seen: Seen?,
 
 /** A show's downloaded episodes under one card, folded until tapped. */
 @Composable
-private fun ShowGroup(episodes: List<Finished>, seen: Map<String, Seen>, onPlay: (Finished) -> Unit, onDelete: (Finished) -> Unit) {
+private fun ShowGroup(episodes: List<Finished>, seen: Map<String, Seen>, onPlay: (Finished) -> Unit, onDeleteAll: () -> Unit, onDelete: (Finished) -> Unit) {
     val first = episodes.first()
     val watched = episodes.count { seen[it.path]?.watched == true }
     var open by rememberSaveable(first.imdb ?: first.label) { mutableStateOf(false) }
@@ -229,6 +231,7 @@ private fun ShowGroup(episodes: List<Finished>, seen: Map<String, Seen>, onPlay:
                         style = Type.meta.copy(fontSize = 12.sp),
                     )
                 }
+                Tap(onDeleteAll, shape = CircleShape) { Lc(L.drawable.lucide_ic_trash_2, Modifier.padding(10.dp), tint = Ink.muted, size = 20.dp) }
                 Lc(if (open) L.drawable.lucide_ic_chevron_up else L.drawable.lucide_ic_chevron_down, Modifier.padding(10.dp), tint = Ink.muted, size = 20.dp)
             }
         }
