@@ -227,6 +227,9 @@ class Tracker(
 
     fun forget(id: String) = Secrets.put(slot(id), null)
 
+    /** A read as the signed-in account; null when none is. */
+    suspend fun get(path: String): String? = authed { Net.get(url(path), 15_000, quiet = true, headers = auth(it)) }
+
     suspend fun start(): DeviceCode = parseDeviceCode(Net.postForm(url(devicePath), mapOf("client_id" to clientId, "scope" to scope)))
 
     /** Polls until approved (true), or refused or out of time (false). The caller can cancel. */
@@ -388,6 +391,47 @@ val Mdblist = Tracker(
 }
 
 val WATCH_TRACKERS = listOf(Simkl, Mdblist)
+
+/**
+ * One site's score for a title, as it shows: Rotten Tomatoes' "93%". [domain] is for its logo; [audience]
+ * marks the viewers' score where the site has a critics' one too, so the two logos tell apart.
+ */
+data class SiteRating(val site: String, val domain: String, val score: String, val audience: Boolean = false)
+
+/** MDBList's source, then the site as it shows, with whether its score is a percentage. IMDb is left out: Cinemeta gives it already. */
+private val RATING_SITES = listOf(
+    "tomatoes" to (SiteRating("Rotten Tomatoes", "rottentomatoes.com", "") to true),
+    "popcorn" to (SiteRating("RT Audience", "rottentomatoes.com", "", audience = true) to true),
+    "metacritic" to (SiteRating("Metacritic", "metacritic.com", "") to false),
+    "metacriticuser" to (SiteRating("Metacritic Users", "metacritic.com", "", audience = true) to false),
+    "letterboxd" to (SiteRating("Letterboxd", "letterboxd.com", "") to false),
+    "trakt" to (SiteRating("Trakt", "trakt.tv", "") to true),
+    "tmdb" to (SiteRating("TMDB", "themoviedb.org", "") to true),
+    "myanimelist" to (SiteRating("MyAnimeList", "myanimelist.net", "") to false),
+    "rogerebert" to (SiteRating("Roger Ebert", "rogerebert.com", "") to false),
+)
+
+/** The `ratings` of MDBList's title lookup, the sites it has a score from, in [RATING_SITES]' order. */
+fun parseMdblistRatings(json: String): List<SiteRating> {
+    val got = runCatching { JSONObject(json).optJSONArray("ratings")?.objects() }.getOrNull().orEmpty()
+        .associate { it.optString("source") to it.optDouble("value") }
+    return RATING_SITES.mapNotNull { (source, site) ->
+        val v = got[source]?.takeIf { !it.isNaN() && it > 0 } ?: return@mapNotNull null
+        val n = if (v % 1.0 == 0.0) v.toLong().toString() else "%.1f".format(java.util.Locale.US, v)
+        site.first.copy(score = if (site.second) "$n%" else n)
+    }
+}
+
+// ponytail: memory only, a page reopened in the same run asks nothing; Kv with a week's expiry if the 1,000 a day runs short.
+private val siteRatingsCache = java.util.concurrent.ConcurrentHashMap<String, List<SiteRating>>()
+
+/** Every other site's score, through the MDBList account; empty with none signed in, or no network. */
+suspend fun siteRatings(imdb: String, kind: String): List<SiteRating> {
+    siteRatingsCache[imdb]?.let { return it }
+    val json = runCatching { Mdblist.get("/imdb/${if (kind == "tv") "show" else "movie"}/$imdb") }
+        .onFailure { Log.w("mdblist", "ratings: ${it.message}") }.getOrNull() ?: return emptyList()
+    return parseMdblistRatings(json).also { siteRatingsCache[imdb] = it }
+}
 
 /** Calibration knob: how soon coming back to the app asks the accounts again. */
 private const val REFRESH_MS = 60_000L

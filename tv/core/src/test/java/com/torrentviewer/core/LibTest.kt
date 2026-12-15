@@ -630,6 +630,16 @@ class LibTest {
         assertEquals(Awards(null, 1, 3), awardsOf("1 win & 3 nominations"))
     }
 
+    @Test fun siteRatings() {
+        val json = """{"ratings":[{"source":"imdb","value":8.1},{"source":"metacritic","value":74},{"source":"tomatoes","value":93},
+            {"source":"letterboxd","value":3.9},{"source":"trakt","value":null},{"source":"popcorn","value":0}]}"""
+        assertEquals(
+            listOf("Rotten Tomatoes" to "93%", "Metacritic" to "74", "Letterboxd" to "3.9"),
+            parseMdblistRatings(json).map { it.site to it.score },
+        )
+        assertEquals(emptyList<SiteRating>(), parseMdblistRatings("not json"))
+    }
+
     @Test fun onePerTitle() {
         val items = listOf(
             Item("a", "Show.S01E01.720p", at = 1, imdb = "tt1", titleName = "Show · S01E01"),

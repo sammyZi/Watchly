@@ -132,6 +132,7 @@ fun openUrl(context: Context, url: String) {
  * One title: the TV's page on a phone. Upright, the backdrop heads the page with the logo
  * on it; turned, it sits behind on the right and the words run down the left, as on the TV.
  */
+@OptIn(androidx.compose.foundation.layout.ExperimentalLayoutApi::class)
 @Composable
 fun DetailScreen(initial: Title, watch: Watch, onOrder: (com.torrentviewer.core.WatchOrder) -> Unit, onOpen: (Title) -> Unit, onPerson: (com.torrentviewer.core.CastMember) -> Unit, onBack: () -> Unit, startSeason: Int? = null) {
     val scope = rememberCoroutineScope()
@@ -139,11 +140,8 @@ fun DetailScreen(initial: Title, watch: Watch, onOrder: (com.torrentviewer.core.
     var title by remember(initial.imdb) { mutableStateOf(initial) }
     LaunchedEffect(initial.imdb) { Meta.title(initial.imdb, initial.kind)?.let { title = it } }
     // Rating, cast and what's like it. Without a key or a connection the page is as it was.
-    /** TMDB has answered (or can't): till then the badge row keeps its room, so the certificate landing doesn't push the page down. */
-    var tmdbAsked by remember(initial.imdb) { mutableStateOf(false) }
     val tmdb by produceState<com.torrentviewer.core.TmdbTitle?>(null, initial.imdb) {
         value = com.torrentviewer.core.Tmdb.title(initial.imdb, initial.kind)
-        tmdbAsked = true
     }
     val certificate = tmdb?.certificate
     if (com.torrentviewer.core.Kids.on && com.torrentviewer.core.tooOldForKids(certificate)) {
@@ -318,7 +316,7 @@ fun DetailScreen(initial: Title, watch: Watch, onOrder: (com.torrentviewer.core.
     val wide = isWide()
     // What the frosted bar blurs: the page scrolling under it.
     val haze = dev.chrisbanes.haze.rememberHazeState()
-    // "Colours from artwork": the page washed in its picture's colour, deepening down the page. The art's own
+    // "Colours from artwork": the whole page one plain colour from its picture. The art's own
     // scrims fade it out to see-through, so it melts into whatever is behind — here, that colour.
     val settingsNow by com.torrentviewer.core.SettingsStore.value.collectAsState()
     val tone by androidx.compose.runtime.produceState<Int?>(null, title.wide, title.poster, settingsNow.artTint) {
@@ -326,21 +324,15 @@ fun DetailScreen(initial: Title, watch: Watch, onOrder: (com.torrentviewer.core.
     }
     val tones = tone?.let { com.torrentviewer.core.pageTones(it, Ink.isDark, Ink.pureBlack) }
     val pageTop by androidx.compose.animation.animateColorAsState(tones?.first ?: Ink.bg, tween(600), label = "pageTop")
-    val pageFoot by androidx.compose.animation.animateColorAsState(tones?.second ?: Ink.bg, tween(600), label = "pageFoot")
-    Box(
-        Modifier.fillMaxSize().then(
-            if (settingsNow.artTint) Modifier.background(androidx.compose.ui.graphics.Brush.verticalGradient(0f to pageTop, 0.45f to pageTop, 1f to pageFoot))
-            else Modifier,
-        ),
-    ) {
-        if (wide) Artwork(title.wide, title.title, Modifier.align(Alignment.TopEnd).fillMaxWidth(0.7f).fillMaxHeight(0.9f).heroScrims(), fill = false)
+    Box(Modifier.fillMaxSize().then(if (settingsNow.artTint) Modifier.background(pageTop) else Modifier)) {
+        if (wide) Artwork(title.wide, title.title, Modifier.align(Alignment.TopEnd).fillMaxWidth(0.7f).fillMaxHeight(0.9f).heroScrims(if (settingsNow.artTint) pageTop else null), fill = false)
 
         LazyColumn(state = list, contentPadding = PaddingValues(bottom = 32.dp + LocalTabBarInset.current), modifier = Modifier.fillMaxSize().hazeSource(haze)) {
             item(key = "head") {
                 if (!wide) {
-                    // A touch taller than square, poster-like (at 1:1 the art read cut short over the title), but
-                    // short enough that My List, Like and Download show under the buttons without a scroll.
-                    Box(Modifier.fillMaxWidth().aspectRatio(0.95f)) {
+                    // Taller than square, poster-like (at 1:1 the art read cut short over the title), and a touch
+                    // more than it was, so the picture has room above the logo.
+                    Box(Modifier.fillMaxWidth().aspectRatio(0.85f)) {
                         Artwork(title.wide, title.title, Modifier.fillMaxSize().bottomScrim(0.6f), fill = false)
                         TitleMark(title, Modifier.align(Alignment.BottomStart).padding(horizontal = EDGE).widthIn(max = 260.dp), maxHeight = 72.dp, style = Type.display)
                     }
@@ -351,22 +343,33 @@ fun DetailScreen(initial: Title, watch: Watch, onOrder: (com.torrentviewer.core.
                     ),
                 ) {
                     if (wide) TitleMark(title, Modifier.widthIn(max = 320.dp).padding(bottom = 12.dp), maxHeight = 80.dp, style = Type.display)
+                    // With MDBList connected, every site's score on a line of its own: IMDb from Cinemeta, the rest
+                    // through the account. Without it IMDb stays at the head of the facts line, as it was.
+                    val mdblist by com.torrentviewer.core.Mdblist.connected.collectAsState()
+                    val sites by produceState(emptyList<com.torrentviewer.core.SiteRating>(), title.imdb, mdblist) {
+                        value = if (mdblist) com.torrentviewer.core.siteRatings(title.imdb, title.kind) else emptyList()
+                    }
+                    // Even chips, onto a second line where the screen runs out.
+                    if (mdblist && (title.rating != null || sites.isNotEmpty())) androidx.compose.foundation.layout.FlowRow(
+                        Modifier.fillMaxWidth().padding(bottom = 14.dp),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        verticalArrangement = Arrangement.spacedBy(8.dp),
+                    ) {
+                        title.rating?.let { ScoreChip { com.torrentviewer.core.ImdbBadge(it) } }
+                        sites.forEach { ScoreChip { SiteScore(it) } }
+                    }
+                    // Under them, year, runtime, genre and the certificate.
                     // One genre upright: the runtime arriving with the full entry made two wrap to a second line, and the page jumped.
-                    Facts(title.copy(genres = title.genres.take(if (wide) 2 else 1)))
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Facts(title.copy(rating = title.rating.takeUnless { mdblist }, genres = title.genres.take(if (wide) 2 else 1)), Modifier.weight(1f, fill = false))
+                        androidx.compose.animation.AnimatedVisibility(certificate != null, enter = androidx.compose.animation.fadeIn(tween(220))) {
+                            certificate?.let { CertificateBadge(it, Modifier.padding(start = 12.dp)) }
+                        }
+                    }
                     // On any release here, or on a connected account from another device; a series shows it per episode.
                     val finished = history.filter { it.imdb == title.imdb && it.ratio >= com.torrentviewer.core.WATCHED_AT }.maxOfOrNull { it.at }
                     val seenIt = !title.isSeries && (finished != null || title.imdb in stremio.films)
-                    // Its room is kept while TMDB is still being asked, and the badge fades into it.
-                    if (seenIt || certificate != null || (!tmdbAsked && com.torrentviewer.core.Tmdb.key.isNotEmpty())) Row(
-                        Modifier.padding(top = 12.dp).heightIn(min = 26.dp),
-                        horizontalArrangement = Arrangement.spacedBy(10.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                    ) {
-                        androidx.compose.animation.AnimatedVisibility(certificate != null, enter = androidx.compose.animation.fadeIn(tween(220))) {
-                            certificate?.let { CertificateBadge(it) }
-                        }
-                        if (seenIt) WatchedBadge(finished)
-                    }
+                    if (seenIt) WatchedBadge(finished, Modifier.padding(top = 12.dp))
                     if (title.isAnime) AniListRow(title.imdb, if (title.isSeries) season else null)
                     // The list first, as someone chose its order; TMDB for any other film. A series has its seasons.
                     val inOrder by produceState(com.torrentviewer.core.WatchOrders.of(title.imdb), title.imdb) {
@@ -830,6 +833,36 @@ private fun AwardsCard(text: String) {
                 }
             }
         }
+    }
+}
+
+/** One score in a soft pill, all the same height. */
+@Composable
+private fun ScoreChip(content: @Composable () -> Unit) {
+    Box(
+        Modifier.height(30.dp).clip(CircleShape).background(Ink.text.copy(alpha = 0.08f)).padding(horizontal = 10.dp),
+        contentAlignment = Alignment.Center,
+    ) { content() }
+}
+
+/**
+ * A site's logo and its score. RT's audience score has its popcorn, as on the site; Metacritic's
+ * users' score a people mark by the logo.
+ */
+@Composable
+private fun SiteScore(r: com.torrentviewer.core.SiteRating) {
+    Row(verticalAlignment = Alignment.CenterVertically) {
+        if (r.audience && r.domain == "rottentomatoes.com") Lc(L.drawable.lucide_ic_popcorn, tint = Color(0xFFFFB600), size = 16.dp)
+        else {
+            // By its domain, from Google's favicon service, as the review links are.
+            Artwork(
+                "https://www.google.com/s2/favicons?sz=64&domain=${r.domain}", r.site,
+                Modifier.size(16.dp).clip(RoundedCornerShape(4.dp)), scale = androidx.compose.ui.layout.ContentScale.Fit, fill = false,
+            )
+            if (r.audience) Lc(L.drawable.lucide_ic_users, Modifier.padding(start = 3.dp), tint = Ink.muted, size = 12.dp)
+        }
+        Spacer(Modifier.width(6.dp))
+        Text(r.score, style = Type.meta.copy(color = Ink.text, fontWeight = FontWeight.SemiBold), maxLines = 1, softWrap = false)
     }
 }
 
