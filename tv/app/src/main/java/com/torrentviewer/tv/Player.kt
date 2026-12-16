@@ -133,6 +133,8 @@ private val SCALES = listOf(
 
 /** The Up Next card appears this many seconds before the end and counts down. */
 private const val UP_NEXT_SECONDS = 10
+/** Next pressed this far in counts the episode watched: see goNext. */
+private const val NEXT_FINISHES = 0.7
 /** How long an episode that hasn't shown a picture yet ignores Next. */
 private const val NEXT_SETTLE_MS = 8_000L
 
@@ -372,7 +374,8 @@ private fun Player(watch: Watch, sleepState: MutableState<Int>, sleepEndsState: 
         // A new player, its guard down: a second press while the next episode was still opening went on again.
         if (!loaded && android.os.SystemClock.elapsedRealtime() - openedAt < NEXT_SETTLE_MS) return
         advanced = true
-        watch.playSibling(next)
+        // Next late in an episode is done with it: an anime's ending and preview are skipped before the watched mark.
+        watch.playSibling(next, if (duration > 0 && at / duration >= NEXT_FINISHES) duration else at)
     }
 
     /** Picked from the list: from this torrent if it holds the episode, else found online. */
@@ -562,7 +565,9 @@ private fun Player(watch: Watch, sleepState: MutableState<Int>, sleepEndsState: 
             if (at > 0) watch.savePosition(at)
         }
     }
-    DisposableEffect(Unit) { onDispose { if (at > 0) watch.savePosition(at) } }
+    // Not once another episode has started: its slot would get this one's spot (playSibling saves this one).
+    val playId = remember { watch.playId }
+    DisposableEffect(Unit) { onDispose { if (at > 0 && watch.playId == playId) watch.savePosition(at) } }
     LaunchedEffect(info) {
         while (info) {
             stats = view.value?.stats()
@@ -670,7 +675,7 @@ private fun Player(watch: Watch, sleepState: MutableState<Int>, sleepEndsState: 
                     KeyEvent.KEYCODE_MEDIA_FAST_FORWARD -> { nudge(stepFor(repeat)); return@onPreviewKeyEvent true }
                     KeyEvent.KEYCODE_MEDIA_REWIND -> { nudge(-stepFor(repeat)); return@onPreviewKeyEvent true }
                     KeyEvent.KEYCODE_MEDIA_NEXT -> { goNext(); return@onPreviewKeyEvent true }
-                    KeyEvent.KEYCODE_MEDIA_PREVIOUS -> { watch.prev?.let(watch::playSibling); return@onPreviewKeyEvent true }
+                    KeyEvent.KEYCODE_MEDIA_PREVIOUS -> { watch.prev?.let { watch.playSibling(it, at) }; return@onPreviewKeyEvent true }
                 }
                 val arrow = code == KeyEvent.KEYCODE_DPAD_LEFT || code == KeyEvent.KEYCODE_DPAD_RIGHT
                 val sign = if (code == KeyEvent.KEYCODE_DPAD_LEFT) -1 else 1
@@ -855,6 +860,7 @@ private fun Player(watch: Watch, sleepState: MutableState<Int>, sleepEndsState: 
                         ) {
                             val toTransport = { band = Band.TRANSPORT }
                             Control(if (paused) L.drawable.lucide_ic_play else L.drawable.lucide_ic_pause, if (paused) "Play" else "Pause", requester = playButton, big = true, onFocus = toTransport) { togglePause() }
+                            Control(L.drawable.lucide_ic_captions, "Audio & subtitles", on = subtitle != null, onFocus = toTransport) { panel = Panel.TRACKS }
                             if (guest && wp.detached) Control(L.drawable.lucide_ic_users, "Catch up with the party", on = true, onFocus = toTransport) { wp.catchUp() }
                             Control(L.drawable.lucide_ic_rotate_ccw, "Back $SKIP s", badge = "$SKIP", onFocus = toTransport) {
                                 seekTo(at - SKIP)
@@ -864,7 +870,7 @@ private fun Player(watch: Watch, sleepState: MutableState<Int>, sleepEndsState: 
                                 seekTo(at + SKIP)
                                 flashSeek(SKIP)
                             }
-                            watch.prev?.let { prev -> Control(L.drawable.lucide_ic_skip_back, "Previous episode", onFocus = toTransport) { watch.playSibling(prev) } }
+                            watch.prev?.let { prev -> Control(L.drawable.lucide_ic_skip_back, "Previous episode", onFocus = toTransport) { watch.playSibling(prev, at) } }
                             next?.let { Control(L.drawable.lucide_ic_skip_forward, "Next episode", onFocus = toTransport) { goNext() } }
                             if (title?.episodes.orEmpty().isNotEmpty()) Control(L.drawable.lucide_ic_list, "Episodes", onFocus = toTransport) { panel = Panel.EPISODES }
                             Spacer(Modifier.weight(1f))
@@ -888,7 +894,6 @@ private fun Player(watch: Watch, sleepState: MutableState<Int>, sleepEndsState: 
                                     else panel = Panel.PARTY
                                 } else panel = Panel.PARTY
                             }
-                            Control(L.drawable.lucide_ic_captions, "Audio & subtitles", on = subtitle != null, onFocus = toTransport) { panel = Panel.TRACKS }
                             Control(L.drawable.lucide_ic_gauge, "Speed ${rateLabel(rate)}", on = rate != 1f, onFocus = toTransport) { panel = Panel.SPEED }
                             // Another release of what is playing, from where it is — as the phone's; not a guest's, who follows the leader.
                             if (title != null && !guest) Control(L.drawable.lucide_ic_layers, "Change stream", onFocus = toTransport) { panel = Panel.SOURCES }

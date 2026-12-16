@@ -474,10 +474,14 @@ class Watch(val engine: TorrentStream) {
     val next: TorrentFile? get() = meta?.files?.let { nextEpisode(it, playingIndex) }
     val prev: TorrentFile? get() = meta?.files?.let { prevEpisode(it, playingIndex) }
 
-    /** Same torrent, another file: no inspect, and it starts from the top. */
-    fun playSibling(to: TorrentFile?) {
+    /**
+     * Same torrent, another file: no inspect, and it starts from the top. [leftAt]: where the one playing
+     * was left, saved to it here — the player's own save on closing comes after [playId] has moved on.
+     */
+    fun playSibling(to: TorrentFile?, leftAt: Double = 0.0) {
         val current = item ?: return
         to ?: return
+        if (leftAt > 0) savePosition(leftAt)
         History.setPosition(current.uri, to.index, 0.0)
         item = History.find(current.uri) ?: current
         play(to.index, 0.0, bitrateOf(to.size, current.durations[to.index] ?: 0.0))
