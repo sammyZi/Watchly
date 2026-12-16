@@ -215,6 +215,8 @@ private val SCALES = listOf(
 private val SLEEP = listOf(0, 15, 30, 60, -1)
 /** The Up Next card: long enough to cancel before the credits, short enough not to sit over the last scene. */
 private const val UP_NEXT_SECONDS = 30
+/** Next pressed this far in counts the episode watched: see goNext. */
+private const val NEXT_FINISHES = 0.7
 /** How long an episode that hasn't shown a picture yet ignores Next: see goNext. */
 private const val NEXT_SETTLE_MS = 8_000L
 /** Press and hold the picture: this speed until the finger lifts, as YouTube does. */
@@ -455,10 +457,10 @@ private fun Player(watch: Watch, sleepState: MutableState<Int>, sleepEndsState: 
     }
 
     /** An episode not in this torrent: its best stream, found online. */
-    fun findEpisode(ep: Episode, onNone: () -> Unit = {}) {
+    fun findEpisode(ep: Episode, leftAt: Double = at, onNone: () -> Unit = {}) {
         val t = title ?: return
         advanced = true
-        if (at > 0) watch.savePosition(at)
+        if (leftAt > 0) watch.savePosition(leftAt)
         val tag = episodeTag(ep.season, ep.episode)
         say("Finding $tag…")
         scope.launch {
@@ -480,13 +482,15 @@ private fun Player(watch: Watch, sleepState: MutableState<Int>, sleepEndsState: 
         // while the episode was still opening went on again — Next on 13 played 15. Not until this one
         // shows a picture, or has been opening a good while (a stuck one can still be skipped).
         if (!loaded && android.os.SystemClock.elapsedRealtime() - openedAt < NEXT_SETTLE_MS) return
+        // Next late in an episode is done with it: an anime's ending and preview are skipped before the watched mark.
+        val left = if (duration > 0 && at / duration >= NEXT_FINISHES) duration else at
         val sibling = next
         if (sibling != null) {
             advanced = true
-            watch.playSibling(sibling)
+            watch.playSibling(sibling, left)
             return
         }
-        findEpisode(onlineNext ?: return) { noNext = true }
+        findEpisode(onlineNext ?: return, left) { noNext = true }
     }
 
     /** Picked from the list: from this torrent if it holds the episode, else found online. */
@@ -862,7 +866,9 @@ private fun Player(watch: Watch, sleepState: MutableState<Int>, sleepEndsState: 
             if (at > 0) watch.savePosition(at)
         }
     }
-    DisposableEffect(Unit) { onDispose { if (at > 0) watch.savePosition(at) } }
+    // Not once another episode has started: its slot would get this one's spot (playSibling saves this one).
+    val playId = remember { watch.playId }
+    DisposableEffect(Unit) { onDispose { if (at > 0 && watch.playId == playId) watch.savePosition(at) } }
     LaunchedEffect(info) {
         while (info) {
             stats = view.value?.stats()
@@ -1186,7 +1192,7 @@ private fun Player(watch: Watch, sleepState: MutableState<Int>, sleepEndsState: 
                         )
                         // Icons alone, just the few reached for mid-film; the rest under More.
                         Row(Modifier.fillMaxWidth().padding(top = 2.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(18.dp, Alignment.CenterHorizontally)) {
-                            watch.prev?.let { prev -> BarButton(L.drawable.lucide_ic_skip_back, "Previous") { watch.playSibling(prev) } }
+                            watch.prev?.let { prev -> BarButton(L.drawable.lucide_ic_skip_back, "Previous") { watch.playSibling(prev, at) } }
                             BarButton(L.drawable.lucide_ic_gauge, "Speed (${rateLabel(rate)})", on = rate != 1f) { panel = Panel.SPEED }
                             BarButton(L.drawable.lucide_ic_captions, "Audio & subtitles", on = subtitle != null) { panel = Panel.TRACKS }
                             if (canPip) BarButton(L.drawable.lucide_ic_picture_in_picture_2, "Mini player") {
