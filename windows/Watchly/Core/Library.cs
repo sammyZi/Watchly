@@ -479,6 +479,10 @@ public sealed record AppSettings
     public string SubSize { get; init; } = "normal";
     /// <summary>The language Find subtitles looks in: a <see cref="Lang"/> code.</summary>
     public string SubLang { get; init; } = "EN";
+    /// <summary>The audio track each video starts on, where it has one in this <see cref="Lang"/> code; "" is the file's own.</summary>
+    public string AudioLang { get; init; } = "";
+    /// <summary>The subtitles each video turns on, where it has them in this <see cref="Lang"/> code; "" leaves them off.</summary>
+    public string DefaultSubLang { get; init; } = "";
     /// <summary>Watch parties at all: off, no party button in the player and invite links are turned away.</summary>
     public bool PartyOn { get; init; } = true;
     /// <summary>What a watch party shows this PC as; blank is the profile's name.</summary>

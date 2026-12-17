@@ -342,13 +342,23 @@ public sealed partial class PlayerView : UserControl, IDisposable, IPartyPlayer
         _ = LoadIntro();
     }
 
-    /// <summary>This episode's or film's intro.</summary>
+    /// <summary>The episode the intro was last asked for: a pack's "- 05" is only placed once the episode list or the torrent is in.</summary>
+    object? introAsked;
+
+    /// <summary>This episode's or film's intro — asked again as the episode becomes known, as on the TV.</summary>
     async Task LoadIntro()
     {
-        if (request.Imdb is not { Length: > 0 } imdb) return;
-        if (PlayingEp is { } at) intro = await IntroDb.Find(imdb, at.Season, at.Episode);
-        else if (request.Kind == "movie") intro = await IntroDb.Find(imdb);
-        if (!disposed && intro is not null) Render();
+        if (intro is not null || request.Imdb is not { Length: > 0 } imdb) return;
+        var ep = PlayingEp;
+        var key = (object?)ep ?? "none";
+        if (Equals(introAsked, key)) return;
+        introAsked = key;
+        var found = ep is { } at ? await IntroDb.Find(imdb, at.Season, at.Episode)
+            : request.Kind == "movie" ? await IntroDb.Find(imdb) : null;
+        // An earlier ask, still out when this one answered, never clears what it found.
+        if (found is null || disposed) return;
+        intro = found;
+        Render();
     }
 
     /// <summary>The pause card's rating, facts and plot — Cinemeta's, cached, so usually already here.</summary>
@@ -362,7 +372,9 @@ public sealed partial class PlayerView : UserControl, IDisposable, IPartyPlayer
             logo = await ImageUrl.Fetch($"https://images.metahub.space/logo/medium/{imdb}/img");
         }
         catch { }
-        if (!disposed && PauseCard) Render();
+        if (disposed) return;
+        _ = LoadIntro();
+        if (PauseCard) Render();
     }
 
     /// <summary>The libVLC player, its events wired.</summary>
@@ -535,6 +547,8 @@ public sealed partial class PlayerView : UserControl, IDisposable, IPartyPlayer
             Fail($"Could not start: {e.Message}", true);
             return;
         }
+        // The torrent's file names are in now: an episode only they could place.
+        _ = LoadIntro();
         Load(url, request.ResumeAt);
     }
 
@@ -618,6 +632,42 @@ public sealed partial class PlayerView : UserControl, IDisposable, IPartyPlayer
         restoreSub = null;
         foreach (var sub in externalSubs) AddSlave(sub.Path, restore?.Path is { } p && p.Equals(sub.Path, StringComparison.OrdinalIgnoreCase));
         if (restore is { Path: null, Id: var id }) _ = PickAgain(id);
+        _ = ApplyLangs();
+    }
+
+    /// <summary>The Settings languages, once per video — not again on a reload for a new subtitle size.</summary>
+    bool langsDone;
+
+    /// <summary>The video's audio and subtitles in the Settings languages, where it has them, as on the phone and TV.</summary>
+    async Task ApplyLangs()
+    {
+        if (langsDone) return;
+        langsDone = true;
+        var s = shell.Settings;
+        if (Lang.All.FirstOrDefault(l => l.Code == s.AudioLang) is { } a && TrackFor(player.AudioTrackDescription, a) is { } audio && SafeAudio() != audio)
+        {
+            try { player.SetAudioTrack(audio); } catch { }
+        }
+        if (Lang.All.FirstOrDefault(l => l.Code == s.DefaultSubLang) is not { } sl) return;
+        // A subtitle file beside the video is listed a moment after it starts.
+        for (var i = 0; i < 10 && !disposed; i++)
+        {
+            if (TrackFor(player.SpuDescription, sl) is { } sub)
+            {
+                if (player.Spu != sub) SetSub(sub);
+                return;
+            }
+            await Task.Delay(300);
+        }
+    }
+
+    static readonly System.Text.RegularExpressions.Regex ExtraTrack = new(@"\b(forced|commentary|signs)\b", System.Text.RegularExpressions.RegexOptions.IgnoreCase);
+
+    /// <summary>The track in <paramref name="lang"/> by its name: a full one before forced, commentary or signs.</summary>
+    static int? TrackFor(IEnumerable<LibVLCSharp.Shared.Structures.TrackDescription> tracks, Lang lang)
+    {
+        var hits = tracks.Where(t => t.Id >= 0 && lang.Match.IsMatch(t.Name ?? "")).ToList();
+        return hits.Count == 0 ? null : hits.FirstOrDefault(t => !ExtraTrack.IsMatch(t.Name ?? ""), hits[0]).Id;
     }
 
     /// <summary>The film's own track, once libVLC lists it again — or none, if subtitles were off.</summary>

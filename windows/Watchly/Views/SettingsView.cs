@@ -84,7 +84,7 @@ public sealed class SettingsView : UserControl
         groups.Add(new()
         {
             new("radio", "Streaming", "Trackers and how the cache works", "magnet storage", () => Go("Streaming")),
-            new("play", "Playback", "Skip intros", "player", () => Go("Playback")),
+            new("play", "Playback", "Skip intros, default audio and subtitles", "player audio subtitles language track", () => Go("Playback")),
             // ponytail: shown whether or not this build has the relay; the page says when it hasn't.
             new("users", "Watch party", "Join one, and how yours runs", "together friends group sync invite", () => Go("Watch party")),
             new("download", "Downloads", "Folder, speed limits and seeding", "upload", () => Go("Downloads")),
@@ -190,6 +190,17 @@ public sealed class SettingsView : UserControl
                 page.Children.Add(Group("Playback",
                     Row("Skip intros automatically", "Where an episode's intro is known, jump past it instead of showing the Skip intro button. Once per episode — seek back to watch it.",
                         Toggle(S.AutoSkipIntro, v => Set(S with { AutoSkipIntro = v })))));
+                var langs = Lang.All.Select(l => (l.Code, l.Name));
+                page.Children.Add(Group("Languages", new StackPanel
+                {
+                    Children =
+                    {
+                        ChoiceRow("Default audio", "Each video starts on its track in this language, where it has one.",
+                            new[] { ("", "File's default") }.Concat(langs).ToArray(), S.AudioLang, v => Set(S with { AudioLang = v })),
+                        ChoiceRow("Default subtitles", "Each video turns on its subtitles in this language, where it has them.",
+                            new[] { ("", "Off") }.Concat(langs).ToArray(), S.DefaultSubLang, v => Set(S with { DefaultSubLang = v })),
+                    },
+                }));
                 break;
             case "Watch party": PartyPage(); break;
             case "Downloads": DownloadsPage(); break;
