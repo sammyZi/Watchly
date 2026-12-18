@@ -9,6 +9,9 @@ internal const val START_KIT_DAYS = 14L
 /** All kept starts together stay under this unless the app sets its own ([StartKits.cap]); the longest unplayed go first. Calibration knob. */
 internal const val START_KIT_CAP = 1024L * 1024 * 1024
 
+/** libtorrent's part file for a torrent, by its info-hash in hex: in the save folder beside the torrent's own entry. */
+internal fun partFileOf(hash: String) = ".${hash.lowercase()}.parts"
+
 /**
  * What a stopped film leaves on disk so it opens again at once: its header, its index at the end
  * and the pieces around where it was left — the rest of the file punched out. Without them a
@@ -55,9 +58,9 @@ internal class StartKits(private val index: File, private val saveDir: () -> Fil
         save()
     }
 
-    /** Entries in the save folder that belong to a kit: a sweep of leftovers must spare them. */
+    /** Entries in the save folder that belong to a kit — its folder and libtorrent's part file beside it: a sweep of leftovers must spare them. */
     @Synchronized
-    fun names(): Set<String> = kits.values.mapTo(HashSet()) { it.name }
+    fun names(): Set<String> = kits.values.flatMapTo(HashSet()) { listOf(it.name, partFileOf(it.hash)) }
 
     /** Too old, or over the cap counting from the newest: their files and their entries go. */
     @Synchronized

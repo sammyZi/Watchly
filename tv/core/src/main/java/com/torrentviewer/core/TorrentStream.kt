@@ -2193,9 +2193,13 @@ class TorrentStream(
     private fun cleanOrphans(ti: TorrentInfo) {
         val dir = runCatching { saveDir }.getOrNull() ?: return
         val mine = safeName(ti.name())
+        // libtorrent's part file sits beside the torrent's folder, not in it: a piece shared with a file not wanted
+        // keeps that file's share there. Swept, a pack's next episode lost the end of its boundary piece while
+        // libtorrent still claimed it — Media3 hit the hole reading the index and gave up ("Source error").
+        val parts = partFileOf(ti.infoHash().toHex())
         val kept = keptNames()
         dir.listFiles()?.forEach { child ->
-            if (child.name == ti.name() || safeName(child.name) == mine || child.name in kept) return@forEach
+            if (child.name == ti.name() || safeName(child.name) == mine || child.name == parts || child.name in kept) return@forEach
             runCatching { child.deleteRecursively() }
         }
     }

@@ -40,7 +40,8 @@ class StartKitsTest {
         // Survives a reload, half-finished pieces and all.
         val again = StartKits(index) { save }
         assertTrue(again.has("b"))
-        assertEquals(setOf("new.mkv"), again.names())
+        // Its libtorrent part file too: a sweep that took it lost the next episode's share of a boundary piece.
+        assertEquals(setOf("new.mkv", ".b.parts"), again.names())
         assertEquals(mapOf(5 to listOf(0, 1, 2)), again.get("b")?.blocks)
 
         // Over the cap, the longest unplayed goes first.
