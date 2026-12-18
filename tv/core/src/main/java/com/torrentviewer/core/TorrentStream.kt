@@ -599,7 +599,18 @@ class TorrentStream(
         val head = ((PREFETCH_HEAD_BYTES + pieceLen - 1) / pieceLen).toInt()
         val tail = ((tailBytesFor(size) + pieceLen - 1) / pieceLen).toInt()
         prefetchPieces = ((first..minOf(last, first + head - 1)) + (maxOf(first, last - tail + 1)..last)).distinct().toIntArray()
-        // Put in with the next zone, which is where the priorities are written.
+        // The file wanted too (at LOW, its other pieces left out), so libtorrent writes these into the file itself:
+        // for a file not wanted it keeps them in its part file, and the next episode's play — wanting the file — found
+        // it empty and fetched its kept head again (E50, 10s). Once written there they stay, whatever the file's priority.
+        handle?.let { h ->
+            runCatching {
+                h.prioritizeFiles(Array(files.numFiles()) { i -> if (i == index) Priority.LOW else if (i in wantedFiles) Priority.DEFAULT else Priority.IGNORE })
+                val prios = h.piecePriorities()
+                for (p in first..last) if (p in prios.indices && p !in firstPiece..lastPiece) prios[p] = if (p in prefetchPieces) Priority.LOW else Priority.IGNORE
+                h.prioritizePieces(prios)
+            }
+        }
+        // Put in with the next zone, which is where the playing file's priorities are written.
         zoneWidth = -1
         log("prefetch: next file's first ${prefetchPieces.size} pieces (${files.fileName(index)})")
     }
