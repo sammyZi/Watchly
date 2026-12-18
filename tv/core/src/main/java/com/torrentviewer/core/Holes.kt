@@ -17,6 +17,17 @@ internal object Holes {
 /** A stretch a roll frees: file bytes [from, to), and the pieces they touch, which the torrent no longer has. */
 internal data class Cut(val from: Long, val to: Long, val pieces: IntRange)
 
+/**
+ * What goes of a pack's other file at [offset] (torrent bytes), [size] long, when a start is kept of the file whose
+ * pieces span torrent bytes [spanFrom, spanTo): null, all of it (delete it); else its own byte ranges [from, to)
+ * outside that span — the share of a boundary piece stays, as the kept start claims the whole piece.
+ */
+internal fun besideCuts(offset: Long, size: Long, spanFrom: Long, spanTo: Long): List<Pair<Long, Long>>? {
+    val end = offset + size
+    if (end <= spanFrom || offset >= spanTo) return null
+    return listOfNotNull((0L to spanFrom - offset).takeIf { spanFrom > offset }, (spanTo - offset to size).takeIf { spanTo < end })
+}
+
 /** The start of a file a roll leaves alone: a player that reopens reads the header there before it can seek. */
 private const val ROLL_HEAD_BYTES = 8L * 1024 * 1024
 

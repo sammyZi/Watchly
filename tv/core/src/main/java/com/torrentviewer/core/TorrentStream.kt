@@ -374,6 +374,8 @@ class TorrentStream(
     private var lastShakeAt = 0L
     /** Last byte any reader asked for, kept after its socket closes (seeks, pauses). */
     @Volatile private var lastReaderAt = 0L
+    /** This play's first read of the film after a resume — where the player really landed; below zero, none yet. */
+    @Volatile private var resumeReadAt = -1L
 
     private var cacheCapBytes = 0L
     private var lastRollTick = -1000
@@ -1221,6 +1223,7 @@ class TorrentStream(
         infoHashHex = ti.infoHash().toHex()
         fileIndex = index
         announcedReady = false
+        resumeReadAt = -1L
         peerSaveTick = 0
         ticks = 0
         zoneStarts = emptyList()
@@ -1663,6 +1666,7 @@ class TorrentStream(
                 request = { id, offset ->
                     readers[id] = offset
                     lastReaderAt = offset
+                    if (resuming && resumeReadAt < 0 && offset >= ROLL_HEAD_KEEP && pieceAt(offset) < tailPiece) resumeReadAt = offset
                 },
                 release = { id -> readers.remove(id)?.let { at -> lately[id] = at to System.currentTimeMillis() } },
                 lan = lan,
@@ -2170,6 +2174,7 @@ class TorrentStream(
         cacheCapBytes = 0L
         lastRollTick = -1000
         lastReaderAt = 0L
+        resumeReadAt = -1L
         playheadRatio = -1.0
         checkpointed = emptyList()
         sourceRate = 0L
@@ -2212,7 +2217,11 @@ class TorrentStream(
     private fun keptNames(): Set<String> = runCatching { starts.names() }.getOrDefault(emptySet())
 
     /** What [stop] keeps of a film, worked out while its metadata is still alive. */
-    private class StartPlan(val hash: Sha1Hash, val hex: String, val name: String, val file: File, val cuts: List<Cut>, val kit: StartKits.Kit, val at: Long)
+    private class StartPlan(
+        val hash: Sha1Hash, val hex: String, val name: String, val file: File, val cuts: List<Cut>, val kit: StartKits.Kit, val at: Long,
+        /** The pack's other files and what goes of each ([besideCuts]: null, all of it). */
+        val beside: List<Pair<File, List<Pair<Long, Long>>?>> = emptyList(),
+    )
 
     /** Where the picture is, in bytes of the file, as [Watch] last saved it; below zero, not known. */
     @Volatile var playheadRatio = -1.0
@@ -2231,7 +2240,13 @@ class TorrentStream(
         val size = files.fileSize(fileIndex)
         val pieceLen = ti.pieceLength().toLong()
         val behind = (sourceRate * START_BEHIND_SECONDS).coerceIn(START_BEHIND_MIN, START_BEHIND_MAX)
-        val cuts = rollCuts(files.fileOffset(fileIndex), size, at - behind, at + START_AHEAD_BYTES, tailPiece, pieceLen)
+        // Where this play's resume really landed, as the player's first read of the film: the spot [at] comes from a
+        // byte estimate made while it played, a piece or two off on a variable-bitrate file. A replay of S01E39 read
+        // piece 1951 while the kept start began at 1952 — 11-17s on one 16MB piece — and every stop kept the same miss.
+        val landed = resumeReadAt.takeIf { it >= 0 && kotlin.math.abs(at - it) <= 2 * START_BEHIND_MAX }
+        val from = minOf(at - behind, landed ?: Long.MAX_VALUE)
+        val to = maxOf(at, landed ?: at) + START_AHEAD_BYTES
+        val cuts = rollCuts(files.fileOffset(fileIndex), size, from, to, tailPiece, pieceLen)
         val within = (firstPiece..lastPiece).filterNot { p -> cuts.any { p in it.pieces } }
         val whole = within.filter { runCatching { h.havePiece(it) }.getOrDefault(false) }
         // The header and the resume spot are read block by block long before their 8MB pieces are whole:
@@ -2283,7 +2298,14 @@ class TorrentStream(
         val at = resumeFraction?.let { (size * it).toLong() } ?: playingAt ?: return null
         val (cuts, kit) = startOf(h, ti, hex, at)
         if (kit.pieces.isEmpty() && kit.blocks.isEmpty()) return null
-        return StartPlan(h.infoHash(), hex, ti.name(), File(saveDir, files.filePath(fileIndex)), cuts, kit, at)
+        // A kept start spares the pack's whole folder, so the episodes reached with Next — whole, from the same
+        // torrent — stayed beside it: 11GB of a season watched through on the phone. They go, bar what shares a
+        // piece with this one; its subtitles stay.
+        val pieceLen = ti.pieceLength().toLong()
+        val beside = (0 until files.numFiles()).filter { it !in wantedFiles && files.fileSize(it) > 0 }.map { i ->
+            File(saveDir, files.filePath(i)) to besideCuts(files.fileOffset(i), files.fileSize(i), firstPiece * pieceLen, (lastPiece + 1L) * pieceLen)
+        }
+        return StartPlan(h.infoHash(), hex, ti.name(), File(saveDir, files.filePath(fileIndex)), cuts, kit, at, beside)
     }
 
     /** After the removal: the rest of the file punched out, and the start remembered for the next play. */
@@ -2301,6 +2323,13 @@ class TorrentStream(
             runCatching { starts.forget(plan.hex) }
             return
         }
+        var freed = 0L
+        plan.beside.forEach { (f, cuts) ->
+            if (!f.exists()) return@forEach
+            val len = f.length()
+            if (cuts == null) { if (f.delete()) freed += len } else cuts.forEach { (from, to) -> if (to > from && Holes.punch(f, from, to - from) == 0) freed += to - from }
+        }
+        if (freed > 0) log("start: freed ${freed / 1024 / 1024}MB of the pack's other files")
         val kit = plan.kit
         starts.put(kit.copy(savedAt = System.currentTimeMillis()))
         log("start: kept ${kit.pieces.size} piece(s) and ${kit.blocks.size} part-done, ${kit.bytes / 1024 / 1024}MB, around byte ${plan.at} — ${kit.pieces.joinToString(",")}${if (kit.blocks.isEmpty()) "" else " + " + kit.blocks.entries.joinToString(",") { "${it.key}(${it.value.size})" }}")

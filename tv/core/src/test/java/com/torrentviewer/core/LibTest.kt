@@ -389,6 +389,19 @@ class LibTest {
         assertEquals(listOf(Cut(8 * mb, 100 * mb, 4 until 50)), rollCuts(0, 1600 * mb, 100 * mb, 1590 * mb, 796, 2 * mb))
     }
 
+    @Test fun besideCutsSpareOnlyTheSharedPieces() {
+        val mb = 1024L * 1024
+        // Kept episode's pieces span 1600..2224MB of the pack.
+        // An episode well before it: all of it goes.
+        assertEquals(null, besideCuts(0, 600 * mb, 1600 * mb, 2224 * mb))
+        // The one before, ending inside its first piece: all but that share.
+        assertEquals(listOf(0L to 590 * mb), besideCuts(1010 * mb, 600 * mb, 1600 * mb, 2224 * mb))
+        // The one after, starting inside its last piece: all but that share.
+        assertEquals(listOf(4 * mb to 600 * mb), besideCuts(2220 * mb, 600 * mb, 1600 * mb, 2224 * mb))
+        // A subtitle wholly inside a shared piece: nothing goes.
+        assertEquals(emptyList<Pair<Long, Long>>(), besideCuts(2221 * mb, 1 * mb, 1600 * mb, 2224 * mb))
+    }
+
     @Test fun subdlRows() {
         val subs = SubDl.toSubs(
             JSONArray()
