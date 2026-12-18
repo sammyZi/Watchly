@@ -1820,7 +1820,10 @@ class TorrentStream(
                 unfinished.forEach { (piece, done) -> put(piece, org.libtorrent4j.swig.bitfield(blocksPer).apply { done.filter { it < blocksPer }.forEach(::set_bit) }) }
             })
         }
-        p.setFlags(p.getFlags().or_(TorrentFlags.SEQUENTIAL_DOWNLOAD))
+        // Started at once: libtorrent's own defaults add it paused and auto-managed, left for the queue's next pass —
+        // every 30s from the session's start. A replay with a kept start sat 22s with no peers, no tracker asked and
+        // none of its 102 known peers dialled, while a release never played before (session.download) went straight off.
+        p.setFlags(p.getFlags().and_(TorrentFlags.PAUSED.inv()).and_(TorrentFlags.AUTO_MANAGED.inv()).or_(TorrentFlags.SEQUENTIAL_DOWNLOAD))
         session.swig().async_add_torrent(p)
     }
 
