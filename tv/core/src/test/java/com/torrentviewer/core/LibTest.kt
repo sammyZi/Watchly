@@ -392,14 +392,20 @@ class LibTest {
     @Test fun besideCutsSpareOnlyTheSharedPieces() {
         val mb = 1024L * 1024
         // Kept episode's pieces span 1600..2224MB of the pack.
+        val span = listOf(1600 * mb to 2224 * mb)
         // An episode well before it: all of it goes.
-        assertEquals(null, besideCuts(0, 600 * mb, 1600 * mb, 2224 * mb))
+        assertEquals(null, besideCuts(0, 600 * mb, span))
         // The one before, ending inside its first piece: all but that share.
-        assertEquals(listOf(0L to 590 * mb), besideCuts(1010 * mb, 600 * mb, 1600 * mb, 2224 * mb))
+        assertEquals(listOf(0L to 590 * mb), besideCuts(1010 * mb, 600 * mb, span))
         // The one after, starting inside its last piece: all but that share.
-        assertEquals(listOf(4 * mb to 600 * mb), besideCuts(2220 * mb, 600 * mb, 1600 * mb, 2224 * mb))
+        assertEquals(listOf(4 * mb to 600 * mb), besideCuts(2220 * mb, 600 * mb, span))
         // A subtitle wholly inside a shared piece: nothing goes.
-        assertEquals(emptyList<Pair<Long, Long>>(), besideCuts(2221 * mb, 1 * mb, 1600 * mb, 2224 * mb))
+        assertEquals(emptyList<Pair<Long, Long>>(), besideCuts(2221 * mb, 1 * mb, span))
+        // The next episode with its head (next piece, 2224..2240) and its index piece (2800..2816) kept too.
+        assertEquals(
+            listOf(20 * mb to 580 * mb, 596 * mb to 600 * mb),
+            besideCuts(2220 * mb, 600 * mb, span + listOf(2224 * mb to 2240 * mb, 2800 * mb to 2816 * mb)),
+        )
     }
 
     @Test fun subdlRows() {

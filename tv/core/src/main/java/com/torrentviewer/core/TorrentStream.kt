@@ -2254,9 +2254,16 @@ class TorrentStream(
         val blocks = within.filterNot { it in whole }.mapNotNull { p ->
             blocksOf(h, p)?.let { b -> synchronized(b) { b.stream().toArray().toList() } }?.takeIf { it.isNotEmpty() }?.let { p to it }
         }.toMap()
-        val bytes = whole.size * pieceLen + blocks.values.sumOf { it.size } * BLOCK_BYTES
-        return cuts to StartKits.Kit(hex, ti.name(), whole, bytes, System.currentTimeMillis(), blocks, files.filePath(fileIndex), files.fileOffset(fileIndex), size, pieceLen)
+        val next = nextHead(h).filterNot { it in whole }
+        val bytes = (whole.size + next.size) * pieceLen + blocks.values.sumOf { it.size } * BLOCK_BYTES
+        return cuts to StartKits.Kit(hex, ti.name(), whole + next, bytes, System.currentTimeMillis(), blocks, files.filePath(fileIndex), files.fileOffset(fileIndex), size, pieceLen)
     }
+
+    /**
+     * The next episode's header and index that [prefetch] brought in whole, kept with the start: a stop threw them away,
+     * and E49 of a pack, opened after a break, waited 40s on its first 16MB piece from a swarm still warming up.
+     */
+    private fun nextHead(h: TorrentHandle): List<Int> = prefetchPieces.filter { runCatching { h.havePiece(it) }.getOrDefault(false) }
 
     /** While it plays, the start as it stands: an app closed or killed mid-film still opens quickly next time. */
     private fun checkpointStart(h: TorrentHandle, ti: TorrentInfo) {
@@ -2287,23 +2294,30 @@ class TorrentStream(
         if (!keepStarts || !announcedReady || fileIndex < 0) return null
         val ti = info ?: return null
         val hex = infoHashHex ?: return null
-        // At the end it has been watched: nothing to come back to, and nothing kept of it.
-        if (resumeFraction != null && resumeFraction > START_WATCHED) {
-            runCatching { starts.forget(hex) }
-            return null
-        }
         val files = ti.files()
         val size = files.fileSize(fileIndex)
-        // The playhead in bytes, as the resume will aim; else where the player was reading, a little ahead of it.
-        val at = resumeFraction?.let { (size * it).toLong() } ?: playingAt ?: return null
-        val (cuts, kit) = startOf(h, ti, hex, at)
+        val pieceLen = ti.pieceLength().toLong()
+        // At the end it has been watched: nothing of it to come back to — only the next episode's head, if it came.
+        val watched = resumeFraction != null && resumeFraction > START_WATCHED
+        val (cuts, kit, at) = if (watched) {
+            val next = nextHead(h)
+            if (next.isEmpty()) {
+                runCatching { starts.forget(hex) }
+                return null
+            }
+            Triple(emptyList(), StartKits.Kit(hex, ti.name(), next, next.size * pieceLen, System.currentTimeMillis(), emptyMap(), files.filePath(fileIndex), files.fileOffset(fileIndex), size, pieceLen), 0L)
+        } else {
+            // The playhead in bytes, as the resume will aim; else where the player was reading, a little ahead of it.
+            val at = resumeFraction?.let { (size * it).toLong() } ?: playingAt ?: return null
+            startOf(h, ti, hex, at).let { (c, k) -> Triple(c, k, at) }
+        }
         if (kit.pieces.isEmpty() && kit.blocks.isEmpty()) return null
         // A kept start spares the pack's whole folder, so the episodes reached with Next — whole, from the same
-        // torrent — stayed beside it: 11GB of a season watched through on the phone. They go, bar what shares a
-        // piece with this one; its subtitles stay.
-        val pieceLen = ti.pieceLength().toLong()
-        val beside = (0 until files.numFiles()).filter { it !in wantedFiles && files.fileSize(it) > 0 }.map { i ->
-            File(saveDir, files.filePath(i)) to besideCuts(files.fileOffset(i), files.fileSize(i), firstPiece * pieceLen, (lastPiece + 1L) * pieceLen)
+        // torrent — stayed beside it: 11GB of a season watched through on the phone. They go, bar the pieces kept
+        // (a shared boundary piece, the next episode's head); this one's subtitles stay. Watched, this one goes too.
+        val keep = kit.pieces.map { it * pieceLen to (it + 1L) * pieceLen } + if (watched) emptyList() else listOf(firstPiece * pieceLen to (lastPiece + 1L) * pieceLen)
+        val beside = (0 until files.numFiles()).filter { (it !in wantedFiles || (watched && it == fileIndex)) && files.fileSize(it) > 0 }.map { i ->
+            File(saveDir, files.filePath(i)) to besideCuts(files.fileOffset(i), files.fileSize(i), keep)
         }
         return StartPlan(h.infoHash(), hex, ti.name(), File(saveDir, files.filePath(fileIndex)), cuts, kit, at, beside)
     }

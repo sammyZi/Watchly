@@ -18,14 +18,22 @@ internal object Holes {
 internal data class Cut(val from: Long, val to: Long, val pieces: IntRange)
 
 /**
- * What goes of a pack's other file at [offset] (torrent bytes), [size] long, when a start is kept of the file whose
- * pieces span torrent bytes [spanFrom, spanTo): null, all of it (delete it); else its own byte ranges [from, to)
- * outside that span — the share of a boundary piece stays, as the kept start claims the whole piece.
+ * What goes of a pack's other file at [offset] (torrent bytes), [size] long, when a start is kept that claims the
+ * torrent bytes in [keep] ([from, to) each): null, all of it (delete it); else its own byte ranges [from, to) outside
+ * them — the share of a boundary piece, or the next episode's head, stays, as the kept start claims those pieces.
  */
-internal fun besideCuts(offset: Long, size: Long, spanFrom: Long, spanTo: Long): List<Pair<Long, Long>>? {
+internal fun besideCuts(offset: Long, size: Long, keep: List<Pair<Long, Long>>): List<Pair<Long, Long>>? {
     val end = offset + size
-    if (end <= spanFrom || offset >= spanTo) return null
-    return listOfNotNull((0L to spanFrom - offset).takeIf { spanFrom > offset }, (spanTo - offset to size).takeIf { spanTo < end })
+    val inside = keep.map { (a, b) -> maxOf(a, offset) to minOf(b, end) }.filter { it.first < it.second }.sortedBy { it.first }
+    if (inside.isEmpty()) return null
+    val cuts = mutableListOf<Pair<Long, Long>>()
+    var at = offset
+    for ((a, b) in inside) {
+        if (a > at) cuts += (at - offset) to (a - offset)
+        at = maxOf(at, b)
+    }
+    if (at < end) cuts += (at - offset) to size
+    return cuts
 }
 
 /** The start of a file a roll leaves alone: a player that reopens reads the header there before it can seek. */
