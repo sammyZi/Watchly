@@ -51,6 +51,12 @@ static class Smoke
 
     static void Logic()
     {
+        // The seek bar's grey, by bytes, lined up at the playhead (2:01 of 23:52 read at 14.5% of the file).
+        var bar = Engine.StreamSession.OnTimeline(new[] { (0.0, 1.0), (0.15, 0.2) }, 0.145, 0.0845);
+        Eq(bar[0], (0.0, 1.0), "the whole file still fills the bar");
+        Ok(bar[1].From > 0.0845, "a span past the read point draws past the playhead");
+
+
         var sealedKey = Secrets.Protect(System.Text.Encoding.UTF8.GetBytes("subdl_smoke"));
         Ok(!System.Text.Encoding.UTF8.GetString(sealedKey).Contains("subdl_smoke"), "SubDL key stored encrypted");
         Eq(System.Text.Encoding.UTF8.GetString(Secrets.Unprotect(sealedKey)), "subdl_smoke", "SubDL key reads back");

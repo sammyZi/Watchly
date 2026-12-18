@@ -958,6 +958,31 @@ public sealed class StreamSession : IAsyncDisposable
         return spans;
     }
 
+    /// <summary>
+    /// <see cref="Downloaded"/>'s spans, by bytes, put on the running-time bar: bytes before where the player reads
+    /// ([readAt]) go on the time before the playhead ([playAt]), those after on the time after. A file's bitrate varies —
+    /// an anime's opening was a seventh of the bytes in a twelfth of the time — so by bytes alone the grey ran ahead
+    /// of the playhead while the piece it was waiting on was still missing.
+    /// ponytail: linear either side of the playhead; a span far off is placed only roughly.
+    /// </summary>
+    public static List<(double From, double To)> OnTimeline(IEnumerable<(double From, double To)> spans, double readAt, double playAt)
+    {
+        double Map(double b) => b <= readAt
+            ? (readAt <= 0 ? playAt : b / readAt * playAt)
+            : playAt + (b - readAt) / (1 - readAt) * (1 - playAt);
+        return spans.Select(s => (Map(s.From), Map(s.To))).ToList();
+    }
+
+    /// <summary>Where in the watched file the player is reading, 0–1 by pieces as <see cref="Downloaded"/>; null when it can't say.</summary>
+    public double? ReadingAt()
+    {
+        if (window is null) return null;
+        var file = Manager.Files[FileIndex];
+        var at = window.ReadingPiece;
+        if (at < file.StartPieceIndex || at > file.EndPieceIndex) return null;
+        return (at - file.StartPieceIndex) / (double)(file.EndPieceIndex - file.StartPieceIndex + 1);
+    }
+
     const double WindowSeconds = 5 * 60, BehindSeconds = 5;
 
     /// <summary>
@@ -1182,6 +1207,9 @@ public sealed class WindowedRequester : IStreamingPieceRequester
 
     /// <summary>The piece the player reads, how many connected peers have it, and how many of those let us download.</summary>
     public (int WaitingOn, int PeersHolding, int PeersSending) Waiting => (WaitingOn, PeersHolding, PeersSending);
+
+    /// <summary>The piece the player's stream is at now, in the torrent's numbering.</summary>
+    public int ReadingPiece => inner.HighPriorityPieceIndex;
     int WaitingOn = -1, PeersHolding, PeersSending;
 
     public void AddRequests(IRequester peer, ReadOnlyBitField available, ReadOnlySpan<ReadOnlyBitField> peers)

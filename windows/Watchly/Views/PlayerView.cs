@@ -838,7 +838,7 @@ public sealed partial class PlayerView : UserControl, IDisposable, IPartyPlayer
         {
             stats = session.Progress;
             _ = session.KeepBuffer(current / 1000.0, duration / 1000.0);
-            seek.Downloaded = session.Downloaded();
+            seek.Downloaded = OnBar(session);
         }
         if (showInfo) UpdateInfo();
 
@@ -1678,6 +1678,19 @@ public sealed partial class PlayerView : UserControl, IDisposable, IPartyPlayer
         Render();
     }
 
+    /// <summary>Where the stream read when a seek was asked for: until it moves, the downloaded spans can't be placed against the new playhead.</summary>
+    double? readAtSeek;
+
+    /// <summary>What is downloaded, on the running-time bar, lined up at the playhead: see <see cref="StreamSession.OnTimeline"/>.</summary>
+    List<(double From, double To)> OnBar(StreamSession s)
+    {
+        var spans = s.Downloaded();
+        if (duration <= 0 || s.ReadingAt() is not { } reading) return spans;
+        // Just after a seek libVLC hasn't asked for the new spot yet: nothing drawn until the stream follows.
+        if (reading == readAtSeek && (DateTime.UtcNow - seekAt).TotalSeconds < 5) return new();
+        return StreamSession.OnTimeline(spans, reading, (double)current / duration);
+    }
+
     /// <summary><paramref name="fromParty"/>: a jump the watch party decided on — any other a guest is asked about first.</summary>
     void SeekTo(long ms, bool fromParty = false)
     {
@@ -1685,6 +1698,7 @@ public sealed partial class PlayerView : UserControl, IDisposable, IPartyPlayer
         if (!fromParty && party.OnSeek(ms / 1000.0)) return;
         var to = Math.Clamp(ms, 0, duration - 1000);
         seekAt = DateTime.UtcNow;
+        readAtSeek = session?.ReadingAt();
         current = to;
         // The clock is held still for 1.2 s after a seek (see TimeChanged); don't read that as a stall.
         lastMovedAt = seekAt.AddMilliseconds(1200);
@@ -1890,10 +1904,9 @@ public sealed partial class PlayerView : UserControl, IDisposable, IPartyPlayer
             SetInfo("Download", Format.Speed(p.Speed));
             SetInfo("Upload", Format.Speed(p.UploadSpeed));
             SetInfo("File", $"{p.Percent:0.0}% of {Format.Bytes(file.Length)}");
-            // On disk straight on from the playhead, in running time: what would play with nothing more from
-            // peers. The file's spans are by bytes, the playhead by time — near enough for a file's average.
+            // On disk straight on from the playhead, in running time: what would play with nothing more from peers.
             var pos = duration > 0 ? (double)current / duration : 0;
-            var run = s.Downloaded().FirstOrDefault(d => d.From <= pos && pos < d.To);
+            var run = OnBar(s).FirstOrDefault(d => d.From <= pos && pos < d.To);
             SetInfo("Ahead", duration > 0 ? $"{Span((run.To - pos) * duration / 1000.0)} downloaded" : "—");
             SetInfo("Pieces", $"{have} / {total} · {Format.Bytes(m.Torrent?.PieceLength ?? 0)}");
             SetInfo("Fetching", s.Borrowed ? "Whole file (download)" : s.WholeFile ? "Whole file" : "Next 5 minutes");
