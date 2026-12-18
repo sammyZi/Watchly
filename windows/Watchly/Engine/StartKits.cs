@@ -18,8 +18,13 @@ public static class StartKits
     static readonly TimeSpan MaxAge = TimeSpan.FromDays(14);
     /// <summary>All kept starts together stay under this; the longest unplayed go first. Calibration knob.</summary>
     const long Cap = 1024L * 1024 * 1024;
-    /// <summary>Closed past this much of the file, it was watched: nothing is kept.</summary>
-    public const double Watched = 0.95;
+    /// <summary>
+    /// Closed past this much of the file, it was watched — the same point that ticks it watched: nothing is kept, and
+    /// its torrent's files go. At 0.95, Next pressed in an anime's ending kept a start each time, and a season pack's
+    /// folder piled up every episode before it: a kit keeps all of its torrent's pieces outside the file it was for.
+    /// ponytail: a kit left part-way still holds the pack's earlier part-watched episodes; trim to its own file if that matters.
+    /// </summary>
+    public const double Watched = Stremio.WatchedAt;
 
     const long Mb = 1024 * 1024;
     const long HeadBytes = 8 * Mb, AheadBytes = 24 * Mb;
