@@ -1075,6 +1075,12 @@ object NeedsVlc {
         val next = (listOf(k) + all().filter { it != k }).take(MOST)
         Kv.setGlobal(KEY, JSONArray(next).toString())
     }
+
+    /** Switched back to Media3 by hand: it opens there next time too — and falls back again if it truly can't. */
+    fun remove(name: String, size: Long) {
+        val k = key(name, size)
+        Kv.setGlobal(KEY, JSONArray(all().filter { it != k }).toString())
+    }
 }
 
 /**

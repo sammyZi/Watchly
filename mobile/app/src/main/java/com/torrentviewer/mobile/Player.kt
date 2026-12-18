@@ -1534,6 +1534,7 @@ private fun Player(watch: Watch, sleepState: MutableState<Int>, sleepEndsState: 
                         },
                     ),
                     Option("download", "Download ahead", if (wholeFile) "Whole file" else "Next 5 minutes"),
+                    Option("player", "Player", if (vlc) "VLC" else "Media3"),
                     Option("stats", "Stats", if (info) "On" else "Off"),
                     Option("open", "Open in another player"),
                 ),
@@ -1552,6 +1553,20 @@ private fun Player(watch: Watch, sleepState: MutableState<Int>, sleepEndsState: 
                             engine.wholeFile = wholeFile
                             SettingsStore.save(SettingsStore.value.value.copy(wholeFile = wholeFile))
                             say(if (wholeFile) "Downloading the whole file" else "Downloading the next 5 minutes", if (wholeFile) L.drawable.lucide_ic_hard_drive else L.drawable.lucide_ic_clock)
+                        }
+                        // The other player, from where the film is (key(vlc) reopens at [at]); kept for this file next time.
+                        "player" -> {
+                            panel = null
+                            val toVlc = !vlc
+                            engine.note("player: switched by hand to ${if (toVlc) "VLC" else "Media3"}")
+                            file?.let { if (toVlc) NeedsVlc.add(it.name, it.size) else NeedsVlc.remove(it.name, it.size) }
+                            say("Switching to ${if (toVlc) "VLC" else "Media3"}", L.drawable.lucide_ic_tv)
+                            // Track ids are the backend's own.
+                            tracks = null
+                            subtitle = null
+                            audio = null
+                            langDone.fill(false)
+                            vlc = toVlc
                         }
                         "open" -> {
                             panel = null
