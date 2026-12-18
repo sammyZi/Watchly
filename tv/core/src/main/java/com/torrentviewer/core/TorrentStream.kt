@@ -1298,6 +1298,15 @@ class TorrentStream(
             if (kit != null) {
                 log("start: back with ${kit.pieces.size} piece(s) and ${kit.blocks.size} part-done kept from the last play")
                 addKeeping(ti, priorities, peers, kit.pieces, kit.blocks)
+                // The next episode's head it held — outside the file it was kept for and the one playing — held on to
+                // as if prefetched again: a replay of E50 closed before its end kept none, its sweep took E51's file,
+                // and E51 waited 10s on its first piece.
+                if (kit.pieceLen > 0 && kit.fileLen > 0) {
+                    val kitFile = (kit.fileStart / kit.pieceLen).toInt()..((kit.fileStart + kit.fileLen - 1) / kit.pieceLen).toInt()
+                    val size = files.fileSize(index)
+                    val playing = ti.mapFile(index, 0, 1).piece()..ti.mapFile(index, maxOf(0, size - 1), 1).piece()
+                    prefetchPieces = kit.pieces.filter { it !in kitFile && it !in playing }.toIntArray()
+                }
             } else {
                 session.download(ti, saveDir, null, priorities, peers, TorrentFlags.SEQUENTIAL_DOWNLOAD)
             }
