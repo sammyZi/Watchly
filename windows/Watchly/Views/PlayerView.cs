@@ -839,6 +839,8 @@ public sealed partial class PlayerView : UserControl, IDisposable, IPartyPlayer
             stats = session.Progress;
             _ = session.KeepBuffer(current / 1000.0, duration / 1000.0);
             seek.Downloaded = OnBar(session);
+            // Well before the end — 70% through, or ten minutes left — the next episode is made ready (mobile Player.kt).
+            if (request.Next is not null && duration > 0 && (current >= duration * 0.7 || duration - current <= 600_000)) _ = session.WarmNext();
         }
         if (showInfo) UpdateInfo();
 
@@ -1707,10 +1709,17 @@ public sealed partial class PlayerView : UserControl, IDisposable, IPartyPlayer
         party.Tell();
     }
 
+    int skipSum;
+    DateTime skipAt;
+
+    /// <summary>Skips in a row in one direction add up to one running total, as on the phone: +10, +20, +30 seconds.</summary>
     void Skip(int seconds)
     {
+        var now = DateTime.UtcNow;
+        skipSum = (now - skipAt).TotalMilliseconds < 1000 && skipSum != 0 && (skipSum < 0) == (seconds < 0) ? skipSum + seconds : seconds;
+        skipAt = now;
         SeekTo(current + seconds * 1000L);
-        ShowHud($"{(seconds < 0 ? "−" : "+")}{Math.Abs(seconds)} seconds");
+        ShowHud($"{(skipSum < 0 ? "−" : "+")}{Math.Abs(skipSum)} seconds");
     }
 
     void StepVolume(int by) => SetVolume(shell.Settings.Volume + by);

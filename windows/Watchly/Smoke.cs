@@ -55,6 +55,10 @@ static class Smoke
         var bar = Engine.StreamSession.OnTimeline(new[] { (0.0, 1.0), (0.15, 0.2) }, 0.145, 0.0845);
         Eq(bar[0], (0.0, 1.0), "the whole file still fills the bar");
         Ok(bar[1].From > 0.0845, "a span past the read point draws past the playhead");
+        // A pack's other file beside a kept start: all of it goes, or all but a kept piece's share (16-byte pieces).
+        Eq(Engine.StartKits.Outside(0, 40, 16, new HashSet<int> { 5 }), null, "a file touching no kept piece is deleted");
+        var outside = Engine.StartKits.Outside(40, 40, 16, new HashSet<int> { 2, 4 })!;
+        Ok(outside.Count == 1 && outside[0] == (8L, 24L), "only the unkept middle piece is zeroed");
 
 
         var sealedKey = Secrets.Protect(System.Text.Encoding.UTF8.GetBytes("subdl_smoke"));

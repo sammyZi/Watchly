@@ -19,10 +19,8 @@ public static class StartKits
     /// <summary>All kept starts together stay under this; the longest unplayed go first. Calibration knob.</summary>
     const long Cap = 1024L * 1024 * 1024;
     /// <summary>
-    /// Closed past this much of the file, it was watched — the same point that ticks it watched: nothing is kept, and
-    /// its torrent's files go. At 0.95, Next pressed in an anime's ending kept a start each time, and a season pack's
-    /// folder piled up every episode before it: a kit keeps all of its torrent's pieces outside the file it was for.
-    /// ponytail: a kit left part-way still holds the pack's earlier part-watched episodes; trim to its own file if that matters.
+    /// Closed past this much of the file, it was watched — the same point that ticks it watched: nothing of it is kept,
+    /// only the next episode's warmed head. At 0.95, Next pressed in an anime's ending kept a start each time.
     /// </summary>
     public const double Watched = Stremio.WatchedAt;
 
@@ -44,12 +42,15 @@ public static class StartKits
     /// The pieces of a torrent to keep, and the byte ranges of the file to zero: every piece it has but those
     /// of the file outside its header, the stretch about [ratio] and its end (where the index usually is).
     /// </summary>
-    public static (List<(long From, long To)> Cuts, List<int> Kept) Plan(long fileStart, long fileLen, long pieceLen, int pieceCount, double ratio, double bytesPerSecond, Func<int, bool> have)
+    /// <param name="spare">Pieces kept whatever the file's own plan: the next episode's head and index.</param>
+    /// <param name="keepFile">False, watched: none of the file's own start stays, only [spare].</param>
+    public static (List<(long From, long To)> Cuts, List<int> Kept) Plan(long fileStart, long fileLen, long pieceLen, int pieceCount, double ratio, double bytesPerSecond, Func<int, bool> have, ISet<int>? spare = null, bool keepFile = true)
     {
+        spare ??= new HashSet<int>();
         var at = (long)(fileLen * ratio);
         var behind = Math.Clamp((long)(bytesPerSecond * BehindSeconds), BehindMin, BehindMax);
         var tail = Math.Clamp(fileLen / 200, 2 * Mb, 16 * Mb);
-        (long From, long To)[] keep = [(0, Math.Min(HeadBytes, fileLen)), (Math.Max(0, at - behind), Math.Min(fileLen, at + AheadBytes)), (Math.Max(0, fileLen - tail), fileLen)];
+        (long From, long To)[] keep = keepFile ? [(0, Math.Min(HeadBytes, fileLen)), (Math.Max(0, at - behind), Math.Min(fileLen, at + AheadBytes)), (Math.Max(0, fileLen - tail), fileLen)] : [];
 
         var first = (int)(fileStart / pieceLen);
         var last = (int)((fileStart + fileLen - 1) / pieceLen);
@@ -58,7 +59,7 @@ public static class StartKits
         bool Cut(int p)
         {
             var (from, to) = Span(p);
-            return p >= first && p <= last && !keep.Any(k => from < k.To && k.From < to);
+            return p >= first && p <= last && !spare.Contains(p) && !keep.Any(k => from < k.To && k.From < to);
         }
 
         var cuts = new List<(long, long)>();
@@ -73,8 +74,34 @@ public static class StartKits
                 run = null;
             }
         }
-        var kept = Enumerable.Range(0, pieceCount).Where(p => have(p) && !Cut(p)).ToList();
+        // This file's start and the spare pieces — not every piece the torrent has: the pack's other files go (KeepStart).
+        var kept = Enumerable.Range(0, pieceCount).Where(p => have(p) && (spare.Contains(p) || (p >= first && p <= last && !Cut(p)))).ToList();
         return (cuts, kept);
+    }
+
+    /// <summary>
+    /// The byte ranges of a file [offset] into its torrent outside the pieces [kept], to zero; null when it touches
+    /// none of them, to delete. A boundary piece's share stays, as the kept start claims the whole piece.
+    /// </summary>
+    public static List<(long From, long To)>? Outside(long offset, long length, long pieceLen, ISet<int> kept)
+    {
+        if (length <= 0) return new();
+        var first = (int)(offset / pieceLen);
+        var last = (int)((offset + length - 1) / pieceLen);
+        if (!Enumerable.Range(first, last - first + 1).Any(kept.Contains)) return null;
+        var cuts = new List<(long, long)>();
+        int? run = null;
+        for (var p = first; p <= last + 1; p++)
+        {
+            var cut = p <= last && !kept.Contains(p);
+            if (cut && run is null) run = p;
+            if (!cut && run is int r)
+            {
+                cuts.Add((Math.Max(0, r * pieceLen - offset), Math.Min(length, p * pieceLen - offset)));
+                run = null;
+            }
+        }
+        return cuts;
     }
 
     public static void Put(string hash, long bytes)

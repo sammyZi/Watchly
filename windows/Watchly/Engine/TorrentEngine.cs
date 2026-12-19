@@ -675,7 +675,12 @@ public sealed class TorrentEngine
         if (manager.Torrent is not { } torrent || manager.Bitfield is not { } have || keep.FileIndex >= manager.Files.Count) return false;
         var hex = Hex(manager.InfoHashes);
         var file = manager.Files[keep.FileIndex];
-        var (cuts, kept) = StartKits.Plan(file.OffsetInTorrent, file.Length, torrent.PieceLength, torrent.PieceCount, keep.Ratio, keep.BytesPerSecond, i => have[i]);
+        // The next episode's pieces on disk — its warmed head and index, or those a kept start carried in.
+        var spare = new HashSet<int>();
+        if (keep.Next is int n && n < manager.Files.Count)
+            for (var p = manager.Files[n].StartPieceIndex; p <= manager.Files[n].EndPieceIndex; p++)
+                if (have[p]) spare.Add(p);
+        var (cuts, kept) = StartKits.Plan(file.OffsetInTorrent, file.Length, torrent.PieceLength, torrent.PieceCount, keep.Ratio, keep.BytesPerSecond, i => have[i], spare, keep.KeepFile);
         if (kept.Count == 0) return false;
         var path = File.Exists(file.DownloadIncompleteFullPath) ? file.DownloadIncompleteFullPath : file.FullPath;
         if (!File.Exists(path)) return false;
@@ -697,6 +702,28 @@ public sealed class TorrentEngine
             Directory.CreateDirectory(Path.GetDirectoryName(resume)!);
             await File.WriteAllBytesAsync(resume, new FastResume(manager.InfoHashes, bits, new BitField(torrent.PieceCount)).Encode());
             if (!StartKits.Zero(path, cuts)) throw new IOException("the rest of the file could not be zeroed");
+            // The pack's other files — episodes reached with Next, whole beside it — go, bar what shares a kept piece.
+            var keptSet = kept.ToHashSet();
+            long freed = 0;
+            for (var i = 0; i < manager.Files.Count; i++)
+            {
+                if (i == keep.FileIndex || (keep.Subs?.Contains(i) ?? false)) continue;
+                var g = manager.Files[i];
+                var gp = File.Exists(g.DownloadIncompleteFullPath) ? g.DownloadIncompleteFullPath : g.FullPath;
+                if (!File.Exists(gp)) continue;
+                try
+                {
+                    var len = new FileInfo(gp).Length;
+                    if (StartKits.Outside(g.OffsetInTorrent, g.Length, torrent.PieceLength, keptSet) is { } outside) StartKits.Zero(gp, outside);
+                    else
+                    {
+                        File.Delete(gp);
+                        freed += len;
+                    }
+                }
+                catch (Exception e) { Log.Warn("start", $"{g.Path} left: {e.Message}"); }
+            }
+            if (freed > 0) Log.Stream($"start: freed {Format.Bytes(freed)} of the pack's other files");
             var bytes = kept.Count * (long)torrent.PieceLength;
             StartKits.Put(hex, bytes);
             Log.Stream($"start: kept {kept.Count} piece(s), {Format.Bytes(bytes)}, at {keep.Ratio:P0} of '{file.Path}'");
@@ -1010,6 +1037,30 @@ public sealed class StreamSession : IAsyncDisposable
     /// <summary>Where the player last said it was, and how long the film is: what a kept start is kept around.</summary>
     double lastPosition, lastDuration;
 
+    /// <summary>The next episode of a pack in this torrent (Pick.NextEpisode), or null.</summary>
+    int? NextIndex => Pick.NextEpisode(Meta.Files, FileIndex)?.Index is int n && n >= 0 && n < Manager.Files.Count ? n : null;
+    bool warmed;
+
+    /// <summary>
+    /// The next episode's header and index fetched behind this one (mobile TorrentStream.prefetch), as it nears its end,
+    /// and kept with its start when it closes: each Next opened a cold file, 8-13 s before the picture.
+    /// </summary>
+    public async Task WarmNext()
+    {
+        if (warmed || Borrowed || window is null || NextIndex is not int next || Manager.Torrent is not { } torrent) return;
+        warmed = true;
+        var f = Manager.Files[next];
+        long pieceLen = torrent.PieceLength;
+        var head = (int)((8L * 1024 * 1024 + pieceLen - 1) / pieceLen);
+        var tail = (int)((Math.Clamp(f.Length / 200, 2L * 1024 * 1024, 16L * 1024 * 1024) + pieceLen - 1) / pieceLen);
+        var pieces = Enumerable.Range(f.StartPieceIndex, Math.Min(head, f.EndPieceIndex - f.StartPieceIndex + 1))
+            .Concat(Enumerable.Range(Math.Max(f.StartPieceIndex, f.EndPieceIndex - tail + 1), Math.Min(tail, f.EndPieceIndex - f.StartPieceIndex + 1)))
+            .Distinct().ToArray();
+        window.Warm(next, pieces);
+        try { await Manager.SetFilePriorityAsync(f, Priority.Low); } catch (Exception e) { Log.Warn("stream", $"warm: {e.Message}"); return; }
+        Log.Stream($"warm: next file's first {pieces.Length} piece(s) ('{f.Path}')");
+    }
+
     public async ValueTask DisposeAsync()
     {
         if (Current == this) Current = null;
@@ -1017,9 +1068,14 @@ public sealed class StreamSession : IAsyncDisposable
         if (!Borrowed)
         {
             // Part-way through a film in the stream cache (not a download's folder): its start stays for next time.
+            // Watched, only the next episode's head stays, if it came.
             var ratio = lastDuration > 0 ? lastPosition / lastDuration : 0;
-            var keep = deleteFiles && ratio > 0 && ratio < StartKits.Watched
-                ? new StartKeep(FileIndex, ratio, Manager.Files[FileIndex].Length / lastDuration)
+            var next = NextIndex;
+            var subs = Pick.SubtitlesFor(Meta.Files, FileIndex).ToArray();
+            var bps = lastDuration > 0 ? Manager.Files[FileIndex].Length / lastDuration : 0;
+            var keep = !deleteFiles ? null
+                : ratio > 0 && ratio < StartKits.Watched ? new StartKeep(FileIndex, ratio, bps, next, subs)
+                : next is int n && Manager.Files[n].BitField.TrueCount > 0 ? new StartKeep(FileIndex, ratio, bps, next, subs, KeepFile: false)
                 : null;
             await TorrentEngine.Instance.Remove(Manager, deleteFiles, keep);
         }
@@ -1027,8 +1083,12 @@ public sealed class StreamSession : IAsyncDisposable
     }
 }
 
-/// <summary>What of a closing stream to keep: its file, how far through it was left, and its bytes per second of running time.</summary>
-public sealed record StartKeep(int FileIndex, double Ratio, double BytesPerSecond);
+/// <summary>
+/// What of a closing stream to keep: its file, how far through it was left, and its bytes per second of running time;
+/// the next episode's file, whose pieces on disk stay too, and this one's subtitles. <paramref name="KeepFile"/> false:
+/// watched, nothing of its own file stays.
+/// </summary>
+public sealed record StartKeep(int FileIndex, double Ratio, double BytesPerSecond, int? Next = null, int[]? Subs = null, bool KeepFile = true);
 
 /// <summary>
 /// MonoTorrent's streaming picker fetches where the player reads — and, alongside, the rest
@@ -1109,6 +1169,31 @@ public sealed class WindowedRequester : IStreamingPieceRequester
     /// <summary>No window at all — a download shares the torrent.</summary>
     public bool Open { set => open = value; }
 
+    /// <summary>
+    /// Another file whose priority lets it download (the next episode, at Low: <see cref="StreamSession.WarmNext"/>),
+    /// limited to these pieces — its header and index; the rest of it stays out.
+    /// </summary>
+    volatile int warmFile = -1;
+    volatile int[] warmPieces = Array.Empty<int>();
+
+    public void Warm(int file, int[] pieces)
+    {
+        warmPieces = pieces;
+        warmFile = file;
+        applied = (-1, -1, -2, -2, false, false);
+    }
+
+    void ApplyWarm()
+    {
+        var wf = warmFile;
+        if (data is null || outside is null || wf < 0 || wf >= data.Files.Count || wf == fileIndex) return;
+        var g = data.Files[wf];
+        var pieces = warmPieces;
+        ITorrentManagerFile? playing = fileIndex >= 0 && fileIndex < data.Files.Count ? data.Files[fileIndex] : null;
+        for (var i = g.StartPieceIndex; i <= g.EndPieceIndex; i++)
+            if (playing is null || i < playing.StartPieceIndex || i > playing.EndPieceIndex) outside[i] = Array.IndexOf(pieces, i) < 0;
+    }
+
     public void Initialise(IPieceRequesterData torrentData, IMessageEnqueuer enqueuer, ReadOnlySpan<ReadOnlyBitField> ignoringBitfields)
     {
         data = torrentData;
@@ -1150,7 +1235,13 @@ public sealed class WindowedRequester : IStreamingPieceRequester
             Log.Stream($"start: look-ahead open {Environment.TickCount64 - Interlocked.Read(ref watchedAt)} ms after the stream began");
         applied = now;
         openAt = Environment.TickCount64;
-        if (file < 0 || file >= data.Files.Count) return;
+        try { ApplyWindow(file, reader, from, to, isOpen, starting); }
+        finally { ApplyWarm(); }
+    }
+
+    void ApplyWindow(int file, int reader, long from, long to, bool isOpen, bool starting)
+    {
+        if (data is null || outside is null || file < 0 || file >= data.Files.Count) return;
         var f = data.Files[file];
         if (isOpen)
         {
