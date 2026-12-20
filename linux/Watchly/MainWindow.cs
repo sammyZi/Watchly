@@ -1316,9 +1316,9 @@ public sealed class MainWindow : Window
         RefreshNotificationsBadge();
     }
 
-    public void SavePosition(string uri, int index, double seconds)
+    public void SavePosition(string uri, int index, double seconds, double? byteAt = null)
     {
-        HistoryList = History.SetPosition(uri, index, seconds);
+        HistoryList = History.SetPosition(uri, index, seconds, byteAt);
         var item = HistoryList.FirstOrDefault(h => h.Uri == uri);
         var key = $"{uri}#{index}";
         if (item is not null && credited.TryGetValue(key, out var was) && seconds - was is > 0 and <= 30) WatchLog.Add(item, seconds - was, HistoryList);

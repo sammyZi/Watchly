@@ -502,8 +502,12 @@ public sealed partial class PlayerView : UserControl, IDisposable, IPartyPlayer
             {
                 // How far through a resume is, by the length saved the last time this file played: the
                 // engine fetches that spot while the player is still reading the header and the index.
-                var length = shell.HistoryList.FirstOrDefault(h => h.Uri == request.HistoryUri)?.DurationOf(request.FileIndex) ?? 0;
-                var resumeRatio = request.ResumeAt > 0 && length > 0 ? request.ResumeAt / length : 0;
+                // Where it was reading there, when this very file was left at that spot: by time alone it was off (ByteAts).
+                var entry = shell.HistoryList.FirstOrDefault(h => h.Uri == request.HistoryUri);
+                var length = entry?.DurationOf(request.FileIndex) ?? 0;
+                var resumeRatio = request.ResumeAt <= 0 ? 0
+                    : entry?.PositionOf(request.FileIndex) == request.ResumeAt && entry.ByteAtOf(request.FileIndex) is double byteAt ? byteAt
+                    : length > 0 ? request.ResumeAt / length : 0;
                 session = await StreamSession.Start(request.Torrent!, request.FileIndex, shell.Settings.RemoveFilesAfterStop, request.HistoryUri, life.Token, request.ResumeAt > 0, resumeRatio);
                 if (disposed) { await session.DisposeAsync(); return; }
                 // A program in the release: never fetched (only the video and its subtitles are), but it marks a fake.
@@ -945,7 +949,7 @@ public sealed partial class PlayerView : UserControl, IDisposable, IPartyPlayer
     void SavePosition()
     {
         if (request.HistoryUri is null || current <= 0) return;
-        shell.SavePosition(request.HistoryUri, request.FileIndex, current / 1000.0);
+        shell.SavePosition(request.HistoryUri, request.FileIndex, current / 1000.0, duration > 0 ? session?.ReadingAtPlayhead(current / (double)duration) : null);
     }
 
     /// <summary>Paused with the controls away: what you are watching and how much is left.</summary>

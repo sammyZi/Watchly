@@ -1494,9 +1494,9 @@ public partial class MainWindow : Window
         RefreshNotificationsBadge();
     }
 
-    public void SavePosition(string uri, int index, double seconds)
+    public void SavePosition(string uri, int index, double seconds, double? byteAt = null)
     {
-        HistoryList = History.SetPosition(uri, index, seconds);
+        HistoryList = History.SetPosition(uri, index, seconds, byteAt);
         var item = HistoryList.FirstOrDefault(h => h.Uri == uri);
         // Your stats: what was played since this file's last save, as core Watch credits it. A jump is no watching.
         var key = $"{uri}#{index}";

@@ -1130,6 +1130,13 @@ public sealed class StreamSession : IAsyncDisposable
         return (at - file.StartPieceIndex) / (double)(file.EndPieceIndex - file.StartPieceIndex + 1);
     }
 
+    /// <summary>
+    /// <see cref="ReadingAt"/>, when it is the playhead's: at a start or a seek the player reads the header and the index
+    /// at the end first, far from it. ponytail: taken within a quarter of the file of the time's share
+    /// (<paramref name="timeRatio"/>); a film whose bitrate swings further than that falls back to time.
+    /// </summary>
+    public double? ReadingAtPlayhead(double timeRatio) => ReadingAt() is double r && Math.Abs(r - timeRatio) < 0.25 ? r : null;
+
     const double WindowSeconds = 5 * 60, BehindSeconds = 5;
 
     /// <summary>
@@ -1140,7 +1147,7 @@ public sealed class StreamSession : IAsyncDisposable
     /// </summary>
     public Task KeepBuffer(double positionSeconds, double durationSeconds)
     {
-        if (durationSeconds > 0 && positionSeconds > 0) (lastPosition, lastDuration) = (positionSeconds, durationSeconds);
+        if (durationSeconds > 0 && positionSeconds > 0) (lastPosition, lastDuration, lastReading) = (positionSeconds, durationSeconds, ReadingAtPlayhead(positionSeconds / durationSeconds));
         if (window is null || durationSeconds <= 0) return Task.CompletedTask;
         var bytesPerSecond = Manager.Files[FileIndex].Length / durationSeconds;
         var from = (long)((positionSeconds - BehindSeconds) * bytesPerSecond);
@@ -1156,6 +1163,9 @@ public sealed class StreamSession : IAsyncDisposable
 
     /// <summary>Where the player last said it was, and how long the film is: what a kept start is kept around.</summary>
     double lastPosition, lastDuration;
+    /// <summary>Where in the file the player was reading then, 0–1 of its bytes: where the kept start goes. By time it was
+    /// off: an episode left at 49% of its running time was reading 62% in, and the resume waited 20 s on a piece not kept.</summary>
+    double? lastReading;
 
     /// <summary>The next episode of a pack in this torrent (Pick.NextEpisode), or null.</summary>
     int? NextIndex => Pick.NextEpisode(Meta.Files, FileIndex)?.Index is int n && n >= 0 && n < Manager.Files.Count ? n : null;
@@ -1194,7 +1204,7 @@ public sealed class StreamSession : IAsyncDisposable
             var subs = Pick.SubtitlesFor(Meta.Files, FileIndex).ToArray();
             var bps = lastDuration > 0 ? Manager.Files[FileIndex].Length / lastDuration : 0;
             var keep = !deleteFiles ? null
-                : ratio > 0 && ratio < StartKits.Watched ? new StartKeep(FileIndex, ratio, bps, next, subs)
+                : ratio > 0 && ratio < StartKits.Watched ? new StartKeep(FileIndex, lastReading ?? ratio, bps, next, subs)
                 : next is int n && Manager.Files[n].BitField.TrueCount > 0 ? new StartKeep(FileIndex, ratio, bps, next, subs, KeepFile: false)
                 : null;
             await TorrentEngine.Instance.Remove(Manager, deleteFiles, keep);

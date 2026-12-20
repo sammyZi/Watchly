@@ -19,6 +19,11 @@ public sealed record HistoryItem
     /// <summary>Resume point and duration per file index, both in seconds.</summary>
     public Dictionary<int, double>? Positions { get; init; }
     public Dictionary<int, double>? Durations { get; init; }
+    /// <summary>
+    /// Where the player was reading at each file's resume point, 0–1 of its bytes, as Android's byteAts. A film's
+    /// bitrate varies: Black Clover left at 11:40 of 23:52 (49%) was reading 62% of the way into the file.
+    /// </summary>
+    public Dictionary<int, double>? ByteAts { get; init; }
     public Dictionary<int, List<SavedSub>>? Subtitles { get; init; }
     public string? Imdb { get; init; }
     public string? Kind { get; init; }
@@ -30,6 +35,7 @@ public sealed record HistoryItem
     public string? Addon { get; init; }
 
     public double? PositionOf(int index) => Positions is not null && Positions.TryGetValue(index, out var v) ? v : null;
+    public double? ByteAtOf(int index) => ByteAts is not null && ByteAts.TryGetValue(index, out var v) ? v : null;
     /// <summary>When this file was last played; an entry from before this was kept says when it was opened.</summary>
     public long PlayedAt(int index) => Played is not null && Played.TryGetValue(index, out var t) ? t : At;
 
@@ -110,6 +116,7 @@ public static class History
                 LastFileIndex = item.LastFileIndex ?? prev?.LastFileIndex,
                 Positions = item.Positions ?? prev?.Positions,
                 Durations = item.Durations ?? prev?.Durations,
+                ByteAts = item.ByteAts ?? prev?.ByteAts,
                 Subtitles = item.Subtitles ?? prev?.Subtitles,
                 Poster = RemoteArt(item.Poster, prev?.Poster, kin?.Poster),
                 Imdb = item.Imdb ?? prev?.Imdb ?? kin?.Imdb,
@@ -129,13 +136,22 @@ public static class History
         }
     }
 
-    public static List<HistoryItem> SetPosition(string uri, int index, double seconds) =>
+    /// <param name="byteAt">Where the player was reading, 0–1 of the file; null when unknown, which drops an older one.</param>
+    public static List<HistoryItem> SetPosition(string uri, int index, double seconds, double? byteAt = null) =>
         Patch(uri, x => x with
         {
             LastFileIndex = index,
             Positions = new Dictionary<int, double>(x.Positions ?? new()) { [index] = seconds },
+            ByteAts = WithByteAt(x.ByteAts, index, byteAt),
             Played = new Dictionary<int, long>(x.Played ?? new()) { [index] = Store.Now },
         });
+
+    static Dictionary<int, double>? WithByteAt(Dictionary<int, double>? all, int index, double? byteAt)
+    {
+        var next = new Dictionary<int, double>(all ?? new());
+        if (byteAt is double b) next[index] = b; else next.Remove(index);
+        return next.Count > 0 ? next : null;
+    }
 
     public static List<HistoryItem> SetDuration(string uri, int index, double seconds) =>
         Patch(uri, x => x with { Durations = new Dictionary<int, double>(x.Durations ?? new()) { [index] = seconds } });
