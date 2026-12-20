@@ -106,7 +106,8 @@ public sealed partial class PlayerView : UserControl, IDisposable, IPartyPlayer
     const int SkipSeconds = 10;
     const double ControlsScale = 1.25;
     const int UpNextSeconds = 30;
-    static readonly double[] Rates = { 0.75, 1, 1.25, 1.5, 2 };
+    /// <summary>The phone's speeds.</summary>
+    static readonly double[] Rates = { 0.5, 0.75, 1, 1.25, 1.5, 2 };
     static readonly (string Label, string? Aspect, bool Crop, float Scale)[] Scales =
     {
         ("Best fit", null, false, 0),
@@ -161,8 +162,10 @@ public sealed partial class PlayerView : UserControl, IDisposable, IPartyPlayer
     bool searchingSubs;
     /// <summary>Everything that is not in the bottom row — the phone's More sheet.</summary>
     bool more;
-    bool SheetOpen => picking || searchingSubs || more || episodesOpen || partyOpen;
-    void CloseSheets() => picking = searchingSubs = more = episodesOpen = partyOpen = sourcesOpen = false;
+    /// <summary>Playback speed: every speed in a list to pick from, as the phone's sheet.</summary>
+    bool speedOpen;
+    bool SheetOpen => picking || searchingSubs || more || episodesOpen || partyOpen || speedOpen;
+    void CloseSheets() => picking = searchingSubs = more = episodesOpen = partyOpen = sourcesOpen = speedOpen = false;
     /// <summary>Change stream: open, the releases found (null while asking), and the quality the list is narrowed to.</summary>
     bool sourcesOpen;
     List<Core.Hit>? sourceHits;
@@ -1692,13 +1695,26 @@ public sealed partial class PlayerView : UserControl, IDisposable, IPartyPlayer
     {
         if (!party.CanPickSpeed) { ShowHud("The leader sets the speed in a watch party", 2200); return; }
         var currentIdx = Array.IndexOf(Rates, rate);
-        if (currentIdx < 0) currentIdx = 1;
-        var nextIdx = Math.Clamp(currentIdx + direction, 0, Rates.Length - 1);
-        rate = Rates[nextIdx];
+        if (currentIdx < 0) currentIdx = Array.IndexOf(Rates, 1.0);
+        SetSpeed(Rates[Math.Clamp(currentIdx + direction, 0, Rates.Length - 1)]);
+    }
+
+    void SetSpeed(double to)
+    {
+        rate = to;
         player.SetRate((float)rate);
         shell.ChangeSettings(shell.Settings with { PlaybackRate = rate });
         ShowHud($"Speed {rate}x");
         Render();
+    }
+
+    FrameworkElement SpeedSheet()
+    {
+        var list = new StackPanel { Width = 220 };
+        list.Children.Add(SheetTitle("PLAYBACK SPEED"));
+        foreach (var r in Rates)
+            list.Children.Add(Option($"{r}×", r == rate, () => { speedOpen = false; SetSpeed(r); }, r == 1 ? "Normal" : null));
+        return SheetBox(list);
     }
 
     void SeekRatio(double ratio)
@@ -2605,12 +2621,12 @@ public sealed partial class PlayerView : UserControl, IDisposable, IPartyPlayer
 
             // What you reach for while watching, and nothing else; the rest waits in More.
             var actions = new StackPanel { Orientation = Orientation.Horizontal, HorizontalAlignment = HorizontalAlignment.Center, Margin = new Thickness(0, 4, 0, 0) };
-            actions.Children.Add(Action("fast-forward", $"Speed ({rate}x)", rate != 1, () =>
+            actions.Children.Add(Action("fast-forward", $"Speed ({rate}x)", rate != 1 || speedOpen, () =>
             {
                 if (!party.CanPickSpeed) { ShowHud("The leader sets the speed in a watch party", 2200); return; }
-                rate = Rates[(Array.IndexOf(Rates, rate) + 1) % Rates.Length];
-                player.SetRate((float)rate);
-                shell.ChangeSettings(shell.Settings with { PlaybackRate = rate });
+                var open = !speedOpen;
+                CloseSheets();
+                speedOpen = open;
                 Render();
             }));
             actions.Children.Add(Action("lock", "Lock", false, () => Lock(true)));
@@ -2650,6 +2666,7 @@ public sealed partial class PlayerView : UserControl, IDisposable, IPartyPlayer
 
         if (picking) chrome.Children.Add(TrackSheet());
         if (more) chrome.Children.Add(MoreSheet());
+        if (speedOpen) chrome.Children.Add(SpeedSheet());
         if (episodesOpen && series is not null) chrome.Children.Add(EpisodeSheet());
         if (sourcesOpen) chrome.Children.Add(SourceSheet());
         if (searchingSubs) chrome.Children.Add(SearchSheet());
