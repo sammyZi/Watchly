@@ -303,8 +303,10 @@ public sealed partial class PlayerView : UserControl, IDisposable, IPartyPlayer
             var top = TopLevel.GetTopLevel(overlay);
             if (top is null || top == shell || top == overlayTop) return;
             overlayTop?.RemoveHandler(KeyDownEvent, OnOverlayKey);
+            overlayTop?.RemoveHandler(KeyUpEvent, OnOverlayKeyUp);
             overlayTop = top;
             top.AddHandler(KeyDownEvent, OnOverlayKey, RoutingStrategies.Tunnel);
+            top.AddHandler(KeyUpEvent, OnOverlayKeyUp, RoutingStrategies.Tunnel);
         };
 
         seek.Scrub += ratio => { seekAt = DateTime.UtcNow; current = (long)(ratio * duration); UpdateClock(); Bump(); };
@@ -1401,7 +1403,11 @@ public sealed partial class PlayerView : UserControl, IDisposable, IPartyPlayer
         if (locked && e.Key != Key.Escape) { Bump(); e.Handled = true; return; }
         switch (e.Key)
         {
-            case Key.Space or Key.K or Key.MediaPlayPause:
+            // Space pauses on its release: held, it plays at 2× instead (HandleKeyUp).
+            case Key.Space:
+                if (SpaceDown()) { e.Handled = true; return; }
+                break;
+            case Key.K or Key.MediaPlayPause:
                 TogglePlay();
                 break;
             case Key.Left or Key.J:
@@ -1516,6 +1522,47 @@ public sealed partial class PlayerView : UserControl, IDisposable, IPartyPlayer
         if (e.Key is not (Key.Left or Key.Right or Key.J or Key.L or Key.Home or Key.End
             or >= Key.D0 and <= Key.D9 or >= Key.NumPad0 and <= Key.NumPad9)) Bump();
     }
+
+    bool spaceDown, spaceHeld, boosting;
+
+    /// <summary>
+    /// Space went down. The press itself waits for its release (a tap pauses or plays); the keyboard's repeats
+    /// mean it is held, and a playing film runs at 2× until it is let go. True for a repeat. (Avalonia turns on
+    /// X11's detectable auto-repeat, so a held key is presses and one release, not release-press pairs.)
+    /// </summary>
+    bool SpaceDown()
+    {
+        if (!spaceDown) { spaceDown = true; spaceHeld = false; return false; }
+        if (spaceHeld) return true;
+        spaceHeld = true;
+        if (!IsPlayingSafe) spaceHeld = false; // paused: held or tapped, its release plays
+        else if (!party.CanPickSpeed) ShowHud("The leader sets the speed in a watch party", 2200);
+        else
+        {
+            boosting = true;
+            player.SetRate(2f);
+            ShowHud("2× — let go of Space for normal speed", 600_000);
+            Render();
+        }
+        return true;
+    }
+
+    public void HandleKeyUp(KeyEventArgs e)
+    {
+        if (e.Key != Key.Space || !spaceDown || disposed) return;
+        spaceDown = false;
+        e.Handled = true;
+        if (boosting)
+        {
+            boosting = false;
+            player.SetRate((float)rate);
+            ShowHud($"Speed {rate}x", 900);
+            Render();
+        }
+        else if (!spaceHeld && !locked) TogglePlay();
+    }
+
+    void OnOverlayKeyUp(object? sender, KeyEventArgs e) => HandleKeyUp(e);
 
     void CycleAudio()
     {
@@ -3173,6 +3220,7 @@ public sealed partial class PlayerView : UserControl, IDisposable, IPartyPlayer
         disposed = true;
         try { party.Dispose(); } catch { }
         try { overlayTop?.RemoveHandler(KeyDownEvent, OnOverlayKey); } catch { }
+        try { overlayTop?.RemoveHandler(KeyUpEvent, OnOverlayKeyUp); } catch { }
         try
         {
             if (fullscreen) SetFullscreen(shell, false);

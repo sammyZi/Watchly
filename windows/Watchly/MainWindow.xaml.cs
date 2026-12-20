@@ -197,6 +197,8 @@ public partial class MainWindow : Window
         Theme.Changed += () => Theme.TitleBar(this);
         Drop += OnDropSource;
         PreviewKeyDown += OnKey;
+        // Space's release: a tap pauses, and a hold's 2× ends.
+        PreviewKeyUp += (_, e) => { if (PlayerHost.Content is PlayerView p) p.HandleKeyUp(e); };
         MouseDown += (_, e) =>
         {
             if (e.ChangedButton == MouseButton.XButton1) { GoBack(); e.Handled = true; }

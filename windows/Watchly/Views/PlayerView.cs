@@ -295,6 +295,7 @@ public sealed partial class PlayerView : UserControl, IDisposable, IPartyPlayer
         overlay.MouseLeftButtonDown += OnPictureDown;
         overlay.MouseWheel += OnOverlayMouseWheel;
         PreviewKeyDown += (_, e) => HandleKey(e);
+        PreviewKeyUp += (_, e) => HandleKeyUp(e);
         System.Windows.Interop.ComponentDispatcher.ThreadFilterMessage += OnThreadMessage;
 
         seek.Scrub += ratio => { seekAt = DateTime.UtcNow; current = (long)(ratio * duration); UpdateClock(); Bump(); };
@@ -474,7 +475,9 @@ public sealed partial class PlayerView : UserControl, IDisposable, IPartyPlayer
         if (handled || disposed) return;
         const int WM_KEYDOWN = 0x0100;
         const int WM_SYSKEYDOWN = 0x0104;
-        if (msg.message != WM_KEYDOWN && msg.message != WM_SYSKEYDOWN) return;
+        const int WM_KEYUP = 0x0101;
+        var up = msg.message == WM_KEYUP;
+        if (msg.message != WM_KEYDOWN && msg.message != WM_SYSKEYDOWN && !up) return;
 
         if (Keyboard.FocusedElement is TextBox) return;
 
@@ -487,9 +490,9 @@ public sealed partial class PlayerView : UserControl, IDisposable, IPartyPlayer
         if (source is null) return;
         var args = new KeyEventArgs(Keyboard.PrimaryDevice, source, 0, key)
         {
-            RoutedEvent = Keyboard.KeyDownEvent
+            RoutedEvent = up ? Keyboard.KeyUpEvent : Keyboard.KeyDownEvent
         };
-        HandleKey(args);
+        if (up) HandleKeyUp(args); else HandleKey(args);
         if (args.Handled)
         {
             handled = true;
@@ -1451,7 +1454,11 @@ public sealed partial class PlayerView : UserControl, IDisposable, IPartyPlayer
         if (locked && e.Key != Key.Escape) { Bump(); e.Handled = true; return; }
         switch (e.Key)
         {
-            case Key.Space or Key.K or Key.MediaPlayPause:
+            // Space pauses on its release: held, it plays at 2× instead (HandleKeyUp).
+            case Key.Space:
+                if (SpaceDown()) { e.Handled = true; return; }
+                break;
+            case Key.K or Key.MediaPlayPause:
                 TogglePlay();
                 break;
             case Key.Left or Key.J:
@@ -1565,6 +1572,44 @@ public sealed partial class PlayerView : UserControl, IDisposable, IPartyPlayer
         // Seeking shows its own little readout (like volume); only other keys bring up the controls.
         if (e.Key is not (Key.Left or Key.Right or Key.J or Key.L or Key.Home or Key.End
             or >= Key.D0 and <= Key.D9 or >= Key.NumPad0 and <= Key.NumPad9)) Bump();
+    }
+
+    bool spaceDown, spaceHeld, boosting;
+
+    /// <summary>
+    /// Space went down. The press itself waits for its release (a tap pauses or plays); the keyboard's repeats
+    /// mean it is held, and a playing film runs at 2× until it is let go. True for a repeat.
+    /// </summary>
+    bool SpaceDown()
+    {
+        if (!spaceDown) { spaceDown = true; spaceHeld = false; return false; }
+        if (spaceHeld) return true;
+        spaceHeld = true;
+        if (!IsPlayingSafe) spaceHeld = false; // paused: held or tapped, its release plays
+        else if (!party.CanPickSpeed) ShowHud("The leader sets the speed in a watch party", 2200);
+        else
+        {
+            boosting = true;
+            player.SetRate(2f);
+            ShowHud("2× — let go of Space for normal speed", 600_000);
+            Render();
+        }
+        return true;
+    }
+
+    public void HandleKeyUp(KeyEventArgs e)
+    {
+        if (e.Key != Key.Space || !spaceDown || disposed) return;
+        spaceDown = false;
+        e.Handled = true;
+        if (boosting)
+        {
+            boosting = false;
+            player.SetRate((float)rate);
+            ShowHud($"Speed {rate}x", 900);
+            Render();
+        }
+        else if (!spaceHeld && !locked) TogglePlay();
     }
 
     void CycleAudio()

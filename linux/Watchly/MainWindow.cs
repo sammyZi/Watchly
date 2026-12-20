@@ -260,6 +260,8 @@ public sealed class MainWindow : Window
 
         Opened += (_, _) => Downloads.Instance.Restore();
         AddHandler(KeyDownEvent, OnKey, Avalonia.Interactivity.RoutingStrategies.Tunnel);
+        // Space's release: a tap pauses, and a hold's 2× ends.
+        AddHandler(KeyUpEvent, (_, e) => { if (PlayerHost.Content is PlayerView p && PlayerHost.IsVisible) p.HandleKeyUp(e); }, Avalonia.Interactivity.RoutingStrategies.Tunnel);
         PointerPressed += (_, e) =>
         {
             if (e.GetCurrentPoint(this).Properties.IsXButton1Pressed) { GoBack(); e.Handled = true; }
