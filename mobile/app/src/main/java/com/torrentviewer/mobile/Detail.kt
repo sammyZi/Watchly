@@ -106,6 +106,14 @@ import com.composables.icons.lucide.R as L
 import androidx.compose.ui.layout.layout
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.draw.drawWithContent
+import androidx.compose.ui.graphics.BlendMode
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.CompositingStrategy
+import androidx.compose.ui.graphics.ImageBitmap
+import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.layout.ContentScale
+import coil3.request.allowHardware
 import dev.chrisbanes.haze.hazeEffect
 import dev.chrisbanes.haze.hazeSource
 
@@ -319,15 +327,25 @@ fun DetailScreen(initial: Title, watch: Watch, onOrder: (com.torrentviewer.core.
     // "Colours from artwork": the whole page one plain colour from its picture. The art's own
     // scrims fade it out to see-through, so it melts into whatever is behind — here, that colour.
     val settingsNow by com.torrentviewer.core.SettingsStore.value.collectAsState()
-    val tone by androidx.compose.runtime.produceState<Int?>(null, title.wide, title.poster, settingsNow.artTint) {
-        value = if (settingsNow.artTint) (title.wide ?: title.poster)?.let { com.torrentviewer.core.artTone(context, it) } else null
+    // "Cinematic": the page over a blurred, darkened copy of its picture; the hero fades into it.
+    val art = title.wide ?: title.poster
+    val cinematic = settingsNow.cinematic && art != null
+    val artTint = settingsNow.artTint && !settingsNow.cinematic
+    val backdrop by produceState<ImageBitmap?>(null, art, cinematic) {
+        value = if (cinematic && art != null) blurredBackdrop(context, art) else null
+    }
+    val tone by androidx.compose.runtime.produceState<Int?>(null, title.wide, title.poster, artTint) {
+        value = if (artTint) (title.wide ?: title.poster)?.let { com.torrentviewer.core.artTone(context, it) } else null
     }
     val tones = tone?.let { com.torrentviewer.core.pageTones(it, Ink.isDark, Ink.pureBlack) }
     val pageTop by androidx.compose.animation.animateColorAsState(tones?.first ?: Ink.bg, tween(600), label = "pageTop")
-    Box(Modifier.fillMaxSize().then(if (settingsNow.artTint) Modifier.background(pageTop) else Modifier)) {
-        if (wide) Artwork(title.wide, title.title, Modifier.align(Alignment.TopEnd).fillMaxWidth(0.7f).fillMaxHeight(0.9f).heroScrims(if (settingsNow.artTint) pageTop else null), fill = false)
+    Box(Modifier.fillMaxSize().then(if (artTint) Modifier.background(pageTop) else Modifier)) {
+      // The frosted bar blurs all of this, the backdrop too, so it reads as part of the page.
+      Box(Modifier.fillMaxSize().hazeSource(haze)) {
+        if (cinematic) CinematicBackdrop(backdrop)
+        if (wide) Artwork(title.wide, title.title, Modifier.align(Alignment.TopEnd).fillMaxWidth(0.7f).fillMaxHeight(0.9f).then(if (cinematic) Modifier.featherWide() else Modifier.heroScrims(if (artTint) pageTop else null)), fill = false)
 
-        LazyColumn(state = list, contentPadding = PaddingValues(bottom = 32.dp + LocalTabBarInset.current), modifier = Modifier.fillMaxSize().hazeSource(haze)) {
+        LazyColumn(state = list, contentPadding = PaddingValues(bottom = 32.dp + LocalTabBarInset.current), modifier = Modifier.fillMaxSize()) {
             item(key = "head") {
                 if (!wide) {
                     // Taller than square, poster-like (at 1:1 the art read cut short over the title), and a touch
@@ -558,6 +576,7 @@ fun DetailScreen(initial: Title, watch: Watch, onOrder: (com.torrentviewer.core.
                 sources(title, episode, hits, shown, busy, quality, { quality = it }, addon, { addon = it }, Modifier.widthIn(max = 720.dp), language = searchLang()?.name, onDownload = { keep(it, null) }) { hit -> watch.stream(hit, title) }
             }
         }
+      }
         // Over the art, a round back button; once the page scrolls under it, the bar frosts in with the name —
         // the page behind it blurred and washed with its own colour, thinning out over a short tail below the
         // bar rather than stopping at a hard line (OpenTune's collapsed bar).
@@ -565,7 +584,7 @@ fun DetailScreen(initial: Title, watch: Watch, onOrder: (com.torrentviewer.core.
         val frost by androidx.compose.animation.core.animateFloatAsState(if (scrolled) 1f else 0f, androidx.compose.animation.core.tween(260), label = "frost")
         StatusIconsOverArt(!wide && !scrolled)
         if (frost > 0f) {
-            val page = if (settingsNow.artTint) pageTop else Ink.bg
+            val page = if (artTint) pageTop else Ink.bg
             val density = androidx.compose.ui.platform.LocalDensity.current.density
             var tall by remember { androidx.compose.runtime.mutableIntStateOf(0) }
             Box(Modifier.fillMaxWidth()) {
@@ -581,7 +600,8 @@ fun DetailScreen(initial: Title, watch: Watch, onOrder: (com.torrentviewer.core.
                         .hazeEffect(haze) {
                             alpha = frost
                             backgroundColor = page
-                            tints = listOf(dev.chrisbanes.haze.HazeTint(page.copy(alpha = 0.55f)))
+                            // Over the cinematic backdrop, already washed dark: a light touch, or the bar reads as black.
+                            tints = listOf(dev.chrisbanes.haze.HazeTint(page.copy(alpha = if (cinematic) 0.12f else 0.55f)))
                             blurRadius = 26.dp
                             noiseFactor = if (Ink.pureBlack) 0f else 0.03f
                             // The whole effect fades over the tail, its fill too: fading only the blur left a line.
@@ -1049,4 +1069,71 @@ private fun SourceTag(text: String) {
         style = Type.meta.copy(fontSize = 11.sp, color = Ink.text, fontWeight = FontWeight.SemiBold),
         maxLines = 1,
     )
+}
+
+/** "Cinematic": the title's picture, blurred and washed with the page so the words over it read. */
+@Composable
+private fun CinematicBackdrop(image: ImageBitmap?) {
+    val page = Ink.bg
+    // Light pages keep dark words: a heavier wash than dark pages need.
+    val (top, mid, foot) = if (Ink.isDark) Triple(0.34f, 0.48f, 0.64f) else Triple(0.55f, 0.68f, 0.8f)
+    Box(Modifier.fillMaxSize()) {
+        androidx.compose.animation.Crossfade(image, animationSpec = tween(320), label = "backdrop") { b ->
+            if (b != null) androidx.compose.foundation.Image(b, null, Modifier.fillMaxSize(), contentScale = ContentScale.Crop)
+        }
+        Box(Modifier.fillMaxSize().background(Brush.verticalGradient(0f to page.copy(alpha = top), 0.55f to page.copy(alpha = mid), 1f to page.copy(alpha = foot))))
+    }
+}
+
+/** The turned hero melting into the backdrop at its left and foot: the art fades out, rather than a colour painted over it. */
+private fun Modifier.featherWide(): Modifier = graphicsLayer { compositingStrategy = CompositingStrategy.Offscreen }.drawWithContent {
+    drawContent()
+    drawRect(Brush.horizontalGradient(0f to Color.Transparent, 0.25f to Color.Black.copy(alpha = 0.15f), 1f to Color.Black, endX = size.width * 0.55f), blendMode = BlendMode.DstIn)
+    drawRect(Brush.verticalGradient(0f to Color.Black, 1f to Color.Transparent, startY = size.height * 0.45f, endY = size.height), blendMode = BlendMode.DstIn)
+}
+
+/** A tiny copy of the picture (Coil's caches have it already), box-blurred: stretched to the screen it is a soft wash. */
+private suspend fun blurredBackdrop(context: Context, url: String): ImageBitmap? = runCatching {
+    val result = coil3.SingletonImageLoader.get(context).execute(
+        coil3.request.ImageRequest.Builder(context).data(url).size(128).allowHardware(false).build(),
+    )
+    val bitmap = (result.image as? coil3.BitmapImage)?.bitmap ?: return@runCatching null
+    kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Default) {
+        val w = bitmap.width
+        val h = bitmap.height
+        val px = IntArray(w * h)
+        bitmap.getPixels(px, 0, w, 0, 0, w, h)
+        val scratch = IntArray(px.size)
+        val r = (minOf(w, h) / 12).coerceAtLeast(2)
+        // Three box passes each way come out close to a gaussian.
+        repeat(3) {
+            blurPass(px, scratch, w, h, r, horizontal = true)
+            blurPass(scratch, px, w, h, r, horizontal = false)
+        }
+        android.graphics.Bitmap.createBitmap(px, w, h, android.graphics.Bitmap.Config.ARGB_8888).asImageBitmap()
+    }
+}.getOrNull()
+
+/** One running-sum box blur of radius [r] along every row (or column), edges clamped. */
+private fun blurPass(src: IntArray, dst: IntArray, w: Int, h: Int, r: Int, horizontal: Boolean) {
+    val len = if (horizontal) w else h
+    val step = if (horizontal) 1 else w
+    val n = 2 * r + 1
+    repeat(if (horizontal) h else w) { line ->
+        val start = if (horizontal) line * w else line
+        var a = 0; var red = 0; var g = 0; var b = 0
+        for (o in -r..r) {
+            val p = src[start + o.coerceIn(0, len - 1) * step]
+            a += p ushr 24; red += (p shr 16) and 255; g += (p shr 8) and 255; b += p and 255
+        }
+        repeat(len) { i ->
+            dst[start + i * step] = ((a / n) shl 24) or ((red / n) shl 16) or ((g / n) shl 8) or (b / n)
+            val out = src[start + (i - r).coerceAtLeast(0) * step]
+            val inn = src[start + (i + r + 1).coerceAtMost(len - 1) * step]
+            a += (inn ushr 24) - (out ushr 24)
+            red += ((inn shr 16) and 255) - ((out shr 16) and 255)
+            g += ((inn shr 8) and 255) - ((out shr 8) and 255)
+            b += (inn and 255) - (out and 255)
+        }
+    }
 }

@@ -88,6 +88,9 @@ const val ANIME_GENRE = "Anime"
 /** Before a genre, or alone for all of them: [Meta.catalog] answers with the best by IMDb rating. */
 const val TOP_SHELF = "top:"
 
+/** As a genre: TMDB's trending this week, not Cinemeta's all-time popular; that list stands in with no TMDB. */
+const val TRENDING_SHELF = "trending"
+
 /** The IMDb rating as a number; null when it has none yet. */
 val Title.imdbScore get() = rating?.toDoubleOrNull()
 
@@ -213,7 +216,7 @@ object Meta {
      * instead ([standIn]) — not kept, so Cinemeta is asked again once it has rested.
      */
     suspend fun catalog(kind: String, genre: String? = null): List<Title> =
-        shelf(kind, genre).ifEmpty { if (genre == ANIME_GENRE || genre?.startsWith(ADDON_SHELF) == true || genre?.startsWith(TOP_SHELF) == true) emptyList() else standInShelf(kind, genre) }
+        shelf(kind, genre).ifEmpty { if (genre == TRENDING_SHELF) catalog(kind) else if (genre == ANIME_GENRE || genre?.startsWith(ADDON_SHELF) == true || genre?.startsWith(TOP_SHELF) == true) emptyList() else standInShelf(kind, genre) }
 
     private suspend fun standInShelf(kind: String, genre: String?): List<Title> = runCatching {
         val key = "standin:$kind:${genre.orEmpty()}"
@@ -236,6 +239,8 @@ object Meta {
                 return@remember toTitles(metas, kindOfType(list.type), anyId = true, type = list.type)
             }
             if (genre?.startsWith(TOP_SHELF) == true) return@remember topRated(kind, genre.removePrefix(TOP_SHELF).ifEmpty { null })
+            // Thrown, not kept empty: no key or no answer, and Cinemeta's popular list stands in.
+            if (genre == TRENDING_SHELF) return@remember Tmdb.trending(kind).ifEmpty { error("no trending") }
             val type = if (kind == "tv") "series" else "movie"
             val url = if (genre == ANIME_GENRE) ANIME else "$CATALOG/$type/top${genre?.let { "/genre=${enc(it)}" }.orEmpty()}.json"
             toTitles(JSONObject(cinemeta(url)).optJSONArray("metas") ?: JSONArray(), kind)

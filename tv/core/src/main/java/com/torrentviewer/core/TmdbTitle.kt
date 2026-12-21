@@ -36,6 +36,19 @@ private fun cardOf(o: JSONObject, kind: String): TmdbCard? {
     return TmdbCard(o.optInt("id"), kind, name, poster, (o.str("release_date") ?: o.str("first_air_date"))?.take(4), rating)
 }
 
+/**
+ * A /trending answer as titles, each still under TMDB's id in [Title.imdb] until the IMDb one is asked for.
+ * No rating: the cards' badge is IMDb's, and TMDB's score is not that.
+ */
+fun parseTrending(json: String, kind: String): List<Title> {
+    val results = JSONObject(json).optJSONArray("results") ?: return emptyList()
+    return (0 until results.length()).mapNotNull { i ->
+        val o = results.optJSONObject(i) ?: return@mapNotNull null
+        val card = cardOf(o, kind) ?: return@mapNotNull null
+        Title(card.id.toString(), kind, card.title, card.year, poster = card.poster, plot = o.str("overview"), backdrop = image("w1280", o.str("backdrop_path")))
+    }
+}
+
 /** The US rating: the one set every title has. */
 private fun certificateOf(o: JSONObject, kind: String): String? {
     if (kind == "tv") {

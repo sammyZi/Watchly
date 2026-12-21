@@ -197,6 +197,16 @@ object Tmdb {
     suspend fun imdbOf(card: TmdbCard): String? =
         runCatching { JSONObject(get("/${card.kind}/${card.id}/external_ids")).str("imdb_id") }.getOrNull()
 
+    /** What's trending on TMDB this week, as titles by their IMDb id (one without is left out); empty with no key. */
+    suspend fun trending(kind: String): List<Title> {
+        if (key.isEmpty()) return emptyList()
+        val type = if (kind == "tv") "tv" else "movie"
+        val found = parseTrending(get("/trending/$type/week"), kind)
+        return coroutineScope {
+            found.map { t -> async { runCatching { JSONObject(get("/$type/${t.imdb}/external_ids")).str("imdb_id") }.getOrNull()?.let { t.copy(imdb = it) } } }.awaitAll()
+        }.filterNotNull()
+    }
+
     private fun slot(imdb: String) = "tmdb-order:$imdb"
 
     private fun keep(imdb: String, order: WatchOrder?) = Kv.setGlobal(

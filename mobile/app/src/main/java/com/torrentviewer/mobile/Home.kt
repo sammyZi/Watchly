@@ -93,6 +93,7 @@ import com.torrentviewer.core.bytes
 import com.torrentviewer.core.playedSize
 import com.torrentviewer.core.remoteArt
 import com.torrentviewer.core.TOP_SHELF
+import com.torrentviewer.core.TRENDING_SHELF
 import kotlinx.coroutines.delay
 import androidx.compose.foundation.interaction.collectIsDraggedAsState
 import androidx.compose.ui.draw.drawBehind
@@ -107,7 +108,7 @@ data class Shelf(val title: String, val kind: String, val genre: String? = null)
 
 /** The rails every home page ends with, after the viewer's own genres and picks. */
 private val SHELVES = listOf(
-    Shelf("Trending Movies", "movie"),
+    Shelf("Trending Movies", "movie", TRENDING_SHELF),
     Shelf("Popular Series", "tv"),
     Shelf("Anime", "tv", ANIME_GENRE),
     Shelf("Sci-Fi", "movie", "Sci-Fi"),
@@ -238,7 +239,7 @@ fun HomeScreen(state: HomeState, watch: Watch, who: Profile, onOpen: (Title) -> 
         val picked = chosen.isNotEmpty()
         // A genre's popular list is no suggestion: it's what TMDB's rows replace, with no key or nothing played.
         val rest = if (personal || picked) emptyList() else state.picks.filter { taken.add(it.key) }
-        chosen + mine + rest + SHELVES.filter { it.key !in taken && (!picked || it.genre == null) }
+        chosen + mine + rest + SHELVES.filter { it.key !in taken && (!picked || it.genre == null || it.genre == TRENDING_SHELF) }
     }
     // The charts draw on every genre the viewer chose, or on all of them with none chosen.
     val tops = if (kids.on) emptyList() else listOf("movie", "tv").flatMap { kind ->
@@ -271,7 +272,8 @@ fun HomeScreen(state: HomeState, watch: Watch, who: Profile, onOpen: (Title) -> 
     var comingAll by remember { mutableStateOf(false) }
     var releases by remember { mutableStateOf<List<Item>?>(null) }
     // Nothing already played, seen elsewhere or saved is a suggestion.
-    val watched = remember(history, everywhere) { com.torrentviewer.core.watchedFilms(history, everywhere) }
+    // A series ticked watched, or watched on Stremio, Nuvio or a tracker, is only ever its episodes: those count too.
+    val watched = remember(history, everywhere) { com.torrentviewer.core.watchedFilms(history, everywhere) + everywhere.episodes.filterValues { it.isNotEmpty() }.keys }
     val played = remember(watched, history) { watched + history.mapNotNull { it.imdb } }
     val known = remember(played, saved) { played + saved.map { it.imdb } }
     val picks = state.forYou.picks.filter { it.title.imdb !in known }.take(FOR_YOU_PICKS)
@@ -285,7 +287,7 @@ fun HomeScreen(state: HomeState, watch: Watch, who: Profile, onOpen: (Title) -> 
     // Saved titles stay: saving one took it off the billboard, and the next one slid in.
     val heroPicks = state.forYou.picks.filter { it.title.imdb !in played }.take(FOR_YOU_PICKS)
     val mixed = com.torrentviewer.core.interleave(listOf(heroPicks.map { it.title }) + chosen.map { state.loaded[it.key].orEmpty() }).filter { it.imdb !in watched }
-    val heroes = mixed.ifEmpty { shelves.firstNotNullOfOrNull { state.loaded[it.key]?.takeIf { l -> l.isNotEmpty() } }.orEmpty() }.take(HEROES)
+    val heroes = mixed.ifEmpty { shelves.firstNotNullOfOrNull { state.loaded[it.key]?.filter { t -> t.imdb !in watched }?.takeIf { l -> l.isNotEmpty() } }.orEmpty() }.take(HEROES)
     SideEffect { state.heroCount = heroes.size }
     // A title shows once, in the first row it lands in: genre rows overlap, and the week's
     // big film otherwise led half the page. "See all" still lists a shelf in full. What's been

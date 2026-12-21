@@ -157,8 +157,8 @@ private fun subOf(t: Title) = listOfNotNull(if (t.isSeries) "Series" else "Film"
 @Composable
 fun CatalogScreen(shelf: Shelf, onOpen: (Title) -> Unit, onBack: () -> Unit) {
     var sort by rememberSaveable { mutableStateOf(Sort.POPULAR) }
-    // Top rated is the genre's real best, not just its fifty most popular reordered. An addon's list is only itself.
-    val source = if (sort == Sort.RATING && shelf.genre?.startsWith(ADDON_SHELF) != true) TOP_SHELF + shelf.genre.orEmpty() else shelf.genre
+    // Top rated is the genre's real best, not just its fifty most popular reordered. An addon's list, or the week's trending, is only itself.
+    val source = if (sort == Sort.RATING && shelf.genre?.startsWith(ADDON_SHELF) != true && shelf.genre != com.torrentviewer.core.TRENDING_SHELF) TOP_SHELF + shelf.genre.orEmpty() else shelf.genre
     var titles by remember(source) { mutableStateOf(Meta.peekCatalog(shelf.kind, source)) }
     LaunchedEffect(source) { if (titles.isNullOrEmpty()) titles = Meta.catalog(shelf.kind, source) }
     val shown = remember(titles, sort) { sortTitles(Kids.only(titles.orEmpty()), sort) }
@@ -2241,8 +2241,24 @@ private fun AppearancePage(settings: Settings, set: (Settings) -> Unit, onEditHo
         }
         RowDivider()
         SwitchRow("AMOLED Black", "Use pure black backgrounds for OLED screens.", settings.amoled) { set(settings.copy(amoled = it)) }
-        RowDivider()
-        SwitchRow("Colours from artwork", "A title's page takes on the colours of its picture.", settings.artTint) { set(settings.copy(artTint = it)) }
+    }
+
+    SettingsGroup("Title page", "What sits behind a film or series' page.") {
+        val chosen = when { settings.cinematic -> 0; settings.artTint -> 1; else -> 2 }
+        listOf(
+            Triple("Cinematic", "A soft, blurred copy of the title's picture behind the page.", settings.copy(cinematic = true)),
+            Triple("Colours from artwork", "The page takes on the colours of its picture.", settings.copy(cinematic = false, artTint = true)),
+            Triple("Plain", "The theme's own background.", settings.copy(cinematic = false, artTint = false)),
+        ).forEachIndexed { i, (label, hint, next) ->
+            if (i > 0) RowDivider()
+            Row(Modifier.fillMaxWidth().clickable { set(next) }.padding(horizontal = 16.dp, vertical = 14.dp), verticalAlignment = Alignment.CenterVertically) {
+                Column(Modifier.weight(1f).padding(end = 12.dp)) {
+                    Text(label, style = Type.body.copy(fontWeight = FontWeight.SemiBold))
+                    Text(hint, Modifier.padding(top = 2.dp), style = Type.meta.copy(color = Ink.faint))
+                }
+                Radio(i == chosen)
+            }
+        }
     }
 
     SettingsGroup("Accent colour", "The colour of buttons, highlights and progress bars, in place of the red.") {

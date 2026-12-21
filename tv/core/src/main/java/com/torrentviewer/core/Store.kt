@@ -178,6 +178,8 @@ data class Settings(
     val amoled: Boolean = false,
     /** Details takes its colours from the title's artwork — the phone's. */
     val artTint: Boolean = true,
+    /** The phone's title page over a blurred, darkened copy of its backdrop (Nuvio's "Cinematic"); wins over [artTint]. */
+    val cinematic: Boolean = true,
     /** The accent as ARGB, in place of the red; 0 keeps each app's own red. */
     val accent: Int = 0,
     /** Jump past an episode's intro by itself, rather than offer the button. */
@@ -316,6 +318,7 @@ object SettingsStore {
         themeMode = o.optString("themeMode").takeIf { it == "light" || it == "dark" } ?: "system",
         amoled = o.optBoolean("amoled", false),
         artTint = o.optBoolean("artTint", true),
+        cinematic = o.optBoolean("cinematic", true),
         accent = o.optInt("accent", 0),
         autoSkipIntro = o.optBoolean("autoSkipIntro", false),
         episodeAlerts = o.optBoolean("episodeAlerts", true),
@@ -338,7 +341,7 @@ object SettingsStore {
             .put("cacheMb", next.cacheCapMb).put("vlcPlayer", next.vlcPlayer)
             .put("subLang", next.subLang).put("audioLang", next.audioLang)
             .put("subSize", next.subtitles.size).put("subColor", if (next.subtitles.yellow) "yellow" else "white").put("subBackground", next.subtitles.box)
-            .put("playbackRate", next.playbackRate.toDouble()).put("playerScale", next.playerScale).put("streamWholeFile", next.wholeFile).put("themeMode", next.themeMode).put("amoled", next.amoled).put("artTint", next.artTint).put("accent", next.accent).put("autoSkipIntro", next.autoSkipIntro).put("episodeAlerts", next.episodeAlerts)
+            .put("playbackRate", next.playbackRate.toDouble()).put("playerScale", next.playerScale).put("streamWholeFile", next.wholeFile).put("themeMode", next.themeMode).put("amoled", next.amoled).put("artTint", next.artTint).put("cinematic", next.cinematic).put("accent", next.accent).put("autoSkipIntro", next.autoSkipIntro).put("episodeAlerts", next.episodeAlerts)
             .put("partyOn", next.partyOn).put("partyName", next.partyName).put("partyAsks", next.partyAsks).put("partyHoldSec", next.partyWaitSec).put("partySmooth", next.partySmooth)
             .put("partyShowChat", next.partyShowChat).put("partyShowReactions", next.partyShowReactions)
             .put("nuvioEngine", next.nuvioEngine)
