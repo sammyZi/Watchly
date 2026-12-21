@@ -200,7 +200,15 @@ private fun decadeOf(t: Title) = t.year?.take(4)?.toIntOrNull()?.let { if (it < 
 private enum class Picking { KIND, GENRE, DECADE, RATING, SORT, QUALITY, ORDER }
 
 /** How releases are ordered: the ranking (seeds, then fit), or by size. */
-private enum class HitOrder(val label: String) { BEST("Best match"), BIGGEST("Biggest"), SMALLEST("Smallest") }
+/** How releases are listed: Search's torrents and a title's sources. */
+enum class HitOrder(val label: String) { BEST("Best match"), BIGGEST("Biggest"), SMALLEST("Smallest"), SEEDERS("Most seeders") }
+
+fun List<Hit>.ordered(order: HitOrder): List<Hit> = when (order) {
+    HitOrder.BEST -> this
+    HitOrder.BIGGEST -> sortedByDescending { it.size }
+    HitOrder.SMALLEST -> sortedBy { it.size }
+    HitOrder.SEEDERS -> sortedByDescending { it.seeders }
+}
 
 /**
  * Results arrive as the letters do; the Torrents switch searches release names instead.
@@ -318,12 +326,7 @@ fun SearchScreen(watch: Watch, onOpen: (Title) -> Unit) {
         )
     }
     val releases = hits?.let { list ->
-        val q = list.filter { quality == null || it.quality == quality }
-        when (order) {
-            HitOrder.BEST -> q
-            HitOrder.BIGGEST -> q.sortedByDescending { it.size }
-            HitOrder.SMALLEST -> q.sortedBy { it.size }
-        }
+        list.filter { quality == null || it.quality == quality }.ordered(order)
     }
 
     val grid = rememberLazyGridState()

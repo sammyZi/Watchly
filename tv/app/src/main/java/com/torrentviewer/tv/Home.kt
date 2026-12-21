@@ -78,7 +78,7 @@ data class Shelf(val title: String, val kind: String, val genre: String? = null,
 
 /** The rails every home page ends with, after the viewer's own genres and picks. */
 private val SHELVES = listOf(
-    Shelf("Trending Movies", "movie"),
+    Shelf("Trending Movies", "movie", TRENDING_SHELF),
     Shelf("Popular Series", "tv"),
     Shelf("Anime", "tv", ANIME_GENRE),
     Shelf("Sci-Fi", "movie", "Sci-Fi"),

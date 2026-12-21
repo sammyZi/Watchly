@@ -214,6 +214,9 @@ fun DetailScreen(initial: Title, watch: Watch, onOrder: (com.torrentviewer.core.
     var lang by rememberSaveable(title.imdb) { mutableStateOf("") }
     fun searchLang() = LANGS.find { it.code == lang }
     var pickingLang by remember { mutableStateOf(false) }
+    /** How the sources are listed: kept from title to title, as a preference. */
+    var order by rememberSaveable { mutableStateOf(HitOrder.BEST) }
+    var pickingOrder by remember { mutableStateOf(false) }
     var expanded by remember(title.imdb) { mutableStateOf(false) }
     var allEpisodes by rememberSaveable(title.imdb, season) { mutableStateOf(false) }
     /** "Download season" open: the season, and its packs (null while still looking). */
@@ -580,7 +583,7 @@ fun DetailScreen(initial: Title, watch: Watch, onOrder: (com.torrentviewer.core.
                     )
                 }
             } else {
-                sources(title, episode, hits, shown, busy, quality, { quality = it }, addon, { addon = it }, Modifier.widthIn(max = 720.dp), language = searchLang()?.name, onDownload = { keep(it, null) }) { hit -> watch.stream(hit, title) }
+                sources(title, episode, hits, shown, busy, quality, { quality = it }, addon, { addon = it }, order, { pickingOrder = true }, Modifier.widthIn(max = 720.dp), language = searchLang()?.name, onDownload = { keep(it, null) }) { hit -> watch.stream(hit, title) }
             }
         }
       }
@@ -632,7 +635,7 @@ fun DetailScreen(initial: Title, watch: Watch, onOrder: (com.torrentviewer.core.
         val ep = episode
         BottomSheet(ep?.let { "S${it.season}:E${it.episode} · ${it.name}" } ?: "Sources", onDismiss = { sheet = false }) {
             LazyColumn {
-                sources(title, ep, hits, shown, busy, quality, { quality = it }, addon, { addon = it }, Modifier, heading = false, language = searchLang()?.name, onDownload = { hit ->
+                sources(title, ep, hits, shown, busy, quality, { quality = it }, addon, { addon = it }, order, { pickingOrder = true }, Modifier, heading = false, language = searchLang()?.name, onDownload = { hit ->
                     sheet = false
                     keep(hit, ep)
                 }) { hit ->
@@ -647,7 +650,7 @@ fun DetailScreen(initial: Title, watch: Watch, onOrder: (com.torrentviewer.core.
         val ep = episode
         BottomSheet(ep?.let { "Download ${episodeTag(it.season, it.episode)}: pick a release" } ?: "Download: pick a release", onDismiss = { downloadSheet = false }) {
             LazyColumn {
-                sources(title, ep, hits, shown, busy, quality, { quality = it }, addon, { addon = it }, Modifier, heading = false, language = searchLang()?.name, onDownload = { hit ->
+                sources(title, ep, hits, shown, busy, quality, { quality = it }, addon, { addon = it }, order, { pickingOrder = true }, Modifier, heading = false, language = searchLang()?.name, onDownload = { hit ->
                     downloadSheet = false
                     keep(hit, ep)
                 }) { hit ->
@@ -721,6 +724,11 @@ Modifier.padding(horizontal = 20.dp, vertical = 12.dp))
         )
     }
 
+    // Last of the sheets: over the sources sheet it is opened from.
+    if (pickingOrder) {
+        Sheet("Sort sources", HitOrder.entries.map { Option(it, it.label) }, order, { order = it; pickingOrder = false }, { pickingOrder = false })
+    }
+
     if (reviews) {
         val links = reviewLinks(title)
         Sheet(
@@ -749,6 +757,9 @@ private fun LazyListScope.sources(
     onQuality: (String?) -> Unit,
     addon: String?,
     onAddon: (String?) -> Unit,
+    /** The list's order, and its chip asking for another; Play still takes the best match. */
+    order: HitOrder,
+    onSort: () -> Unit,
     modifier: Modifier,
     heading: Boolean = true,
     /** The language picked, by name: an empty list then says to change it. */
@@ -760,10 +771,13 @@ private fun LazyListScope.sources(
     item(key = "sources-head") {
         Column(modifier.padding(start = EDGE, end = EDGE, top = if (heading) 26.dp else 4.dp)) {
             if (heading) Text("Sources", Modifier.padding(bottom = 10.dp), style = Type.title.copy(fontWeight = FontWeight.Bold))
-            if (qualities.size > 1) {
+            if (qualities.size > 1 || shown.size > 1) {
                 Row(Modifier.padding(bottom = 12.dp).horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Chip("All", quality == null, onClick = { onQuality(null) })
-                    qualities.forEach { q -> Chip(q, quality == q, onClick = { onQuality(q) }) }
+                    if (shown.size > 1) Chip(order.label, order != HitOrder.BEST, onClick = onSort, icon = L.drawable.lucide_ic_arrow_up_down)
+                    if (qualities.size > 1) {
+                        Chip("All", quality == null, onClick = { onQuality(null) })
+                        qualities.forEach { q -> Chip(q, quality == q, onClick = { onQuality(q) }) }
+                    }
                 }
             }
             // Which addon a source came from, to list one addon's alone.
@@ -791,7 +805,7 @@ private fun LazyListScope.sources(
             }
         }
     }
-    items(shown.take(MAX_SOURCES), key = { "src-" + it.id }) { hit ->
+    items(shown.ordered(order).take(MAX_SOURCES), key = { "src-" + it.id }) { hit ->
         Source(hit, modifier.padding(start = EDGE, end = EDGE, bottom = 8.dp), runtimeSeconds(title.runtime), onDownload = { onDownload(hit) }) { onPlay(hit) }
     }
 }
