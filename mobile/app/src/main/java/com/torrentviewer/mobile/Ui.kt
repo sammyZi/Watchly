@@ -187,7 +187,8 @@ fun Button(
         seen = on
         pop.animateTo(1f, keyframes { durationMillis = 360; 0.72f at 100; 1.15f at 230; 1f at 360 })
     }
-    Tap(onClick, modifier, RoundedCornerShape(8.dp)) { pressed ->
+    // A pill, as the round Watched tick beside Play is.
+    Tap(onClick, modifier, RoundedCornerShape(50)) { pressed ->
         val bg by animateColorAsState(
             when {
                 primary -> if (pressed) Ink.accent.copy(alpha = 0.8f) else Ink.accent

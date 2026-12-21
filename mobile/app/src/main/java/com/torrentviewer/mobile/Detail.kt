@@ -376,14 +376,21 @@ fun DetailScreen(initial: Title, watch: Watch, onOrder: (com.torrentviewer.core.
                         title.rating?.let { ScoreChip { com.torrentviewer.core.ImdbBadge(it) } }
                         sites.forEach { ScoreChip { SiteScore(it) } }
                     }
-                    // Under them, year, runtime, genre and the certificate.
-                    // One genre upright: the runtime arriving with the full entry made two wrap to a second line, and the page jumped.
+                    // Under them, year, runtime and the certificate; the genres on a line of their own, as on the home hero —
+                    // in the facts line, the runtime arriving with the full entry wrapped them to a second line and the page jumped.
                     Row(verticalAlignment = Alignment.CenterVertically) {
-                        Facts(title.copy(rating = title.rating.takeUnless { mdblist }, genres = title.genres.take(if (wide) 2 else 1)), Modifier.weight(1f, fill = false))
+                        Facts(title.copy(rating = title.rating.takeUnless { mdblist }, genres = emptyList()), Modifier.weight(1f, fill = false))
                         androidx.compose.animation.AnimatedVisibility(certificate != null, enter = androidx.compose.animation.fadeIn(tween(220))) {
                             certificate?.let { CertificateBadge(it, Modifier.padding(start = 12.dp)) }
                         }
                     }
+                    if (title.genres.isNotEmpty()) Text(
+                        title.genres.take(3).joinToString("  •  ") { com.torrentviewer.core.tr(it) },
+                        Modifier.padding(top = 6.dp),
+                        style = Type.meta.copy(color = Ink.text.copy(alpha = 0.68f)),
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
                     // On any release here, or on a connected account from another device; a series shows it per episode.
                     val finished = history.filter { it.imdb == title.imdb && it.ratio >= com.torrentviewer.core.WATCHED_AT }.maxOfOrNull { it.at }
                     val seenIt = !title.isSeries && (finished != null || title.imdb in stremio.films)
