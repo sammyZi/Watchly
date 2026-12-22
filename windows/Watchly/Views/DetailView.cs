@@ -843,7 +843,7 @@ public sealed class DetailView : UserControl, IDisposable
 
         var still = new Grid { Width = 132, Height = 74, ClipToBounds = true };
         LoadStills(title.Imdb, ep.Season);
-        var backup = StillOf(ep) ?? title.Wide;
+        var backup = StillOf(ep) ?? (title.Wide is { } wide ? ImageUrl.SmallArt(wide) : null);
         still.Children.Add(Ui.Art(ep.Thumbnail ?? backup, ep.Name, 132, 74, 6, 264, backup));
         still.Children.Add(new Border { CornerRadius = new CornerRadius(6), Background = new SolidColorBrush(Color.FromArgb((byte)(busy ? 0x80 : 0x33), 0, 0, 0)) });
         if (busy) still.Children.Add(Ui.Spinner(24, "Accent"));

@@ -323,8 +323,8 @@ public static class Ui
         return grid;
     }
 
-    /// <summary>One card plus the gap after it — the cards' 140 wide and 10 margin.</summary>
-    const double CardStep = 150;
+    /// <summary>One card plus the gap after it — the rails' cards are 160 wide with a 16 margin.</summary>
+    const double CardStep = 176;
 
     /// <summary>
     /// The arrows move a whole screenful of cards, landing on a card edge, so the
@@ -429,12 +429,43 @@ public static class Ui
         rail.LostMouseCapture += (_, e) => { if (dragging && e.OriginalSource == rail) End(null); };
     }
 
-    /// <summary>A wrapping grid of posters — PosterGrid, sized for a window rather than a phone.</summary>
-    public static ItemsControl Grid(IEnumerable items, string template = "PosterCard")
+    /// <summary>Calibration knobs: how much of a long list is there at once, about two screens, and how much each time the window is idle.</summary>
+    public const int AtOnce = 48;
+    const int WhenIdle = 12;
+
+    /// <summary>
+    /// A long list put in a piece at a time: hundreds of rows built in one go stopped the window for a second. The rest
+    /// follow while nothing else is waiting, and stop with the page.
+    /// </summary>
+    public static void Fill<T>(FrameworkElement host, IReadOnlyList<T> items, Action<T> add, int atOnce = AtOnce)
     {
+        var next = Math.Min(items.Count, atOnce);
+        for (var i = 0; i < next; i++) add(items[i]);
+        void More()
+        {
+            if (next >= items.Count) return;
+            host.Dispatcher.BeginInvoke(() =>
+            {
+                if (!host.IsLoaded)
+                {
+                    void Back(object s, RoutedEventArgs e) { host.Loaded -= Back; More(); }
+                    host.Loaded += Back;
+                    return;
+                }
+                for (var end = Math.Min(items.Count, next + WhenIdle); next < end; next++) add(items[next]);
+                More();
+            }, System.Windows.Threading.DispatcherPriority.ContextIdle);
+        }
+        More();
+    }
+
+    /// <summary>A wrapping grid of posters — PosterGrid, sized for a window rather than a phone.</summary>
+    public static ItemsControl Grid(IEnumerable<Core.Title> items, string template = "PosterCard", int atOnce = AtOnce)
+    {
+        var shown = new System.Collections.ObjectModel.ObservableCollection<Core.Title>();
         var list = new ItemsControl
         {
-            ItemsSource = items,
+            ItemsSource = shown,
             ItemTemplate = (DataTemplate)Application.Current.FindResource(template),
             Focusable = false,
         };
@@ -442,6 +473,7 @@ public static class Ui
         panel.SetValue(ColumnWrap.MinColumnProperty, 150.0);
         list.ItemsPanel = new ItemsPanelTemplate(panel);
         list.ItemContainerStyle = new Style(typeof(ContentPresenter)) { Setters = { new Setter(FrameworkElement.MarginProperty, new Thickness(0, 0, 0, 18)) } };
+        Fill(list, items as IReadOnlyList<Core.Title> ?? items.ToList(), shown.Add, atOnce);
         return list;
     }
 

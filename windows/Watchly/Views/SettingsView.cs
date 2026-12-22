@@ -28,7 +28,8 @@ public sealed class SettingsView : UserControl
         searchBox = box;
         search = input;
         search.TextChanged += (_, _) => RenderList();
-        shell.SettingsChanged += Render;
+        // Hidden, it is drawn when it is shown: the volume alone, turned in the player, drew it at every step.
+        shell.SettingsChanged += () => { if (IsVisible) Render(); };
         // Not while something is being typed here: a sync landing mid-word drew the page again under the viewer.
         shell.LibraryChanged += () => { if (IsVisible && !Typing) Render(); };
         IsVisibleChanged += (_, _) => { if (IsVisible) Render(); };
