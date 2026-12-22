@@ -33,7 +33,8 @@ public sealed partial class PlayerView
     static readonly Brush Danger = Frozen(Color.FromRgb(0xff, 0x5a, 0x4e));
     static readonly Brush Muted = Frozen(Color.FromRgb(0xb3, 0xb3, 0xb3));
     static readonly Brush Faint = Frozen(Color.FromRgb(0x7a, 0x7a, 0x7a));
-    static readonly Brush SheetBack = Frozen(Color.FromRgb(0x18, 0x18, 0x18));
+    /// <summary>How far the top row stands down from the edge. Calibration knob.</summary>
+    const double BarDrop = 14;
     /// <summary>All but clear: a wholly clear overlay would let the mouse through to the video window.</summary>
     static readonly Brush AllButClear = Frozen(Color.FromArgb(1, 0, 0, 0));
 
@@ -441,7 +442,7 @@ public sealed partial class PlayerView
         if (showInfo)
         {
             var clear = showUi && !locked;
-            chrome.Children.Add(At(Take(infoPanel.Value), clear ? 64 : 16, clear ? 64 : 16, 16, clear ? 120 : 16));
+            chrome.Children.Add(At(Take(infoPanel.Value), clear ? 64 : 16, clear ? 64 + BarDrop : 16, 16, clear ? 120 : 16));
         }
 
         if (SkipIntroVisible) chrome.Children.Add(SkipIntroButton());
@@ -524,7 +525,7 @@ public sealed partial class PlayerView
         var layer = Appear(controlsLayer.Fresh(), "controls", 200);
         chrome.Children.Add(layer);
         layer.Children.Add(new Border { Background = Black(0x4d), Tag = "dim" });
-        layer.Children.Add(new Border { Height = 120, VerticalAlignment = VerticalAlignment.Top, Background = TopShade, IsHitTestVisible = false });
+        layer.Children.Add(new Border { Height = 120 + BarDrop, VerticalAlignment = VerticalAlignment.Top, Background = TopShade, IsHitTestVisible = false });
         layer.Children.Add(new Border { Height = 190, VerticalAlignment = VerticalAlignment.Bottom, Background = BottomShade, IsHitTestVisible = false });
         layer.Children.Add(At(new Grid { Children = { VolumeColumn(), Transport(), TopBar(), BottomBar() } }, 12, 6, 12, 6));
         UpdateClock();
@@ -560,7 +561,8 @@ public sealed partial class PlayerView
         DockPanel.SetDock(back, Dock.Left);
         bar.Children.Insert(0, back);
         bar.VerticalAlignment = VerticalAlignment.Top;
-        return bar;
+        // Clear of the screen's edge, which it stood right against in full screen.
+        return At(bar, 0, BarDrop);
     }
 
     /// <summary>Where the phone has brightness: volume, dragged along or clicked, to 150%. The speaker mutes.</summary>
@@ -766,44 +768,67 @@ public sealed partial class PlayerView
         return At(Tap(body, () => SwitchStream(hit), hit.Name, 14, new Thickness(14, 12, 14, 12), White(0x0f), give: false), 0, 0, 0, 6);
     }
 
-    /// <summary>The phone's sheet: up from the bottom over a dimmed picture, a handle, its name, and rows.</summary>
-    FrameworkElement BottomSheet(string title, FrameworkElement rows, FrameworkElement? above = null)
+    /// <summary>A small card over the buttons, the film in full view round it: the phone's sheets fill its little screen,
+    /// which here hid the whole picture for a few rows. A click anywhere else shuts it.</summary>
+    FrameworkElement Card(FrameworkElement content, double width) => new Grid
+    {
+        Children =
+        {
+            new Border { Background = AllButClear, Tag = "dim" },
+            Appear(new Border
+            {
+                Width = Math.Min(width, Math.Max(200, ActualWidth / ControlsScale - 32)), MaxHeight = Math.Clamp(ActualHeight / ControlsScale - 170, 160, 360),
+                HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Bottom, Margin = new Thickness(0, 0, 0, 104),
+                CornerRadius = new CornerRadius(12), Background = Frozen(Color.FromArgb(0xf2, 0x18, 0x18, 0x18)), BorderBrush = White(0x1f), BorderThickness = new Thickness(1),
+                Padding = new Thickness(0, 10, 0, 8), Child = content,
+            }, "card", 150, dy: 12),
+        },
+    };
+
+    /// <summary>A card with its name and rows.</summary>
+    FrameworkElement Sheet(string title, FrameworkElement rows, FrameworkElement? above = null, double width = 260)
     {
         var page = new DockPanel();
-        var handle = Place(new Border { Width = 36, Height = 4, CornerRadius = new CornerRadius(2), Background = White(0x24) }, HorizontalAlignment.Center, VerticalAlignment.Top);
-        foreach (var part in new FrameworkElement?[] { At(handle, 0, 10), At(WText(title, 18, null, FontWeights.Bold), 20, 14, 20, 8), above })
+        foreach (var part in new FrameworkElement?[] { At(WText(title, 14, null, FontWeights.Bold), 14, 0, 14, 6), above })
             if (part is not null)
             {
                 DockPanel.SetDock(part, Dock.Top);
                 page.Children.Add(part);
             }
         page.Children.Add(Scroller(title, rows));
-        var box = new Border
-        {
-            MaxWidth = 600, MaxHeight = Math.Max(200, ActualHeight / ControlsScale * 0.8), VerticalAlignment = VerticalAlignment.Bottom,
-            CornerRadius = new CornerRadius(18, 18, 0, 0), Background = SheetBack, Padding = new Thickness(0, 0, 0, 10), Child = page,
-        };
-        return new Grid { Children = { Appear(new Border { Background = Black(0x8c), Tag = "dim" }, "sheet", 200), Appear(box, "sheet up", 250, dy: 120) } };
+        return Card(page, width);
     }
 
-    FrameworkElement SheetRow(string label, bool on, Action onClick, string? hint = null)
+    /// <param name="under">The hint on a line of its own, for one too long to stand at the end.</param>
+    FrameworkElement SheetRow(string label, bool on, Action onClick, string? hint = null, bool under = false)
     {
-        var words = new StackPanel { VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(12, 0, 0, 0), Children = { WText(label, 15, on ? Brushes.White : Muted, on ? FontWeights.Bold : FontWeights.Medium) } };
-        if (hint is not null) words.Children.Add(WText(hint, 13, Faint, FontWeights.Medium));
-        return Tap(new DockPanel { Children = { Tick(on, Red), words } }, onClick, label, 0, new Thickness(20, 13, 20, 13), give: false);
+        var words = new StackPanel { VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(8, 0, 0, 0), Children = { WText(label, 13, on ? Brushes.White : Muted, on ? FontWeights.Bold : FontWeights.Medium) } };
+        var row = new DockPanel { Children = { Tick(on, Red) } };
+        if (hint is not null)
+        {
+            var more = WText(hint, 12, Faint, FontWeights.Medium);
+            if (under) words.Children.Add(more);
+            else
+            {
+                DockPanel.SetDock(more, Dock.Right);
+                row.Children.Add(At(Place(more, HorizontalAlignment.Right, VerticalAlignment.Center), 10));
+            }
+        }
+        row.Children.Add(words);
+        return Tap(row, onClick, label, 0, new Thickness(14, 7, 14, 7), give: false);
     }
 
     /// <summary>The place a tick goes in, so names line up ticked or not.</summary>
     static FrameworkElement Tick(bool on, Brush ink)
     {
-        var box = new Grid { Width = 22, Height = 22 };
-        if (on) box.Children.Add(WIcon("check", 20, ink));
+        var box = new Grid { Width = 18, Height = 18 };
+        if (on) box.Children.Add(WIcon("check", 16, ink));
         return box;
     }
 
-    FrameworkElement SpeedSheet() => BottomSheet("Playback speed", Rows(Rates.Select(r => SheetRow($"{r}×", r == rate, () => { speedOpen = false; SetSpeed(r); }, r == 1 ? "Normal" : null))));
+    FrameworkElement SpeedSheet() => Sheet("Playback speed", Rows(Rates.Select(r => SheetRow($"{r}×", r == rate, () => { speedOpen = false; SetSpeed(r); }, r == 1 ? "Normal" : null))));
 
-    FrameworkElement PictureSheet() => BottomSheet("Picture", Rows(Scales.Select((s, i) => SheetRow(s.Label, i == scaleIdx, () => { pictureOpen = false; SetScale(i); }))));
+    FrameworkElement PictureSheet() => Sheet("Picture", Rows(Scales.Select((s, i) => SheetRow(s.Label, i == scaleIdx, () => { pictureOpen = false; SetScale(i); }))));
 
     /// <summary>Sleep and download are toggles: the sheet stays up, its hint showing the new setting.</summary>
     FrameworkElement MoreSheet()
@@ -818,42 +843,34 @@ public sealed partial class PlayerView
         rows.Add(SheetRow("Stats", false, () => { more = false; ToggleInfo(); }, showInfo ? "On" : "Off"));
         if (session is not null) rows.Add(SheetRow("Save a copy", false, SaveCopy, "To the Downloads tab"));
         rows.Add(SheetRow("Keyboard shortcuts", false, () => { more = false; ShowShortcutsHelp(); }, "H"));
-        return BottomSheet("More", Rows(rows));
+        return Sheet("More", Rows(rows));
     }
 
-    /// <summary>Audio and subtitles side by side over the whole picture, as Netflix lays them out, the online search at the end.</summary>
+    /// <summary>Audio and subtitles side by side in one card, the online search at the end.</summary>
     FrameworkElement TracksPanel()
     {
         FrameworkElement Column(string name, StackPanel rows)
         {
-            var heading = At(WText(name, 20, null, FontWeights.Bold), 14, 0, 0, 10);
+            var heading = At(WText(name, 14, null, FontWeights.Bold), 10, 0, 0, 6);
             DockPanel.SetDock(heading, Dock.Top);
             return new DockPanel { Children = { heading, Scroller(name, rows) } };
         }
-        var columns = new Grid { Margin = new Thickness(32, 24, 64, 12) };
+        var columns = new Grid { Margin = new Thickness(6, 0, 6, 0) };
         columns.ColumnDefinitions.Add(new ColumnDefinition());
-        columns.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(32) });
+        columns.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(8) });
         columns.ColumnDefinitions.Add(new ColumnDefinition());
         var subs = Column("Subtitles", SubtitleList());
         Grid.SetColumn(subs, 2);
         columns.Children.Add(Column("Audio", AudioList()));
         columns.Children.Add(subs);
-        return new Grid
-        {
-            Children =
-            {
-                new Border { Background = Black(0xe6), Tag = "dim" },
-                columns,
-                At(Place(RoundIcon("x", 40, ClosePanels, "Close"), HorizontalAlignment.Right, VerticalAlignment.Top), 0, 12, 12),
-            },
-        };
+        return Card(columns, 520);
     }
 
     FrameworkElement TrackRow(string label, bool on, Action onClick, string? icon = null)
     {
-        var name = Pad(WText(label, 15, on ? Brushes.White : Muted, on ? FontWeights.Bold : FontWeights.Medium), 10, 0);
-        var mark = icon is null ? Tick(on, Brushes.White) : new Grid { Width = 22, Height = 22, Children = { WIcon(icon, 18, Muted) } };
-        return Tap(new DockPanel { Children = { mark, name } }, onClick, label, 8, new Thickness(14, 10, 14, 10), give: false);
+        var name = Pad(WText(label, 13, on ? Brushes.White : Muted, on ? FontWeights.Bold : FontWeights.Medium), 8, 0);
+        var mark = icon is null ? Tick(on, Brushes.White) : new Grid { Width = 18, Height = 18, Children = { WIcon(icon, 15, Muted) } };
+        return Tap(new DockPanel { Children = { mark, name } }, onClick, label, 8, new Thickness(10, 6, 10, 6), give: false);
     }
 
     StackPanel AudioList()
@@ -862,7 +879,7 @@ public sealed partial class PlayerView
         if (audio.Count == 0) return Rows(new[] { At(WText("No audio tracks detected", 13, Faint), 14, 8) });
         return Rows(audio.Select(t =>
         {
-            var label = string.IsNullOrWhiteSpace(t.Name) ? $"Audio Track {t.Id}" : t.Name;
+            var label = string.IsNullOrWhiteSpace(t.Name) ? $"Audio Track {t.Id}" : TrackName(t.Name);
             return TrackRow(label, player.AudioTrack == t.Id, () =>
             {
                 // Stays open: the subtitles beside it are often the next thing changed.
@@ -909,35 +926,35 @@ public sealed partial class PlayerView
     {
         FrameworkElement Step((string Icon, string Name, Action Go, bool Can) s)
         {
-            var b = Tap(WIcon(s.Icon, 18), s.Go, s.Name, 99, new Thickness(9));
+            var b = Tap(WIcon(s.Icon, 15), s.Go, s.Name, 99, new Thickness(7));
             b.Opacity = s.Can ? 1 : 0.35;
             return b;
         }
-        var label = WText(name, 13, Muted, FontWeights.Medium);
-        label.Width = 56;
-        value.MinWidth = 64;
-        return At(Across(Pad(label, 0, 0), Step(down), Pad(value, 0, 0), Step(up)), 14, 4);
+        var label = WText(name, 12, Muted, FontWeights.Medium);
+        label.Width = 50;
+        value.MinWidth = 56;
+        return At(Across(Pad(label, 0, 0), Step(down), Pad(value, 0, 0), Step(up)), 10, 1);
     }
 
     /// <summary>Timing a tenth of a second at a time, the middle putting it back; and Sync to a line for a subtitle file.</summary>
     FrameworkElement TimingRows()
     {
-        var reset = Tap(WText($"{(subDelay >= 0 ? "+" : "−")}{Math.Abs(subDelay) / 1000.0:0.0} s", 15, subDelay != 0 ? Red : Brushes.White, FontWeights.SemiBold), () => SetDelay(0), "Back to no delay");
+        var reset = Tap(WText($"{(subDelay >= 0 ? "+" : "−")}{Math.Abs(subDelay) / 1000.0:0.0} s", 13, subDelay != 0 ? Red : Brushes.White, FontWeights.SemiBold), () => SetDelay(0), "Back to no delay");
         var box = Rows(new[] { StepRow("Timing", reset, ("minus", "Subtitles earlier", () => SetDelay(subDelay - 100), true), ("plus", "Subtitles later", () => SetDelay(subDelay + 100), true)) });
         // Only a subtitle file has lines to read; one built into the video is timed with − and +.
         if (externalSubs.Count == 0)
         {
-            box.Children.Add(At(WText("Built into the video: use − and +.", 13, White(0x80)), 14, 2, 0, 4));
+            box.Children.Add(At(WText("Built into the video: use − and +.", 12, White(0x80)), 10, 0, 0, 2));
             return box;
         }
-        var line = WText("Or click here when someone speaks", 13, Muted, FontWeights.Medium);
+        var line = WText("Or click here when someone speaks", 12, Muted, FontWeights.Medium);
         line.TextDecorations = TextDecorations.Underline;
-        box.Children.Add(At(Place(Tap(line, SyncToLine, "Sync the subtitles: click as someone starts speaking"), HorizontalAlignment.Left, VerticalAlignment.Center), 14, 2, 0, 4));
+        box.Children.Add(At(Place(Tap(line, SyncToLine, "Sync the subtitles: click as someone starts speaking"), HorizontalAlignment.Left, VerticalAlignment.Center), 10, 0, 0, 2));
         if (syncNote is not null)
         {
-            var note = WText(syncNote, 13, syncNote.StartsWith("No line") ? Amber : Green, FontWeights.Medium);
+            var note = WText(syncNote, 12, syncNote.StartsWith("No line") ? Amber : Green, FontWeights.Medium);
             note.TextWrapping = TextWrapping.Wrap;
-            box.Children.Add(At(note, 14, 0, 14, 4));
+            box.Children.Add(At(note, 10, 0, 10, 2));
         }
         return box;
     }
@@ -946,7 +963,7 @@ public sealed partial class PlayerView
     FrameworkElement SizeRow()
     {
         var at = Array.FindIndex(AppSettings.SubSizes, s => s.Key == shell.Settings.SubSize);
-        var name = WText(SizeName(shell.Settings.SubSize), 15, null, FontWeights.SemiBold);
+        var name = WText(SizeName(shell.Settings.SubSize), 13, null, FontWeights.SemiBold);
         name.TextAlignment = TextAlignment.Center;
         return StepRow("Size", name, ("a-arrow-down", "Smaller subtitles", () => ResizeSubs(-1), at > 0), ("a-arrow-up", "Bigger subtitles", () => ResizeSubs(1), at < AppSettings.SubSizes.Length - 1));
     }
@@ -958,8 +975,12 @@ public sealed partial class PlayerView
         var name = (raw ?? "").Trim();
         var external = externalSubs.FirstOrDefault(s => name.Contains(System.IO.Path.GetFileNameWithoutExtension(s.Path), StringComparison.OrdinalIgnoreCase));
         if (external is not null) return external.Label;
-        return name.Length == 0 || (name.StartsWith("Track", StringComparison.OrdinalIgnoreCase) && name.Length < 9) ? $"Subtitle {id}" : name;
+        return name.Length == 0 || (name.StartsWith("Track", StringComparison.OrdinalIgnoreCase) && name.Length < 9) ? $"Subtitle {id}" : TrackName(name);
     }
+
+    /// <summary>"My.Film.2008.1080p.x265 - [English]" -> "English": some releases name each track after the file, and in
+    /// a small card the language at the end, all that tells one from another, was cut off.</summary>
+    static string TrackName(string name) => System.Text.RegularExpressions.Regex.Match(name, @"\w\.\w+\.\w+\..* - \[([^\]]+)\]$") is { Success: true } m ? m.Groups[1].Value : name;
 
     TextBox? subBox;
 
@@ -968,7 +989,7 @@ public sealed partial class PlayerView
     {
         if (subBox is null)
         {
-            subBox = new TextBox { Style = (Style)FindResource("Field"), Foreground = Brushes.White, CaretBrush = Brushes.White, Tag = "Search by title…", FontSize = 15 };
+            subBox = new TextBox { Style = (Style)FindResource("Field"), Foreground = Brushes.White, CaretBrush = Brushes.White, Tag = "Search by title…", FontSize = 13 };
             subBox.KeyDown += OnSubKey;
             // Kept as it is typed: the sheet drawn again by anything put the old words back.
             subBox.TextChanged += (_, _) => subQuery = subBox.Text;
@@ -977,20 +998,20 @@ public sealed partial class PlayerView
         Detach(subBox);
         if (subBox.Text != subQuery) subBox.Text = subQuery;
         if (typing) Dispatcher.BeginInvoke(() => subBox.Focus(), DispatcherPriority.Input);
-        var go = Tap(subLoading ? Spin(20, Brushes.White) : WIcon("search", 20), () => SearchSubs(subBox.Text), "Search", 22, back: Red);
-        go.Width = go.Height = 44;
-        var field = At(Ends(new Border { Background = White(0x14), CornerRadius = new CornerRadius(10), Padding = new Thickness(14, 0, 14, 0), Height = 44, Child = subBox }, At(go, 8)), 20, 0, 20, 6);
+        var go = Tap(subLoading ? Spin(16, Brushes.White) : WIcon("search", 16), () => SearchSubs(subBox.Text), "Search", 17, back: Red);
+        go.Width = go.Height = 34;
+        var field = At(Ends(new Border { Background = White(0x14), CornerRadius = new CornerRadius(8), Padding = new Thickness(10, 0, 10, 0), Height = 34, Child = subBox }, At(go, 8)), 14, 0, 14, 4);
 
         // First, the language searched in — the Settings one — to change it right here.
         var rows = Rows(new[] { SheetRow("Language: " + (Lang.All.FirstOrDefault(l => l.Code == shell.Settings.SubLang)?.Name ?? shell.Settings.SubLang), false, () => Open(() => langOpen = true), "Change") });
         foreach (var sub in subResults)
-            rows.Children.Add(SheetRow(sub.Language.Length > 0 ? sub.Language : "EN", false, () => ApplySub(sub), sub.DisplayName));
-        if (subResults.Count == 0) rows.Children.Add(At(WText(subLoading ? "Searching…" : "Nothing found in this language", 15, Muted, FontWeights.Medium), 54, 13, 20, 13));
-        return BottomSheet("Find subtitles", rows, field);
+            rows.Children.Add(SheetRow(sub.Language.Length > 0 ? sub.Language : "EN", false, () => ApplySub(sub), sub.DisplayName, under: true));
+        if (subResults.Count == 0) rows.Children.Add(At(WText(subLoading ? "Searching…" : "Nothing found in this language", 13, Muted, FontWeights.Medium), 40, 7, 14, 7));
+        return Sheet("Find subtitles", rows, field, 400);
     }
 
     /// <summary>The same list as Settings → Subtitles, and the same setting: kept for the next film, and a new pick looks again.</summary>
-    FrameworkElement LangSheet() => BottomSheet("Subtitle language", Rows(Lang.All.Select(l => SheetRow(l.Name, l.Code == shell.Settings.SubLang, () =>
+    FrameworkElement LangSheet() => Sheet("Subtitle language", Rows(Lang.All.Select(l => SheetRow(l.Name, l.Code == shell.Settings.SubLang, () =>
     {
         shell.ChangeSettings(shell.Settings with { SubLang = l.Code });
         Open(() => searchingSubs = true);

@@ -443,7 +443,7 @@ public sealed partial class PlayerView
     {
         CornerRadius = new CornerRadius(12), Background = Black(0xd9), Padding = new Thickness(16, 6, 6, 6), MinHeight = 48,
         Child = content,
-    }, HorizontalAlignment.Center, VerticalAlignment.Top), 0, 64);
+    }, HorizontalAlignment.Center, VerticalAlignment.Top), 0, 64 + BarDrop);
 
     /// <summary>The picture for each reaction the phone and TV send: Fluent Emoji, as the profile faces are.</summary>
     static readonly Dictionary<string, string> ReactionFiles = new()
