@@ -75,6 +75,8 @@ public static class Meta
     const int TopSize = 60;
 
     public const string AnimeGenre = "Anime";
+    /// <summary>As a genre (core TRENDING_SHELF): TMDB's trending this week, not Cinemeta's all-time popular; that list stands in with no TMDB.</summary>
+    public const string TrendingShelf = "trending";
 
     public static readonly string[] Genres =
     {
@@ -361,6 +363,7 @@ public static class Meta
                 Settled[key] = titles;
                 return titles;
             }, new List<Title>());
+        if (genre == TrendingShelf) return Trending(kind, key);
         var type = kind == "tv" ? "series" : "movie";
         // Cinemeta pages by 50: top/genre=Action&skip=50.json, or top/skip=50.json without a genre.
         string Page(int skip)
@@ -385,6 +388,18 @@ public static class Meta
             Settled[key] = titles;
             return titles;
         }, new List<Title>());
+    }
+
+    static async Task<List<Title>> Trending(string kind, string key)
+    {
+        var titles = await Once(key, async () =>
+        {
+            var found = await Remember("pool-" + key, async () =>
+                UniqueById(await Tmdb.Trending(kind)) is { Count: > 0 } week ? week : throw new InvalidOperationException("no trending"));
+            Settled[key] = found;
+            return found;
+        }, new List<Title>());
+        return titles.Count > 0 ? titles : await LoadCatalog(kind);
     }
 
     /// <summary>One from each list in turn, each title once: no list crowds out the others.</summary>

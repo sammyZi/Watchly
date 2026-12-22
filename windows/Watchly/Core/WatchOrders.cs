@@ -285,6 +285,21 @@ public static class Tmdb
         catch (Exception e) when (e is HttpRequestException or OperationCanceledException or System.Text.Json.JsonException or InvalidOperationException) { return null; }
     }
 
+    /// <summary>
+    /// What's trending on TMDB this week, most wanted first, by IMDb id (one without is left out); empty with no key
+    /// (core Tmdb.trending). No rating: the cards' badge is IMDb's, and TMDB's score is not that.
+    /// </summary>
+    public static async Task<List<Title>> Trending(string kind)
+    {
+        if (Key.Length == 0) return new();
+        var type = kind == "tv" ? "tv" : "movie";
+        var found = await Task.WhenAll(Rows((await Get($"/trending/{type}/week"))["results"]).Where(o => !Flag(o["adult"])).Select(async o =>
+            CardOf(o, type) is { } card && await ImdbOf(card) is { } imdb
+                ? new Title { Imdb = imdb, Kind = kind, Name = card.Title, Year = card.Year, Poster = card.Poster, Plot = Str(o["overview"]), Backdrop = Image("w1280", Str(o["backdrop_path"])) }
+                : null));
+        return found.OfType<Title>().ToList();
+    }
+
     const int Picks = 20, PerRail = 10, SmallestRail = 4;
     const double SuggestFrom = 6;
     const long KeepForYouMs = 24 * 60 * 60 * 1000;

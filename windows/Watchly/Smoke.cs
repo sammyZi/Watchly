@@ -373,6 +373,7 @@ static class Smoke
         Ok(!morning.SequenceEqual(tomorrow) && morning.Intersect(tomorrow).Count() < morning.Count, "recommend changes next day");
         Ok(morning.Count > 0 && morning.Count <= Recommend.ShelfSize, "recommend shelf size");
         Ok(Recommend.ForToday(pool, null, noTaste, new HashSet<string?> { pool[0].Imdb }, false, day1).All(t => t.Imdb != pool[0].Imdb), "recommend skips watched");
+        Eq(string.Join(",", Recommend.ForToday(pool, Meta.TrendingShelf, noTaste, new HashSet<string?> { pool[1].Imdb }, false, day1).Take(2).Select(t => t.Imdb)), $"{pool[0].Imdb},{pool[2].Imdb}", "recommend keeps trending in its order");
         var perShelf = genresCycle.Select(g => Recommend.ForToday(pool, g, noTaste, noneWatched, true, day1).Select(t => t.Imdb)).ToList();
         Ok(perShelf.SelectMany(x => x).GroupBy(x => x).All(g => g.Count() == 1), "recommend one genre shelf per title a day");
 

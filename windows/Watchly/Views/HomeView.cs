@@ -22,7 +22,7 @@ public sealed class HomeView : UserControl
 {
     static readonly Shelf[] Fixed =
     {
-        new("Trending Movies", "movie"),
+        new("Trending Movies", "movie", Meta.TrendingShelf),
         new("Popular Series", "tv"),
         new("Anime", "tv", Meta.AnimeGenre),
     };
