@@ -240,6 +240,8 @@ private const val SUBS_WAIT_MS = 5_000L
 private const val SUBS_FIRST_BYTES = 512L * 1024
 
 private const val REMOVE_WAIT_MS = 4_000
+/** Between letting pieces go and freeing them: blocks of them already being read for a peer go out as they were. */
+private const val LET_GO_MS = 300L
 
 /**
  * The deadline of the file's index before the player opens, just behind the head's. A Matroska
@@ -1982,13 +1984,13 @@ class TorrentStream(
     }
 
     /**
-     * Free the disk by dropping what has been watched: remove the torrent, punch the file
-     * out bar a little behind the viewer, the readahead and the tail (libholes, [rollCuts]),
-     * and add it again holding every piece
-     * it still has — the readahead under the playhead included, so playback carries on while
-     * peers reconnect. Re-adding is also what tells peers those pieces are gone; left alone,
-     * the torrent would serve zeros from the holes. Where a hole cannot be punched it falls
-     * back to deleting the file and starting over, one rebuffer per roll.
+     * Free the disk by dropping what has been watched, bar the last of it ([rewindBytes]), what lies
+     * ahead and the tail ([rollCuts]): see [letGo], which nothing being downloaded notices.
+     *
+     * Where that can't be done, as it was before our own libtorrent: remove the torrent, punch the
+     * file out (libholes) and add it again holding every piece it still has, so playback carries on
+     * while peers reconnect. Where a hole cannot be punched either it falls back to deleting the
+     * file and starting over, one rebuffer per roll.
      *
      * @return true when the handle was replaced.
      */
@@ -1997,14 +1999,21 @@ class TorrentStream(
         if (ticks - lastRollTick < 60) return false
         val status = runCatching { h.status() }.getOrNull() ?: return false
         val onDisk = status.totalDone()
-        val low = saveDir.usableSpace < FREE_SPACE_MIN * 3
+        // Under what Auto leaves free (three of them): there, filling the cap would be running out each time.
+        val low = saveDir.usableSpace < FREE_SPACE_MIN * 2
         if (!low && (wholeFile || cacheCapBytes <= 0L || onDisk < cacheCapBytes)) return false
 
         val at = readers.values.minOrNull() ?: lastReaderAt.takeIf { it > 0 } ?: return false
-        // Peers take a good 15s to come back, so go with half the read-ahead to play from. Short
-        // of it the cap can wait, the disk can't: `low` goes regardless.
-        if (!low && contiguousFrom(h, ti, pieceAt(at)) < readaheadBytes / 2) return false
         lastRollTick = ticks
+
+        val pieceLen = ti.pieceLength().toLong()
+        val far = readers.values.filter { pieceAt(it) < tailPiece }.maxOrNull() ?: at
+        // From the picture, which is up to the player's whole buffer behind where it reads.
+        val seen = playheadRatio.takeIf { it >= 0 }?.let { minOf(at, (ti.files().fileSize(fileIndex) * it).toLong()) } ?: at
+        // No less than the pieces the zone wants behind the reader, or they would be fetched again.
+        val behind = maxOf(if (low) REWIND_BYTES else rewindBytes(sourceRate, cacheCapBytes), 8 * pieceLen)
+        val cuts = rollCuts(ti.files().fileOffset(fileIndex), ti.files().fileSize(fileIndex), seen - behind, maxOf(at, far) + readaheadBytes + (if (low) 0L else spareAhead), tailPiece, pieceLen)
+        if (letGo(h, ti, cuts)) return false
 
         // `ti` may die with the torrent: take a copy that owns itself first.
         val own = runCatching { TorrentInfo.bdecode(asTorrentFile(ti)) }.getOrNull()
@@ -2043,8 +2052,6 @@ class TorrentStream(
                 return false
             }
             val files = own.files()
-            val far = readers.values.filter { pieceAt(it) < tailPiece }.maxOrNull() ?: at
-            val cuts = rollCuts(files.fileOffset(fileIndex), files.fileSize(fileIndex), at - REWIND_BYTES, maxOf(at, far) + readaheadBytes + (if (low) 0L else spareAhead), tailPiece, own.pieceLength().toLong())
             val file = File(saveDir, files.filePath(fileIndex))
             // Off the list before the holes appear, or a reader gets zeros.
             rollHave = had.filterNot { p -> cuts.any { p in it.pieces } }.toSet()
@@ -2098,6 +2105,39 @@ class TorrentStream(
         } finally {
             rollHave = null
         }
+    }
+
+    /**
+     * The held pieces in [cuts], given up while the torrent runs on: it says so to the peers and forgets them, then
+     * their space is freed. Pieces still coming in stay: they are few, and the torrent counts on their blocks.
+     *
+     * @return false when the torrent kept them, or the space could not be freed.
+     */
+    private fun letGo(h: TorrentHandle, ti: TorrentInfo, cuts: List<Cut>): Boolean {
+        fun have() = h.status(TorrentHandle.QUERY_PIECES).pieces().let { bits -> { p: Int -> p < bits.size() && bits.getBit(p) } }
+        val held = have().let { has -> cuts.flatMap { it.pieces }.filter(has) }
+        if (held.isEmpty()) return true
+        val freeBefore = saveDir.usableSpace
+        // The kept start may list some of them; the next checkpoint or stop writes it again.
+        infoHashHex?.let { hex -> runCatching { starts.forget(hex) } }
+        checkpointed = emptyList()
+        // Or blocks remembered from when they came in would pass for blocks on disk.
+        partial[h.swig().id()]?.let { blocks -> held.forEach(blocks::remove) }
+        held.forEach { h.setPieceDeadline(it, FORGET_PIECE) }
+        // Answered once all of those have been acted on.
+        val gone = have().let { has -> held.filterNot(has) }.toSet()
+        if (gone.isEmpty()) return false
+        deadlined.removeAll(gone)
+        Thread.sleep(LET_GO_MS)
+        val file = File(saveDir, ti.files().filePath(fileIndex))
+        val err = heldCuts(cuts, gone, ti.files().fileOffset(fileIndex), ti.pieceLength().toLong())
+            .firstNotNullOfOrNull { c -> Holes.punch(file, c.from, c.to - c.from).takeIf { it != 0 } } ?: 0
+        if (err != 0) {
+            log("roll: could not free in place (error $err)")
+            return false
+        }
+        log("roll: let go of ${gone.size} piece(s), ${(saveDir.usableSpace - freeBefore) / 1024 / 1024}MB freed, still connected to ${h.status().numPeers()} peers")
+        return true
     }
 
     /**

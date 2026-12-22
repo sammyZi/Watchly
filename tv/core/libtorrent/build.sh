@@ -9,7 +9,8 @@
 # libtorrent-2.1.3.patch: the blocks the player needs are fetched before the rest of their piece (want_first, told by
 #   set_piece_deadline: see firstBlocks in Store.kt); a block a slow peer is holding up is asked of a faster one too
 #   (hedge_late_blocks), looked for more often while the player waits (player_waits); and blocks are written as they
-#   come, not once their piece is whole.
+#   come, not once their piece is whole; and pieces can be given up while the torrent runs, to free their space
+#   (forget_piece, told by set_piece_deadline too: see letGo in TorrentStream.kt).
 #   Tried and dropped: no peer booking more than half a second ahead while the player waits. A peer that takes that
 #   long to answer never got faster, and a film heavy enough to keep the player waiting sat at 1.6MB/s, not 6.5.
 # libtorrent4j-2.1.0-39.patch: the wrapper made to fit 2.1.3, which it was not written for.

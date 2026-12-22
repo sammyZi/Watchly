@@ -36,6 +36,19 @@ internal fun besideCuts(offset: Long, size: Long, keep: List<Pair<Long, Long>>):
     return cuts
 }
 
+/**
+ * [cuts], down to the pieces in [held]: one still coming in keeps its blocks, which the torrent goes on counting on.
+ * [fileStart] is where the file begins in the torrent.
+ */
+internal fun heldCuts(cuts: List<Cut>, held: Set<Int>, fileStart: Long, pieceLen: Long): List<Cut> = cuts.flatMap { cut ->
+    val runs = mutableListOf<IntRange>()
+    for (p in cut.pieces) if (p in held) {
+        val last = runs.lastOrNull()
+        if (last?.last == p - 1) runs[runs.lastIndex] = last.first..p else runs += p..p
+    }
+    runs.map { Cut(maxOf(cut.from, it.first * pieceLen - fileStart), minOf(cut.to, (it.last + 1) * pieceLen - fileStart), it) }
+}
+
 /** The start of a file a roll leaves alone: a player that reopens reads the header there before it can seek. */
 private const val ROLL_HEAD_BYTES = 8L * 1024 * 1024
 

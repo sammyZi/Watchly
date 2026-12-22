@@ -385,6 +385,29 @@ class LibTest {
         assertEquals(90 * mb, spareBytes(180 * mb, 3 * mb, 2000 * mb, true))
     }
 
+    @Test fun aRollKeepsTwoMinutesBehindWithinAQuarterOfTheCap() {
+        val mb = 1024L * 1024
+        assertEquals(360 * mb, rewindBytes(3 * mb, 4096 * mb))
+        assertEquals(1024 * mb, rewindBytes(9 * mb, 4096 * mb))
+        assertEquals(128 * mb, rewindBytes(0, 4096 * mb))
+        assertEquals(32 * mb, rewindBytes(9 * mb, 0))
+        // Behind and ahead together leave room under the cap, or every roll would call for the next: 6GB free, 9MB/s.
+        val cap = 4608 * mb
+        assertTrue(rewindBytes(9 * mb, cap) + 540 * mb + spareBytes(540 * mb, 9 * mb, cap, false) <= cap * 3 / 4)
+    }
+
+    @Test fun aRollFreesOnlyThePiecesHeld() {
+        val mb = 1024L * 1024
+        val cuts = listOf(Cut(16 * mb, 80 * mb, 1 until 5), Cut(208 * mb, 240 * mb, 13 until 15))
+        // Piece 3 is still coming in, 13 was never fetched.
+        assertEquals(
+            listOf(Cut(16 * mb, 48 * mb, 1..2), Cut(64 * mb, 80 * mb, 4..4), Cut(224 * mb, 240 * mb, 14..14)),
+            heldCuts(cuts, setOf(1, 2, 4, 14), 0, 16 * mb),
+        )
+        // The file starts 8MB into piece 0 and ends within piece 2.
+        assertEquals(listOf(Cut(0, 30 * mb, 0..2)), heldCuts(listOf(Cut(0, 30 * mb, 0..2)), setOf(0, 1, 2), 8 * mb, 16 * mb))
+    }
+
     @Test fun rollCutsKeepOnlyTheWindowAndTail() {
         val mb = 1024L * 1024
         // 16MB pieces, a 1600MB file (pieces 0-99, tail from 98), keeping 68..200MB: the head stays,

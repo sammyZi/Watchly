@@ -1,3 +1,16 @@
+diff --git a/include/libtorrent/aux_/file_progress.hpp b/include/libtorrent/aux_/file_progress.hpp
+index df7cddd..47d2a19 100644
+--- a/include/libtorrent/aux_/file_progress.hpp
++++ b/include/libtorrent/aux_/file_progress.hpp
+@@ -51,6 +51,8 @@ namespace libtorrent::aux {
+ 		bool empty() const { return m_file_progress.empty(); }
+ 		void clear();
+ 
++		// watchly: undoes update()
++		void remove(file_storage const& fs, piece_index_t index);
+ 		void update(file_storage const& fs, piece_index_t index
+ 			, std::function<void(file_index_t)> const& completed_cb);
+ 
 diff --git a/include/libtorrent/aux_/peer_connection.hpp b/include/libtorrent/aux_/peer_connection.hpp
 index d6f5aa5..594b699 100644
 --- a/include/libtorrent/aux_/peer_connection.hpp
@@ -53,10 +66,21 @@ index b78ae22..6159ef0 100644
  		// This includes pieces that we have filtered but still have
  		int m_num_have = 0;
 diff --git a/include/libtorrent/aux_/torrent.hpp b/include/libtorrent/aux_/torrent.hpp
-index 65a6da9..6e6383f 100644
+index 65a6da9..f361f28 100644
 --- a/include/libtorrent/aux_/torrent.hpp
 +++ b/include/libtorrent/aux_/torrent.hpp
-@@ -1409,6 +1409,20 @@ namespace libtorrent::aux {
+@@ -681,6 +681,10 @@ namespace libtorrent::aux {
+ 		void cancel_non_critical();
+ 		void set_piece_deadline(piece_index_t piece, int t, deadline_flags_t flags);
+ 		void reset_piece_deadline(piece_index_t piece);
++		// watchly: we no longer have this piece, whose space the app is about to
++		// free. The torrent and its peers carry on, and nothing fetches the piece
++		// again until it is given a priority.
++		void forget_piece(piece_index_t piece);
+ 		void clear_time_critical();
+ #endif // TORRENT_DISABLE_STREAMING
+ 
+@@ -1409,6 +1413,20 @@ namespace libtorrent::aux {
  		ssl::context* ssl_ctx() const { return m_ssl_ctx.get(); }
  #endif
  
@@ -77,6 +101,33 @@ index 65a6da9..6e6383f 100644
  		int num_time_critical_pieces() const
  		{
  #ifndef TORRENT_DISABLE_STREAMING
+diff --git a/src/file_progress.cpp b/src/file_progress.cpp
+index 4469aea..62b1f42 100644
+--- a/src/file_progress.cpp
++++ b/src/file_progress.cpp
+@@ -114,6 +114,22 @@ namespace libtorrent::aux {
+ #endif
+ 	}
+ 
++	void file_progress::remove(file_storage const& fs, piece_index_t const index)
++	{
++		if (m_file_progress.empty()) return;
++
++#if TORRENT_USE_INVARIANT_CHECKS
++		TORRENT_ASSERT(m_have_pieces.get_bit(index));
++		m_have_pieces.clear_bit(index);
++#endif
++
++		for (auto const& s : fs.map_block(index, 0, fs.piece_size(index)))
++		{
++			if (!fs.pad_file_at(s.file_index)) m_total_on_disk -= s.size;
++			m_file_progress[s.file_index] -= s.size;
++		}
++	}
++
+ 	// update the file progress now that we just completed downloading piece
+ 	// 'index'
+ 	void file_progress::update(file_storage const& fs, piece_index_t const index
 diff --git a/src/peer_connection.cpp b/src/peer_connection.cpp
 index 3505db0..21a78f3 100644
 --- a/src/peer_connection.cpp
@@ -253,7 +304,7 @@ index 837ea36..da4e97e 100644
  		if constexpr (sizeof(void*) == 8)
  			return mmap_disk_io_constructor(ios, sett, cnt);
 diff --git a/src/torrent.cpp b/src/torrent.cpp
-index 5b90b91..753747f 100644
+index 5b90b91..26bcbd4 100644
 --- a/src/torrent.cpp
 +++ b/src/torrent.cpp
 @@ -2810,7 +2810,7 @@ aux::vector<download_priority_t, piece_index_t> file_to_piece_prio(
@@ -265,10 +316,17 @@ index 5b90b91..753747f 100644
  		debug_log("on_piece_hashed, piece: %d piece_hash: %s"
  			, static_cast<int>(piece), hash.str().c_str());
  #endif
-@@ -5744,6 +5744,17 @@ namespace {
+@@ -5744,6 +5744,24 @@ namespace {
  			return;
  		}
  
++		// watchly: nor is this one: the piece is to be forgotten
++		if (t <= -2000000000)
++		{
++			forget_piece(piece);
++			return;
++		}
++
 +		// watchly: not a deadline but the blocks of the piece to fetch first,
 +		// said this way so that the Java classes stay as they are
 +		if (t <= -1000000000)
@@ -283,7 +341,36 @@ index 5b90b91..753747f 100644
  		time_point const deadline = aux::time_now() + milliseconds(t);
  
  		// if we already have the piece, no need to set the deadline.
-@@ -11708,8 +11719,105 @@ namespace {
+@@ -5840,6 +5858,28 @@ namespace {
+ 		}
+ 	}
+ 
++	void torrent::forget_piece(piece_index_t const piece)
++	{
++		// a seed has no picker to say so with. Nor is a piece forgotten before
++		// it is on disk, with a write still on its way.
++		if (is_seed() || !has_picker() || !m_picker->have_piece(piece)) return;
++
++		// first, or it would be picked again at once
++		set_piece_priority(piece, dont_download);
++		m_picker->we_dont_have(piece);
++		m_file_progress.remove(m_torrent_file->layout(), piece);
++		update_gauge();
++
++		for (auto* p : m_connections)
++		{
++			TORRENT_INCREMENT(m_iterating_connections);
++			p->reject_piece(piece);
++			p->write_dont_have(piece);
++		}
++		set_need_save_resume(torrent_handle::if_download_progress);
++		state_updated();
++	}
++
+ 	void torrent::reset_piece_deadline(piece_index_t piece)
+ 	{
+ 		remove_time_critical_piece(piece);
+@@ -11708,8 +11748,105 @@ namespace {
  
  	} // anonymous namespace
  
@@ -389,7 +476,7 @@ index 5b90b91..753747f 100644
  		TORRENT_ASSERT(is_single_thread());
  		TORRENT_ASSERT(!upload_mode());
  
-@@ -11756,6 +11864,24 @@ namespace {
+@@ -11756,6 +11893,24 @@ namespace {
  
  		time_point const now = clock_type::now();
  

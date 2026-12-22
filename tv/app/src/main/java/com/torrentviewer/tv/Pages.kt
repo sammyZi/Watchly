@@ -669,7 +669,7 @@ fun SettingsScreen(who: Profile, onSwitchProfile: () -> Unit) {
         if (page == "Streaming") {
         Section(
             "Storage for one film",
-            "How much of a film may sit on this TV at once. When it fills, what you've watched is let go to make room. Auto uses the free space, keeping a few GB spare.",
+            "How much of a film may sit on this TV at once. When it fills, what you've watched is let go to make room, all but the last couple of minutes. Auto uses the free space, keeping 1.5 GB spare.",
         ) {
             Options(CACHE_CAPS, settings.cacheCapMb, { cacheCapLabel(it) }) { set(settings.copy(cacheCapMb = it)) }
         }

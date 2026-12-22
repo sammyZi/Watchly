@@ -847,6 +847,15 @@ internal fun spareBytes(readahead: Long, perSecond: Long, cap: Long, metered: Bo
     return maxOf(minOf(maxOf(readahead * 2, perSecond * AHEAD_SECONDS), cap / 2) - readahead, readahead / 2)
 }
 
+/** Kept behind the picture, so that going back to hear a line again downloads nothing. Calibration knob. */
+private const val REWIND_SECONDS = 120L
+
+/** [REWIND_SECONDS] of film, 128MB when its rate isn't known: within a quarter of the [cap], but never under 32MB. */
+internal fun rewindBytes(perSecond: Long, cap: Long): Long {
+    val mb = 1024L * 1024
+    return maxOf(32 * mb, minOf(maxOf(128 * mb, perSecond * REWIND_SECONDS), cap / 4))
+}
+
 /**
  * The width of a narrow fetch: the one in use ([held]) until [wanted] is more than a quarter off it.
  * Wanted follows the download rate, and each new width re-applies the zone, which clears every deadline:
@@ -1208,6 +1217,9 @@ object Searches {
  * fetch before anything else (want_first, see libtorrent/build.sh). See [firstBlocks].
  */
 private const val FIRST_BLOCKS = -1_000_000_000
+
+/** Said as a deadline: our libtorrent (forget_piece, see libtorrent/build.sh) no longer has the piece, and stays connected. */
+internal const val FORGET_PIECE = -2_000_000_000
 
 /**
  * The pieces holding [bytes] of a torrent from its byte [at], each with the deadline that tells our libtorrent to
