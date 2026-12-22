@@ -243,6 +243,8 @@ public sealed class BlockRequester : IStreamingPieceRequester
     BlockMap map = new();
     SynchronizationContext? loop;
     Timer? pulse;
+    /// <summary>Blocks in a piece, the last of them often a short one: releases are made with pieces of any length
+    /// (203¾ blocks, in one), so where a block lies is always worked out within its piece.</summary>
     int perPiece = 1;
     long planAt, ratesAt;
     bool stale = true;
@@ -420,13 +422,11 @@ public sealed class BlockRequester : IStreamingPieceRequester
     {
         (from, to) = (Math.Clamp(from, 0, f.Length), Math.Clamp(to, 0, f.Length));
         if (to <= from) return;
-        long first = (f.OffsetInTorrent + from) / Block, last = (f.OffsetInTorrent + to - 1) / Block;
-        for (var p = (int)(first / perPiece); p <= last / perPiece; p++)
-        {
-            if (Have(p)) continue;
-            var start = (long)p * perPiece;
-            plan.Add(new Want { Piece = p, From = (int)Math.Max(0, first - start), To = (int)Math.Min(data!.SegmentsPerPiece(p) - 1, last - start), Urgent = urgent, Keep = keep });
-        }
+        (from, to) = (f.OffsetInTorrent + from, f.OffsetInTorrent + to - 1);
+        long size = data!.PieceLength;
+        for (var p = (int)(from / size); p <= to / size; p++)
+            if (!Have(p))
+                plan.Add(new Want { Piece = p, From = (int)(Math.Max(0, from - p * size) / Block), To = (int)(Math.Min(data.BytesPerPiece(p) - 1, to - p * size) / Block), Urgent = urgent, Keep = keep });
     }
 
     void Pieces(int from, int to)
@@ -641,9 +641,13 @@ public sealed class BlockRequester : IStreamingPieceRequester
         if (headLogged && tailLogged) return;
         bool In(long from, long to)
         {
-            for (var b = (file.OffsetInTorrent + from) / Block; b <= (file.OffsetInTorrent + to - 1) / Block; b++)
-                if (!Have((int)(b / perPiece)) && !map.Has((int)(b / perPiece), (int)(b % perPiece))) return false;
-            return true;
+            long size = data!.PieceLength, end = file.OffsetInTorrent + to - 1;
+            // The last step stands on the last byte, whose block a whole one more may have gone past.
+            for (var at = file.OffsetInTorrent + from; ; at = Math.Min(at + Block, end))
+            {
+                if (!Have((int)(at / size)) && !map.Has((int)(at / size), (int)(at % size / Block))) return false;
+                if (at == end) return true;
+            }
         }
         var ms = now - Interlocked.Read(ref watchedAt);
         if (!headLogged && In(0, Math.Min(file.Length, 256 * 1024))) { headLogged = true; Log.Stream($"start: first 256 KB in after {ms} ms, {peers.Count} peers"); }
@@ -658,7 +662,7 @@ public sealed class BlockRequester : IStreamingPieceRequester
         torrent = torrentData as TorrentManager;
         enqueuer = messages;
         alreadyHave = ignoringBitfields.ToArray();
-        perPiece = Math.Max(1, torrentData.PieceLength / Block);
+        perPiece = (torrentData.PieceLength + Block - 1) / Block;
         foreach (var p in peers.Values) p.Id.AmRequestingPiecesCount -= p.Asks.Count;
         peers.Clear();
         active.Clear();

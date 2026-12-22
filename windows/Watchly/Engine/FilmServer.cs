@@ -155,7 +155,7 @@ public sealed class FilmServer : IDisposable
         {
             var piece = (int)(pos / size);
             if (manager.Bitfield is { } have && piece < have.Length && have[piece]) pos = (piece + 1) * size;
-            else if (blocks.Has(piece, (int)(pos % size / BlockRequester.Block))) pos = (pos / BlockRequester.Block + 1) * BlockRequester.Block;
+            else if (blocks.Has(piece, (int)(pos % size / BlockRequester.Block))) pos = Math.Min((pos % size / BlockRequester.Block + 1) * BlockRequester.Block, size) + piece * size;
             else break;
         }
         return Math.Min(pos, end) - from;

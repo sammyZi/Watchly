@@ -134,7 +134,7 @@ private val SEASON_ONES = listOf(
 
 /**
  * The episode number of a release that names no season — how anime is released:
- * "[SubsPlease] One Piece - 1071 (1080p)", "One Piece E1071", "Naruto Shippuden Episode 145".
+ * "[Group] One Piece - 1071 (1080p)", "One Piece E1071", "Naruto Shippuden Episode 145".
  * Usually counted straight through the show; see [absoluteNumber].
  */
 fun parseAbsolute(name: String): Int? {

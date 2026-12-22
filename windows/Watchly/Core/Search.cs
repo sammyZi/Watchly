@@ -120,7 +120,7 @@ public static class Search
 
     /// <summary>
     /// The episode number of a release that names no season — how anime is
-    /// released: "[SubsPlease] Jujutsu Kaisen - 29 (1080p)", "One Piece E1071",
+    /// released: "[Group] Jujutsu Kaisen - 29 (1080p)", "One Piece E1071",
     /// "Naruto Shippuden Episode 145". Often counted straight through the show
     /// rather than per season; see <see cref="Meta.AbsoluteNumber"/>.
     /// </summary>

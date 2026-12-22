@@ -284,7 +284,7 @@ public sealed class TorrentEngine
     int watchingDht;
 
     /// <summary>
-    /// DHT finds most of a thin swarm's peers — a Rutracker release had 4 seeders on the trackers.
+    /// DHT finds most of a thin swarm's peers — one release had 4 seeders on its trackers.
     /// Once in a session MonoTorrent's never came up (no UDP socket on the peer port, no "DHT ready"),
     /// and every torrent made do with tracker peers: 60 s and no file list. While torrents run, a DHT
     /// not ready after 15 s is restarted — a fresh listener and engine, from the saved nodes — three
@@ -550,7 +550,7 @@ public sealed class TorrentEngine
     /// <summary>
     /// Why not engine.DownloadMetadataAsync: it puts every tracker of the magnet in
     /// one tier, which MonoTorrent tries a tracker at a time — a few dead ones ate
-    /// the whole timeout (The Matrix YIFY, ~800 seeders: 12 s, then 60 s and
+    /// the whole timeout (a film with ~800 seeders: 12 s, then 60 s and
     /// nothing). It also throws its peers away, so the stream had to find them all
     /// again. Adding the magnet itself with each tracker in its own tier announces
     /// to all of them at once (2–8 s for the same torrent) and keeps the peers.
