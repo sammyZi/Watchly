@@ -73,6 +73,7 @@ import coil3.network.NetworkHeaders
 import coil3.network.httpHeaders
 import coil3.request.ImageRequest
 import coil3.request.crossfade
+import kotlinx.coroutines.delay
 import coil3.request.allowHardware
 import com.composables.icons.lucide.R as L
 
@@ -217,6 +218,9 @@ internal fun otherArt(url: String?): String? = when {
     "images.metahub.space/poster/" in url -> url.replace("/poster/", "/background/")
     else -> null
 }
+
+/** Metahub's small copy of a backdrop (~20KB to the full one's ~700KB): on screen first, or all a blur or a tint needs. */
+fun smallArt(url: String): String = url.replace("images.metahub.space/background/medium/", "images.metahub.space/background/small/")
 
 /** What to try for a picture, in order: the one asked for, the caller's [fallback], then [otherArt] of that. */
 internal fun artCandidates(url: String, fallback: String?): List<String> =
@@ -557,7 +561,7 @@ fun pageTones(tone: Int, dark: Boolean, amoled: Boolean = false): Pair<Color, Co
 /** [toneOf] for a picture by its address: a tiny copy of it, from Coil's caches where it is already. */
 suspend fun artTone(context: android.content.Context, url: String): Int? = runCatching {
     val result = coil3.SingletonImageLoader.get(context).execute(
-        ImageRequest.Builder(context).data(url).httpHeaders(ART_HEADERS).size(40)
+        ImageRequest.Builder(context).data(smallArt(url)).httpHeaders(ART_HEADERS).size(40)
             .allowHardware(false).build(),
     )
     val bitmap = (result.image as? coil3.BitmapImage)?.bitmap ?: return@runCatching null
@@ -565,3 +569,21 @@ suspend fun artTone(context: android.content.Context, url: String): Int? = runCa
     bitmap.getPixels(pixels, 0, bitmap.width, 0, 0, bitmap.width, bitmap.height)
     toneOf(pixels)
 }.getOrNull()
+
+/**
+ * The loading ring, 0 to 100, which is when the picture starts. The first half is the torrent coming up to what
+ * opens the player, the second the player filling up ([startFill]); a link has only the second.
+ */
+@Composable
+fun startPercent(starting: Boolean, progress: Progress?, startFill: () -> Float): Int {
+    val half = if (progress != null) 50 else 0
+    var shown by remember { mutableStateOf(0) }
+    LaunchedEffect(starting, half) {
+        while (starting) {
+            // Never back: what a start takes goes up when the film slows down.
+            shown = maxOf(shown, half + ((100 - half) * startFill()).toInt())
+            delay(200)
+        }
+    }
+    return if (starting) maxOf(shown, half) else (progress?.buffer ?: 0) / 2
+}

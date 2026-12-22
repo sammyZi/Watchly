@@ -268,7 +268,7 @@ private fun Shell(watch: Watch, incoming: MutableState<Uri?>) {
         if (who == null) return@LaunchedEffect
         incoming.value = null
         // A magnet is anything at all: a kids profile plays only what it can browse to.
-        if (Kids.on) return@LaunchedEffect watch.fail("A kids profile can't open torrents or addons from other apps.")
+        if (Kids.on) return@LaunchedEffect watch.note("A kids profile can't open torrents or addons from other apps.")
         stops = emptyList()
         val raw = uri.toString()
         if (raw.startsWith("stremio://", ignoreCase = true)) {
@@ -278,7 +278,7 @@ private fun Shell(watch: Watch, incoming: MutableState<Uri?>) {
         }
         if (!isTorrentSource(raw)) return@LaunchedEffect
         val path = runCatching { withContext(Dispatchers.IO) { watch.engine.importSource(raw) } }
-            .getOrElse { return@LaunchedEffect watch.fail(it.message ?: "Couldn't read that file.") }
+            .getOrElse { return@LaunchedEffect watch.note(it.message ?: "Couldn't read that file.") }
         val item = History.put(Item(path, titleOf(raw), System.currentTimeMillis()))
         watch.resume(item)
     }
@@ -467,7 +467,7 @@ private fun Shell(watch: Watch, incoming: MutableState<Uri?>) {
                 selected = null,
                 empty = "This torrent holds no video.",
                 onPick = { watch.pick(item, meta, it) },
-                onDismiss = { watch.choose = null },
+                onDismiss = { watch.dismissChoice() },
             )
         }
 

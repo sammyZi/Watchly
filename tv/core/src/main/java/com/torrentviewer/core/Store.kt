@@ -799,6 +799,21 @@ internal fun mp4Index(head: ByteArray, fileSize: Long): LongRange? {
 internal fun readyToOpen(head: Long, headNeed: Long, start: Long, startNeed: Long, resuming: Boolean): Boolean =
     head >= headNeed && (resuming || start >= startNeed)
 
+/** The least film in hand before the picture starts, or goes on after a wait. Calibration knob: lower starts sooner and stalls sooner. */
+internal const val START_BUFFER_MS = 3_000L
+/** How much of the film to come a slow start is made to cover: the swarm is usually up to speed by then. Calibration knob, as above. */
+private const val START_COVERS_MS = 10_000L
+
+/**
+ * How much film to have in hand before playing, with [have] ms of it in after a wait of [waited] ms. Playing on one
+ * second of it, a film with heavy first scenes showed that second and then waited 28s. One coming in slower than it
+ * plays runs dry however it starts, so it gets what it will be short of; one coming in faster starts at the least.
+ */
+internal fun startBufferMs(have: Long, waited: Long): Long {
+    val pace = if (waited <= 0) 1.0 else have.toDouble() / waited
+    return ((1 - pace) * START_COVERS_MS).toLong().coerceAtLeast(START_BUFFER_MS)
+}
+
 /** A block: the unit a piece is asked for, sent and written in. */
 internal const val BLOCK_BYTES = 16 * 1024
 
@@ -1169,5 +1184,27 @@ object Searches {
     fun clear(): List<String> {
         Kv.set(KEY, null)
         return emptyList()
+    }
+}
+
+/**
+ * A deadline this far gone or further is none to our libtorrent: what is past it says which blocks of the piece to
+ * fetch before anything else (want_first, see libtorrent/build.sh). See [firstBlocks].
+ */
+private const val FIRST_BLOCKS = -1_000_000_000
+
+/**
+ * The pieces holding [bytes] of a torrent from its byte [at], each with the deadline that tells our libtorrent to
+ * start on just those blocks. A piece is otherwise fetched from its first block on. In a season pack of 16MB pieces
+ * an episode began near the end of one, and its index was the last 38KB of another: 22s to the first picture, all but
+ * a second or two of it spent on bytes the player had no use for yet.
+ */
+internal fun firstBlocks(at: Long, bytes: Long, pieceLen: Long): List<Pair<Int, Int>> {
+    if (bytes <= 0 || pieceLen <= 0) return emptyList()
+    val block = minOf(16_384L, pieceLen)
+    return (at / pieceLen..(at + bytes - 1) / pieceLen).map { piece ->
+        val from = (maxOf(at, piece * pieceLen) - piece * pieceLen) / block
+        val to = (minOf(at + bytes, (piece + 1) * pieceLen) - 1 - piece * pieceLen) / block
+        piece.toInt() to (FIRST_BLOCKS - (from * 8192 + minOf(to - from + 1, 8191L))).toInt()
     }
 }

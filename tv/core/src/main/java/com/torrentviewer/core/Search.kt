@@ -67,10 +67,13 @@ val PUBLIC_TRACKERS = listOf(
 /** Bare magnets discover peers through DHT alone; trackers give them somewhere to ask at once. */
 fun withTrackers(uri: String, trackers: List<String> = PUBLIC_TRACKERS): String {
     if (!uri.lowercase().startsWith("magnet:")) return uri
-    val have = Regex("[?&]tr=([^&]+)").findAll(uri).map { safeDecode(it.groupValues[1]) }.toSet()
+    val have = trackersOf(uri)
     val missing = trackers.filter { it !in have }
     return uri + missing.joinToString("") { "&tr=${java.net.URLEncoder.encode(it, "UTF-8")}" }
 }
+
+/** The trackers a magnet names. */
+internal fun trackersOf(uri: String): List<String> = Regex("[?&]tr=([^&]+)").findAll(uri).map { safeDecode(it.groupValues[1]) }.toList()
 
 fun isTorrentSource(url: String): Boolean {
     val lower = url.lowercase()
@@ -325,7 +328,7 @@ private const val SWARM_MS = 4000L
 suspend fun liveSwarm(hits: List<Hit>): List<Hit> {
     val hashes = hits.filter { !it.direct && !it.external && HASH.matches(it.id) }.map { it.id }.distinct()
     if (hashes.isEmpty()) return hits
-    val trackers = (PUBLIC_TRACKERS + hits.flatMap { h -> Regex("[?&]tr=([^&]+)").findAll(h.uri).map { safeDecode(it.groupValues[1]) } })
+    val trackers = (PUBLIC_TRACKERS + hits.flatMap { trackersOf(it.uri) })
         .filter { it.startsWith("udp://", ignoreCase = true) }
         .mapNotNull { runCatching { java.net.URI(it) }.getOrNull()?.takeIf { u -> u.host != null && u.port > 0 } }
         .distinctBy { it.host to it.port }.take(12)
@@ -426,7 +429,8 @@ typealias OnHits = (List<Hit>) -> Unit
 /* ---------------------------------------------------------------- search */
 
 private const val SOURCE_MS = 12000L
-private const val PLAY_GRACE_MS = 2000L
+/** How long Play waits for the slower addons once one has answered. Calibration knob: 2s was most of the wait. */
+private const val PLAY_GRACE_MS = 1000L
 
 private suspend fun source(name: String, ms: Long, job: suspend () -> List<Hit>): List<Hit> {
     val t = System.currentTimeMillis()

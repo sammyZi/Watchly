@@ -218,12 +218,15 @@ class Tracker(
     private fun save(next: TrackerTokens?) {
         tokens = next
         _connected.value = next != null
-        if (!guest) Secrets.put(slot(profile), next?.let { JSONObject().put("access", it.access).put("refresh", it.refresh).put("expires", it.expires).toString() })
+        if (!guest) store(profile, next)
         if (next == null) {
             _library.value = StremioLibrary()
             listOf(queueKey, libraryKey, activitiesKey).forEach { Kv.set(it, null) }
         }
     }
+
+    private fun store(owner: String, next: TrackerTokens?) =
+        Secrets.put(slot(owner), next?.let { JSONObject().put("access", it.access).put("refresh", it.refresh).put("expires", it.expires).toString() })
 
     fun forget(id: String) = Secrets.put(slot(id), null)
 
@@ -267,24 +270,34 @@ class Tracker(
     /** Tokens expire: a refused refresh means the viewer took the app away there, so it signs out here too. */
     private suspend fun refreshed(): TrackerTokens? {
         val old = tokens ?: return null
+        val owner = profile
+        val asGuest = guest
         val refresh = old.refresh ?: return null.also { save(null) }
         val next = try {
             parseTokens(Net.postForm(url(tokenPath), mapOf("grant_type" to "refresh_token", "client_id" to clientId, "refresh_token" to refresh)))
         } catch (e: HttpException) {
-            if (e.code == 400 || e.code == 401) save(null)
+            if ((e.code == 400 || e.code == 401) && owner == profile) save(null)
             null
-        } ?: return null
-        return next.copy(refresh = next.refresh ?: refresh).also(::save)
+        }?.let { it.copy(refresh = it.refresh ?: refresh) } ?: return null
+        // The profile was switched meanwhile: kept for the one that asked, whose old refresh token is spent,
+        // and never put in the new one's place.
+        if (owner != profile) {
+            if (!asGuest) store(owner, next)
+            return null
+        }
+        return next.also(::save)
     }
 
     /** [call] with a live token, renewed first if it is nearly out or turns out refused. Null once signed out. */
     private suspend fun <T> authed(call: suspend (TrackerTokens) -> T): T? {
         val now = tokens ?: return null
+        val owner = profile
         val t = (if (now.expires - System.currentTimeMillis() < DAY_MS) refreshed() else now) ?: return null
         return try {
             call(t)
         } catch (e: HttpException) {
-            if (e.code != 401) throw e
+            // Refused after a switch: the tokens held now are another profile's.
+            if (e.code != 401 || owner != profile) throw e
             call(refreshed() ?: return null)
         }
     }
@@ -297,9 +310,9 @@ class Tracker(
     private fun flush() {
         if (flushing || tokens == null) return
         flushing = true
+        val owner = profile
         AppScope.launch {
             try {
-                val owner = profile
                 while (owner == profile) {
                     val body = queued().firstOrNull() ?: break
                     try {
@@ -307,6 +320,7 @@ class Tracker(
                         val path = if (body.startsWith("-")) "$historyPath/remove" else historyPath
                         authed { Net.postJson(url(path), body.removePrefix("-"), 30_000, quiet = true, headers = auth(it)) } ?: break
                     } catch (e: HttpException) {
+                        if (owner != profile) break
                         // Rate-limited: wait it out and go on, so a long queue finishes in the background
                         // rather than a few at each launch.
                         if (e.code == 429) { kotlinx.coroutines.delay(RATE_LIMIT_WAIT_MS); continue }
@@ -315,10 +329,15 @@ class Tracker(
                     } catch (_: IOException) {
                         break
                     }
+                    // The queue is the current profile's: after a switch its first watch, never sent, would go. The
+                    // one just sent stays in its own and is sent twice, which these services take as one.
+                    if (owner != profile) break
                     setQueue(queued().drop(1))
                 }
             } finally {
                 flushing = false
+                // Turned away by this one while it ran for the profile before.
+                if (owner != profile) flush()
             }
         }
     }

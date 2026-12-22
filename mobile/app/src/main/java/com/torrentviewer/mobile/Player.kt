@@ -183,6 +183,7 @@ import com.torrentviewer.core.OnHits
 import com.torrentviewer.core.searchableName
 import com.torrentviewer.core.trackForLang
 import com.torrentviewer.core.speed
+import com.torrentviewer.core.startPercent
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
@@ -453,6 +454,8 @@ private fun Player(watch: Watch, sleepState: MutableState<Int>, sleepEndsState: 
     fun leave() {
         if (castSession != null) runCatching { cast?.sessionManager?.endCurrentSession(true) }
         Party.leave()
+        // Before exit() lets go of the film: the save on closing finds none, and a seek just before Back was lost.
+        if (at > 0) watch.savePosition(at)
         watch.exit()
     }
 
@@ -1069,7 +1072,9 @@ private fun Player(watch: Watch, sleepState: MutableState<Int>, sleepEndsState: 
                                 if (startAt > 0 && duration > 0 && !watch.startIsMeasured()) scope.launch(Dispatchers.IO) { engine.aimStart(minOf(0.99, startAt / duration)) }
                             }
                         }
-                        v.onTime = { ms ->
+                        v.onTime = time@{ ms ->
+                            // On a TV: its clock is kept in `at`, and this player, paused, still reports its own.
+                            if (castSession != null) return@time
                             watch.aheadSeconds = v.aheadSeconds
                             val t = ms / 1000.0
                             val s = seeking.value
@@ -1390,7 +1395,7 @@ private fun Player(watch: Watch, sleepState: MutableState<Int>, sleepEndsState: 
         }
 
         AnimatedVisibility(waiting, enter = fadeIn(), exit = fadeOut(tween(500))) {
-            Loading(title, episode, file, ready != null, progressState.value, watch.via, watch.askingTorBox, onBack = ::leave)
+            Loading(title, episode, file, ready != null, progressState.value, watch.via, watch.askingTorBox, { view.value?.startFill ?: 0f }, onBack = ::leave)
         }
 
         // On the TV now: this screen becomes its remote.
@@ -2286,8 +2291,8 @@ private fun LoadingArt(title: Title?, episode: Episode?, label: String, blur: an
 
 /** Before the first frame: the title's own backdrop, its logo, and a ring that fills — the TV's loading screen. */
 @Composable
-private fun Loading(title: Title?, episode: Episode?, file: TorrentFile?, starting: Boolean, progress: Progress?, via: String?, asking: Boolean, onBack: () -> Unit) {
-    val percent = if (starting) 100 else progress?.buffer ?: 0
+private fun Loading(title: Title?, episode: Episode?, file: TorrentFile?, starting: Boolean, progress: Progress?, via: String?, asking: Boolean, startFill: () -> Float, onBack: () -> Unit) {
+    val percent = startPercent(starting, progress.takeIf { via == null }, startFill)
     val ring by animateFloatAsState(percent / 100f, Motion.spatial(), label = "ring")
     Box(Modifier.fillMaxSize().background(Color.Black)) {
         LoadingArt(title, episode, title?.title.orEmpty(), 10.dp)

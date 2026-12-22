@@ -2,6 +2,7 @@ package com.torrentviewer.core
 
 import android.content.Context
 import android.net.Uri
+import android.os.SystemClock
 import android.util.Log
 import android.view.Gravity
 import android.view.SurfaceView
@@ -24,9 +25,11 @@ import androidx.media3.datasource.DefaultHttpDataSource
 import androidx.media3.exoplayer.DefaultLoadControl
 import androidx.media3.exoplayer.DefaultRenderersFactory
 import androidx.media3.exoplayer.ExoPlayer
+import androidx.media3.exoplayer.LoadControl
 import androidx.media3.exoplayer.SeekParameters
 import androidx.media3.exoplayer.analytics.AnalyticsListener
 import androidx.media3.exoplayer.source.DefaultMediaSourceFactory
+import androidx.media3.exoplayer.upstream.DefaultAllocator
 import androidx.media3.extractor.DefaultExtractorsFactory
 import androidx.media3.ui.AspectRatioFrameLayout
 import androidx.media3.ui.SubtitleView
@@ -40,13 +43,38 @@ private const val TAG = "ExoView"
 /** Subtitles' gap under them with the picture filling the screen, as a fraction of its height; Media3's own is 0.08. */
 private const val FILLED_SUBTITLE_PADDING = 0.03f
 
-/**
- * How much film must be buffered before the first picture, and before the one after a seek. The
- * viewer's buffer (3-6s) used to be asked for here too: at 10MB/s that is 30-60MB between the
- * stream being ready and anything showing. It is still what a stall waits for, which is where
- * it stops the next one. Calibration knob: lower shows sooner and stalls sooner on a thin swarm.
- */
-private const val START_BUFFER_MS = 1000
+/** ponytail: fixed 64 MB (~6 s of 4K) — the default 128 MB is a lot of heap on a weak TV; tune if 4K rebuffers. */
+private const val BUFFER_BYTES = 64 * 1024 * 1024
+
+/** Media3's own rules, but for when to play: [startBufferMs], on how fast the film is coming in. */
+@OptIn(UnstableApi::class)
+private class SteadyStart : DefaultLoadControl(
+    DefaultAllocator(true, C.DEFAULT_BUFFER_SEGMENT_SIZE),
+    15_000, 15_000, 30_000, 30_000,
+    START_BUFFER_MS.toInt(), START_BUFFER_MS.toInt(), START_BUFFER_MS.toInt(), START_BUFFER_MS.toInt(),
+    BUFFER_BYTES, false, false, 0, false,
+) {
+    private var waitingSince = 0L
+    private var askedAt = 0L
+    private var had = 0L
+    /** How much of what it takes to play is here, 0 to 1: the loading ring. */
+    @Volatile var filled = 0f
+        private set
+
+    override fun shouldStartPlayback(parameters: LoadControl.Parameters): Boolean {
+        val now = SystemClock.elapsedRealtime()
+        val have = (parameters.bufferedDurationUs / 1000 / parameters.playbackSpeed).toLong()
+        // Asked every 10ms while waiting and not at all while playing, so a gap, or less in hand than before, is a new wait.
+        if (now - askedAt > 1_000 || have < had) waitingSince = now
+        askedAt = now
+        had = have
+        val need = startBufferMs(have, now - waitingSince)
+        filled = (have.toFloat() / need).coerceIn(0f, 1f)
+        // Media3's own answer first: with its memory full it loads no more, and waiting on would never end.
+        return super.shouldStartPlayback(parameters) &&
+            (have >= need || getAllocator(parameters.playerId).totalBytesAllocated >= BUFFER_BYTES)
+    }
+}
 
 /** Sidecar subtitle types by extension; anything else waits for VLC. */
 internal fun subtitleMime(path: String): String? = when (path.substringAfterLast('.', "").lowercase()) {
@@ -68,10 +96,11 @@ class ExoView(context: Context) : Video(context) {
     private val surface = SurfaceView(context)
     private val subtitleView = SubtitleView(context)
     private var player: ExoPlayer? = null
+    private var load: SteadyStart? = null
+    private var dryAt = 0L
 
     private var source: String? = null
     private var startMs = 0L
-    private var cacheMs = 3000
 
     private var subDelayMs = 0L
     /** Lines logged since the tracks last changed: see onCues. */
@@ -188,7 +217,6 @@ class ExoView(context: Context) : Video(context) {
     override fun open(url: String, startAt: Long, cacheMs: Int, subtitles: List<String>) {
         source = url
         startMs = startAt
-        this.cacheMs = cacheMs.coerceIn(500, 8000)
         subtitleFiles = subtitles
         subRetries = 0
         prepare()
@@ -202,6 +230,8 @@ class ExoView(context: Context) : Video(context) {
     }
 
     override val time: Long get() = player?.currentPosition ?: 0L
+
+    override val startFill: Float get() = load?.filled ?: 0f
 
     override val aheadSeconds: Double get() = (player?.totalBufferedDuration ?: 0L) / 1000.0
 
@@ -311,14 +341,9 @@ class ExoView(context: Context) : Video(context) {
         val renderers = DefaultRenderersFactory(context)
             .setExtensionRendererMode(DefaultRenderersFactory.EXTENSION_RENDERER_MODE_ON)
             .setEnableDecoderFallback(true)
-        val load = DefaultLoadControl.Builder()
-            .setBufferDurationsMs(15_000, 30_000, minOf(cacheMs, START_BUFFER_MS), cacheMs)
-            // ponytail: fixed 64 MB (~6 s of 4K) — the default 128 MB is a lot of heap on a weak TV; tune if 4K rebuffers.
-            .setTargetBufferBytes(64 * 1024 * 1024)
-            .build()
         return ExoPlayer.Builder(context, renderers)
             .setMediaSourceFactory(DefaultMediaSourceFactory(DefaultDataSource.Factory(context, http), extractors))
-            .setLoadControl(load)
+            .setLoadControl(SteadyStart().also { load = it })
             // Lands on a keyframe: a precise seek over a torrent waits on data we may not have.
             .setSeekParameters(SeekParameters.CLOSEST_SYNC)
             .setAudioAttributes(AudioAttributes.Builder().setUsage(C.USAGE_MEDIA).setContentType(C.AUDIO_CONTENT_TYPE_MOVIE).build(), true)
@@ -449,6 +474,10 @@ class ExoView(context: Context) : Video(context) {
     private fun report(value: Boolean) {
         if (value == buffering) return
         buffering = value
+        // Once the picture has been up: without this the log of a film that kept stopping looked like any other.
+        val now = SystemClock.elapsedRealtime()
+        if (announced) onNote(if (value) "ran dry at ${time / 1000}s" else "goes on at ${time / 1000}s after ${(now - dryAt) / 1000}s, with ${aheadSeconds.toInt()}s in hand")
+        if (value) dryAt = now
         onBuffering(value)
     }
 

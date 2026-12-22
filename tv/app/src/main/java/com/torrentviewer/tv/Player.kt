@@ -649,6 +649,8 @@ private fun Player(watch: Watch, sleepState: MutableState<Int>, sleepEndsState: 
             // Out of the film is out of the party — ended, for its leader.
             else -> {
                 Party.leave()
+                // Before exit() lets go of the film: the save on closing finds none, and a seek just before Back was lost.
+                if (at > 0) watch.savePosition(at)
                 watch.exit()
             }
         }
@@ -946,7 +948,7 @@ private fun Player(watch: Watch, sleepState: MutableState<Int>, sleepEndsState: 
         }
 
         AnimatedVisibility(waiting, enter = fadeIn(), exit = fadeOut(tween(500))) {
-            Loading(title, episode, file, ready != null, progressState.value, watch.via, watch.askingTorBox)
+            Loading(title, episode, file, ready != null, progressState.value, watch.via, watch.askingTorBox) { view.value?.startFill ?: 0f }
         }
 
         /** Online subtitles in the chosen language — again whenever it is changed from the sheet. */
@@ -1670,8 +1672,8 @@ private fun PausedCard(visible: Boolean, title: Title?, episode: Episode?, watch
 
 /** Before the first frame: the title's own backdrop, its logo, and a ring that fills. */
 @Composable
-private fun Loading(title: Title?, episode: Episode?, file: TorrentFile?, starting: Boolean, progress: Progress?, via: String?, asking: Boolean) {
-    val percent = if (starting) 100 else progress?.buffer ?: 0
+private fun Loading(title: Title?, episode: Episode?, file: TorrentFile?, starting: Boolean, progress: Progress?, via: String?, asking: Boolean, startFill: () -> Float) {
+    val percent = startPercent(starting, progress.takeIf { via == null }, startFill)
     val ring by animateFloatAsState(percent / 100f, Motion.spatial(), label = "ring")
     Box(Modifier.fillMaxSize().background(Color.Black)) {
         (episode?.thumbnail ?: title?.art)?.let { art ->

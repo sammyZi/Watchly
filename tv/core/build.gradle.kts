@@ -28,10 +28,10 @@ android {
 }
 
 dependencies {
-    val lt = "2.1.0-38"
+    // The Java classes, and x86 for the emulator. On a phone or a TV the engine itself is our own build of
+    // libtorrent, in src/main/jniLibs: see libtorrent/build.sh. Another version here needs it built again to match.
+    val lt = "2.1.0-39"
     api("org.libtorrent4j:libtorrent4j:$lt")
-    api("org.libtorrent4j:libtorrent4j-android-arm:$lt")
-    api("org.libtorrent4j:libtorrent4j-android-arm64:$lt")
     api("org.libtorrent4j:libtorrent4j-android-x86:$lt")
     api("org.videolan.android:libvlc-all:3.6.3")
     // 1.9.x: Jellyfin's prebuilt FFmpeg audio decoder (AC3/E-AC3/DTS/TrueHD) is built against 1.9.0.
@@ -48,6 +48,9 @@ dependencies {
     api("com.composables:icons-lucide-android:2.2.1")
     api("io.coil-kt.coil3:coil-compose:3.6.3")
     api("io.coil-kt.coil3:coil-network-okhttp:3.6.3")
+    // Coil's own is 4.12, which tries a host's addresses one after another: a dead IPv6 one held every picture up
+    // for the whole 10s timeout. 5 starts on IPv4 too after 250ms. See Routes.
+    api("com.squareup.okhttp3:okhttp:5.5.1")
     api("androidx.core:core-ktx:1.17.0")
 
     testImplementation("junit:junit:4.13.2")

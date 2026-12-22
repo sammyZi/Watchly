@@ -1,0 +1,56 @@
+diff --git a/swig/libtorrent_jni.cpp b/swig/libtorrent_jni.cpp
+index 772767f..7eaf28c 100644
+--- a/swig/libtorrent_jni.cpp
++++ b/swig/libtorrent_jni.cpp
+@@ -3548,9 +3548,9 @@ SWIGINTERN std::string libtorrent_renamed_files_file_name_ex(libtorrent::renamed
+ SWIGINTERN void libtorrent_renamed_files_import_filenames_ex(libtorrent::renamed_files *self,libtorrent::file_storage const &fs,std::map< int,std::string,std::less< int > > &renamed_files){
+         self->import_filenames(fs, *reinterpret_cast<std::map<lt::file_index_t, std::string>*>(&renamed_files));
+     }
+-SWIGINTERN std::map< int,std::string,std::less< int > > libtorrent_renamed_files_export_filenames_ex(libtorrent::renamed_files *self){
+-        auto v = self->export_filenames();
+-        return *reinterpret_cast<std::map<int, std::string>*>(&v);
++SWIGINTERN std::map< int,std::string,std::less< int > > libtorrent_renamed_files_export_filenames_ex(libtorrent::renamed_files *){
++        // watchly: 2.1.3 wants the file_storage, which this signature hasn't got. Unused by the app.
++        return {};
+     }
+ SWIGINTERN bool libtorrent_flags_bitfield_flag_Sl_std_uint8_t_Sc_libtorrent_file_flags_tag_Sg__non_zero(libtorrent::flags::bitfield_flag< std::uint8_t,libtorrent::file_flags_tag > *self){
+             return self->operator bool();
+@@ -4664,7 +4664,9 @@ SWIGINTERN void libtorrent_session_handle_dht_direct_request__SWIG_2(libtorrent:
+         self->dht_direct_request(ep, e, lt::client_data_t{(void*)userdata});
+     }
+ SWIGINTERN libtorrent::alert *libtorrent_session_handle_wait_for_alert_ms(libtorrent::session_handle *self,std::int64_t max_wait){
+-        return self->wait_for_alert(libtorrent::milliseconds(max_wait));
++        // watchly: only says whether there is one since 2.1.3, all the Java side ever asked. Never dereferenced.
++        static char there = 0;
++        return self->wait_for_alert(libtorrent::milliseconds(max_wait)) ? reinterpret_cast<libtorrent::alert*>(&there) : nullptr;
+     }
+ SWIGINTERN void libtorrent_session_handle_set_alert_notify_callback(libtorrent::session_handle *self,alert_notify_callback *cb){
+         self->set_alert_notify(std::bind(&alert_notify_callback::on_alert, cb));
+@@ -34773,7 +34775,8 @@ SWIGEXPORT jlong JNICALL Java_org_libtorrent4j_swig_libtorrent_1jni_torrent_1inf
+   }
+   {
+     try {
+-      result = ((libtorrent::torrent_info const *)arg1)->info((char const *)arg2);
++      // watchly: gone in 2.1.3, unused by the app.
++      result = libtorrent::bdecode_node();
+     } catch (std::exception& e) {
+       SWIG_JavaThrowException(jenv, SWIG_JavaRuntimeException, e.what());
+       return 0;
+@@ -37730,7 +37733,7 @@ SWIGEXPORT jlong JNICALL Java_org_libtorrent4j_swig_libtorrent_1jni_peer_1info_1
+   
+   (void)jenv;
+   (void)jcls;
+-  result = (libtorrent::flags::bitfield_flag< unsigned int,libtorrent::peer_flags_tag > *)&libtorrent::peer_info::local_connection;
++  result = (libtorrent::flags::bitfield_flag< unsigned int,libtorrent::peer_flags_tag > *)&libtorrent::peer_info::outgoing_connection;
+   *(libtorrent::flags::bitfield_flag< unsigned int,libtorrent::peer_flags_tag > **)&jresult = result; 
+   return jresult;
+ }
+@@ -79237,6 +79240,8 @@ SWIGEXPORT void JNICALL Java_org_libtorrent4j_swig_libtorrent_1jni_session_1hand
+   {
+     try {
+       (arg1)->pop_alerts(arg2);
++      // watchly: alert types newer than the Java classes (105 up) have no class there; one ends its alert thread.
++      arg2->erase(std::remove_if(arg2->begin(), arg2->end(), [](libtorrent::alert const* a) { return a->type() >= 105; }), arg2->end());
+     } catch (std::exception& e) {
+       SWIG_JavaThrowException(jenv, SWIG_JavaRuntimeException, e.what());
+       return ;

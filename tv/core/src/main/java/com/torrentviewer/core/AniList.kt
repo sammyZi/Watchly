@@ -446,6 +446,8 @@ object AniList {
                     } catch (_: IOException) {
                         break
                     }
+                    // Another profile's queue by now, whose first watch hasn't been sent.
+                    if (owner != profile) break
                     setQueue(queued().drop(1))
                 }
             } finally {

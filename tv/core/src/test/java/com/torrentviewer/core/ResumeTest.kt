@@ -127,6 +127,17 @@ class ResumeTest {
         assertEquals(true, readyToOpen(16, 8, 16, 16, resuming = false))
     }
 
+    @Test fun aFilmComingInFasterThanItPlaysStartsOnTheLeast() {
+        assertEquals(3_000, startBufferMs(0, 0))
+        assertEquals(3_000, startBufferMs(3_000, 1_000))
+        assertEquals(3_000, startBufferMs(3_000, 3_500))
+    }
+
+    @Test fun aFilmComingInSlowlyGetsWhatItWillBeShortOf() {
+        assertEquals(5_000, startBufferMs(5_000, 10_000))
+        assertEquals(9_000, startBufferMs(2_000, 20_000))
+    }
+
     @Test fun aMissingBackdropFallsBackToThePoster() {
         val wide = "https://images.metahub.space/background/medium/tt0111161/img"
         val tall = "https://images.metahub.space/poster/medium/tt0111161/img"

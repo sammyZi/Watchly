@@ -25,6 +25,7 @@ import com.torrentviewer.core.History
 import com.torrentviewer.core.Kv
 import com.torrentviewer.core.SettingsStore
 import com.torrentviewer.core.TorrentFile
+import com.torrentviewer.core.bytes
 import com.torrentviewer.core.objects
 import com.torrentviewer.core.parseEpisode
 import com.torrentviewer.core.pickFile
@@ -430,9 +431,12 @@ object Downloads {
                 val h: TorrentHandle = if (uri.startsWith("magnet:", true)) {
                     val hash = hashOf(uri) ?: error("That magnet link could not be parsed")
                     if (s.find(hash)?.isValid != true) s.download(uri, dir, TorrentFlags.SEQUENTIAL_DOWNLOAD)
+                    // Left in, a torrent nobody is waiting on fetches every file it has once its list comes.
+                    fun drop() { s.find(hash)?.let { runCatching { s.remove(it, SessionHandle.DELETE_FILES) } } }
                     var found: TorrentHandle? = null
                     for (i in 0 until METADATA_SECONDS * 2) {
-                        if (!isActive || _live.value.none { it.job.uri == job.uri }) return@launch
+                        if (!isActive) return@launch
+                        if (_live.value.none { it.job.uri == job.uri }) return@launch drop()
                         val h = s.find(hash)
                         if (h != null && h.isValid && h.status().hasMetadata()) {
                             found = h
@@ -440,6 +444,7 @@ object Downloads {
                         }
                         delay(500)
                     }
+                    if (found == null) drop()
                     found ?: error("No peers answered. The torrent may be dead, or the network is blocking BitTorrent.")
                 } else {
                     val file = if (uri.startsWith("http", true)) File(app.cacheDir, "dl-${uri.hashCode()}.torrent").also { f -> URL(uri).openStream().use { i -> f.outputStream().use { i.copyTo(it) } } } else File(uri.removePrefix("file://"))
@@ -451,7 +456,12 @@ object Downloads {
                 runCatching { h.unsetFlags(TorrentFlags.AUTO_MANAGED) }
                 // Added in order (the only flags the add takes); rarest-first unless asked.
                 applyOrder(job.uri, h)
-                synchronized(lock) { handles[job.uri] = h }
+                // Cancelled as its file list came: cancel() had no handle to remove yet.
+                val wanted = synchronized(lock) { _live.value.any { it.job.uri == job.uri }.also { if (it) handles[job.uri] = h } }
+                if (!wanted) {
+                    runCatching { s.remove(h, SessionHandle.DELETE_FILES) }
+                    return@launch
+                }
                 choose(job.uri, h)
                 poll()
             } catch (e: Exception) {
@@ -581,6 +591,7 @@ object Downloads {
             val fs = ti.files()
             val progress = runCatching { h.fileProgress(TorrentHandle.PIECE_GRANULARITY) }.getOrNull()
             var saved = job.saved
+            var failed: String? = null
             for (i in job.files) {
                 if (i in saved || progress == null || i !in progress.indices) continue
                 val size = fs.fileSize(i)
@@ -597,7 +608,18 @@ object Downloads {
                     Inbox.add(Note("dl:${dest.path}", "Download finished", label, System.currentTimeMillis(), DOWNLOADS_LINK))
                 } catch (e: Exception) {
                     Log.w(TAG, "copy failed: ${e.message}")
+                    runCatching { dest.delete() }
+                    failed = "Downloaded, but couldn't be saved to Movies — it needs ${bytes(size)} free. Resume to try again."
+                    break
                 }
+            }
+            // Said, and let go of: tried again at every tick, a full phone copied the same film for ever. What
+            // was fetched stays, for Resume.
+            failed?.let { why ->
+                synchronized(lock) { handles.remove(uri) }
+                runCatching { session?.remove(h) }
+                update(uri) { it.copy(job = it.job.copy(saved = saved), state = DlState.FAILED, error = why, speed = 0) }
+                continue
             }
             val all = filesOf(ti)
             // One saved: the next episode moves up to the top priority.
@@ -613,14 +635,19 @@ object Downloads {
             update(uri) { it.copy(job = it.job.copy(saved = saved), state = state, files = files, speed = st.downloadPayloadRate(), peers = st.numPeers()) }
 
             // Everything wanted is out in Movies: the torrent's own copy can go.
-            if (job.files.isNotEmpty() && job.files.all { it in saved }) {
-                synchronized(lock) {
-                    handles.remove(uri)
-                    _live.value = _live.value.filter { it.job.uri != uri }
-                    writeQueue(jobs())
+            // As the row stands now, not before a copy that can take minutes: an episode added meanwhile went with
+            // it. One just added is only a tag until [choose] has found its file, so the next tick decides.
+            val finished = synchronized(lock) {
+                val now = _live.value.find { it.job.uri == uri }?.job
+                (now != null && now.tags == job.tags && now.season == job.season && now.files.isNotEmpty() && now.files.all { it in saved }).also {
+                    if (it) {
+                        handles.remove(uri)
+                        _live.value = _live.value.filter { row -> row.job.uri != uri }
+                        writeQueue(jobs())
+                    }
                 }
-                runCatching { session?.remove(h, SessionHandle.DELETE_FILES) }
             }
+            if (finished) runCatching { session?.remove(h, SessionHandle.DELETE_FILES) }
         }
         notifyProgress()
     }
