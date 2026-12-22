@@ -301,6 +301,12 @@ static class Smoke
         Eq(new AppSettings { SubSize = "huge" }.Resized(1).SubSize, "huge", "subtitle size stops at huge");
         Eq(new AppSettings { SubSize = "small" }.Resized(-1).SubRel, 20, "subtitle size stops at small");
         Eq(jjk[Meta.IndexOfEpisode(jjk, "[SubsPlease] Jujutsu Kaisen - 29 (1080p).mkv", "JJK/[SubsPlease] Jujutsu Kaisen - 29 (1080p).mkv")].Id, "tt:2:5", "indexOfEpisode running number");
+        Eq(Meta.IndexOfEpisode(jjk, "[SubsPlease] Jujutsu Kaisen - 999 (1080p).mkv", "x.mkv"), -1, "indexOfEpisode a number past the end");
+        Eq(string.Join(" ", Meta.SortTitles(new List<Title> { new() { Name = "a", Year = "2019–2022" }, new() { Name = "b", Year = "2023–" }, new() { Name = "c", Year = "2021" } }, "year").Select(t => t.Name)), "b c a", "sorted by the year it began");
+        var leftAt = new HistoryItem { Imdb = "tt1", At = 100, LastFileIndex = 0, Files = new() { new() { Index = 0, Name = "Show.S01E02.mkv" } } };
+        var movedOn = StremioLibrary.Empty with { Episodes = new() { ["tt1"] = new() { (1, 2) } }, Paused = new() { new("tt1", "Show", null, (1, 3), 40, null, 200) } };
+        Eq(movedOn.FinishedSince(leftAt), true, "watched on elsewhere, and into the next episode");
+        Eq(movedOn.FinishedSince(leftAt with { At = 300 }), false, "played here since");
         Eq(jjk[Meta.IndexOfEpisode(jjk, "Show - 05.mkv", "Show Season 2/Show - 05.mkv")].Id, "tt:2:5", "indexOfEpisode season folder");
         // "S2 - 05" reads as seasons 2 to 5 to SeasonsIn; it's the fifth of season 2.
         Eq(Search.SeasonSaid("[SubsPlease] Jujutsu Kaisen S2 - 05 (1080p)"), (int?)2, "seasonSaid S2 - 05");
