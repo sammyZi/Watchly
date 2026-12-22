@@ -21,6 +21,7 @@ public sealed class FilmServer : IDisposable
     readonly BlockMap blocks;
     readonly string path = $"/{Guid.NewGuid():N}/";
     readonly CancellationTokenSource closed = new();
+    readonly object turn = new();
     CancellationTokenSource? serving;
 
     public string Url { get; }
@@ -91,9 +92,18 @@ public sealed class FilmServer : IDisposable
             if (context.Request.HttpMethod == "HEAD") { response.Close(); return; }
 
             var mine = CancellationTokenSource.CreateLinkedTokenSource(closed.Token);
-            Interlocked.Exchange(ref serving, mine)?.Cancel();
-            requester?.Seek(from);
-            await Send(response.OutputStream, from, to, mine.Token);
+            CancellationTokenSource? before;
+            lock (turn)
+            {
+                (before, serving) = (serving, mine);
+                if (requester is not null)
+                {
+                    requester.Waits = false;
+                    requester.Seek(from);
+                }
+            }
+            before?.Cancel();
+            await Send(response.OutputStream, from, to, mine);
             response.Close();
         }
         catch (Exception e)
@@ -105,8 +115,17 @@ public sealed class FilmServer : IDisposable
         }
     }
 
-    async Task Send(Stream output, long from, long to, CancellationToken ct)
+    /// <summary>Say it to the requester, unless a newer request has the say: one ending after a jump put the place
+    /// read back to where it was, and the player waited up to 23 s while the scene it had left went on coming in.</summary>
+    void Tell(CancellationTokenSource mine, Action<BlockRequester> what)
     {
+        if (requester is null) return;
+        lock (turn) if (serving == mine) what(requester);
+    }
+
+    async Task Send(Stream output, long from, long to, CancellationTokenSource mine)
+    {
+        var ct = mine.Token;
         var data = (IPieceRequesterData)manager;
         var buffer = new byte[BlockRequester.Block];
         for (var at = from; at <= to;)
@@ -118,30 +137,29 @@ public sealed class FilmServer : IDisposable
             var start = block * BlockRequester.Block;
             // The block as it was asked for: MonoTorrent's cache only knows it by its exact place and length.
             var length = Math.Min(BlockRequester.Block, data.BytesPerPiece(piece) - start);
-            await Landed(piece, block, ct);
+            await Landed(piece, block, mine);
             if (!await Inside.Read(manager.Engine!.DiskManager, manager, new BlockInfo(piece, start, length), buffer.AsMemory(0, length)))
                 throw new IOException($"piece {piece} could not be read back");
             var skip = inPiece - start;
             var count = (int)Math.Min(length - skip, to - at + 1);
             await output.WriteAsync(buffer.AsMemory(skip, count), ct);
             at += count;
-            requester?.ReadOn(at);
+            Tell(mine, r => r.ReadOn(at));
         }
     }
 
-    async Task Landed(int piece, int block, CancellationToken ct)
+    async Task Landed(int piece, int block, CancellationTokenSource mine)
     {
         if (Has(piece, block)) return;
-        if (requester is not null) requester.Waits = true;
+        Tell(mine, r => r.Waits = true);
         try
         {
             // ponytail: looked at every few milliseconds; a signal per block if this ever shows in a profile.
-            while (!Has(piece, block)) await Task.Delay(10, ct);
+            while (!Has(piece, block)) await Task.Delay(10, mine.Token);
         }
         finally
         {
-            // A newer request has its own say.
-            if (requester is not null && !ct.IsCancellationRequested) requester.Waits = false;
+            Tell(mine, r => r.Waits = false);
         }
     }
 
