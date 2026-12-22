@@ -6,7 +6,6 @@ using MonoTorrent;
 using MonoTorrent.BEncoding;
 using MonoTorrent.Client;
 using MonoTorrent.PiecePicking;
-using MonoTorrent.Streaming;
 using Watchly.Core;
 
 namespace Watchly.Engine;
@@ -18,9 +17,7 @@ public sealed record Progress(double Percent, double Speed, double UploadSpeed, 
 /// The one MonoTorrent client for the whole app — streaming and downloads share
 /// it, so a download already running can be watched without a second swarm.
 ///
-/// Every torrent is added in streaming mode: MonoTorrent's streaming picker
-/// fetches around wherever a reader is, and falls back to ordinary rarest-first
-/// for everything else, which is exactly what a download wants too.
+/// Every torrent, watched or downloaded, has our own <see cref="BlockRequester"/> deciding what is fetched.
 /// </summary>
 public sealed class TorrentEngine
 {
@@ -119,7 +116,6 @@ public sealed class TorrentEngine
             // 128 MB RAM piece buffer for high-throughput streaming
             DiskCacheBytes = 128 * 1024 * 1024,
             UsePartialFiles = true,
-            HttpStreamingPrefix = $"http://127.0.0.1:{FreePort()}/",
             MaximumConnections = 600,
             MaximumHalfOpenConnections = 120,
             ConnectionTimeout = TimeSpan.FromSeconds(6),
@@ -136,13 +132,16 @@ public sealed class TorrentEngine
         if (app.MaxDownloadKbps > 0) settings.MaximumDownloadRate = app.MaxDownloadKbps * 1024;
         if (app.MaxUploadKbps > 0) settings.MaximumUploadRate = app.MaxUploadKbps * 1024;
         dhtSeeded = Task.Run(SeedDhtNodes);
-        engine = new ClientEngine(settings.ToSettings());
+        engine = new ClientEngine(settings.ToSettings(), Factories.Default
+            .WithBlockCacheCreator((writer, capacity, policy, buffer) => new BlockCache(Factories.Default.CreateBlockCache(writer, capacity, policy, buffer)))
+            // Three copies of a block at most: what MonoTorrent asks for to fetch a magnet's file list, and nothing else.
+            .WithPieceRequesterCreator(s => s.MaximumDuplicateRequests == 3 ? new MetadataRequester() : Factories.Default.CreatePieceRequester(s)));
         // Kept starts unplayed too long, or past their cap, go — the fast-resume files beside them too.
         StartKits.ResumeFile = hex => { try { return engine.Settings.GetFastResumePath(InfoHashes.FromV1(InfoHash.FromHex(hex))); } catch { return null; } };
         _ = Task.Run(StartKits.Prune);
         HookDht();
         WatchNetwork();
-        Log.Info("engine", $"ClientEngine initialized on {settings.HttpStreamingPrefix} (DiskCache: 128MB, MaxConn: 600, HalfOpen: 120)");
+        Log.Info("engine", $"ClientEngine initialized (DiskCache: 128MB, MaxConn: 600, HalfOpen: 120)");
     }
 
     /* ------------------------------------------------------------ network switches */
@@ -407,7 +406,7 @@ public sealed class TorrentEngine
         }
     }
 
-    static int FreePort()
+    public static int FreePort()
     {
         var listener = new TcpListener(IPAddress.Loopback, 0);
         listener.Start();
@@ -544,10 +543,8 @@ public sealed class TorrentEngine
         CreateContainingDirectory = false,
         MaximumConnections = 250,
         AllowDht = true,
-        // Off: MonoTorrent 3.0.2's PeerExchangeManager adds to a Queue from several pool threads at once, and on a
-        // big swarm (a 4K remux, 150 seeds connecting) the queue broke mid-resize — ArgumentException in
-        // Queue.SetCapacity, on a pool thread nothing can catch, and the app was gone. Trackers and DHT find the peers.
-        AllowPeerExchange = false,
+        // Peers tell each other about peers. It crashed the app once: see BlockRequester.StopPexQueues.
+        AllowPeerExchange = true,
     }.ToSettings();
 
     /// <summary>
@@ -607,8 +604,12 @@ public sealed class TorrentEngine
 
             // Callers give up on their own timeouts; the shared fetch stops at the longest of them.
             var clock = Stopwatch.StartNew();
-            while (!manager.HasMetadata)
+            for (var tick = 0; !manager.HasMetadata; tick++)
             {
+                // MonoTorrent, while it has no file list, sends a peer what is queued for it only when that peer says
+                // something: whatever was asked again of a quiet one was never sent.
+                if (tick % 5 == 0)
+                    foreach (var peer in await manager.GetPeersAsync()) Inside.Send(engine.ConnectionManager, manager, peer);
                 if (clock.Elapsed > TimeSpan.FromSeconds(90) || !engine.Torrents.Contains(manager))
                 {
                     if (Claim(hex)) await Remove(manager, false);
@@ -718,16 +719,16 @@ public sealed class TorrentEngine
     }
 
     /// <summary>Each manager's picker, put in while it is still stopped (the only time MonoTorrent allows it).</summary>
-    readonly System.Runtime.CompilerServices.ConditionalWeakTable<TorrentManager, WindowedRequester> windows = new();
+    readonly System.Runtime.CompilerServices.ConditionalWeakTable<TorrentManager, BlockRequester> windows = new();
 
     async Task AttachWindow(TorrentManager manager)
     {
-        var window = new WindowedRequester();
+        var window = new BlockRequester();
         await manager.ChangePickerAsync(window);
         windows.AddOrUpdate(manager, window);
     }
 
-    public WindowedRequester? WindowOf(TorrentManager manager) => windows.TryGetValue(manager, out var w) ? w : null;
+    public BlockRequester? WindowOf(TorrentManager manager) => windows.TryGetValue(manager, out var w) ? w : null;
 
     static bool SamePath(string a, string b) =>
         string.Equals(Path.GetFullPath(a).TrimEnd('\\'), Path.GetFullPath(b).TrimEnd('\\'), StringComparison.OrdinalIgnoreCase);
@@ -888,9 +889,8 @@ public sealed class TorrentEngine
 }
 
 /// <summary>
-/// One file being watched. MonoTorrent serves it over a loopback HTTP server
-/// with range support, and VLC reads that like any network stream — seeking
-/// moves MonoTorrent's download window with it.
+/// One file being watched. <see cref="FilmServer"/> serves it on this machine, and VLC reads that like any
+/// network stream — seeking moves the download with it.
 /// </summary>
 public sealed class StreamSession : IAsyncDisposable
 {
@@ -922,11 +922,11 @@ public sealed class StreamSession : IAsyncDisposable
             if (window is not null) window.Open = borrowed || wholeFile;
         }
     }
-    readonly WindowedRequester? window;
+    readonly BlockRequester? window;
 
     /// <summary>The one stream open right now, if any.</summary>
     public static StreamSession? Current { get; private set; }
-    readonly IHttpStream http;
+    readonly FilmServer server;
     bool deleteFiles;
     /// <summary>A stopped download's unfinished copy of the watched file, deleted once the player lets go of it.</summary>
     string? leftover;
@@ -948,15 +948,13 @@ public sealed class StreamSession : IAsyncDisposable
         Borrowed = false;
     }
 
-    StreamSession(TorrentManager manager, TorrentMeta meta, int fileIndex, IHttpStream http, bool borrowed, bool deleteFiles, WindowedRequester? window)
+    StreamSession(TorrentManager manager, TorrentMeta meta, int fileIndex, FilmServer server, bool borrowed, bool deleteFiles, BlockRequester? window)
     {
         Manager = manager;
         Meta = meta;
         FileIndex = fileIndex;
-        this.http = http;
-        // The file's name on the end, as the phone's server does: from a bare ".../<guid>/" libVLC 3.0.23 crashed
-        // (strlen of NULL, setting the item's meta) on a release whose MKV carries no title. MonoTorrent serves either.
-        Url = http.FullUri + Uri.EscapeDataString(Path.GetFileName(meta.Files[fileIndex].Path));
+        this.server = server;
+        Url = server.Url;
         this.window = window;
         Borrowed = borrowed;
         this.deleteFiles = deleteFiles;
@@ -996,24 +994,26 @@ public sealed class StreamSession : IAsyncDisposable
         // Our own torrent: fetch only the window around the playhead, never the whole film.
         // (Its picker was put in when it was added — MonoTorrent only swaps pickers while stopped.)
         var window = borrowed ? null : engine.WindowOf(manager);
-        window?.Watch(fileIndex, resuming, resumeRatio);
+        window?.Watch(fileIndex, resuming ? resumeRatio : 0);
         engine.WindowOf(manager)?.ReadFrom(file);
         if (manager.State is TorrentState.Stopped or TorrentState.Paused or TorrentState.Error) await manager.StartAsync();
         if (!borrowed) _ = CreateSparseWhenDownloading(manager, file);
-        IHttpStream http;
+        FilmServer server;
         try
         {
-            http = await manager.StreamProvider!.CreateHttpStreamAsync(file, false, ct);
+            ct.ThrowIfCancellationRequested();
+            server = new FilmServer(manager, file, engine.WindowOf(manager), TorrentEngine.FreePort());
         }
         catch when (!borrowed)
         {
             // Left (or failed) before a session existed to own the torrent: nothing
             // else would ever remove it, and it would download its window until exit.
+            engine.WindowOf(manager)?.StopReading();
             await engine.Remove(manager, deleteFilesAfter);
             throw;
         }
-        Log.Stream($"Streaming HTTP ready at {http.FullUri} for '{file.Path}'");
-        return Current = new StreamSession(manager, meta, fileIndex, http, borrowed, deleteFilesAfter, window);
+        Log.Stream($"Streaming HTTP ready at {server.Url} for '{file.Path}'");
+        return Current = new StreamSession(manager, meta, fileIndex, server, borrowed, deleteFilesAfter, window);
     }
 
     [System.Runtime.InteropServices.DllImport("kernel32.dll", SetLastError = true)]
@@ -1070,7 +1070,8 @@ public sealed class StreamSession : IAsyncDisposable
         var file = Manager.Files[FileIndex];
         if (at < file.StartPieceIndex || at > file.EndPieceIndex) return $"reading piece {at}, outside this file";
         var next = string.Concat(Enumerable.Range(at, Math.Min(8, file.EndPieceIndex - at + 1)).Select(i => have[i] ? '#' : '.'));
-        return $"waiting on piece {at - file.StartPieceIndex}/{file.EndPieceIndex - file.StartPieceIndex} ({Format.Bytes(torrent.PieceLength)}) next {next} · {holding} peers have it, {sending} sending";
+        var part = have[at] ? "" : $", {BlockMap.Of(Manager).Count(at) * (long)BlockRequester.Block * 100 / torrent.PieceLength}% of it here";
+        return $"waiting on piece {at - file.StartPieceIndex}/{file.EndPieceIndex - file.StartPieceIndex} ({Format.Bytes(torrent.PieceLength)}{part}) next {next} · {holding} peers have it, {sending} sending · {Format.Bytes(InHand)} in hand";
     }
 
     /// <summary>The watched file's pieces: finished, and all.</summary>
@@ -1102,8 +1103,13 @@ public sealed class StreamSession : IAsyncDisposable
                 start = null;
             }
         }
+        // And what is in hand past the reader of a piece not finished yet: 16 MB of a remux is a while.
+        if (window is not null && file.Length > 0 && InHand is > 0 and var here) spans.Add((window.Reader / (double)file.Length, (window.Reader + here) / (double)file.Length));
         return spans;
     }
+
+    /// <summary>Bytes of film here past the point the player has read to, without a gap; looked at up to 256 MB on.</summary>
+    public long InHand => server.InHand(window?.Reader ?? 0, 256L * 1024 * 1024);
 
     /// <summary>
     /// <see cref="Downloaded"/>'s spans, by bytes, put on the running-time bar: bytes before where the player reads
@@ -1120,14 +1126,11 @@ public sealed class StreamSession : IAsyncDisposable
         return spans.Select(s => (Map(s.From), Map(s.To))).ToList();
     }
 
-    /// <summary>Where in the watched file the player is reading, 0–1 by pieces as <see cref="Downloaded"/>; null when it can't say.</summary>
+    /// <summary>Where in the watched file the player is reading, 0–1 of its bytes; null when it can't say.</summary>
     public double? ReadingAt()
     {
         if (window is null) return null;
-        var file = Manager.Files[FileIndex];
-        var at = window.ReadingPiece;
-        if (at < file.StartPieceIndex || at > file.EndPieceIndex) return null;
-        return (at - file.StartPieceIndex) / (double)(file.EndPieceIndex - file.StartPieceIndex + 1);
+        return Math.Clamp(window.Reader / (double)Math.Max(1, Manager.Files[FileIndex].Length), 0, 1);
     }
 
     /// <summary>
@@ -1194,7 +1197,7 @@ public sealed class StreamSession : IAsyncDisposable
     public async ValueTask DisposeAsync()
     {
         if (Current == this) Current = null;
-        try { http.Dispose(); } catch { }
+        server.Dispose();
         if (!Borrowed)
         {
             // Part-way through a film in the stream cache (not a download's folder): its start stays for next time.
@@ -1219,250 +1222,3 @@ public sealed class StreamSession : IAsyncDisposable
 /// watched, nothing of its own file stays.
 /// </summary>
 public sealed record StartKeep(int FileIndex, double Ratio, double BytesPerSecond, int? Next = null, int[]? Subs = null, bool KeepFile = true);
-
-/// <summary>
-/// MonoTorrent's streaming picker fetches where the player reads — and, alongside, the rest
-/// of the torrent rarest-first, so watching quietly downloaded the whole film. This wraps it
-/// with one more "ignore these pieces" bitfield covering the watched file outside a window:
-/// where the player reads (plus the picker's own look-ahead) and the span the player's tick
-/// sets. Everything is applied on the engine's thread, just before the picker requests.
-/// </summary>
-public sealed class WindowedRequester : IStreamingPieceRequester
-{
-    /// <summary>The look-ahead the inner requester keeps past the read position.</summary>
-    const int ReadAhead = FastStreamingRequester.LowPriorityCount;
-
-    readonly FastStreamingRequester inner = new();
-    IPieceRequesterData? data;
-    BitField? outside;
-    ReadOnlyBitField[] alreadyHave = Array.Empty<ReadOnlyBitField>();
-
-    volatile int fileIndex = -1;
-    long wantFrom = -1, wantTo = -1;
-    volatile bool open;
-    (int File, int Reader, long From, long To, bool Open, bool Starting) applied = (-1, -1, -2, -2, false, false);
-
-    /// <summary>A stream starts on this file: limit it to the window from now on (no limit until then).</summary>
-    /// <param name="resumeRatio">Where a resume will seek to, 0–1 of the file, or 0 when that isn't known.</param>
-    public void Watch(int file, bool resuming = false, double resumeRatio = 0)
-    {
-        SetWindow(-1, -1);
-        open = false;
-        this.resuming = resuming;
-        Interlocked.Exchange(ref resumePpm, resuming ? (long)(Math.Clamp(resumeRatio, 0, 0.99) * 1_000_000) : 0);
-        Interlocked.Exchange(ref watchedAt, Environment.TickCount64);
-        fileIndex = file;
-    }
-
-    /// <summary>
-    /// The start, as the Android engine does it (core prerollTargets, TorrentStream's pre-roll): until
-    /// the player is under way only what it needs to open is fetched — the head, the file's last piece
-    /// (a Matroska's index, an MP4's moov), and for a resume the spot it will seek to. The look-ahead
-    /// past the head took every request a peer had, so the last piece was only asked for once the
-    /// player was waiting on it: on the phone that piece alone cost 10–12 s before a seek could happen.
-    /// A new start ends this when the first piece is in; a resume, when the player leaves the head, or
-    /// after <see cref="StartMs"/> if it never does.
-    /// </summary>
-    volatile bool resuming;
-    long resumePpm, watchedAt;
-    const long StartMs = 30_000;
-    /// <summary>The pieces kept at the resume spot. A guess by running time, so no more than the player needs to show a picture.</summary>
-    const int SpotPieces = 2;
-
-    bool Starting(ITorrentManagerFile f, int reader)
-    {
-        if (reader < f.StartPieceIndex || reader > f.StartPieceIndex + 1) return false;
-        return resuming ? Environment.TickCount64 - Interlocked.Read(ref watchedAt) < StartMs : !Have(f.StartPieceIndex);
-    }
-
-    ITorrentManagerFile? reading;
-
-    /// <summary>
-    /// A new stream reads from the file's first byte. MonoTorrent's LocalStream tells the picker
-    /// only about seeks that change its position, and a new stream is already at 0, so the
-    /// picker stayed on piece 0 of the torrent — another episode, in a season pack — and the
-    /// window held none of the watched file: 0% buffered, the swarm idle. Put it at the file.
-    /// </summary>
-    public void ReadFrom(ITorrentManagerFile file)
-    {
-        reading = file;
-        inner.SeekToPosition(file, 0); // nothing before Initialise, which does it then
-    }
-
-    /// <summary>Byte span of the file to keep fetching; set from any thread.</summary>
-    public void SetWindow(long from, long to)
-    {
-        Interlocked.Exchange(ref wantFrom, from);
-        Interlocked.Exchange(ref wantTo, to);
-    }
-
-    /// <summary>No window at all — a download shares the torrent.</summary>
-    public bool Open { set => open = value; }
-
-    /// <summary>
-    /// Another file whose priority lets it download (the next episode, at Low: <see cref="StreamSession.WarmNext"/>),
-    /// limited to these pieces — its header and index; the rest of it stays out.
-    /// </summary>
-    volatile int warmFile = -1;
-    volatile int[] warmPieces = Array.Empty<int>();
-
-    public void Warm(int file, int[] pieces)
-    {
-        warmPieces = pieces;
-        warmFile = file;
-        applied = (-1, -1, -2, -2, false, false);
-    }
-
-    void ApplyWarm()
-    {
-        var wf = warmFile;
-        if (data is null || outside is null || wf < 0 || wf >= data.Files.Count || wf == fileIndex) return;
-        var g = data.Files[wf];
-        var pieces = warmPieces;
-        ITorrentManagerFile? playing = fileIndex >= 0 && fileIndex < data.Files.Count ? data.Files[fileIndex] : null;
-        for (var i = g.StartPieceIndex; i <= g.EndPieceIndex; i++)
-            if (playing is null || i < playing.StartPieceIndex || i > playing.EndPieceIndex) outside[i] = Array.IndexOf(pieces, i) < 0;
-    }
-
-    public void Initialise(IPieceRequesterData torrentData, IMessageEnqueuer enqueuer, ReadOnlySpan<ReadOnlyBitField> ignoringBitfields)
-    {
-        data = torrentData;
-        outside = new BitField(torrentData.PieceCount);
-        alreadyHave = ignoringBitfields.ToArray();
-        var all = new ReadOnlyBitField[ignoringBitfields.Length + 1];
-        ignoringBitfields.CopyTo(all);
-        all[^1] = outside;
-        inner.Initialise(torrentData, enqueuer, all);
-        if (reading is not null && (inner.HighPriorityPieceIndex < reading.StartPieceIndex || inner.HighPriorityPieceIndex > reading.EndPieceIndex))
-            inner.SeekToPosition(reading, 0);
-        applied = (-1, -1, -2, -2, false, false);
-        Apply();
-    }
-
-    /// <summary>
-    /// Pieces fetched at once when the whole file is wanted. Calibration knob: too few and fast
-    /// swarms idle peers that hold none of them; too many and the order scatters again.
-    /// </summary>
-    const int AheadPieces = 64;
-    long openAt;
-
-    void Apply()
-    {
-        if (data is null || outside is null) return;
-        var watched = fileIndex;
-        var at = inner.HighPriorityPieceIndex;
-        var starting = !open && watched >= 0 && watched < data.Files.Count && Starting(data.Files[watched], at);
-        var now = (watched, at, Interlocked.Read(ref wantFrom), Interlocked.Read(ref wantTo), open, starting);
-        // Open, the window moves as pieces finish, so it is worked out again (four times a second at most).
-        if (now == applied && !(open && Environment.TickCount64 - openAt > 250)) return;
-        var (file, reader, from, to, isOpen, _) = now;
-        if (file != applied.File)
-            for (var i = 0; i < outside.Length; i++) outside[i] = false;
-        // In the log, so a slow start can be told from a narrow one that never opened.
-        if (starting && !(applied.Starting && file == applied.File))
-            Log.Stream("start: only the head, the last piece and the resume point until the player is under way");
-        else if (!starting && applied.Starting && file == applied.File)
-            Log.Stream($"start: look-ahead open {Environment.TickCount64 - Interlocked.Read(ref watchedAt)} ms after the stream began");
-        applied = now;
-        openAt = Environment.TickCount64;
-        try { ApplyWindow(file, reader, from, to, isOpen, starting); }
-        finally { ApplyWarm(); }
-    }
-
-    void ApplyWindow(int file, int reader, long from, long to, bool isOpen, bool starting)
-    {
-        if (data is null || outside is null || file < 0 || file >= data.Files.Count) return;
-        var f = data.Files[file];
-        if (isOpen)
-        {
-            // The whole file, in order: the next missing pieces from the playhead on, then from
-            // the start — not rarest-first across the film, which scattered what was on disk
-            // instead of growing it ahead of playback.
-            var count = f.EndPieceIndex - f.StartPieceIndex + 1;
-            var start = Math.Clamp(reader, f.StartPieceIndex, f.EndPieceIndex) - f.StartPieceIndex;
-            var left = AheadPieces;
-            for (var n = 0; n < count; n++)
-            {
-                var i = f.StartPieceIndex + (start + n) % count;
-                var wanted = left > 0 && !Have(i);
-                if (wanted) left--;
-                outside[i] = !wanted && !(i >= reader && i <= reader + ReadAhead) && i != f.EndPieceIndex;
-            }
-            return;
-        }
-        int PieceAt(long offset) => data.ByteOffsetToPieceIndex(f.OffsetInTorrent + Math.Clamp(offset, 0, Math.Max(0, f.Length - 1)));
-        int spanFrom = to > 0 ? PieceAt(from) : int.MaxValue, spanTo = to > 0 ? PieceAt(to) : int.MinValue;
-        // Starting, one piece past the reader and no further: see Starting. The last piece and the
-        // resume spot stay wanted afterwards too, so one part-fetched is finished, not dropped.
-        var ahead = starting ? 1 : ReadAhead;
-        var ppm = Interlocked.Read(ref resumePpm);
-        var spot = ppm > 0 ? PieceAt(f.Length / 1_000_000 * ppm) : int.MinValue;
-        for (var i = f.StartPieceIndex; i <= f.EndPieceIndex; i++)
-            outside[i] = !((i >= reader && i <= reader + ahead) || (i >= spanFrom && i <= spanTo) || i == f.EndPieceIndex || (i >= spot && i < spot + SpotPieces));
-    }
-
-    bool Have(int piece)
-    {
-        foreach (var ignored in alreadyHave)
-            if (ignored[piece]) return true;
-        return false;
-    }
-
-    public bool InEndgameMode => inner.InEndgameMode;
-
-    public void AddRequests(ReadOnlySpan<(IRequester Peer, ReadOnlyBitField Available)> peers)
-    {
-        Apply();
-        inner.AddRequests(peers);
-        // For the log while buffering: who could send the piece the player waits on.
-        var at = inner.HighPriorityPieceIndex;
-        int holding = 0, sending = 0;
-        foreach (var (peer, available) in peers)
-        {
-            if (at >= available.Length || !available[at]) continue;
-            holding++;
-            if (!peer.IsChoking) sending++;
-        }
-        (WaitingOn, PeersHolding, PeersSending) = (at, holding, sending);
-    }
-
-    /// <summary>The piece the player reads, how many connected peers have it, and how many of those let us download.</summary>
-    public (int WaitingOn, int PeersHolding, int PeersSending) Waiting => (WaitingOn, PeersHolding, PeersSending);
-
-    /// <summary>The piece the player's stream is at now, in the torrent's numbering.</summary>
-    public int ReadingPiece => inner.HighPriorityPieceIndex;
-    int WaitingOn = -1, PeersHolding, PeersSending;
-
-    public void AddRequests(IRequester peer, ReadOnlyBitField available, ReadOnlySpan<ReadOnlyBitField> peers)
-    {
-        Apply();
-        inner.AddRequests(peer, available, peers);
-    }
-
-    public void SeekToPosition(ITorrentManagerFile file, long position) => inner.SeekToPosition(file, position);
-    public void ReadToPosition(ITorrentManagerFile file, long position) => inner.ReadToPosition(file, position);
-    public bool ValidatePiece(IRequester peer, PieceSegment pieceSegment, out bool pieceComplete, HashSet<IRequester> peersInvolved) => inner.ValidatePiece(peer, pieceSegment, out pieceComplete, peersInvolved);
-    /// <summary>
-    /// Deliberately blind to the window. MonoTorrent decides whether we are interested in a
-    /// peer when its bitfield or a Have arrives, and does not ask again when our window moves;
-    /// a peer judged against an old window stayed "uninteresting" (so never unchoked us, so
-    /// was never asked) even once it held the very piece playback waited on — the video stuck
-    /// while other peers still showed speed. Interested = has any wanted piece we lack.
-    /// </summary>
-    public bool IsInteresting(IRequester peer, ReadOnlyBitField bitField)
-    {
-        if (data is null) return inner.IsInteresting(peer, bitField);
-        foreach (var file in data.Files)
-        {
-            if (file.Priority == Priority.DoNotDownload) continue;
-            for (var i = file.StartPieceIndex; i <= file.EndPieceIndex; i++)
-            {
-                if (bitField[i] && !Have(i)) return true;
-            }
-        }
-        return false;
-    }
-    public void CancelRequests(IRequester peer, int startIndex, int endIndex) => inner.CancelRequests(peer, startIndex, endIndex);
-    public void RequestRejected(IRequester peer, PieceSegment pieceRequest) => inner.RequestRejected(peer, pieceRequest);
-    public int CurrentRequestCount() => inner.CurrentRequestCount();
-}

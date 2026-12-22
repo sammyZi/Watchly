@@ -51,6 +51,12 @@ static class Smoke
 
     static void Logic()
     {
+        // What libVLC asks the film server for: the start, on from somewhere, the last bytes, past the end.
+        Eq(Engine.FilmServer.Range(null, 100), (0L, 99L), "no range is the whole film");
+        Eq(Engine.FilmServer.Range("bytes=40-", 100), (40L, 99L), "on from a place");
+        Eq(Engine.FilmServer.Range("bytes=40-49", 100), (40L, 49L), "a part");
+        Eq(Engine.FilmServer.Range("bytes=-10", 100), (90L, 99L), "the last bytes");
+        Eq(Engine.FilmServer.Range("bytes=100-", 100), null, "past the end");
         // The seek bar's grey, by bytes, lined up at the playhead (2:01 of 23:52 read at 14.5% of the file).
         var bar = Engine.StreamSession.OnTimeline(new[] { (0.0, 1.0), (0.15, 0.2) }, 0.145, 0.0845);
         Eq(bar[0], (0.0, 1.0), "the whole file still fills the bar");
