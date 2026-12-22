@@ -1395,7 +1395,7 @@ private fun Player(watch: Watch, sleepState: MutableState<Int>, sleepEndsState: 
         }
 
         AnimatedVisibility(waiting, enter = fadeIn(), exit = fadeOut(tween(500))) {
-            Loading(title, episode, file, ready != null, progressState.value, watch.via, watch.askingTorBox, { view.value?.startFill ?: 0f }, onBack = ::leave)
+            Loading(title, episode, file, ready != null, !waiting, progressState.value, watch.via, watch.askingTorBox, { view.value?.startFill ?: 0f }, onBack = ::leave)
         }
 
         // On the TV now: this screen becomes its remote.
@@ -2291,8 +2291,8 @@ private fun LoadingArt(title: Title?, episode: Episode?, label: String, blur: an
 
 /** Before the first frame: the title's own backdrop, its logo, and a ring that fills — the TV's loading screen. */
 @Composable
-private fun Loading(title: Title?, episode: Episode?, file: TorrentFile?, starting: Boolean, progress: Progress?, via: String?, asking: Boolean, startFill: () -> Float, onBack: () -> Unit) {
-    val percent = startPercent(starting, progress.takeIf { via == null }, startFill)
+private fun Loading(title: Title?, episode: Episode?, file: TorrentFile?, starting: Boolean, done: Boolean, progress: Progress?, via: String?, asking: Boolean, startFill: () -> Float, onBack: () -> Unit) {
+    val percent = startPercent(starting, progress.takeIf { via == null }, done, startFill)
     val ring by animateFloatAsState(percent / 100f, Motion.spatial(), label = "ring")
     Box(Modifier.fillMaxSize().background(Color.Black)) {
         LoadingArt(title, episode, title?.title.orEmpty(), 10.dp)

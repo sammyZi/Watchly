@@ -32,6 +32,7 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -571,19 +572,25 @@ suspend fun artTone(context: android.content.Context, url: String): Int? = runCa
 }.getOrNull()
 
 /**
- * The loading ring, 0 to 100, which is when the picture starts. The first half is the torrent coming up to what
- * opens the player, the second the player filling up ([startFill]); a link has only the second.
+ * The loading ring, 0 to 100, which is when the picture starts: the torrent coming up to what opens the player, up
+ * to [Progress.opens], then the player filling up ([startFill]). A link has only the second. [done] as the picture
+ * comes, while the ring fades.
  */
 @Composable
-fun startPercent(starting: Boolean, progress: Progress?, startFill: () -> Float): Int {
-    val half = if (progress != null) 50 else 0
+fun startPercent(starting: Boolean, progress: Progress?, done: Boolean, startFill: () -> Float): Int {
+    val now by rememberUpdatedState(progress)
     var shown by remember { mutableStateOf(0) }
-    LaunchedEffect(starting, half) {
-        while (starting) {
-            // Never back: what a start takes goes up when the film slows down.
-            shown = maxOf(shown, half + ((100 - half) * startFill()).toInt())
+    LaunchedEffect(starting) {
+        while (true) {
+            // Another film; else never back: what a start takes goes up when the film slows down or its index turns up.
+            if (!starting && now == null) shown = 0
+            shown = maxOf(shown, startShare(starting, now?.buffer ?: 0, now?.opens ?: 0, startFill()))
             delay(200)
         }
     }
-    return if (starting) maxOf(shown, half) else (progress?.buffer ?: 0) / 2
+    return if (done) 100 else shown
 }
+
+/** How far along a start is, of 100: [buffer] percent of what opens the player, itself [opens] of the wait, then its [fill]. */
+internal fun startShare(starting: Boolean, buffer: Int, opens: Int, fill: Float): Int =
+    if (starting) opens + ((100 - opens) * fill).toInt() else buffer * opens / 100

@@ -948,7 +948,7 @@ private fun Player(watch: Watch, sleepState: MutableState<Int>, sleepEndsState: 
         }
 
         AnimatedVisibility(waiting, enter = fadeIn(), exit = fadeOut(tween(500))) {
-            Loading(title, episode, file, ready != null, progressState.value, watch.via, watch.askingTorBox) { view.value?.startFill ?: 0f }
+            Loading(title, episode, file, ready != null, !waiting, progressState.value, watch.via, watch.askingTorBox) { view.value?.startFill ?: 0f }
         }
 
         /** Online subtitles in the chosen language — again whenever it is changed from the sheet. */
@@ -1672,8 +1672,8 @@ private fun PausedCard(visible: Boolean, title: Title?, episode: Episode?, watch
 
 /** Before the first frame: the title's own backdrop, its logo, and a ring that fills. */
 @Composable
-private fun Loading(title: Title?, episode: Episode?, file: TorrentFile?, starting: Boolean, progress: Progress?, via: String?, asking: Boolean, startFill: () -> Float) {
-    val percent = startPercent(starting, progress.takeIf { via == null }, startFill)
+private fun Loading(title: Title?, episode: Episode?, file: TorrentFile?, starting: Boolean, done: Boolean, progress: Progress?, via: String?, asking: Boolean, startFill: () -> Float) {
+    val percent = startPercent(starting, progress.takeIf { via == null }, done, startFill)
     val ring by animateFloatAsState(percent / 100f, Motion.spatial(), label = "ring")
     Box(Modifier.fillMaxSize().background(Color.Black)) {
         (episode?.thumbnail ?: title?.art)?.let { art ->

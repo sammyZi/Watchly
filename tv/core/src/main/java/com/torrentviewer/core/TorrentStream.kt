@@ -326,6 +326,8 @@ data class Progress(
     val peers: Int,
     val dhtNodes: Int,
     val state: String,
+    /** How much of the wait for the picture is over, of 100, once [buffer] is full and the player opens. */
+    val opens: Int = 50,
 )
 
 /** A film's kept start ([StartKits]), as Settings lists it. [playing]: in the session now, so it can't be cleared. */
@@ -2294,6 +2296,9 @@ class TorrentStream(
             peers = status.numPeers(),
             dhtNodes = session.stats().dhtNodes().toInt(),
             state = status.state().name,
+            // With its index up front the player opens on nearly all it needs: 5-20s to there and 0.3-1s after, in one
+            // day's plays. With the index at the end about as long again. A resume still has its spot to fetch.
+            opens = if (headWant > 0 && startPiece == firstPiece) 95 else 50,
         )
     }
 

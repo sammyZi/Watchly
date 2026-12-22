@@ -118,6 +118,14 @@ class ResumeTest {
         assertEquals(false, readyToOpen(0, 8, 8, 8, resuming = true))
     }
 
+    @Test fun theRingIsNearlyFullWhenAFilmWithItsIndexUpFrontOpens() {
+        assertEquals(47, startShare(false, buffer = 50, opens = 95, fill = 0f))
+        assertEquals(95, startShare(false, buffer = 100, opens = 95, fill = 0f))
+        assertEquals(95, startShare(true, buffer = 100, opens = 95, fill = 0f))
+        assertEquals(75, startShare(true, buffer = 100, opens = 50, fill = 0.5f))
+        assertEquals(100, startShare(true, buffer = 0, opens = 0, fill = 1f)) // a link
+    }
+
     @Test fun aResumeOpensOnTheHeaderAlone() {
         assertEquals(true, readyToOpen(8, 8, 0, 8, resuming = true))
     }
