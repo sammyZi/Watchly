@@ -393,7 +393,7 @@ fun LibraryScreen(watch: Watch, me: Profile, onOpen: (Title) -> Unit) {
                     requester = if (item == items.first()) first else null,
                     onFocus = { focusedUri = item.uri },
                 ) {
-                    Artwork(item.backdrop ?: item.imdb?.let { "https://images.metahub.space/background/medium/$it/img" } ?: remoteArt(item.poster), item.label, Modifier.fillMaxSize())
+                    CardArt(item.backdrop ?: item.imdb?.let { "https://images.metahub.space/background/medium/$it/img" } ?: remoteArt(item.poster), item.label)
                     Box(Modifier.fillMaxSize().background(androidx.compose.ui.graphics.Brush.verticalGradient(0.4f to Color.Transparent, 1f to Color.Black.copy(alpha = 0.85f))))
                     Column(Modifier.align(Alignment.BottomStart).padding(10.dp)) {
                         Text(item.label, style = Type.label.copy(fontWeight = FontWeight.Bold), maxLines = 1, overflow = TextOverflow.Ellipsis)
@@ -428,7 +428,7 @@ fun LibraryScreen(watch: Watch, me: Profile, onOpen: (Title) -> Unit) {
                 scale = 1.08f,
                 requester = if (items.isEmpty() && s == fromStremio.first()) first else null,
             ) {
-                Artwork("https://images.metahub.space/background/medium/${s.imdb}/img", s.title, Modifier.fillMaxSize())
+                CardArt("https://images.metahub.space/background/medium/${s.imdb}/img", s.title)
                 Box(Modifier.fillMaxSize().background(androidx.compose.ui.graphics.Brush.verticalGradient(0.4f to Color.Transparent, 1f to Color.Black.copy(alpha = 0.85f))))
                 Column(Modifier.align(Alignment.BottomStart).padding(10.dp)) {
                     Text(s.title, style = Type.label.copy(fontWeight = FontWeight.Bold), maxLines = 1, overflow = TextOverflow.Ellipsis)
@@ -457,7 +457,7 @@ fun LibraryScreen(watch: Watch, me: Profile, onOpen: (Title) -> Unit) {
                 scale = 1.08f,
                 requester = if (items.isEmpty() && fromStremio.isEmpty() && t == listed.first()) first else null,
             ) {
-                Artwork("https://images.metahub.space/background/medium/${t.imdb}/img", t.title, Modifier.fillMaxSize(), fallback = t.poster)
+                CardArt("https://images.metahub.space/background/medium/${t.imdb}/img", t.title, t.poster)
                 Box(Modifier.fillMaxSize().background(androidx.compose.ui.graphics.Brush.verticalGradient(0.4f to Color.Transparent, 1f to Color.Black.copy(alpha = 0.85f))))
                 Column(Modifier.align(Alignment.BottomStart).padding(10.dp)) {
                     Text(t.title, style = Type.label.copy(fontWeight = FontWeight.Bold), maxLines = 1, overflow = TextOverflow.Ellipsis)
@@ -471,7 +471,7 @@ fun LibraryScreen(watch: Watch, me: Profile, onOpen: (Title) -> Unit) {
         // Films seen through, here or on an account, newest first.
         items(watchedList, key = { "watched:${it.imdb}" }) { t ->
             Focusable(onClick = { onOpen(t) }, modifier = Modifier.fillMaxWidth().aspectRatio(16f / 9f), shape = RoundedCornerShape(8.dp), scale = 1.08f) {
-                Artwork("https://images.metahub.space/background/medium/${t.imdb}/img", t.title, Modifier.fillMaxSize(), fallback = t.poster)
+                CardArt("https://images.metahub.space/background/medium/${t.imdb}/img", t.title, t.poster)
                 Box(Modifier.fillMaxSize().background(androidx.compose.ui.graphics.Brush.verticalGradient(0.4f to Color.Transparent, 1f to Color.Black.copy(alpha = 0.85f))))
                 Column(Modifier.align(Alignment.BottomStart).padding(10.dp)) {
                     if (t.title.isNotEmpty()) Text(t.title, style = Type.label.copy(fontWeight = FontWeight.Bold), maxLines = 1, overflow = TextOverflow.Ellipsis)

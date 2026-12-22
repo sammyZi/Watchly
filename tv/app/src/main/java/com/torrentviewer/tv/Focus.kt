@@ -30,6 +30,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.compositionLocalOf
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -48,6 +49,7 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.CompositingStrategy
 import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.graphics.TransformOrigin
 import androidx.compose.ui.graphics.drawOutline
@@ -55,10 +57,14 @@ import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.drawscope.translate
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.layout.LayoutCoordinates
+import androidx.compose.ui.layout.layout
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.layout.positionInRoot
+import androidx.compose.ui.unit.Constraints
+import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.toSize
 import kotlin.math.abs
+import kotlin.math.roundToInt
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
@@ -251,17 +257,38 @@ fun rememberFocusRing(): FocusRing? {
     return remember { if (GLIDING_FOCUS) FocusRing(scope) else null }
 }
 
+/**
+ * Kept as one finished picture while [still]. Compose redraws the whole screen for any row that scrolls, and
+ * this TV's GPU worked every fade and scrim out again each time: 13ms a frame on Home, of the 16 there are.
+ * Not while what is inside changes, which would draw it twice a frame.
+ */
+fun Modifier.baked(still: () -> Boolean): Modifier =
+    graphicsLayer { compositingStrategy = if (still()) CompositingStrategy.Offscreen else CompositingStrategy.Auto }
+
 /** Draws [ring] over everything before it in the same box. Reads it only while drawing: a frame of the glide recomposes nothing. */
 @Composable
 fun FocusRingLayer(ring: FocusRing?) {
     ring ?: return
-    androidx.compose.foundation.Canvas(Modifier.fillMaxSize().onGloballyPositioned { ring.origin = it.positionInRoot() }) {
-        val a = ring.alpha.value
-        val r = ring.box.value.translate(ring.shift)
+    // A layer of the ring's own size that is moved, not a canvas over the page that is redrawn: Compose counts
+    // that as the whole screen changing, so where only the ring moved every frame drew the page again.
+    val size by remember(ring) { derivedStateOf { IntSize(ring.box.value.width.roundToInt().coerceAtLeast(0), ring.box.value.height.roundToInt().coerceAtLeast(0)) } }
+    androidx.compose.foundation.Canvas(
+        Modifier.onGloballyPositioned { ring.origin = it.positionInRoot() }.layout { measurable, constraints ->
+            val drawn = measurable.measure(Constraints.fixed(size.width, size.height))
+            layout(constraints.maxWidth, constraints.maxHeight) {
+                drawn.placeWithLayer(0, 0) {
+                    val at = ring.box.value.topLeft + ring.shift
+                    translationX = at.x
+                    translationY = at.y
+                    alpha = ring.alpha.value
+                }
+            }
+        },
+    ) {
         val w = 3.dp.toPx()
-        if (a <= 0f || r.width <= w || r.height <= w) return@Canvas
-        val outline = ring.shape.createOutline(Size(r.width - w, r.height - w), layoutDirection, this)
-        translate(r.left + w / 2, r.top + w / 2) { drawOutline(outline, Color.White.copy(alpha = a), style = Stroke(w)) }
+        if (this.size.width <= w || this.size.height <= w) return@Canvas
+        val outline = ring.shape.createOutline(Size(this.size.width - w, this.size.height - w), layoutDirection, this)
+        translate(w / 2, w / 2) { drawOutline(outline, Color.White, style = Stroke(w)) }
     }
 }
 
