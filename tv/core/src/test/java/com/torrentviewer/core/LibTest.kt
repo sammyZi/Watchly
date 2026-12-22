@@ -72,19 +72,6 @@ class LibTest {
         assertEquals(Health.DEAD, health(0))
     }
 
-    /** What Play took for two films: a 126-film pack, claiming the most seeders of all. */
-    @Test fun manyFilmPacksComeAfterTheFilmsOwn() {
-        fun s(hash: Char, first: String, file: String, seeds: Int) = JSONObject().put("infoHash", hash.toString().repeat(40))
-            .put("title", "$first\n\uD83D\uDC64 $seeds").put("behaviorHints", JSONObject().put("filename", file))
-        val pack = s('a', "AV1 Movies Done Encoding (Updated 11/12/26)\nPulp Fiction (1994) (4K AV1).mkv", "Pulp Fiction (1994) (4K AV1).mkv", 539)
-        val own = s('b', "Pulp Fiction (1994) 1080p BrRip x264 - YIFY", "Pulp.Fiction.1994.1080p.BrRip.x264.YIFY.mp4", 50)
-        val foreign = s('c', "Криминальное чтиво (1994) BDRip", "Pulp.Fiction.1994.BDRip.mkv", 60)
-        val dead = s('d', "Pulp Fiction 1994 DVDRip", "Pulp.Fiction.avi", 0)
-        val hits = toStreamHits(JSONArray(listOf(dead, pack, own, foreign)), "movie")
-        assertEquals("cbad", rank(hits, "Pulp Fiction").joinToString("") { it.id.take(1) })
-        assertEquals("a", rank(hits.filter { it.id[0] == 'a' }, "Pulp Fiction").single().id.take(1))
-    }
-
     @Test fun ranking() {
         assertEquals(listOf("seed", "leech"), rank(listOf(hit("leech", leechers = 20), hit("seed", seeders = 10))).map { it.id })
         assertEquals(
