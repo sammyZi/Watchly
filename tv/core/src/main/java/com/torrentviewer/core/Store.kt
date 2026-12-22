@@ -919,7 +919,7 @@ fun Item.leftLabel(): String? {
     return if (at / of >= 0.95) "Watched" else left(of - at)
 }
 
-fun remoteArt(vararg urls: String?): String? = urls.firstOrNull { it != null && Regex("^https?://", RegexOption.IGNORE_CASE).containsMatchIn(it) }
+fun remoteArt(vararg urls: String?): String? = urls.firstOrNull { it != null && rx("^https?://", RegexOption.IGNORE_CASE).containsMatchIn(it) }
 
 object History {
     private const val KEY = "torrent-history"

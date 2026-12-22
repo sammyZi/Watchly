@@ -10,7 +10,7 @@ internal data class VideoGuess(val mime: String, val width: Int, val height: Int
 /** From the release name alone ("…2160p…48FPS.AV1…"); null when it names no codec. Unsaid, it is 1080p at 24 frames. */
 internal fun videoOf(release: String): VideoGuess? {
     val r = release.lowercase()
-    fun has(pattern: String) = Regex("(?<![a-z0-9])($pattern)(?![a-z0-9])").containsMatchIn(r)
+    fun has(pattern: String) = rx("(?<![a-z0-9])($pattern)(?![a-z0-9])").containsMatchIn(r)
     val (mime, codec) = when {
         has("av1") -> "video/av01" to "AV1"
         has("x265|h\\.?265|hevc") -> "video/hevc" to "HEVC"
@@ -25,7 +25,7 @@ internal fun videoOf(release: String): VideoGuess? {
         has("480p") -> 854 to 480
         else -> 1920 to 1080
     }
-    val fps = Regex("(\\d{2,3})\\s?fps").find(r)?.groupValues?.get(1)?.toDoubleOrNull() ?: 24.0
+    val fps = rx("(\\d{2,3})\\s?fps").find(r)?.groupValues?.get(1)?.toDoubleOrNull() ?: 24.0
     return VideoGuess(mime, w, h, fps, codec)
 }
 

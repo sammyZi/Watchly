@@ -17,6 +17,12 @@ import org.json.JSONObject
 import java.net.URLDecoder
 import kotlin.math.roundToLong
 
+private val patterns = java.util.concurrent.ConcurrentHashMap<Pair<String, RegexOption?>, Regex>()
+
+/** A pattern made once and kept. Making one takes a television most of a millisecond, and a list of releases asks for thousands. */
+internal fun rx(pattern: String, option: RegexOption? = null): Regex =
+    patterns.getOrPut(pattern to option) { if (option == null) Regex(pattern) else Regex(pattern, option) }
+
 /* ---------------------------------------------------------------- titles */
 
 private val SCAFFOLD = Regex(
@@ -26,25 +32,25 @@ private val SCAFFOLD = Regex(
 
 /** "The.Matrix.1999.1080p.BluRay.x264-GRP" → "The Matrix": from the year or first quality tag on is scaffolding. */
 fun searchableName(name: String): String = name
-    .replace(Regex("""\.[a-z0-9]{2,4}$""", RegexOption.IGNORE_CASE), "")
-    .replace(Regex("""\[[^\]]*]"""), " ")
-    .replace(Regex("[._]+"), " ")
+    .replace(rx("""\.[a-z0-9]{2,4}$""", RegexOption.IGNORE_CASE), "")
+    .replace(rx("""\[[^\]]*]"""), " ")
+    .replace(rx("[._]+"), " ")
     .split(SCAFFOLD)[0]
-    .replace(Regex("""[(\[{].*$"""), "")
-    .replace(Regex("""\s+"""), " ")
+    .replace(rx("""[(\[{].*$"""), "")
+    .replace(rx("""\s+"""), " ")
     .trim()
 
-fun yearOf(name: String): String? = Regex("""\b(19\d{2}|20\d{2})\b""").find(name)?.groupValues?.get(1)
+fun yearOf(name: String): String? = rx("""\b(19\d{2}|20\d{2})\b""").find(name)?.groupValues?.get(1)
 
 fun isSeries(name: String) =
-    Regex("""\bs\d{1,2}\s?e\d{1,2}\b|\b\d{1,2}x\d{2}\b|\bseason\b|\bcomplete series\b""", RegexOption.IGNORE_CASE).containsMatchIn(name)
+    rx("""\bs\d{1,2}\s?e\d{1,2}\b|\b\d{1,2}x\d{2}\b|\bseason\b|\bcomplete series\b""", RegexOption.IGNORE_CASE).containsMatchIn(name)
 
-private fun safeDecode(s: String) = runCatching { URLDecoder.decode(s.replace("%(?![0-9a-fA-F]{2})".toRegex(), "%25"), "UTF-8") }.getOrDefault(s)
+private fun safeDecode(s: String) = runCatching { URLDecoder.decode(s.replace(rx("%(?![0-9a-fA-F]{2})"), "%25"), "UTF-8") }.getOrDefault(s)
 
 /** A label for a magnet, torrent URL or local path before anything else is known. */
 fun titleOf(uri: String): String {
-    Regex("[?&]dn=([^&]*)").find(uri)?.groupValues?.get(1)?.let { return safeDecode(it.replace('+', ' ')) }
-    Regex("btih:([a-z0-9]+)", RegexOption.IGNORE_CASE).find(uri)?.groupValues?.get(1)?.let { return it.take(16) }
+    rx("[?&]dn=([^&]*)").find(uri)?.groupValues?.get(1)?.let { return safeDecode(it.replace('+', ' ')) }
+    rx("btih:([a-z0-9]+)", RegexOption.IGNORE_CASE).find(uri)?.groupValues?.get(1)?.let { return it.take(16) }
     val file = uri.split('/', '\\').last().substringBefore('?')
     return if (file.isNotEmpty()) safeDecode(file) else uri
 }
@@ -73,12 +79,12 @@ fun withTrackers(uri: String, trackers: List<String> = PUBLIC_TRACKERS): String 
 }
 
 /** The trackers a magnet names. */
-internal fun trackersOf(uri: String): List<String> = Regex("[?&]tr=([^&]+)").findAll(uri).map { safeDecode(it.groupValues[1]) }.toList()
+internal fun trackersOf(uri: String): List<String> = rx("[?&]tr=([^&]+)").findAll(uri).map { safeDecode(it.groupValues[1]) }.toList()
 
 fun isTorrentSource(url: String): Boolean {
     val lower = url.lowercase()
     if (lower.startsWith("magnet:") || lower.startsWith("content://")) return true
-    return Regex("^(file|https?):").containsMatchIn(lower) && lower.substringBefore('?').endsWith(".torrent")
+    return rx("^(file|https?):").containsMatchIn(lower) && lower.substringBefore('?').endsWith(".torrent")
 }
 
 fun magnetFor(hash: String, name: String) =
@@ -191,15 +197,15 @@ enum class Scope(val label: String) { EPISODE("Episode"), SEASON("Season pack"),
 
 fun scopeOf(name: String): Scope {
     val i = RegexOption.IGNORE_CASE
-    if (Regex("""\bs\d{1,2}\s?e\d{1,2}\s*[-–]\s*e?\d{1,2}\b""", i).containsMatchIn(name)) return Scope.SEASON
-    if (Regex("""\bs\d{1,2}\s?e\d{1,4}(?:v\d)?\b|\b\d{1,2}x\d{2}\b""", i).containsMatchIn(name)) return Scope.EPISODE
+    if (rx("""\bs\d{1,2}\s?e\d{1,2}\s*[-–]\s*e?\d{1,2}\b""", i).containsMatchIn(name)) return Scope.SEASON
+    if (rx("""\bs\d{1,2}\s?e\d{1,4}(?:v\d)?\b|\b\d{1,2}x\d{2}\b""", i).containsMatchIn(name)) return Scope.EPISODE
     // "Show S2 [29]", "Show Season 2 - 05": one anime episode, not the season pack its label suggests.
     if (parseAbsolute(name) != null) return Scope.EPISODE
-    if (Regex("""\bseasons?\s*\d{1,2}\s*[-–]\s*\d{1,2}\b|\ball seasons\b|\bcomplete series\b""", i).containsMatchIn(name)) return Scope.COMPLETE
-    Regex("""\bs(\d{1,2})\s*[-–]\s*s?(\d{1,2})\b""", i).find(name)?.let {
+    if (rx("""\bseasons?\s*\d{1,2}\s*[-–]\s*\d{1,2}\b|\ball seasons\b|\bcomplete series\b""", i).containsMatchIn(name)) return Scope.COMPLETE
+    rx("""\bs(\d{1,2})\s*[-–]\s*s?(\d{1,2})\b""", i).find(name)?.let {
         if (it.groupValues[1].toInt() != it.groupValues[2].toInt()) return Scope.COMPLETE
     }
-    if (Regex("""\bs\d{1,2}\b|\bseason\s*\d{1,2}\b""", i).containsMatchIn(name)) return Scope.SEASON
+    if (rx("""\bs\d{1,2}\b|\bseason\s*\d{1,2}\b""", i).containsMatchIn(name)) return Scope.SEASON
     return Scope.EPISODE
 }
 
@@ -240,18 +246,18 @@ data class Hit(
 
 /** The info hash a debrid link names in its path (".../resolve/<service>/<key>/<hash>/..."), if any. */
 fun linkHash(link: String): String? =
-    link.substringBefore('?').split('/').firstOrNull { Regex("^[0-9a-fA-F]{40}$").matches(it) }?.lowercase()
+    link.substringBefore('?').split('/').firstOrNull { rx("^[0-9a-fA-F]{40}$").matches(it) }?.lowercase()
 
 /** A video served over http(s), as opposed to a magnet, a .torrent or a path. */
-fun isDirectLink(uri: String) = Regex("^https?://", RegexOption.IGNORE_CASE).containsMatchIn(uri) && !isTorrentSource(uri)
+fun isDirectLink(uri: String) = (uri.startsWith("http://", ignoreCase = true) || uri.startsWith("https://", ignoreCase = true)) && !isTorrentSource(uri)
 
 private val HASH = Regex("^[0-9a-fA-F]{40}$")
 
 fun quality(name: String): String? = when {
-    Regex("""2160p|\buhd\b|\b4k\b""", RegexOption.IGNORE_CASE).containsMatchIn(name) -> "4K"
-    Regex("1080p", RegexOption.IGNORE_CASE).containsMatchIn(name) -> "1080p"
-    Regex("720p", RegexOption.IGNORE_CASE).containsMatchIn(name) -> "720p"
-    Regex("""\bcam\b|\bhdts\b|\btelesync\b""", RegexOption.IGNORE_CASE).containsMatchIn(name) -> "CAM"
+    rx("""2160p|\buhd\b|\b4k\b""", RegexOption.IGNORE_CASE).containsMatchIn(name) -> "4K"
+    rx("1080p", RegexOption.IGNORE_CASE).containsMatchIn(name) -> "1080p"
+    rx("720p", RegexOption.IGNORE_CASE).containsMatchIn(name) -> "720p"
+    rx("""\bcam\b|\bhdts\b|\btelesync\b""", RegexOption.IGNORE_CASE).containsMatchIn(name) -> "CAM"
     else -> null
 }
 
@@ -312,7 +318,7 @@ fun toStreamHits(streams: JSONArray, kind: String, addon: String = "", addonUrl:
 /** A pasted magnet or http(s) video link as a stream of its own: a file on the viewer's own server, say. */
 fun linkHit(text: String): Hit? {
     val s = text.trim()
-    if (!s.startsWith("magnet:?", ignoreCase = true) && !Regex("^https?://\\S+$", RegexOption.IGNORE_CASE).matches(s)) return null
+    if (!s.startsWith("magnet:?", ignoreCase = true) && !rx("^https?://\\S+$", RegexOption.IGNORE_CASE).matches(s)) return null
     val name = titleOf(s)
     return Hit(magnetHash(s) ?: s, name, s, 0, 0, 0, quality(name), if (isSeries(name)) "tv" else "movie", scopeOf(name), null, addon = "Link")
 }
@@ -404,12 +410,14 @@ fun merge(lists: List<List<Hit>>): List<Hit> {
 
 /** Links first — they play at once — then seeders over leechers, other apps' last; a name matching every word typed doubles. */
 fun rank(hits: List<Hit>, query: String = ""): List<Hit> {
-    val words = query.lowercase().split(Regex("\\s+")).filter { it.isNotEmpty() }
+    val words = query.lowercase().split(rx("\\s+")).filter { it.isNotEmpty() }
     fun score(h: Hit): Double {
         val full = words.isNotEmpty() && words.all { h.name.lowercase().contains(it) }
         return (h.seeders + h.leechers / 4.0) * if (full) 2 else 1
     }
-    return hits.sortedWith(compareByDescending<Hit> { it.direct }.thenBy { it.external }.thenByDescending(::score))
+    // Each looked at once, not at every comparison.
+    return hits.map { Triple(it, it.direct, score(it)) }
+        .sortedWith(compareByDescending<Triple<Hit, Boolean, Double>> { it.second }.thenBy { it.first.external }.thenByDescending { it.third }).map { it.first }
 }
 
 /** Links first, then this season's pack, then loose episodes, whole-series dumps last. */
@@ -460,7 +468,9 @@ private suspend fun fromAddons(type: String, id: String, lang: Lang?, onHits: On
     // The list shows now; the trackers' counts then reorder it.
     val all = withContext(Dispatchers.Default) { now() }
     if (all.isEmpty()) return all
-    return order(liveSwarm(all)).also { onHits?.invoke(it) }
+    val counted = liveSwarm(all)
+    // Off the main thread too: this one sort held the TV's screen for half a second as a film's page opened.
+    return withContext(Dispatchers.Default) { order(counted) }.also { onHits?.invoke(it) }
 }
 
 /**
@@ -565,7 +575,7 @@ fun pickFile(files: List<TorrentFile>, tag: String? = null): Int? {
     val videos = files.filter { it.isVideo && !JUNK.containsMatchIn(it.name) }
     if (videos.isEmpty()) return null
     if (tag != null) {
-        val m = Regex("^s(\\d+)e(\\d+)(?:#(\\d+))?$", RegexOption.IGNORE_CASE).find(tag)
+        val m = rx("^s(\\d+)e(\\d+)(?:#(\\d+))?$", RegexOption.IGNORE_CASE).find(tag)
         var match = emptyList<TorrentFile>()
         if (m != null) {
             val season = m.groupValues[1].toInt()
@@ -749,7 +759,7 @@ suspend fun findSubtitles(
 }
 
 fun rankSubtitles(subs: List<Sub>, language: String, fileName: String): List<Sub> {
-    fun words(s: String) = s.lowercase().split(Regex("[^a-z0-9]+")).filter { it.length > 1 }.toSet()
+    fun words(s: String) = s.lowercase().split(rx("[^a-z0-9]+")).filter { it.length > 1 }.toSet()
     val playing = words(fileName)
     val mine = subs.filter { it.language.equals(language, ignoreCase = true) }
     return mine.ifEmpty { subs }

@@ -73,7 +73,7 @@ fun torboxPlan(plan: Int) = when (plan) {
 
 /** The 40-character hex info hash of a magnet, lower case; null for anything else (a .torrent, a path). */
 fun magnetHash(uri: String): String? =
-    Regex("btih:([0-9a-f]{40})(?![0-9a-f])", RegexOption.IGNORE_CASE).find(uri)?.groupValues?.get(1)?.lowercase()
+    rx("btih:([0-9a-f]{40})(?![0-9a-f])", RegexOption.IGNORE_CASE).find(uri)?.groupValues?.get(1)?.lowercase()
 
 /**
  * TorBox (torbox.app), a debrid service: a torrent it already has cached streams from its servers
@@ -146,7 +146,7 @@ object TorBox {
      */
     fun check(hash: String) {
         val h = hash.lowercase()
-        if (!on || !Regex("^[0-9a-f]{40}$").matches(h)) return
+        if (!on || !rx("^[0-9a-f]{40}$").matches(h)) return
         synchronized(this) {
             if (h in _cached.value || h in missing || !pending.add(h) || flushing) return
             flushing = true

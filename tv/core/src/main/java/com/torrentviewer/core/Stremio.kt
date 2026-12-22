@@ -228,7 +228,7 @@ private val STREMIO_OWN = setOf("com.linvo.cinemeta", "org.stremio.local")
 fun stremioKeeps(entry: JSONObject): Boolean =
     entry.optJSONObject("flags")?.optBoolean("protected") == true ||
         entry.optJSONObject("manifest")?.optString("id") in STREMIO_OWN ||
-        Regex("^https?://(127\\.0\\.0\\.1|localhost)").containsMatchIn(entry.optString("transportUrl"))
+        rx("^https?://(127\\.0\\.0\\.1|localhost)").containsMatchIn(entry.optString("transportUrl"))
 
 /** One of Watchly's addons as an entry in a Stremio account's collection. */
 fun descriptor(a: Addon): JSONObject = JSONObject()

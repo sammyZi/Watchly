@@ -405,9 +405,12 @@ fun ProgressLine(progress: Float, modifier: Modifier = Modifier, height: Dp = 3.
  * picture only, and each fade only across the part where it is not yet transparent.
  * Full-screen scrim layers cost this TV's GPU more than the picture itself.
  */
-fun Modifier.heroScrims(bg: Color? = null): Modifier = drawWithContent {
+fun Modifier.heroScrims(bg: Color? = null): Modifier = heroScrims { bg ?: Ink.bg }
+
+/** The same, its colour read only as it draws: one that is changing redraws the picture, and rebuilds nothing. */
+fun Modifier.heroScrims(color: () -> Color): Modifier = drawWithContent {
     drawContent()
-    val bg = bg ?: Ink.bg
+    val bg = color()
     val left = size.width * 0.55f
     drawRect(
         Brush.horizontalGradient(0f to bg, 0.25f to bg.copy(alpha = 0.85f), 1f to Color.Transparent, endX = left),

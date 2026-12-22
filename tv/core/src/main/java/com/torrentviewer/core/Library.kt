@@ -68,7 +68,7 @@ fun langName(code: String) = LANGS.find { it.code == code }?.name ?: code
 fun trackForLang(tracks: List<Track>, code: String): Track? {
     val lang = LANGS.find { it.code == code } ?: return null
     val hits = tracks.filter { lang.match.containsMatchIn(it.name) }
-    return hits.firstOrNull { !Regex("\\b(forced|commentary|signs)\\b", RegexOption.IGNORE_CASE).containsMatchIn(it.name) } ?: hits.firstOrNull()
+    return hits.firstOrNull { !rx("\\b(forced|commentary|signs)\\b", RegexOption.IGNORE_CASE).containsMatchIn(it.name) } ?: hits.firstOrNull()
 }
 
 /* ---------------------------------------------------------------- backup */

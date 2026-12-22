@@ -29,7 +29,7 @@ const val TORBOX_STALL_NOTE = "TorBox didn't start — trying peers. If this won
 
 /** "136 min" → 8160 s: the only duration a never-played torrent has, and bitrate needs one. */
 fun runtimeSeconds(runtime: String?): Double =
-    Regex("(\\d+)\\s*min", RegexOption.IGNORE_CASE).find(runtime.orEmpty())?.groupValues?.get(1)?.toDouble()?.times(60) ?: 0.0
+    rx("(\\d+)\\s*min", RegexOption.IGNORE_CASE).find(runtime.orEmpty())?.groupValues?.get(1)?.toDouble()?.times(60) ?: 0.0
 
 /** A path to a video on disk — a finished download — rather than a magnet, URL or .torrent. */
 fun isLocalVideo(uri: String) =

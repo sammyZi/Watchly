@@ -70,11 +70,11 @@ data class Title(
  * and a 1 GB episode over 60 s is a film nobody's line could play. Under five minutes is not kept.
  */
 internal fun plausibleRuntime(runtime: String): Boolean =
-    Regex("(\\d+)\\s*min", RegexOption.IGNORE_CASE).matchEntire(runtime.trim())?.groupValues?.get(1)?.toIntOrNull()?.let { it >= 5 } ?: true
+    rx("(\\d+)\\s*min", RegexOption.IGNORE_CASE).matchEntire(runtime.trim())?.groupValues?.get(1)?.toIntOrNull()?.let { it >= 5 } ?: true
 
 /** "107 min" as "1h 47m" from the hour up; anything else as it came. */
 fun runtimeLabel(runtime: String): String {
-    val minutes = Regex("(\\d+)\\s*min", RegexOption.IGNORE_CASE).matchEntire(runtime.trim())?.groupValues?.get(1)?.toInt() ?: return runtime
+    val minutes = rx("(\\d+)\\s*min", RegexOption.IGNORE_CASE).matchEntire(runtime.trim())?.groupValues?.get(1)?.toInt() ?: return runtime
     return when {
         minutes < 60 -> runtime
         minutes % 60 == 0 -> "${minutes / 60}h"
@@ -492,7 +492,7 @@ fun topGenres(titles: List<Title>, limit: Int = 3): List<Pair<String, String>> {
         .map { (g, at) -> g to if (at[1] * 2 >= at[0]) "movie" else "tv" }
 }
 
-private fun norm(s: String) = s.lowercase().replace(Regex("[^a-z0-9]+"), " ").trim()
+private fun norm(s: String) = s.lowercase().replace(rx("[^a-z0-9]+"), " ").trim()
 
 /** How far down Cinemeta's popular lists [Meta.popularIds] reads: 50 to a page. */
 const val POPULAR_PAGES = 4
@@ -576,7 +576,7 @@ fun toTitles(metas: JSONArray, kind: String, withEpisodes: Boolean = false, anyI
     val seen = HashSet<String>()
     return metas.objects().mapNotNull { m ->
         val id = m.str("imdb_id") ?: m.str("id") ?: return@mapNotNull null
-        if (!anyId && !Regex("^tt\\d+$").matches(id) || m.str("poster") == null && !withEpisodes || !seen.add(id)) return@mapNotNull null
+        if (!anyId && !rx("^tt\\d+$").matches(id) || m.str("poster") == null && !withEpisodes || !seen.add(id)) return@mapNotNull null
         val stremioType = m.str("type") ?: type ?: if (kind == "movie") "movie" else "series"
         val name = m.optString("name")
         Title(
@@ -642,10 +642,10 @@ fun photoFrom(answer: JSONObject): String? {
 data class Awards(val headline: String?, val wins: Int?, val nominations: Int?)
 
 fun awardsOf(text: String): Awards {
-    val wins = Regex("(\\d+) wins?", RegexOption.IGNORE_CASE).find(text)?.groupValues?.get(1)?.toIntOrNull()
-    val noms = Regex("(\\d+) nominations?", RegexOption.IGNORE_CASE).find(text)?.groupValues?.get(1)?.toIntOrNull()
+    val wins = rx("(\\d+) wins?", RegexOption.IGNORE_CASE).find(text)?.groupValues?.get(1)?.toIntOrNull()
+    val noms = rx("(\\d+) nominations?", RegexOption.IGNORE_CASE).find(text)?.groupValues?.get(1)?.toIntOrNull()
     // The headline is the sentence about a named prize, not the tally.
-    val headline = text.split('.').map { it.trim() }.firstOrNull { it.isNotEmpty() && !Regex("^\\d+ (wins?|nominations?)", RegexOption.IGNORE_CASE).containsMatchIn(it) }
+    val headline = text.split('.').map { it.trim() }.firstOrNull { it.isNotEmpty() && !rx("^\\d+ (wins?|nominations?)", RegexOption.IGNORE_CASE).containsMatchIn(it) }
     return Awards(headline, wins, noms)
 }
 

@@ -140,7 +140,7 @@ object Party {
 
     /** A code as typed: any case, spaces or dashes, and I/L for 1 and O for 0, as Crockford reads them. Null if it isn't one. */
     internal fun codeOf(typed: String): String? {
-        val s = typed.trim().uppercase().replace(Regex("[\\s-]"), "").map { when (it) { 'I', 'L' -> '1'; 'O' -> '0'; else -> it } }.joinToString("")
+        val s = typed.trim().uppercase().replace(rx("[\\s-]"), "").map { when (it) { 'I', 'L' -> '1'; 'O' -> '0'; else -> it } }.joinToString("")
         return s.takeIf { it.length == CODE_LENGTH && it.all { c -> c in CODE_ALPHABET } }
     }
 
@@ -201,7 +201,7 @@ object Party {
     const val CHAT_MAX = 300
 
     internal fun parseInvite(link: String): Pair<String, String>? {
-        val runs = Regex("[0-9a-f]{32}").findAll(link.lowercase()).map { it.value }.toList()
+        val runs = rx("[0-9a-f]{32}").findAll(link.lowercase()).map { it.value }.toList()
         return if (runs.size >= 2) runs[0] to runs[1] else null
     }
 
@@ -223,7 +223,7 @@ class Room internal constructor(val id: String, private val key: ByteArray, val 
      */
     val link: String get() {
         val m = film ?: lastTold?.media
-        val imdb = m?.imdb?.takeIf { Regex("tt\\d{1,10}").matches(it) }
+        val imdb = m?.imdb?.takeIf { rx("tt\\d{1,10}").matches(it) }
         val query = if (m == null || imdb == null) "" else "?i=$imdb&t=" + java.net.URLEncoder.encode(m.title.take(80), "UTF-8").replace("+", "%20")
         return "${Party.server.trimEnd('/')}/j/$id$query#${hex(key)}"
     }
