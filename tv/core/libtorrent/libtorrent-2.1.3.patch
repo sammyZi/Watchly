@@ -65,6 +65,24 @@ index b78ae22..6159ef0 100644
  		// the number of pieces we have (i.e. passed hash check).
  		// This includes pieces that we have filtered but still have
  		int m_num_have = 0;
+diff --git a/include/libtorrent/aux_/posix_storage.hpp b/include/libtorrent/aux_/posix_storage.hpp
+index 7cb068a..005aab0 100644
+--- a/include/libtorrent/aux_/posix_storage.hpp
++++ b/include/libtorrent/aux_/posix_storage.hpp
+@@ -73,6 +73,13 @@ namespace aux {
+ 		file_pointer open_file(file_index_t idx, open_mode_t mode, std::int64_t offset
+ 			, storage_error& ec);
+ 
++		// watchly: the file last read or written stays open. Opening it anew for
++		// every block took a television most of a processor core.
++		FILE* keep_open(file_index_t idx, bool write, storage_error& ec);
++		file_pointer m_open;
++		file_index_t m_open_index{-1};
++		bool m_open_write = false;
++
+ 		void need_partfile();
+ 		bool use_partfile(file_index_t index) const;
+ 		void use_partfile(file_index_t index, bool b);
 diff --git a/include/libtorrent/aux_/torrent.hpp b/include/libtorrent/aux_/torrent.hpp
 index 65a6da9..f361f28 100644
 --- a/include/libtorrent/aux_/torrent.hpp
@@ -285,6 +303,723 @@ index 216e3d4..b2d5817 100644
  		{
  			// ignore completed blocks and already requested blocks
  			int const block_idx = (j + first_block) % num_blocks_in_piece;
+diff --git a/src/posix_disk_io.cpp b/src/posix_disk_io.cpp
+index 0b5ca8b..85d8179 100644
+--- a/src/posix_disk_io.cpp
++++ b/src/posix_disk_io.cpp
+@@ -26,6 +26,14 @@ see LICENSE file.
+ #include "libtorrent/add_torrent_params.hpp"
+ #include "libtorrent/aux_/storage_free_list.hpp"
+ 
++#include "libtorrent/aux_/back_pressure.hpp"
++#include "libtorrent/aux_/throw.hpp"
++#include "libtorrent/aux_/platform_util.hpp" // for set_thread_name
++
++#include <algorithm>
++#include <cstring>
++#include <mutex>
++#include <thread>
+ #include <type_traits>
+ #include <vector>
+ 
+@@ -79,20 +87,41 @@ namespace {
+ 			: m_settings(sett)
+ 			, m_stats_counters(cnt)
+ 			, m_ios(ios)
++			, m_back_pressure(ios)
++			, m_worker_work(make_work_guard(m_worker))
+ 		{
+ 			settings_updated();
++			m_thread = std::thread([this, work = make_work_guard(ios)] {
++				aux::set_thread_name("libtorrent-disk-thread");
++				m_worker.run();
++			});
+ 		}
+ 
+-		void settings_updated() override {}
++		~posix_disk_io() override
++		{
++			abort(true);
++			if (m_thread.joinable()) m_thread.join();
++		}
++
++		void settings_updated() override
++		{
++			std::lock_guard<std::mutex> l(m_queue_mutex);
++			// The default lets 100MB wait, too much for the memory of the 32-bit
++			// devices this one is for. Calibration knob.
++			m_back_pressure.set_max_size(std::min(
++				m_settings.get_int(settings_pack::max_queued_disk_bytes), 16 * 1024 * 1024) / default_block_size);
++		}
+ 
+ 		storage_holder new_torrent(storage_params const& params
+-			, std::shared_ptr<void> const&) override
++			, std::shared_ptr<void> const& owner) override
+ 		{
+ 			// make sure we can remove this torrent without causing a memory
+ 			// allocation, by causing the allocation now instead
+ 			storage_index_t const idx = m_free_slots.new_index(m_torrents.end_index());
+-			auto storage = std::make_unique<posix_storage>(
+-				params, m_settings.get_bool(settings_pack::disable_hash_checks));
++			// a job still queued keeps the storage, and the file list it refers to
++			std::shared_ptr<posix_storage> storage(new posix_storage(
++				params, m_settings.get_bool(settings_pack::disable_hash_checks))
++				, [owner](posix_storage* st) { delete st; });
+ 			if (idx == m_torrents.end_index()) m_torrents.emplace_back(std::move(storage));
+ 			else m_torrents[idx] = std::move(storage);
+ 			return {idx, *this};
+@@ -104,7 +133,13 @@ namespace {
+ 			m_free_slots.add(idx);
+ 		}
+ 
+-		void abort(bool) override {}
++		void abort(bool const wait) override
++		{
++			// what is queued is still done; the thread ends when it runs out
++			m_aborted = true;
++			m_worker_work.reset();
++			if (wait && m_thread.joinable()) m_thread.join();
++		}
+ 
+ 		void async_read(storage_index_t storage, peer_request const& r
+ 			, std::function<void(disk_buffer_holder block, storage_error const& se)> handler
+@@ -123,38 +158,51 @@ namespace {
+ 				return;
+ 			}
+ 
+-			auto const start_time = aux::steady_clock::now();
++			run([this, r, st = m_torrents[storage], handler = std::move(handler), buffer = std::move(buffer)] () mutable {
++				storage_error error;
++				auto const start_time = aux::steady_clock::now();
+ 
+-			span<char> const buf = {buffer.data(), r.length};
++				span<char> const buf = {buffer.data(), r.length};
+ 
+-			m_torrents[storage]->read(m_settings, buf, r.piece, r.start, error);
++				st->read(m_settings, buf, r.piece, r.start, error);
+ 
+-			if (!error.ec)
+-			{
+-				std::int64_t const read_time =
+-					total_microseconds(aux::steady_clock::now() - start_time);
++				if (!error.ec)
++				{
++					std::int64_t const read_time =
++						total_microseconds(aux::steady_clock::now() - start_time);
+ 
+-				m_stats_counters.inc_stats_counter(counters::num_blocks_read);
+-				m_stats_counters.inc_stats_counter(counters::num_read_ops);
+-				m_stats_counters.inc_stats_counter(counters::disk_read_time, read_time);
+-				m_stats_counters.inc_stats_counter(counters::disk_job_time, read_time);
+-			}
++					m_stats_counters.inc_stats_counter(counters::num_blocks_read);
++					m_stats_counters.inc_stats_counter(counters::num_read_ops);
++					m_stats_counters.inc_stats_counter(counters::disk_read_time, read_time);
++					m_stats_counters.inc_stats_counter(counters::disk_job_time, read_time);
++				}
+ 
+-			post(m_ios, [h = std::move(handler), b = std::move(buffer), error] () mutable
+-				{ h(std::move(b), error); });
++				post(m_ios, [h = std::move(handler), b = std::move(buffer), error] () mutable
++					{ h(std::move(b), error); });
++			});
+ 		}
+ 
+ 		bool async_write(storage_index_t storage, peer_request const& r
+-			, char const* buf, std::shared_ptr<disk_observer>
++			, char const* buf, std::shared_ptr<disk_observer> o
+ 			, std::function<void(storage_error const&)> handler
+ 			, disk_job_flags_t) override
+ 		{
+-			span<char> const b = { const_cast<char*>(buf), r.length };
++			disk_buffer_holder buffer(m_buffer_pool, m_buffer_pool.allocate_buffer("receive buffer"));
++			if (!buffer) aux::throw_ex<std::bad_alloc>();
++			std::memcpy(buffer.data(), buf, aux::numeric_cast<std::size_t>(r.length));
++
++			bool exceeded;
++			{
++				std::lock_guard<std::mutex> l(m_queue_mutex);
++				exceeded = m_back_pressure.has_back_pressure(++m_queued, std::move(o));
++			}
+ 
++			run([this, r, st = m_torrents[storage], handler = std::move(handler), buffer = std::move(buffer)] () mutable {
++			span<char> const b = { buffer.data(), r.length };
+ 			auto const start_time = aux::steady_clock::now();
+ 
+ 			storage_error error;
+-			m_torrents[storage]->write(m_settings, b, r.piece, r.start, error);
++			st->write(m_settings, b, r.piece, r.start, error);
+ 
+ 			if (!error.ec)
+ 			{
+@@ -167,8 +215,15 @@ namespace {
+ 				m_stats_counters.inc_stats_counter(counters::disk_job_time, write_time);
+ 			}
+ 
++			buffer.reset();
++			{
++				std::lock_guard<std::mutex> l(m_queue_mutex);
++				m_back_pressure.check_buffer_level(--m_queued);
++			}
++
+ 			post(m_ios, [=, h = std::move(handler)]{ h(error); });
+-			return false;
++			});
++			return exceeded;
+ 		}
+ 
+ 		void async_hash(storage_index_t storage, piece_index_t const piece
+@@ -177,122 +232,122 @@ namespace {
+ 		{
+ 			// writes go straight to the file, so there is nothing to flush
+ 			// before completing the job
+-			if (m_torrents[storage]->disable_hash_checks())
+-			{
+-				post(
+-					m_ios, [=, h = std::move(handler)] { h(piece, sha1_hash{}, storage_error{}); });
+-				return;
+-			}
+-
+-			auto const start_time = aux::steady_clock::now();
+-
+-			bool const v1 = bool(flags & disk_interface::v1_hash);
+-			bool const v2 = !block_hashes.empty();
+-
+-			disk_buffer_holder buffer =
+-				disk_buffer_holder(m_buffer_pool, m_buffer_pool.allocate_buffer("hash buffer"));
+-			storage_error error;
+-			if (!buffer)
+-			{
+-				error.ec = errors::no_memory;
+-				error.operation = operation_t::alloc_cache_piece;
+-				post(m_ios, [=, h = std::move(handler)]{ h(piece, sha1_hash{}, error); });
+-				return;
+-			}
+-			hasher ph;
+-			hasher256 h2;
++			run([this, piece, block_hashes, flags, st = m_torrents[storage], handler = std::move(handler)] () mutable {
++				if (st->disable_hash_checks())
++				{
++					post(
++						m_ios, [=, h = std::move(handler)] { h(piece, sha1_hash{}, storage_error{}); });
++					return;
++				}
+ 
+-			posix_storage* st = m_torrents[storage].get();
++				auto const start_time = aux::steady_clock::now();
+ 
+-			int const piece_size = v1 ? st->files().piece_size(piece) : 0;
+-			int const piece_size2 = v2 ? st->files().piece_size2(piece) : 0;
+-			int const blocks_in_piece = v1 ? aux::ceil_div(piece_size, default_block_size) : 0;
+-			int const blocks_in_piece2 = v2 ? st->files().blocks_in_piece2(piece) : 0;
++				bool const v1 = bool(flags & disk_interface::v1_hash);
++				bool const v2 = !block_hashes.empty();
+ 
+-			TORRENT_ASSERT(!v2 || int(block_hashes.size()) >= blocks_in_piece2);
++				disk_buffer_holder buffer =
++					disk_buffer_holder(m_buffer_pool, m_buffer_pool.allocate_buffer("hash buffer"));
++				storage_error error;
++				if (!buffer)
++				{
++					error.ec = errors::no_memory;
++					error.operation = operation_t::alloc_cache_piece;
++					post(m_ios, [=, h = std::move(handler)]{ h(piece, sha1_hash{}, error); });
++					return;
++				}
++				hasher ph;
++				hasher256 h2;
+ 
+-			int offset = 0;
+-			int const blocks_to_read = std::max(blocks_in_piece, blocks_in_piece2);
+-			for (int i = 0; i < blocks_to_read; ++i)
+-			{
+-				bool const v2_block = i < blocks_in_piece2;
++				int const piece_size = v1 ? st->files().piece_size(piece) : 0;
++				int const piece_size2 = v2 ? st->files().piece_size2(piece) : 0;
++				int const blocks_in_piece = v1 ? aux::ceil_div(piece_size, default_block_size) : 0;
++				int const blocks_in_piece2 = v2 ? st->files().blocks_in_piece2(piece) : 0;
+ 
+-				auto const len = v1 ? std::min(default_block_size, piece_size - offset) : 0;
+-				auto const len2 = v2_block ? std::min(default_block_size, piece_size2 - offset) : 0;
++				TORRENT_ASSERT(!v2 || int(block_hashes.size()) >= blocks_in_piece2);
+ 
+-				span<char> const b = {buffer.data(), std::max(len, len2)};
+-				int const ret = st->read(m_settings, b, piece, offset, error);
+-				offset += default_block_size;
+-				if (ret <= 0) break;
+-				if (v1)
+-					ph.update(b.first(std::min(ret, len)));
+-				if (v2_block)
++				int offset = 0;
++				int const blocks_to_read = std::max(blocks_in_piece, blocks_in_piece2);
++				for (int i = 0; i < blocks_to_read; ++i)
+ 				{
+-					h2.reset();
+-					block_hashes[i] = h2.update(b.first(std::min(ret, len2))).final();
++					bool const v2_block = i < blocks_in_piece2;
++
++					auto const len = v1 ? std::min(default_block_size, piece_size - offset) : 0;
++					auto const len2 = v2_block ? std::min(default_block_size, piece_size2 - offset) : 0;
++
++					span<char> const b = {buffer.data(), std::max(len, len2)};
++					int const ret = st->read(m_settings, b, piece, offset, error);
++					offset += default_block_size;
++					if (ret <= 0) break;
++					if (v1)
++						ph.update(b.first(std::min(ret, len)));
++					if (v2_block)
++					{
++						h2.reset();
++						block_hashes[i] = h2.update(b.first(std::min(ret, len2))).final();
++					}
+ 				}
+-			}
+-
+-			sha1_hash const hash = v1 ? ph.final() : sha1_hash();
+ 
+-			if (!error.ec)
+-			{
+-				std::int64_t const read_time =
+-					total_microseconds(aux::steady_clock::now() - start_time);
++				sha1_hash const hash = v1 ? ph.final() : sha1_hash();
+ 
+-				m_stats_counters.inc_stats_counter(counters::num_read_back, blocks_to_read);
+-				m_stats_counters.inc_stats_counter(counters::num_blocks_read, blocks_to_read);
+-				m_stats_counters.inc_stats_counter(counters::num_read_ops, blocks_to_read);
+-				m_stats_counters.inc_stats_counter(counters::disk_hash_time, read_time);
+-				m_stats_counters.inc_stats_counter(counters::disk_job_time, read_time);
+-			}
++				if (!error.ec)
++				{
++					std::int64_t const read_time =
++						total_microseconds(aux::steady_clock::now() - start_time);
++
++					m_stats_counters.inc_stats_counter(counters::num_read_back, blocks_to_read);
++					m_stats_counters.inc_stats_counter(counters::num_blocks_read, blocks_to_read);
++					m_stats_counters.inc_stats_counter(counters::num_read_ops, blocks_to_read);
++					m_stats_counters.inc_stats_counter(counters::disk_hash_time, read_time);
++					m_stats_counters.inc_stats_counter(counters::disk_job_time, read_time);
++				}
+ 
+-			post(m_ios, [=, h = std::move(handler)]{ h(piece, hash, error); });
++				post(m_ios, [=, h = std::move(handler)]{ h(piece, hash, error); });
++			});
+ 		}
+ 
+ 		void async_hash2(storage_index_t storage, piece_index_t const piece, int offset, disk_job_flags_t
+ 			, std::function<void(piece_index_t, sha256_hash const&, storage_error const&)> handler) override
+ 		{
+-			auto const start_time = aux::steady_clock::now();
+-
+-			disk_buffer_holder buffer =
+-				disk_buffer_holder(m_buffer_pool, m_buffer_pool.allocate_buffer("hash buffer"));
+-			storage_error error;
+-			if (!buffer)
+-			{
+-				error.ec = errors::no_memory;
+-				error.operation = operation_t::alloc_cache_piece;
+-				post(m_ios, [=, h = std::move(handler)]{ h(piece, sha256_hash{}, error); });
+-				return;
+-			}
+-
+-			posix_storage* st = m_torrents[storage].get();
++			run([this, piece, offset, st = m_torrents[storage], handler = std::move(handler)] () mutable {
++				auto const start_time = aux::steady_clock::now();
+ 
+-			int const piece_size = st->files().piece_size2(piece);
++				disk_buffer_holder buffer =
++					disk_buffer_holder(m_buffer_pool, m_buffer_pool.allocate_buffer("hash buffer"));
++				storage_error error;
++				if (!buffer)
++				{
++					error.ec = errors::no_memory;
++					error.operation = operation_t::alloc_cache_piece;
++					post(m_ios, [=, h = std::move(handler)]{ h(piece, sha256_hash{}, error); });
++					return;
++				}
+ 
+-			std::ptrdiff_t const len = std::min(default_block_size, piece_size - offset);
++				int const piece_size = st->files().piece_size2(piece);
+ 
+-			hasher256 ph;
+-			span<char> const b = {buffer.data(), len};
+-			int const ret = st->read(m_settings, b, piece, offset, error);
+-			if (ret > 0)
+-				ph.update(b.first(ret));
++				std::ptrdiff_t const len = std::min(default_block_size, piece_size - offset);
+ 
+-			sha256_hash const hash = ph.final();
++				hasher256 ph;
++				span<char> const b = {buffer.data(), len};
++				int const ret = st->read(m_settings, b, piece, offset, error);
++				if (ret > 0)
++					ph.update(b.first(ret));
+ 
+-			if (!error.ec)
+-			{
+-				std::int64_t const read_time =
+-					total_microseconds(aux::steady_clock::now() - start_time);
++				sha256_hash const hash = ph.final();
+ 
+-				m_stats_counters.inc_stats_counter(counters::num_read_back);
+-				m_stats_counters.inc_stats_counter(counters::num_blocks_read);
+-				m_stats_counters.inc_stats_counter(counters::num_read_ops);
+-				m_stats_counters.inc_stats_counter(counters::disk_hash_time, read_time);
+-				m_stats_counters.inc_stats_counter(counters::disk_job_time, read_time);
+-			}
++				if (!error.ec)
++				{
++					std::int64_t const read_time =
++						total_microseconds(aux::steady_clock::now() - start_time);
++
++					m_stats_counters.inc_stats_counter(counters::num_read_back);
++					m_stats_counters.inc_stats_counter(counters::num_blocks_read);
++					m_stats_counters.inc_stats_counter(counters::num_read_ops);
++					m_stats_counters.inc_stats_counter(counters::disk_hash_time, read_time);
++					m_stats_counters.inc_stats_counter(counters::disk_job_time, read_time);
++				}
+ 
+-			post(m_ios, [=, h = std::move(handler)]{ h(piece, hash, error); });
++				post(m_ios, [=, h = std::move(handler)]{ h(piece, hash, error); });
++			});
+ 		}
+ 
+ 
+@@ -300,29 +355,32 @@ namespace {
+ 			, move_flags_t const flags
+ 			, std::function<void(status_t, std::string const&, storage_error const&)> handler) override
+ 		{
+-			posix_storage* st = m_torrents[storage].get();
+-			storage_error ec;
+-			auto result = translate_error(ec, [&] { return st->move_storage(p, flags, ec); });
+-			if (ec.operation == operation_t::exception)
+-				result.first |= disk_status::fatal_disk_error;
+-			post(m_ios, [=, h = std::move(handler)] { h(result.first, result.second, ec); });
++			run([this, p = std::move(p), flags, st = m_torrents[storage], handler = std::move(handler)] () mutable {
++				storage_error ec;
++				auto result = translate_error(ec, [&] { return st->move_storage(p, flags, ec); });
++				if (ec.operation == operation_t::exception)
++					result.first |= disk_status::fatal_disk_error;
++				post(m_ios, [=, h = std::move(handler)] { h(result.first, result.second, ec); });
++			});
+ 		}
+ 
+ 		void async_release_files(storage_index_t storage, std::function<void()> handler) override
+ 		{
+-			posix_storage* st = m_torrents[storage].get();
+-			st->release_files();
+-			if (!handler) return;
+-			post(m_ios, [=]{ handler(); });
++			run([this, st = m_torrents[storage], handler = std::move(handler)] () mutable {
++				st->release_files();
++				if (!handler) return;
++				post(m_ios, std::move(handler));
++			});
+ 		}
+ 
+ 		void async_delete_files(storage_index_t storage, remove_flags_t const options
+ 			, std::function<void(storage_error const&)> handler) override
+ 		{
+-			storage_error error;
+-			posix_storage* st = m_torrents[storage].get();
+-			st->delete_files(options, error);
+-			post(m_ios, [=, h = std::move(handler)]{ h(error); });
++			run([this, options, st = m_torrents[storage], handler = std::move(handler)] () mutable {
++				storage_error error;
++				st->delete_files(options, error);
++				post(m_ios, [=, h = std::move(handler)]{ h(error); });
++			});
+ 		}
+ 
+ 		void async_check_files(storage_index_t storage
+@@ -330,41 +388,41 @@ namespace {
+ 			, aux::vector<std::string, file_index_t> links
+ 			, std::function<void(status_t, storage_error const&)> handler) override
+ 		{
+-			posix_storage* st = m_torrents[storage].get();
+-
+-			add_torrent_params tmp;
+-			add_torrent_params const* rd = resume_data ? resume_data : &tmp;
+-
+-			storage_error error;
+-			auto const ret_flag = st->initialize(m_settings, error);
+-			status_t ret = ret_flag;
+-			if (error)
+-			{
+-				ret |= disk_status::fatal_disk_error;
+-			}
+-			else
+-			{
+-				bool const verify_success = st->verify_resume_data(*rd
+-					, std::move(links), error);
+-
+-				if (!m_settings.get_bool(settings_pack::no_recheck_incomplete_resume))
++			run([this, resume_data, links = std::move(links), st = m_torrents[storage], handler = std::move(handler)] () mutable {
++				add_torrent_params tmp;
++				add_torrent_params const* rd = resume_data ? resume_data : &tmp;
++
++				storage_error error;
++				auto const ret_flag = st->initialize(m_settings, error);
++				status_t ret = ret_flag;
++				if (error)
+ 				{
+-					if (!aux::contains_resume_data(*rd))
++					ret |= disk_status::fatal_disk_error;
++				}
++				else
++				{
++					bool const verify_success = st->verify_resume_data(*rd
++						, std::move(links), error);
++
++					if (!m_settings.get_bool(settings_pack::no_recheck_incomplete_resume))
+ 					{
+-						// if we don't have any resume data, we still may need to trigger a
+-						// full re-check, if there are *any* files.
+-						storage_error ignore;
+-						if (st->has_any_file(ignore))
++						if (!aux::contains_resume_data(*rd))
++						{
++							// if we don't have any resume data, we still may need to trigger a
++							// full re-check, if there are *any* files.
++							storage_error ignore;
++							if (st->has_any_file(ignore))
++								ret |= disk_status::need_full_check;
++						}
++						else if (!verify_success)
++						{
+ 							ret |= disk_status::need_full_check;
+-					}
+-					else if (!verify_success)
+-					{
+-						ret |= disk_status::need_full_check;
++						}
+ 					}
+ 				}
+-			}
+ 
+-			post(m_ios, [error, ret, h = std::move(handler)]{ h(ret, error); });
++				post(m_ios, [error, ret, h = std::move(handler)]{ h(ret, error); });
++			});
+ 		}
+ 
+ 		void async_rename_file(storage_index_t const storage
+@@ -372,17 +430,20 @@ namespace {
+ 			, std::string name
+ 			, std::function<void(std::string const&, file_index_t, storage_error const&)> handler) override
+ 		{
+-			posix_storage* st = m_torrents[storage].get();
+-			storage_error error;
+-			st->rename_file(idx, name, error);
+-			post(m_ios, [idx, error, h = std::move(handler), n = std::move(name)] () mutable
+-				{ h(std::move(n), idx, error); });
++			run([this, idx, name = std::move(name), st = m_torrents[storage], handler = std::move(handler)] () mutable {
++				storage_error error;
++				st->rename_file(idx, name, error);
++				post(m_ios, [idx, error, h = std::move(handler), n = std::move(name)] () mutable
++					{ h(std::move(n), idx, error); });
++			});
+ 		}
+ 
+ 		void async_stop_torrent(storage_index_t, std::function<void()> handler) override
+ 		{
+-			if (!handler) return;
+-			post(m_ios, std::move(handler));
++			run([this, handler = std::move(handler)] () mutable {
++				if (!handler) return;
++				post(m_ios, std::move(handler));
++			});
+ 		}
+ 
+ 		void async_set_file_priority(storage_index_t const storage
+@@ -390,17 +451,20 @@ namespace {
+ 			, std::function<void(storage_error const&
+ 				, aux::vector<download_priority_t, file_index_t>)> handler) override
+ 		{
+-			posix_storage* st = m_torrents[storage].get();
+-			storage_error error;
+-			st->set_file_priority(m_settings, prio, error);
+-			post(m_ios, [p = std::move(prio), h = std::move(handler), error] () mutable
+-				{ h(error, std::move(p)); });
++			run([this, prio = std::move(prio), st = m_torrents[storage], handler = std::move(handler)] () mutable {
++				storage_error error;
++				st->set_file_priority(m_settings, prio, error);
++				post(m_ios, [p = std::move(prio), h = std::move(handler), error] () mutable
++					{ h(error, std::move(p)); });
++			});
+ 		}
+ 
+ 		void async_clear_piece(storage_index_t, piece_index_t index
+ 			, std::function<void(piece_index_t)> handler) override
+ 		{
+-			post(m_ios, [=, h = std::move(handler)]{ h(index); });
++			run([this, index, handler = std::move(handler)] () mutable {
++				post(m_ios, [=, h = std::move(handler)]{ h(index); });
++			});
+ 		}
+ 
+ 		void update_stats_counters(counters&) const override {}
+@@ -412,7 +476,19 @@ namespace {
+ 
+ 	private:
+ 
+-		aux::vector<std::unique_ptr<posix_storage>, storage_index_t> m_torrents;
++		// watchly: every job runs on one thread of its own, in the order asked.
++		// They ran on the network thread, which on a television did little else.
++		// ponytail: one thread, so writes wait while a piece is hashed; hash on a second if that shows.
++		template <typename Fun>
++		void run(Fun f)
++		{
++			if (!m_aborted) { post(m_worker, std::move(f)); return; }
++			// too late to queue: once the thread is done, do it here
++			if (m_thread.joinable()) m_thread.join();
++			f();
++		}
++
++		aux::vector<std::shared_ptr<posix_storage>, storage_index_t> m_torrents;
+ 
+ 		// slots that are unused in the m_torrents vector
+ 		aux::storage_free_list m_free_slots;
+@@ -426,6 +502,18 @@ namespace {
+ 
+ 		// callbacks are posted on this
+ 		io_context& m_ios;
++
++		// blocks waiting to be written; peers are held back when they are many
++		std::mutex m_queue_mutex;
++		aux::back_pressure m_back_pressure;
++		int m_queued = 0;
++
++		// only the network thread touches this
++		bool m_aborted = false;
++
++		io_context m_worker;
++		executor_work_guard<io_context::executor_type> m_worker_work;
++		std::thread m_thread;
+ 	};
+ 
+ 	TORRENT_EXPORT std::unique_ptr<disk_interface> posix_disk_io_constructor(
+diff --git a/src/posix_storage.cpp b/src/posix_storage.cpp
+index 2e75874..8c1fea3 100644
+--- a/src/posix_storage.cpp
++++ b/src/posix_storage.cpp
+@@ -20,6 +20,9 @@ see LICENSE file.
+ #include "libtorrent/aux_/storage_utils.hpp" // for read_zeroes, move_storage
+ #include "libtorrent/aux_/readwrite.hpp"
+ 
++#include <unistd.h> // for pread, pwrite
++#include <cerrno>
++
+ #if defined TORRENT_SIMULATE_SLOW_READ || defined TORRENT_SIMULATE_SLOW_WRITE
+ #include <thread>
+ #endif
+@@ -181,8 +184,7 @@ posix_storage::~posix_storage()
+ 				return ret;
+ 			}
+ 
+-			file_pointer const f = open_file(file_index, open_mode::read_only
+-				, file_offset, ec);
++			FILE* const f = keep_open(file_index, false, ec);
+ 			if (ec.ec) return -1;
+ 
+ 			// set this unconditionally in case the upper layer would like to treat
+@@ -190,13 +192,14 @@ posix_storage::~posix_storage()
+ 			ec.operation = operation_t::file_read;
+ 
+ 			int ret = 0;
+-			int const r = static_cast<int>(std::fread(buf.data(), 1
+-				, static_cast<std::size_t>(buf.size()), f.file()));
+-			if (r == 0)
++			int const r = static_cast<int>(::pread(::fileno(f), buf.data()
++				, static_cast<std::size_t>(buf.size()), file_offset));
++			if (r < 0)
+ 			{
+-				if (std::ferror(f.file())) ec.ec.assign(errno, generic_category());
+-				else ec.ec.assign(errors::file_too_short, libtorrent_category());
++				ec.ec.assign(errno, generic_category());
++				return -1;
+ 			}
++			if (r == 0) ec.ec.assign(errors::file_too_short, libtorrent_category());
+ 			ret += r;
+ 
+ 			// we either get an error or 0 or more bytes read
+@@ -244,8 +247,7 @@ posix_storage::~posix_storage()
+ 				return ret;
+ 			}
+ 
+-			file_pointer const f = open_file(file_index, open_mode::write
+-				, file_offset, ec);
++			FILE* const f = keep_open(file_index, true, ec);
+ 			if (ec.ec) return -1;
+ 
+ 			// set this unconditionally in case the upper layer would like to treat
+@@ -253,13 +255,10 @@ posix_storage::~posix_storage()
+ 			ec.operation = operation_t::file_write;
+ 
+ 			int ret = 0;
+-			auto const r = static_cast<int>(std::fwrite(buf.data(), 1
+-				, static_cast<std::size_t>(buf.size()), f.file()));
+-			if (r != buf.size())
+-			{
+-				if (std::ferror(f.file())) ec.ec.assign(errno, generic_category());
+-				else ec.ec.assign(errors::file_too_short, libtorrent_category());
+-			}
++			auto const r = static_cast<int>(::pwrite(::fileno(f), buf.data()
++				, static_cast<std::size_t>(buf.size()), file_offset));
++			// part of a block written means the disk is full
++			if (r != buf.size()) ec.ec.assign(r < 0 ? errno : ENOSPC, generic_category());
+ 			ret += r;
+ 
+ 			// invalidate our stat cache for this file, since
+@@ -310,6 +309,7 @@ posix_storage::~posix_storage()
+ 
+ 	void posix_storage::release_files()
+ 	{
++		m_open = file_pointer{};
+ 		m_stat_cache.clear();
+ 		if (m_part_file)
+ 		{
+@@ -320,6 +320,7 @@ posix_storage::~posix_storage()
+ 
+ 	void posix_storage::delete_files(remove_flags_t const options, storage_error& error)
+ 	{
++		m_open = file_pointer{};
+ 		// if there's a part file open, make sure to destruct it to have it
+ 		// release the underlying part file. Otherwise we may not be able to
+ 		// delete it
+@@ -338,6 +339,7 @@ posix_storage::~posix_storage()
+ 	std::pair<status_t, std::string> posix_storage::move_storage(std::string const& sp
+ 		, move_flags_t const flags, storage_error& ec)
+ 	{
++		m_open = file_pointer{};
+ 		lt::status_t ret{};
+ 		auto move_partfile = [&](std::string const& new_save_path, error_code& e)
+ 		{
+@@ -373,6 +375,7 @@ posix_storage::~posix_storage()
+ 	{
+ 		TORRENT_ASSERT(index >= file_index_t(0));
+ 		TORRENT_ASSERT(index < files().end_file());
++		m_open = file_pointer{};
+ 		aux::rename_file(files(), m_renamed_files, index, new_filename, m_save_path, ec);
+ 	}
+ 
+@@ -418,6 +421,17 @@ posix_storage::~posix_storage()
+ 		return ret;
+ 	}
+ 
++	FILE* posix_storage::keep_open(file_index_t const idx, bool const write, storage_error& ec)
++	{
++		if (m_open.file() != nullptr && m_open_index == idx && (m_open_write || !write))
++			return m_open.file();
++		m_open = file_pointer{};
++		m_open = open_file(idx, write ? open_mode::write : open_mode::read_only, 0, ec);
++		m_open_index = idx;
++		m_open_write = write;
++		return m_open.file();
++	}
++
+ 	file_pointer posix_storage::open_file(file_index_t idx, open_mode_t const mode
+ 		, std::int64_t const offset, storage_error& ec)
+ 	{
 diff --git a/src/session.cpp b/src/session.cpp
 index 837ea36..da4e97e 100644
 --- a/src/session.cpp

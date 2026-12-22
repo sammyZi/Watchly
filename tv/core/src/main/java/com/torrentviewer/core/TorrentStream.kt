@@ -101,6 +101,9 @@ private fun java.io.InputStream.readCapped(limit: Int): ByteArray? {
     }
 }
 
+/** The most peers on a television whose memory ran low mid-film: what it always had, and played fine with. */
+private const val FEW_PEERS = 80
+
 private const val MAX_CACHED_PEERS = 200
 
 /** Container index at the end (Matroska Cues, MP4 moov): ~0.5% of the file, bounded. */
@@ -1019,19 +1022,25 @@ class TorrentStream(
 
     // Synchronized: a warm-up and a first play may both arrive here at once.
     @Synchronized
+    private fun memory(): ActivityManager.MemoryInfo? = runCatching {
+        ActivityManager.MemoryInfo().also { (context.getSystemService(Context.ACTIVITY_SERVICE) as ActivityManager).getMemoryInfo(it) }
+    }.getOrNull()
+
+    /** On a device short of memory: the peers it may have now, [FEW_PEERS] once it ran low. 0 elsewhere. */
+    private var tightPeers = 0
+
     private fun ensureSession() {
         if (session.isRunning) return
 
         // Peers cost native memory: a 2GB television with 200 connections and a 4K
         // decoder gets killed mid-film. ponytail: two brackets, not a curve.
-        val totalRam = runCatching {
-            val am = context.getSystemService(Context.ACTIVITY_SERVICE) as ActivityManager
-            ActivityManager.MemoryInfo().also { am.getMemoryInfo(it) }.totalMem
-        }.getOrDefault(Long.MAX_VALUE)
+        val totalRam = memory()?.totalMem ?: Long.MAX_VALUE
         val tight = totalRam < 3L * 1024 * 1024 * 1024
         // Most seeds give 50-100kB/s each, so 100Mbps takes a couple of hundred of them sending; dials in
         // flight come out of the same number. "6GB" phones report a little over 5.
-        val peers = if (tight) 80 else if (totalRam < 5L * 1024 * 1024 * 1024) 200 else 300
+        // 80 gave a television 13MB/s at best on a line that gives a phone several times that.
+        val peers = if (tight) 150 else if (totalRam < 5L * 1024 * 1024 * 1024) 200 else 300
+        tightPeers = if (tight) peers else 0
         if (tight) log("device has ${totalRam / 1024 / 1024}MB RAM — limiting to $peers peers")
 
         val settings = SettingsPack()
@@ -1916,9 +1925,15 @@ class TorrentStream(
             persistPeers()
             // How many are actually sending: a swarm of seeds can be nearly all choking us.
             val sending = runCatching { peer_info_vector().also { h.swig().get_peer_info(it) }.let { v -> (0 until v.size).count { v.get(it).getPayload_down_speed() > 1024 } } }.getOrDefault(-1)
+            val mem = if (tightPeers > 0) memory() else null
+            if (mem?.lowMemory == true && tightPeers > FEW_PEERS) {
+                tightPeers = FEW_PEERS
+                runCatching { session.applySettings(SettingsPack().connectionsLimit(FEW_PEERS)) }
+                log("memory is low (${mem.availMem / 1024 / 1024}MB free): $FEW_PEERS peers from here on")
+            }
             log(
                 "rate ${status.downloadRate() / 1024}kB/s, ${status.numPeers()} peers (${status.numSeeds()} seeds, $sending sending), " +
-                    "readers ${targets.joinToString("/")}, reach $reach, ${deadlined.size} deadlined",
+                    "readers ${targets.joinToString("/")}, reach $reach, ${deadlined.size} deadlined" + (mem?.let { ", ${it.availMem / 1024 / 1024}MB free" } ?: ""),
             )
         }
         // The rest is about opening the player. Counted every tick through the whole film, the pieces

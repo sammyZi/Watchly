@@ -10,7 +10,9 @@
 #   set_piece_deadline: see firstBlocks in Store.kt); a block a slow peer is holding up is asked of a faster one too
 #   (hedge_late_blocks), looked for more often while the player waits (player_waits); and blocks are written as they
 #   come, not once their piece is whole; and pieces can be given up while the torrent runs, to free their space
-#   (forget_piece, told by set_piece_deadline too: see letGo in TorrentStream.kt).
+#   (forget_piece, told by set_piece_deadline too: see letGo in TorrentStream.kt); and on 32-bit devices, which can't map a
+#   film into memory, the file stays open and is read, written and checked on a thread of its own (posix_disk_io): a
+#   television opened it anew for every 16KB, and hashed every piece, on the one thread that also serves all peers.
 #   Tried and dropped: no peer booking more than half a second ahead while the player waits. A peer that takes that
 #   long to answer never got faster, and a film heavy enough to keep the player waiting sat at 1.6MB/s, not 6.5.
 # libtorrent4j-2.1.0-39.patch: the wrapper made to fit 2.1.3, which it was not written for.
