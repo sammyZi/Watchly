@@ -768,11 +768,14 @@ public sealed class TorrentEngine
         return task;
     }
 
+    /// <summary>Calibration knob: how long the trackers get to hear that this PC has left. The next episode of the same pack waits for it.</summary>
+    const double GoodbyeSeconds = 1;
+
     async Task RemoveCore(TorrentManager manager, bool deleteFiles, StartKeep? keep)
     {
         try
         {
-            if (manager.State is not (TorrentState.Stopped or TorrentState.Error)) await manager.StopAsync(TimeSpan.FromSeconds(3));
+            if (manager.State is not (TorrentState.Stopped or TorrentState.Error)) await manager.StopAsync(TimeSpan.FromSeconds(GoodbyeSeconds));
         }
         catch { }
         if (keep is not null && await KeepStart(manager, keep)) return;

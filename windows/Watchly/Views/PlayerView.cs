@@ -398,6 +398,14 @@ public sealed partial class PlayerView : UserControl, IDisposable, IPartyPlayer
             player.Volume = shell.Settings.Volume;
             // A player swapped in for a new subtitle size keeps the timing.
             if (subDelay != 0) player.SetSpuDelay(subDelay * 1000);
+            // Too little film in hand: held on the loading screen, not begun and stopped a second later (OnTick lets it go).
+            if (firstPlay && !letGo && FilmInHand() < 1)
+            {
+                heldSince ??= DateTime.UtcNow;
+                player.SetPause(true);
+                return;
+            }
+            (letGo, heldSince) = (true, null);
             OnPlaying();
             Bump();
             Render();
@@ -421,6 +429,7 @@ public sealed partial class PlayerView : UserControl, IDisposable, IPartyPlayer
             // Between asking for a seek and it landing this still reports the old spot.
             if ((DateTime.UtcNow - seekAt).TotalMilliseconds < 1200) return;
             current = e.Time;
+            if (Math.Abs(current - request.ResumeAt * 1000) > 1000) moved = true;
             if (current > reloadFrom + 5000) reloads = 0;
             UpdateClock();
         });
@@ -429,7 +438,8 @@ public sealed partial class PlayerView : UserControl, IDisposable, IPartyPlayer
         {
             // From TorBox: on to Watchly's own engine at the same spot, not an error on screen.
             if (request.Remote is not null && !leftTorBox) { LeaveTorBox("TorBox stopped — streaming from peers instead."); return; }
-            if (duration > 0) Warn("Playback stalled — waiting for data");
+            // libVLC has given up on it: said as "waiting for data", the picture never came back.
+            if (duration > 0 && media is not null) Reopen("Playback stalled — trying again", ReopenAfterError);
             else Fail("This file could not be played", true);
         });
         // The picture mode goes in once the video output exists, not while libVLC is creating it.
@@ -568,6 +578,8 @@ public sealed partial class PlayerView : UserControl, IDisposable, IPartyPlayer
     /// </summary>
     public event Action<double, string>? TorBoxFailed;
     bool leftTorBox;
+    /// <summary>The picture has moved: watched a while and sought back to the start is not a stream that never began.</summary>
+    bool moved;
 
     void LeaveTorBox(string why)
     {
@@ -583,12 +595,11 @@ public sealed partial class PlayerView : UserControl, IDisposable, IPartyPlayer
     /// </summary>
     void WatchTorBox()
     {
-        var from = (long)(request.ResumeAt * 1000);
         var timer = new DispatcherTimer { Interval = TimeSpan.FromSeconds(45) };
         timer.Tick += (_, _) =>
         {
             timer.Stop();
-            if (!disposed && current < from + 1000 && SafeState != VLCState.Paused)
+            if (!disposed && !moved && SafeState != VLCState.Paused)
                 LeaveTorBox("TorBox didn't start — trying peers. If this won't play either, this release's video may not suit this PC: try another.");
         };
         timer.Start();
@@ -611,6 +622,7 @@ public sealed partial class PlayerView : UserControl, IDisposable, IPartyPlayer
         }
         started = true;
         buffering = true;
+        (letGo, heldSince) = (false, null);
         current = (long)(startSeconds * 1000);
         if (old is not null)
         {
@@ -633,6 +645,39 @@ public sealed partial class PlayerView : UserControl, IDisposable, IPartyPlayer
     bool firstPlay = true;
     /// <summary>The subtitle to pick again after a reload for a new size: an external file's path, else a track id.</summary>
     (string? Path, int Id)? restoreSub;
+    int? restoreAudio;
+    bool restorePause;
+    /// <summary>The tracks picked in this film, by the viewer or for their languages; null while they are libVLC's own choice.</summary>
+    int? pickedSub, pickedAudio;
+
+    /// <summary>What a reload puts back: it opened the film's first audio and no subtitles, whatever had been picked.</summary>
+    void KeepTracks()
+    {
+        if (pickedSub is int sub) restoreSub = (slaveTracks.FirstOrDefault(kv => kv.Value == sub).Key, sub);
+        restoreAudio = pickedAudio;
+    }
+
+    /// <summary>The picture may begin; and since when it has been held back for more film.</summary>
+    bool letGo;
+    DateTime? heldSince;
+    /// <summary>
+    /// Calibration knobs: seconds of film in hand before the picture, when it arrives well faster than it plays, about
+    /// as fast, and slower; and the longest it is held for them.
+    /// </summary>
+    const double HandFast = 1, HandEven = 3, HandSlow = 8, HoldSeconds = 10;
+
+    /// <summary>How much of the film in hand that a smooth start wants is here, 0–1. A link, a file here, a download: 1.</summary>
+    double FilmInHand()
+    {
+        if (session is not { Borrowed: false } s || duration <= 0 || s.Progress is not { Percent: < 100 } now) return 1;
+        var size = s.Meta.Files[request.FileIndex].Size;
+        var perSecond = size / (duration / 1000.0);
+        if (perSecond <= 0) return 1;
+        var want = perSecond * (now.Speed > perSecond * 1.5 ? HandFast : now.Speed > perSecond ? HandEven : HandSlow);
+        // No more than what is left of it.
+        want = Math.Min(want, size * (1 - current / (double)duration) * 0.8);
+        return want <= 0 ? 1 : Math.Min(1, s.InHand / want);
+    }
 
     void OnPlaying()
     {
@@ -642,6 +687,10 @@ public sealed partial class PlayerView : UserControl, IDisposable, IPartyPlayer
         restoreSub = null;
         foreach (var sub in externalSubs) AddSlave(sub.Path, restore?.Path is { } p && p.Equals(sub.Path, StringComparison.OrdinalIgnoreCase));
         if (restore is { Path: null, Id: var id }) _ = PickAgain(id);
+        if (restoreAudio is int voice && voice != SafeAudio()) SetAudio(voice);
+        restoreAudio = null;
+        if (restorePause) player.SetPause(true);
+        restorePause = false;
         _ = ApplyLangs();
     }
 
@@ -656,7 +705,7 @@ public sealed partial class PlayerView : UserControl, IDisposable, IPartyPlayer
         var s = shell.Settings;
         if (Lang.All.FirstOrDefault(l => l.Code == s.AudioLang) is { } a && TrackFor(player.AudioTrackDescription, a) is { } audio && SafeAudio() != audio)
         {
-            try { player.SetAudioTrack(audio); } catch { }
+            SetAudio(audio);
         }
         if (Lang.All.FirstOrDefault(l => l.Code == s.DefaultSubLang) is not { } sl) return;
         // A subtitle file beside the video is listed a moment after it starts.
@@ -709,6 +758,8 @@ public sealed partial class PlayerView : UserControl, IDisposable, IPartyPlayer
             shell.ChangeSettings(next);
             var spu = player.Spu;
             restoreSub = (slaveTracks.FirstOrDefault(kv => kv.Value == spu).Key, spu);
+            restoreAudio = SafeAudio() is >= 0 and var voice ? voice : null;
+            restorePause = SafeState == VLCState.Paused;
             ShowHud($"Subtitle size: {SizeName(next.SubSize)}");
             var old = player;
             // Stopped before the window goes to the new player: libVLC drawing into a window taken from it
@@ -717,6 +768,9 @@ public sealed partial class PlayerView : UserControl, IDisposable, IPartyPlayer
             if (disposed) return;
             vlc = VlcLibrary.For(next.SubRel);
             player = NewPlayer();
+            // It has no picture mode yet, and no picture to give one to.
+            appliedScale = (null, null, 0);
+            hasVout = false;
             video.MediaPlayer = player;
             _ = Task.Run(() => { try { old.Dispose(); } catch { } });
             Load(media.Mrl, current / 1000.0);
@@ -735,8 +789,15 @@ public sealed partial class PlayerView : UserControl, IDisposable, IPartyPlayer
     /// <summary>A subtitle track (-1: off), with the audio checked after: see <see cref="KeepAudio"/>.</summary>
     void SetSub(int id)
     {
+        pickedSub = id;
         try { player.SetSpu(id); } catch { }
         KeepAudio("a subtitle change");
+    }
+
+    void SetAudio(int id)
+    {
+        pickedAudio = id;
+        try { player.SetAudioTrack(id); } catch { }
     }
 
     int SafeAudio()
@@ -777,10 +838,14 @@ public sealed partial class PlayerView : UserControl, IDisposable, IPartyPlayer
             var expected = session?.Meta.Files.FirstOrDefault(f => path.EndsWith(f.Path.Replace('/', Path.DirectorySeparatorChar), StringComparison.OrdinalIgnoreCase))?.Size;
             if (bytes.Length == 0 || (expected is > 0 && bytes.Length < expected)) return null;
             var utf16 = bytes.Length >= 2 && ((bytes[0] == 0xFF && bytes[1] == 0xFE) || (bytes[0] == 0xFE && bytes[1] == 0xFF));
-            if (!utf16 && Array.IndexOf(bytes, (byte)0) >= 0) return null;
+            // Pictures, not text (VobSub, PGS), are full of zeros by nature: known by how they begin, and whole once
+            // their end is. Taken for a file not yet written, they were read again three times a second for the whole film.
+            var pictures = IsPictures(bytes);
+            if (pictures ? bytes.AsSpan(Math.Max(0, bytes.Length - 2048)).IndexOfAnyExcept((byte)0) < 0 : !utf16 && Array.IndexOf(bytes, (byte)0) >= 0) return null;
             var dir = Path.Combine(Paths.StreamCache, "subs");
             Directory.CreateDirectory(dir);
-            var copy = Path.Combine(dir, $"{Math.Abs(StringComparer.OrdinalIgnoreCase.GetHashCode(path)):x8}-{Path.GetFileName(path)}");
+            // One name for a VobSub's two files: libVLC finds the pictures (.sub) by the index's (.idx) name.
+            var copy = Path.Combine(dir, $"{Math.Abs(StringComparer.OrdinalIgnoreCase.GetHashCode(Path.ChangeExtension(path, null))):x8}-{Path.GetFileName(path)}");
             File.WriteAllBytes(copy, bytes);
             return copy;
         }
@@ -790,6 +855,9 @@ public sealed partial class PlayerView : UserControl, IDisposable, IPartyPlayer
             return null;
         }
     }
+
+    /// <summary>A VobSub's .sub (an MPEG stream) or a PGS .sup, rather than subtitles as text.</summary>
+    static bool IsPictures(ReadOnlySpan<byte> bytes) => bytes.StartsWith(new byte[] { 0, 0, 1, 0xBA }) || bytes.StartsWith("PG"u8);
 
     void AddSlave(string path, bool select)
     {
@@ -832,6 +900,7 @@ public sealed partial class PlayerView : UserControl, IDisposable, IPartyPlayer
             slaveTracks[path] = added;
             if (select)
             {
+                pickedSub = added;
                 if (player.Spu != added) SetSub(added);
                 ShowHud($"Subtitles: {label}");
             }
@@ -853,6 +922,12 @@ public sealed partial class PlayerView : UserControl, IDisposable, IPartyPlayer
             if (request.Next is not null && duration > 0 && (current >= duration * 0.7 || duration - current <= 600_000)) _ = session.WarmNext();
         }
         if (showInfo) UpdateInfo();
+        if (heldSince is { } since && ((DateTime.UtcNow - since).TotalSeconds > HoldSeconds || FilmInHand() >= 1))
+        {
+            Log.Player($"film in hand after {(DateTime.UtcNow - since).TotalMilliseconds:0} ms: {(session is { } s ? Format.Bytes(s.InHand) : "")}");
+            (letGo, heldSince) = (true, null);
+            player.SetPause(false);
+        }
 
         // The stall libVLC never reports: the socket blocks on a piece that has
         // not landed, the picture freezes, and no event fires. A clock that stops
@@ -882,7 +957,9 @@ public sealed partial class PlayerView : UserControl, IDisposable, IPartyPlayer
         // disk — libVLC's subtitle reader ran off the end and the app crashed (an access violation in msvcrt.dll).
         if (session is not null && IsPlayingSafe)
         {
-            foreach (var path in session.ReadySubtitles())
+            var ready = session.ReadySubtitles().ToList();
+            // A VobSub's pictures before its index, which opens them.
+            foreach (var path in ready.OrderBy(p => p.EndsWith(".idx", StringComparison.OrdinalIgnoreCase)))
             {
                 if (!torrentSubs.Add(path)) continue;
                 if (SubtitleCopy(path) is not { } copy)
@@ -891,6 +968,8 @@ public sealed partial class PlayerView : UserControl, IDisposable, IPartyPlayer
                     torrentSubs.Remove(path);
                     continue;
                 }
+                // The index is what libVLC opens, not the pictures beside it.
+                if (path.EndsWith(".sub", StringComparison.OrdinalIgnoreCase) && ready.Contains(Path.ChangeExtension(path, ".idx"), StringComparer.OrdinalIgnoreCase)) continue;
                 if (!externalSubs.Any(s => s.Path.Equals(copy, StringComparison.OrdinalIgnoreCase)))
                     externalSubs.Add(new SavedSub(copy, Path.GetFileName(path)));
                 AddSlave(copy, false);
@@ -1067,6 +1146,13 @@ public sealed partial class PlayerView : UserControl, IDisposable, IPartyPlayer
     void SleepRanOut(object? sender, EventArgs e)
     {
         sleepTimer.Stop();
+        // Run out while the next episode was opening: paused once it is up, not left playing.
+        if (Preparing)
+        {
+            sleepTimer.Interval = TimeSpan.FromSeconds(1);
+            sleepTimer.Start();
+            return;
+        }
         sleepIdx = 0;
         if (SafeState == VLCState.Playing) player.SetPause(true);
         SavePosition();
@@ -1164,20 +1250,31 @@ public sealed partial class PlayerView : UserControl, IDisposable, IPartyPlayer
         }
         if (duration > 0 && !nearEnd && media is not null)
         {
-            if (reloads > 2)
-            {
-                Fail("The stream keeps dropping", true);
-                return;
-            }
-            reloads++;
-            reloadFrom = current;
-            Warn("Stream dropped — picking it back up");
-            var at = current / 1000.0;
-            var url = media.Mrl;
-            Dispatcher.BeginInvoke(() => Load(url, at));
+            Reopen("Stream dropped — picking it back up", TimeSpan.Zero);
             return;
         }
         RequestExit();
+    }
+
+    /// <summary>Calibration knob: what refused the film once is given this long before it is asked again.</summary>
+    static readonly TimeSpan ReopenAfterError = TimeSpan.FromSeconds(3);
+
+    /// <summary>The film again from where it stopped, with the tracks picked; said to have failed after three in one place.</summary>
+    async void Reopen(string why, TimeSpan after)
+    {
+        if (reloads > 2)
+        {
+            Fail("The stream keeps dropping", true);
+            return;
+        }
+        reloads++;
+        reloadFrom = current;
+        KeepTracks();
+        Warn(why);
+        var (on, at) = (player, current / 1000.0);
+        await Task.Delay(after);
+        if (disposed || on != player || media is null) return;
+        Load(media.Mrl, at);
     }
 
     async void LoadSeries()
@@ -1401,7 +1498,8 @@ public sealed partial class PlayerView : UserControl, IDisposable, IPartyPlayer
         var wasFullscreen = fullscreen;
         // Hand the screen back first: if the next episode has to be searched for
         // and nothing turns up, the page underneath is where that is said.
-        _ = Close().ContinueWith(_ => Dispatcher.BeginInvoke(async () =>
+        // As soon as the picture is off, not when the swarm has been said goodbye to: that was seconds more of black.
+        _ = Task.WhenAny(Close(), pictureOff.Task).ContinueWith(_ => Dispatcher.BeginInvoke(async () =>
         {
             Exited?.Invoke();
             // Only for the player this opens; a search that finds nothing leaves no flag behind.
@@ -1452,7 +1550,7 @@ public sealed partial class PlayerView : UserControl, IDisposable, IPartyPlayer
 
     public void HandleKey(KeyEventArgs e)
     {
-        if (e.Handled) return;
+        if (e.Handled || disposed) return;
         if (Keyboard.FocusedElement is TextBox)
         {
             if (e.Key == Key.Escape) { searchingSubs = false; Render(); e.Handled = true; }
@@ -1630,7 +1728,7 @@ public sealed partial class PlayerView : UserControl, IDisposable, IPartyPlayer
         var currentId = player.AudioTrack;
         var idx = tracks.FindIndex(t => t.Id == currentId);
         var next = tracks[(idx + 1) % tracks.Count];
-        player.SetAudioTrack(next.Id);
+        SetAudio(next.Id);
         var label = string.IsNullOrWhiteSpace(next.Name) ? $"Track {next.Id}" : next.Name;
         ShowHud($"Audio: {label}");
         Render();
@@ -3018,7 +3116,7 @@ public sealed partial class PlayerView : UserControl, IDisposable, IPartyPlayer
                 panel.Children.Add(Option(label, player.AudioTrack == id, () =>
                 {
                     // Stays open: the subtitles beside it are often the next thing changed.
-                    player.SetAudioTrack(id);
+                    SetAudio(id);
                     ShowHud($"Audio: {label}");
                     Render();
                 }));
@@ -3098,6 +3196,7 @@ public sealed partial class PlayerView : UserControl, IDisposable, IPartyPlayer
     };
 
     TextBox? subBox;
+    void OnSubText(object sender, TextChangedEventArgs e) => subQuery = subBox?.Text ?? "";
 
     FrameworkElement SearchSheet()
     {
@@ -3114,6 +3213,9 @@ public sealed partial class PlayerView : UserControl, IDisposable, IPartyPlayer
             FontSize = 13,
         };
         subBox.Text = subQuery;
+        // Kept as it is typed: the sheet drawn again by anything put the old words back.
+        subBox.TextChanged -= OnSubText;
+        subBox.TextChanged += OnSubText;
         subBox.KeyDown -= OnSubKey;
         subBox.KeyDown += OnSubKey;
         var field = new Border { Background = White(0x14), CornerRadius = new CornerRadius(8), Padding = new Thickness(10, 0, 10, 0), Height = 36, Child = subBox };
@@ -3267,6 +3369,8 @@ public sealed partial class PlayerView : UserControl, IDisposable, IPartyPlayer
     }
 
     Task? closing;
+    /// <summary>libVLC stopped, and the torrent on its way out: the next one can start, and waits by itself if it is the same torrent.</summary>
+    readonly TaskCompletionSource pictureOff = new(TaskCreationOptions.RunContinuationsAsynchronously);
 
     /// <summary>Finishes when libVLC and the stream are fully shut down — the host keeps the video window until then.</summary>
     public Task Closed => closing ?? Task.CompletedTask;
@@ -3300,7 +3404,11 @@ public sealed partial class PlayerView : UserControl, IDisposable, IPartyPlayer
         // whatever app is behind, and Watchly dropped out of sight between episodes.
         Application.Current?.MainWindow?.Activate();
         video.Dispose();
-        if (s is not null) await Task.Run(async () => await s.DisposeAsync());
+        var goodbye = Task.CompletedTask;
+        // Back from the first step only once the engine knows this torrent is leaving (TorrentEngine.Settled).
+        if (s is not null) await Task.Run(() => { goodbye = s.DisposeAsync().AsTask(); });
+        pictureOff.TrySetResult();
+        await goodbye;
     }
 
     public Task Shutdown() => Close();
