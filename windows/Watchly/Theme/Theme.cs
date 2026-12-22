@@ -213,6 +213,69 @@ public static class Theme
         return ToneOf(pixels);
     }
 
+    /// <summary>
+    /// "Cinematic" (mobile Detail.kt's blurredBackdrop and CinematicBackdrop): a tiny copy of the picture, blurred and
+    /// washed with the page's colour so the words over it read; stretched to the window it is soft. One small bitmap,
+    /// not a live blur, which would be drawn again with every scroll. Null if the picture won't load.
+    /// </summary>
+    public static async Task<BitmapSource?> Cinematic(string url)
+    {
+        if ((await Controls.ImageUrl.Fetch(Controls.ImageUrl.SmallArt(url), 128) ?? await Controls.ImageUrl.Fetch(url, 128)) is not { } bitmap) return null;
+        var bgra = new FormatConvertedBitmap(bitmap, PixelFormats.Bgra32, null, 0);
+        int w = bgra.PixelWidth, h = bgra.PixelHeight;
+        var px = new int[w * h];
+        bgra.CopyPixels(px, w * 4, 0);
+        var scratch = new int[px.Length];
+        var radius = Math.Max(Math.Min(w, h) / 12, 2);
+        // Three box passes each way come out close to a gaussian.
+        for (var i = 0; i < 3; i++)
+        {
+            Blur(px, scratch, w, h, radius, true);
+            Blur(scratch, px, w, h, radius, false);
+        }
+        var page = (Color)Application.Current.Resources["BgColor"];
+        // Light pages keep dark words: a heavier wash than dark pages need.
+        var (top, mid, foot) = IsLight ? (0.55, 0.68, 0.8) : (0.34, 0.48, 0.64);
+        for (var y = 0; y < h; y++)
+        {
+            var at = (double)y / Math.Max(1, h - 1);
+            var wash = at < 0.55 ? top + (mid - top) * at / 0.55 : mid + (foot - mid) * (at - 0.55) / 0.45;
+            for (var x = y * w; x < (y + 1) * w; x++)
+            {
+                int Mix(int shift, byte over) => (int)((px[x] >> shift & 255) * (1 - wash) + over * wash);
+                px[x] = unchecked((int)0xFF000000) | Mix(16, page.R) << 16 | Mix(8, page.G) << 8 | Mix(0, page.B);
+            }
+        }
+        var made = BitmapSource.Create(w, h, 96, 96, PixelFormats.Bgra32, null, px, w * 4);
+        made.Freeze();
+        return made;
+    }
+
+    /// <summary>One running-sum box blur along every row (or column), the edges held.</summary>
+    static void Blur(int[] from, int[] to, int w, int h, int r, bool across)
+    {
+        int length = across ? w : h, step = across ? 1 : w, n = 2 * r + 1;
+        for (var line = 0; line < (across ? h : w); line++)
+        {
+            var start = across ? line * w : line;
+            int red = 0, green = 0, blue = 0;
+            void Add(int i, int sign)
+            {
+                var p = from[start + Math.Clamp(i, 0, length - 1) * step];
+                red += sign * (p >> 16 & 255);
+                green += sign * (p >> 8 & 255);
+                blue += sign * (p & 255);
+            }
+            for (var i = -r; i <= r; i++) Add(i, 1);
+            for (var i = 0; i < length; i++)
+            {
+                to[start + i * step] = red / n << 16 | green / n << 8 | blue / n;
+                Add(i + r + 1, 1);
+                Add(i - r, -1);
+            }
+        }
+    }
+
     static SolidColorBrush Frozen(Color c)
     {
         var brush = new SolidColorBrush(c);

@@ -609,11 +609,15 @@ public static class Ui
     /// painted over it: that colour has none of the page's grain, and showed as a box round the art.
     /// Two panels because an element has one mask.
     /// </summary>
-    public static Grid FadedArt(UIElement picture) => new()
+    /// <param name="soft">Over the cinematic backdrop: melting in from further, as the phone's featherWide.</param>
+    public static Grid FadedArt(UIElement picture, bool soft = false) => new()
     {
-        OpacityMask = FadeFoot,
-        Children = { new Grid { OpacityMask = FadeLeft, Children = { picture } } },
+        OpacityMask = soft ? SoftFoot : FadeFoot,
+        Children = { new Grid { OpacityMask = soft ? SoftLeft : FadeLeft, Children = { picture } } },
     };
+
+    static readonly Brush SoftLeft = Mask(new Point(0, 0), new Point(1, 0), (0, 0), (0x26, 0.1375), (0xff, 0.55));
+    static readonly Brush SoftFoot = Mask(new Point(0, 0), new Point(0, 1), (0xff, 0.45), (0, 1));
 
     /// <summary>core Facts: the IMDb badge, then year • runtime • genres.</summary>
     public static FrameworkElement Facts(Core.Title title, int genres = 2)

@@ -27,6 +27,11 @@ public sealed class DetailView : UserControl, IDisposable
     readonly ScrollViewer scroll = new() { VerticalScrollBarVisibility = ScrollBarVisibility.Auto };
     readonly StackPanel content = new() { HorizontalAlignment = HorizontalAlignment.Left, Margin = new Thickness(32, 72, 32, 40) };
     readonly Border backdrop = new();
+    /// <summary>The picture's small copy, there at once, until <see cref="backdrop"/> lands over it.</summary>
+    readonly Border firstArt = new();
+    /// <summary>Cinematic: the page's own background, a blurred copy of the picture, under the rail too.</summary>
+    readonly Border cinema = new() { Opacity = 0, IsHitTestVisible = false };
+    readonly bool cinematic;
     /// <summary>Colours from artwork: the page in the picture's tone, over the plain page; no stops is see-through.</summary>
     readonly LinearGradientBrush tint = new() { StartPoint = new Point(0, 0), EndPoint = new Point(0, 1) };
     string? tintUrl;
@@ -61,6 +66,7 @@ public sealed class DetailView : UserControl, IDisposable
     public DetailView(Title seed)
     {
         title = seed;
+        cinematic = shell.Settings.Cinematic && (seed.Wide ?? seed.Poster) is not null;
         if (seed.Kind == "tv")
         {
             picked = GuessEpisode(seed.Imdb, shell.EpisodeProgress(title.Episodes, title.Imdb));
@@ -73,7 +79,7 @@ public sealed class DetailView : UserControl, IDisposable
             ColumnDefinitions = { new ColumnDefinition { Width = new GridLength(30, GridUnitType.Star) }, new ColumnDefinition { Width = new GridLength(70, GridUnitType.Star) } },
             RowDefinitions = { new RowDefinition { Height = new GridLength(90, GridUnitType.Star) }, new RowDefinition { Height = new GridLength(10, GridUnitType.Star) } },
         };
-        var art = Ui.FadedArt(backdrop);
+        var art = Ui.FadedArt(new Grid { Children = { firstArt, backdrop } }, soft: cinematic);
         Grid.SetColumn(art, 1);
         stage.Children.Add(art);
 
@@ -88,7 +94,7 @@ public sealed class DetailView : UserControl, IDisposable
         back.VerticalAlignment = VerticalAlignment.Top;
         back.Margin = new Thickness(20, 16, 0, 0);
 
-        Content = new Grid { Children = { stage, scroll, back } };
+        Content = new Grid { Children = { cinema, stage, scroll, back } };
         Theme.Changed += PaintTint;
 
         searchDelay.Tick += (_, _) => { searchDelay.Stop(); FindReleases(); };
@@ -141,15 +147,26 @@ public sealed class DetailView : UserControl, IDisposable
     async void Tint()
     {
         var url = title.Wide ?? title.Poster;
-        if (!shell.Settings.ArtTint || url is null || url == tintUrl) return;
+        if (!(cinematic || shell.Settings.ArtTint) || url is null || url == tintUrl) return;
         tintUrl = url;
-        tone = await Theme.ArtTone(url);
+        if (!cinematic) tone = await Theme.ArtTone(url);
         PaintTint();
+    }
+
+    async void PaintCinema(string url)
+    {
+        if (await Theme.Cinematic(url) is not { } picture || url != tintUrl) return;
+        // Out past the room PushLayer left for the rail.
+        cinema.Margin = new Thickness(-Padding.Left, 0, 0, 0);
+        cinema.Background = new ImageBrush(picture) { Stretch = Stretch.UniformToFill };
+        cinema.BeginAnimation(OpacityProperty, new System.Windows.Media.Animation.DoubleAnimation(1, TimeSpan.FromMilliseconds(320)));
     }
 
     /// <summary>Level down the page to half-way, then deepening — the phone's, faded in from the plain page.</summary>
     void PaintTint()
     {
+        // The wash is the page's colour: another theme, another copy.
+        if (cinematic) { if (tintUrl is { } url) PaintCinema(url); return; }
         if (tone is not { } t) return;
         var (top, foot) = Theme.PageTones(t);
         if (tint.GradientStops.Count == 0)
@@ -276,7 +293,8 @@ public sealed class DetailView : UserControl, IDisposable
         if (KidsMode.On && Tmdb.TooOldForKids(tmdb?.Certificate))
         {
             searching?.Cancel();
-            backdrop.Background = null;
+            backdrop.Background = firstArt.Background = null;
+            cinema.Visibility = Visibility.Hidden;
             content.Children.Add(Ui.Empty("lock", "Not for this profile", $"{title.Name} is rated {tmdb!.Certificate}. Switch to a grown-up's profile to watch it."));
             return;
         }
@@ -285,6 +303,8 @@ public sealed class DetailView : UserControl, IDisposable
         if (url is not null && url != backdropUrl && ImageUrl.Load(url, 1920) is { } image)
         {
             backdropUrl = url;
+            if (ImageUrl.SmallArt(url) is var small && small != url && ImageUrl.Load(small, 640) is { } first)
+                firstArt.Background = new ImageBrush(first) { Stretch = Stretch.UniformToFill, AlignmentY = AlignmentY.Top };
             backdrop.Background = new ImageBrush(image) { Stretch = Stretch.UniformToFill, AlignmentY = AlignmentY.Top };
         }
         Tint();

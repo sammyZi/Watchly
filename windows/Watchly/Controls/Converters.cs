@@ -39,11 +39,11 @@ public sealed class ImageUrl : IValueConverter
     /// <summary>
     /// Images already asked for, newest last — a shelf recycles its cards as it scrolls,
     /// and a card coming back into view must not fetch its poster again. Posters are
-    /// ≈0.5 MB decoded; the few 1920px backdrops (≈8 MB) get a much shorter list.
+    /// ≈0.5 MB decoded, wide cards ≈1 MB; the few 1920px backdrops (≈8 MB) get a much shorter list.
     /// </summary>
     static readonly Dictionary<string, ImageSource> Recent = new();
     static readonly Queue<string> Small = new(), Large = new();
-    const int SmallMax = 200, LargeMax = 6, SmallWidth = 400;
+    const int SmallMax = 200, LargeMax = 6, SmallWidth = 800;
 
     static readonly string DiskCache = System.IO.Path.Combine(Paths.LocalRoot, "images");
     static readonly SemaphoreSlim Fetching = new(6);
@@ -60,7 +60,17 @@ public sealed class ImageUrl : IValueConverter
         url = Decodable(url!);
         var w = int.TryParse(width?.ToString(), out var parsed) && parsed > 0 ? parsed : 0;
         var key = $"{w}|{url}";
-        if (Recent.TryGetValue(key, out var hit)) return hit;
+        if (Recent.TryGetValue(key, out var hit))
+        {
+            // Large ones are few: one still on show must not be the next to go. The small list is long enough as it is.
+            if (w is <= 0 or > SmallWidth && Large.Contains(key))
+            {
+                var rest = Large.Where(k => k != key).ToList();
+                Large.Clear();
+                foreach (var k in rest.Append(key)) Large.Enqueue(k);
+            }
+            return hit;
+        }
 
         // Empty until the bitmap lands; the brushes drawing it repaint when it does.
         var drawing = new ImageDrawing();
@@ -107,6 +117,9 @@ public sealed class ImageUrl : IValueConverter
         url.Contains("metahub.space/poster/small/", StringComparison.OrdinalIgnoreCase)
             ? url.Replace("/poster/small/", "/poster/medium/", StringComparison.OrdinalIgnoreCase)
             : url;
+
+    /// <summary>core Theme.kt's smallArt: metahub's small copy of a backdrop, 26 KB for 780 — for a card, or to show until the full one lands.</summary>
+    public static string SmallArt(string url) => url.Replace("metahub.space/background/medium/", "metahub.space/background/small/");
 
     /// <summary>The picture itself, or null when there is none — for a caller with a fallback to show instead.</summary>
     public static Task<BitmapSource?> Fetch(string url, int width = 0) => Decode(Decodable(url), width);

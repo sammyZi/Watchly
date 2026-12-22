@@ -474,6 +474,8 @@ public sealed record AppSettings
     public bool Amoled { get; init; }
     /// <summary>A title's page in its artwork's colours — the phone's and TV's Colours from artwork.</summary>
     public bool ArtTint { get; init; } = true;
+    /// <summary>A title's page over a blurred, darkened copy of its picture, as on the phone; wins over <see cref="ArtTint"/>.</summary>
+    public bool Cinematic { get; init; } = true;
     /// <summary>The app's words: a tag from <see cref="I18n.Languages"/>, or "" for Windows' own language.</summary>
     public string Language { get; init; } = "";
     /// <summary>Where finished downloads are kept.</summary>
