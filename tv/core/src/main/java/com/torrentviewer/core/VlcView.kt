@@ -64,6 +64,8 @@ abstract class Video(context: Context) : FrameLayout(context) {
     abstract val time: Long
     /** How far past the picture this has read. */
     open val aheadSeconds: Double get() = 0.0
+    /** Nearly out of film while still playing. libVLC doesn't say, only that it has run out. */
+    open val short: Boolean get() = false
     /** How much of what it takes to start playing is here, 0 to 1. */
     open val startFill: Float get() = 0f
     abstract fun seekTo(ms: Long)

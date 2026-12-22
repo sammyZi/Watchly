@@ -1,8 +1,8 @@
 diff --git a/include/libtorrent/aux_/peer_connection.hpp b/include/libtorrent/aux_/peer_connection.hpp
-index d6f5aa5..afe585b 100644
+index d6f5aa5..594b699 100644
 --- a/include/libtorrent/aux_/peer_connection.hpp
 +++ b/include/libtorrent/aux_/peer_connection.hpp
-@@ -595,6 +595,21 @@ namespace libtorrent::aux {
+@@ -595,6 +595,16 @@ namespace libtorrent::aux {
  
  		bool can_request_time_critical() const;
  
@@ -15,11 +15,6 @@ index d6f5aa5..afe585b 100644
 +
 +		// bytes a second this peer has really sent us
 +		std::int64_t sent_rate() const;
-+
-+		// desired_queue_size(), but half a second's worth while the player waits.
-+		// A fast peer otherwise books seconds of blocks from further on, and has
-+		// no room when a slow peer is late with one the player needs now.
-+		int wanted_queue_size() const;
 +
  		// returns true if the specified block was actually made time-critical.
  		// if the block was already time-critical, it returns false.
@@ -83,7 +78,7 @@ index 65a6da9..6e6383f 100644
  		{
  #ifndef TORRENT_DISABLE_STREAMING
 diff --git a/src/peer_connection.cpp b/src/peer_connection.cpp
-index 3505db0..f904231 100644
+index 3505db0..21a78f3 100644
 --- a/src/peer_connection.cpp
 +++ b/src/peer_connection.cpp
 @@ -3161,6 +3161,10 @@ namespace {
@@ -97,7 +92,7 @@ index 3505db0..f904231 100644
  		if (request_a_block(*t, *this))
  			m_counters.inc_stats_counter(counters::incoming_piece_picks);
  		send_block_requests();
-@@ -3603,6 +3607,46 @@ namespace {
+@@ -3603,6 +3607,38 @@ namespace {
  		return m_allowed_fast;
  	}
  
@@ -107,14 +102,6 @@ index 3505db0..f904231 100644
 +		std::int64_t const rate = m_statistics.transfer_rate(aux::stat::download_payload);
 +		if (since >= 5000) return rate;
 +		return std::max(rate, m_statistics.total_payload_download() * 1000 / std::max(since, std::int64_t(100)));
-+	}
-+
-+	int peer_connection::wanted_queue_size() const
-+	{
-+		auto t = m_torrent.lock();
-+		if (!t || !t->player_waits()) return m_desired_queue_size;
-+		int const room = int(sent_rate() / 2 / t->block_size());
-+		return std::min(int(m_desired_queue_size), std::max(room, 8));
 +	}
 +
 +	std::optional<time_duration> peer_connection::arrival(piece_block const& b) const
@@ -144,15 +131,6 @@ index 3505db0..f904231 100644
  	bool peer_connection::can_request_time_critical() const
  	{
  		TORRENT_ASSERT(is_single_thread());
-@@ -3614,6 +3658,8 @@ namespace {
- 		auto t = m_torrent.lock();
- 		TORRENT_ASSERT(t);
- 		if (t->upload_mode()) return false;
-+		if (t->player_waits() && int(m_download_queue.size() + m_request_queue.size()) >= wanted_queue_size())
-+			return false;
- 
- 		// ignore snubbed peers, since they're not likely to return pieces in a
- 		// timely manner anyway
 diff --git a/src/piece_picker.cpp b/src/piece_picker.cpp
 index 216e3d4..b2d5817 100644
 --- a/src/piece_picker.cpp
@@ -256,19 +234,6 @@ index 216e3d4..b2d5817 100644
  		{
  			// ignore completed blocks and already requested blocks
  			int const block_idx = (j + first_block) % num_blocks_in_piece;
-diff --git a/src/request_blocks.cpp b/src/request_blocks.cpp
-index f766c15..dcda71d 100644
---- a/src/request_blocks.cpp
-+++ b/src/request_blocks.cpp
-@@ -64,7 +64,7 @@ namespace libtorrent::aux {
- 
- 		// in time critical mode, only have 1 outstanding request at a time
- 		// via normal requests
--		int const desired_queue_size = c.desired_queue_size();
-+		int const desired_queue_size = c.wanted_queue_size();
- 
- 		int num_requests = desired_queue_size
- 			- int(c.download_queue().size())
 diff --git a/src/session.cpp b/src/session.cpp
 index 837ea36..da4e97e 100644
 --- a/src/session.cpp

@@ -514,6 +514,13 @@ private fun Player(watch: Watch, sleepState: MutableState<Int>, sleepEndsState: 
             stalled = true
         }
     }
+    // The engine goes all out for one piece only while the film is short, and for speed the rest of the time.
+    LaunchedEffect(Unit) {
+        while (true) {
+            engine.playerShort = buffering || (stalled && !paused) || view.value?.short == true
+            delay(250)
+        }
+    }
     // The party's side of this player, the phone's own code: core/PartyDriver.
     val partyPlayer = remember {
         // The player's own state by other names: inside the object, `paused` or `rate` would be the object's.

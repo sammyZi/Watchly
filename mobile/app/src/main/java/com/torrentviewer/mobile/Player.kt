@@ -852,6 +852,13 @@ private fun Player(watch: Watch, sleepState: MutableState<Int>, sleepEndsState: 
             lockShown = false
         }
     }
+    // The engine goes all out for one piece only while the film is short, and for speed the rest of the time. A TV it is cast to never says.
+    LaunchedEffect(Unit) {
+        while (true) {
+            engine.playerShort = castSession != null || buffering || (stalled && !paused) || view.value?.short == true
+            delay(250)
+        }
+    }
     // Restarted by every new time; only an absence of them fires it.
     LaunchedEffect(ready, paused) {
         stalled = false

@@ -46,6 +46,9 @@ private const val FILLED_SUBTITLE_PADDING = 0.03f
 /** ponytail: fixed 64 MB (~6 s of 4K) — the default 128 MB is a lot of heap on a weak TV; tune if 4K rebuffers. */
 private const val BUFFER_BYTES = 64 * 1024 * 1024
 
+/** Less film in hand than this and it is about to stop. [BUFFER_BYTES] is ~6s of a 4K remux. Calibration knob. */
+private const val SHORT_SECONDS = 3.0
+
 /** Media3's own rules, but for when to play: [startBufferMs], on how fast the film is coming in. */
 @OptIn(UnstableApi::class)
 private class SteadyStart : DefaultLoadControl(
@@ -234,6 +237,7 @@ class ExoView(context: Context) : Video(context) {
     override val startFill: Float get() = load?.filled ?: 0f
 
     override val aheadSeconds: Double get() = (player?.totalBufferedDuration ?: 0L) / 1000.0
+    override val short: Boolean get() = aheadSeconds < SHORT_SECONDS
 
     override fun seekTo(ms: Long) {
         player?.seekTo(ms)

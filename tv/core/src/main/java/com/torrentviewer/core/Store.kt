@@ -832,6 +832,22 @@ internal fun finishedRun(done: java.util.BitSet, from: Int, pieceSize: Int, bloc
 }
 
 /**
+ * How far ahead the fetch goes in all, once the read-ahead is in: what "Next 5 minutes" says. At two, a TV that got
+ * 11MB/s for a film of 2.9 had nothing left to ask for after 40s, and little in hand when the swarm slowed down.
+ */
+private const val AHEAD_SECONDS = 300L
+
+/**
+ * What goes past the read-ahead, to make [AHEAD_SECONDS] in all, or twice the read-ahead when that is more. Within
+ * half the [cap], so what is ahead doesn't fill it and set off a roll. On mobile data, or with no cap because
+ * there is no room to speak of, half the read-ahead.
+ */
+internal fun spareBytes(readahead: Long, perSecond: Long, cap: Long, metered: Boolean): Long {
+    if (metered || cap <= 0) return readahead / 2
+    return maxOf(minOf(maxOf(readahead * 2, perSecond * AHEAD_SECONDS), cap / 2) - readahead, readahead / 2)
+}
+
+/**
  * The width of a narrow fetch: the one in use ([held]) until [wanted] is more than a quarter off it.
  * Wanted follows the download rate, and each new width re-applies the zone, which clears every deadline:
  * a 4K film went 15..24, 15..25, 15..26 and so on, 53 times in two minutes. Calibration knob.

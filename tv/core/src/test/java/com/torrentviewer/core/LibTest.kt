@@ -373,6 +373,18 @@ class LibTest {
         assertEquals("Drama", toGenres.first().first)
     }
 
+    @Test fun fetchGoesFiveMinutesAheadWithinHalfTheCap() {
+        val mb = 1024L * 1024
+        assertEquals(720 * mb, spareBytes(180 * mb, 3 * mb, 2000 * mb, false))
+        assertEquals(420 * mb, spareBytes(180 * mb, 3 * mb, 1200 * mb, false))
+        // no bitrate known: twice the read-ahead
+        assertEquals(128 * mb, spareBytes(128 * mb, 0, 2000 * mb, false))
+        // no room, a small cap, or mobile data
+        assertEquals(90 * mb, spareBytes(180 * mb, 3 * mb, 0, false))
+        assertEquals(64 * mb, spareBytes(128 * mb, 3 * mb, 260 * mb, false))
+        assertEquals(90 * mb, spareBytes(180 * mb, 3 * mb, 2000 * mb, true))
+    }
+
     @Test fun rollCutsKeepOnlyTheWindowAndTail() {
         val mb = 1024L * 1024
         // 16MB pieces, a 1600MB file (pieces 0-99, tail from 98), keeping 68..200MB: the head stays,

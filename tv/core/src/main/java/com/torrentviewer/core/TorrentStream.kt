@@ -273,8 +273,8 @@ private const val KICK_AHEAD_MS = 60_000L
 
 /**
  * Taken off the deadline of a piece the player can't go on without. Past 30s late, our libtorrent (player_waits, see
- * libtorrent/build.sh) keeps each peer to half a second of requests, so a fast one has room to take over a block a
- * slow one is late with. Less than [KICK_AHEAD_MS]: a stuck piece still goes first.
+ * libtorrent/build.sh) looks for late blocks to ask a faster peer for every 20ms, not 100. Less than
+ * [KICK_AHEAD_MS]: a stuck piece still goes first.
  */
 private const val WAITED_ON_MS = 40_000
 
@@ -443,14 +443,16 @@ class TorrentStream(
     private var windowPieces = 4
     private var prepareBytes = 3L * 1024 * 1024
     private var readaheadBytes = READAHEAD_BYTES
-    /**
-     * As much again past the read-ahead at LOW, not half: the line runs at full speed for longer before
-     * there is nothing left to fetch, and nothing near the playhead gives way for it.
-     */
-    private var deepSpare = false
+    /** Past the read-ahead at LOW ([spareBytes]): nothing near the playhead gives way for it. */
+    private var spareAhead = READAHEAD_BYTES / 2
     private var announcedReady = false
     /** The picture is up: until then nothing far ahead is fetched. */
     @Volatile private var pictureUp = false
+    /**
+     * The player has run out of film, or nearly: the screen keeps this up to date. Only then does one late piece
+     * get the whole swarm and slow peers get dropped. While the film runs every peer that sends is worth having.
+     */
+    @Volatile var playerShort = false
     /** What the viewer asked to have buffered first; 0 at the least there is, which is to start at once. */
     private var waitBytes = 0L
     private var peerSaveTick = 0
@@ -1466,8 +1468,7 @@ class TorrentStream(
         if (cacheCapBytes > 0L && readaheadBytes > cacheCapBytes / 2) {
             readaheadBytes = maxOf(ti.pieceLength().toLong() * 4, cacheCapBytes / 2)
         }
-        // Not so far that the read-ahead alone fills the cap and sets off a roll.
-        deepSpare = cacheCapBytes >= readaheadBytes * 3 && !metered()
+        spareAhead = spareBytes(readaheadBytes, perSecond, cacheCapBytes, metered())
         lastRollTick = -1000
         prefetchPieces = IntArray(0)
         info = ti
@@ -1764,6 +1765,8 @@ class TorrentStream(
             runCatching { h.swig().clear_error() }
         }
 
+        val short = !pictureUp || playerShort
+
         // Stuck-piece watchdog. The piece the player waits on is nearly always whole but
         // for a block or two held by one slow peer. It used to pause and resume the torrent
         // to drop that request — which also dropped the swarm: on the TV, 71 peers at
@@ -1800,7 +1803,7 @@ class TorrentStream(
             runCatching { h.setPieceDeadline(blocked, (readyAt - KICK_AHEAD_MS - ++kicks - clock).toInt()) }
             deadlined.add(blocked)
             blockingSince = clock
-            if (clock - blockedFrom > STALLED_AFTER_MS && clock - lastDropAt > STALLED_AFTER_MS) {
+            if (short && clock - blockedFrom > STALLED_AFTER_MS && clock - lastDropAt > STALLED_AFTER_MS) {
                 lastDropAt = clock
                 runCatching { dropStalled(h, blocked, clock) }.onFailure { log("stalled peers: ${it.message}") }
             }
@@ -1824,13 +1827,16 @@ class TorrentStream(
             }
         }
 
-        // The player waiting on a piece's last blocks: for a moment that piece is all there is to do.
+        // The player waiting on a piece's last blocks: for a moment that piece is all there is to do. A last resort:
+        // our libtorrent asks a second peer for late blocks by itself (hedge_late_blocks).
         // A peer only doubles up on a block another holds once it has nothing else to ask for, so
         // with read-ahead on offer nobody ever did: 2MB took 25s after a seek, while the same piece
         // as the only one wanted at the start took 1-2s. The read-ahead is back on the next tick.
         // Never for the seed's piece: nobody is reading it yet, and the focus shut out the header pieces
         // the player was blocked on.
-        val focus = announcedReady && blocked >= 0 && blocked != seed && clock - blockedFrom > LAST_BLOCKS_MS && hung(h, blocked, clock)
+        // Nor while the player has film in hand: each time, peers slow to answer had nothing to do for a while, and a
+        // film of 2.9MB/s that had come at 11 went on at 2 after a skip.
+        val focus = short && announcedReady && blocked >= 0 && blocked != seed && clock - blockedFrom > STALLED_AFTER_MS && hung(h, blocked, clock)
         val aim = if (focus) listOf(blocked) else targets
 
         // `reach` is what the swarm is told to rush; `width` is what it may fetch at all.
@@ -1851,7 +1857,7 @@ class TorrentStream(
         // an 86GB remux fell from 14MB/s to 2MB/s each time a 16MB piece waited on its last blocks.
         // Nor any long read-ahead until the picture is up: opened to 17 pieces between the index and the first
         // seconds of film, the peers filled up on those, and the piece being read took 19s.
-        if (!pictureUp || blocked >= 0 && clock - blockedFrom > STARVE_MS && !allRequested(h, blocked)) narrowUntil = clock + NARROW_HOLD_MS
+        if (!pictureUp || short && blocked >= 0 && clock - blockedFrom > STARVE_MS && !allRequested(h, blocked)) narrowUntil = clock + NARROW_HOLD_MS
         val starving = clock < narrowUntil
         val width = when {
             !announcedReady || focus -> 0
@@ -2038,7 +2044,7 @@ class TorrentStream(
             }
             val files = own.files()
             val far = readers.values.filter { pieceAt(it) < tailPiece }.maxOrNull() ?: at
-            val cuts = rollCuts(files.fileOffset(fileIndex), files.fileSize(fileIndex), at - REWIND_BYTES, maxOf(at, far) + readaheadBytes, tailPiece, own.pieceLength().toLong())
+            val cuts = rollCuts(files.fileOffset(fileIndex), files.fileSize(fileIndex), at - REWIND_BYTES, maxOf(at, far) + readaheadBytes + (if (low) 0L else spareAhead), tailPiece, own.pieceLength().toLong())
             val file = File(saveDir, files.filePath(fileIndex))
             // Off the list before the holes appear, or a reader gets zeros.
             rollHave = had.filterNot { p -> cuts.any { p in it.pieces } }.toSet()
@@ -2140,7 +2146,10 @@ class TorrentStream(
         val behind = targets.mapNotNull { if (it > firstPiece && it != seed) maxOf(firstPiece, it - back)..(it - 1) else null }
         // Spare work keeps the wanted set from ever completing — a "finished" torrent drops its seeds.
         // At least one piece, so pre-roll's one-piece zones keep it too.
-        val spare = targets.mapIndexed { i, t -> (t + widths[i] + 1)..minOf(t + widths[i] + maxOf(1, if (deepSpare) widths[i] else widths[i] / 2), lastPiece) }
+        // Narrowed, half the zone: the full stretch is for when the player has film in hand.
+        val pieceBytes = info?.pieceLength()?.toLong()?.coerceAtLeast(1L) ?: return
+        val full = (readaheadBytes / pieceBytes).toInt()
+        val spare = targets.mapIndexed { i, t -> (t + widths[i] + 1)..minOf(t + widths[i] + maxOf(1, if (widths[i] >= full) (spareAhead / pieceBytes).toInt() else widths[i] / 2), lastPiece) }
         val tail = tailFrom(rushTail)
         for (p in firstPiece..lastPiece) {
             if (p >= prios.size) break
