@@ -58,6 +58,17 @@ public static class Store
         }
     }
 
+    /// <summary>A file of its own kind (the encrypted ones), whole or not at all: a crash mid-write lost every addon.</summary>
+    public static void WriteBytes(string path, byte[] bytes)
+    {
+        lock (Gate)
+        {
+            Directory.CreateDirectory(Root);
+            File.WriteAllBytes(path + ".tmp", bytes);
+            File.Move(path + ".tmp", path, true);
+        }
+    }
+
     public static void Remove(string key)
     {
         lock (Gate)

@@ -28,6 +28,8 @@ public partial class App : Application
     protected override void OnStartup(StartupEventArgs e)
     {
         base.OnStartup(e);
+        // Release names are read with far more patterns than the 15 .NET keeps built: each was built again per name.
+        System.Text.RegularExpressions.Regex.CacheSize = 256;
 
         if (!AttachConsole(ATTACH_PARENT_PROCESS))
         {

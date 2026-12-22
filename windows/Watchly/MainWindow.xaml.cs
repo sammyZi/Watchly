@@ -1406,7 +1406,7 @@ public partial class MainWindow : Window
 
     /// <summary>Every release of what is playing, as the title's page asks for them: the episode's for a series, the film's otherwise.</summary>
     static Task<List<Hit>> StreamsOf(Title detail, string fileName, CancellationToken ct) => EpisodeIn(detail, fileName) is { } ep
-        ? Search.SearchEpisode(ep.Id, detail.Name, ep.Season, ct, null, detail.StremioType, detail)
+        ? Search.SearchEpisode(ep.Id, detail.Name, ep.Season, null, detail.StremioType, detail)
         : Search.SearchStreams(detail.Name, ct, detail.Imdb, type: detail.StremioType);
 
     /// <summary>How a release picked from Change stream opens: the same episode out of a pack, the title's own details, the spot kept.</summary>

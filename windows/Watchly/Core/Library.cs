@@ -116,6 +116,7 @@ public static class History
                 LastFileIndex = item.LastFileIndex ?? prev?.LastFileIndex,
                 Positions = item.Positions ?? prev?.Positions,
                 Durations = item.Durations ?? prev?.Durations,
+                Played = item.Played ?? prev?.Played,
                 ByteAts = item.ByteAts ?? prev?.ByteAts,
                 Subtitles = item.Subtitles ?? prev?.Subtitles,
                 Poster = RemoteArt(item.Poster, prev?.Poster, kin?.Poster),

@@ -126,6 +126,8 @@ public static class Meta
 
         async Task<object?> Wrap()
         {
+            // Off the caller's thread, the window's: a chart alone is megabytes of JSON to read, and froze it.
+            await Task.CompletedTask.ConfigureAwait(ConfigureAwaitOptions.ForceYielding);
             try
             {
                 return await make();
@@ -160,7 +162,8 @@ public static class Meta
     {
         static double? Number(string? value) =>
             double.TryParse(value, System.Globalization.NumberStyles.Any, System.Globalization.CultureInfo.InvariantCulture, out var n) ? n : null;
-        Func<Title, double?> by = sort == "rating" ? t => Number(t.Rating) : t => Number(t.Year);
+        // "2019–2022", "2023–": by the year it began.
+        Func<Title, double?> by = sort == "rating" ? t => Number(t.Rating) : t => Number(t.Year is { Length: > 4 } y ? y[..4] : t.Year);
         return sort switch
         {
             "title" => titles.OrderBy(t => t.Name, StringComparer.CurrentCultureIgnoreCase).ToList(),
@@ -187,6 +190,8 @@ public static class Meta
             if (await FromAddons(imdb, kind) is { } mine) return mine;
             if (!imdb.StartsWith("tt")) return null;
             using var res = await Net.Send($"{Base}/{(kind == "tv" ? "series" : "movie")}/{imdb}.json");
+            // Busy or broken is not "no such title", which is kept a day: thrown, it is asked again next time.
+            if ((int)res.StatusCode is 429 or >= 500) throw new System.Net.Http.HttpRequestException($"Cinemeta returned {(int)res.StatusCode}");
             if (!res.IsSuccessStatusCode) return null;
             var body = JsonNode.Parse(await res.Content.ReadAsStringAsync());
             if (body?["meta"] is not JsonObject meta) return null;
@@ -668,7 +673,8 @@ public static class Meta
         // "Show S2 - 05" — or "- 05" in a "Show Season 2" folder — is the fifth of season 2 ("S2 - 05" alone reads as seasons 2 to 5).
         var folder = path.Length > fileName.Length && path.EndsWith(fileName) ? path[..^fileName.Length] : path;
         if ((Search.SeasonSaid(fileName) ?? Search.SeasonSaid(folder)) is int season && (i = list.FindIndex(e => e.Season == season && e.Number == n)) >= 0) return i;
-        return list.FindIndex(e => AbsoluteNumber(list, e.Season, e.Number) == n);
+        // One pass: numbered episode by episode, a show of a thousand took a million steps per file.
+        return AbsoluteNumbers(list).FirstOrDefault(e => e.Number == n).Episode is { } run ? list.IndexOf(run) : -1;
     }
 
     /// <summary>

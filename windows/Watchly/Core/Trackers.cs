@@ -100,8 +100,8 @@ public sealed class Tracker
     /// <summary>Memory only for the guest.</summary>
     void Save(Tokens? next)
     {
-        tokens = next;
-        if (!guest) Secrets.Put(Slot(profile), next is null ? null : new JsonObject { ["access"] = next.Access, ["refresh"] = next.Refresh, ["expires"] = next.Expires }.ToJsonString());
+        lock (changing) tokens = next;
+        if (!guest) Secrets.Put(Slot(profile), next is null ? null : Saved(next));
         if (next is null)
         {
             Library = StremioLibrary.Empty;
@@ -109,6 +109,8 @@ public sealed class Tracker
         }
         Changed?.Invoke();
     }
+
+    static string Saved(Tokens t) => new JsonObject { ["access"] = t.Access, ["refresh"] = t.Refresh, ["expires"] = t.Expires }.ToJsonString();
 
     public void Forget(string id) => Secrets.Put(Slot(id), null);
 
@@ -126,6 +128,10 @@ public sealed class Tracker
         catch (Exception e) when (e is System.Text.Json.JsonException or InvalidOperationException) { return null; }
     }
 
+    /// <summary>The queue is read, changed and written back: one at a time.</summary>
+    readonly object changing = new();
+    readonly SemaphoreSlim refreshing = new(1, 1);
+
     static Tokens? ParseTokens(string json)
     {
         try
@@ -141,6 +147,7 @@ public sealed class Tracker
     /// <summary>Polls until approved (true), or refused or out of time (false). <paramref name="ct"/> cancels.</summary>
     public async Task<bool> Await(TrackerCode code, CancellationToken ct)
     {
+        var owner = profile;
         var deadline = Store.Now + code.ExpiresIn * 1000L;
         var wait = code.Interval;
         while (Store.Now < deadline)
@@ -164,6 +171,8 @@ public sealed class Tracker
             {
                 continue;
             }
+            // Approved after another profile took over: that one's account isn't this.
+            if (owner != profile) return false;
             if (ParseTokens(answer) is { } got)
             {
                 Save(got);
@@ -186,9 +195,17 @@ public sealed class Tracker
     }
 
     /// <summary>Tokens expire: a refused refresh means the viewer took the app away there, so it signs out here too.</summary>
-    async Task<Tokens?> Refreshed()
+    /// <param name="used">The ones found wanting. A refresh token works once: of two callers at the same time the second takes what the first got.</param>
+    async Task<Tokens?> Refreshed(Tokens used)
     {
-        if (tokens is not { } old) return null;
+        await refreshing.WaitAsync().ConfigureAwait(false);
+        try { return tokens is not { } now ? null : now != used ? now : await Renew(now).ConfigureAwait(false); }
+        finally { refreshing.Release(); }
+    }
+
+    async Task<Tokens?> Renew(Tokens old)
+    {
+        var (owner, wasGuest) = (profile, guest);
         if (old.Refresh is not { } refresh)
         {
             Save(null);
@@ -201,11 +218,17 @@ public sealed class Tracker
         }
         catch (TrackerRefused e)
         {
-            if (e.Code is 400 or 401) Save(null);
+            if (e.Code is 400 or 401 && owner == profile) Save(null);
             return null;
         }
         if (next is null) return null;
         next = next with { Refresh = next.Refresh ?? refresh };
+        if (owner != profile)
+        {
+            // Another profile is on now: kept for the one it belongs to.
+            if (!wasGuest) Secrets.Put(Slot(owner), Saved(next));
+            return null;
+        }
         Save(next);
         return next;
     }
@@ -214,7 +237,7 @@ public sealed class Tracker
     async Task<string?> Authed(Func<string, Task<string>> call)
     {
         if (tokens is not { } now) return null;
-        var t = now.Expires - Store.Now < DayMs ? await Refreshed().ConfigureAwait(false) : now;
+        var t = now.Expires - Store.Now < DayMs ? await Refreshed(now).ConfigureAwait(false) : now;
         if (t is null) return null;
         try
         {
@@ -222,11 +245,16 @@ public sealed class Tracker
         }
         catch (TrackerRefused e) when (e.Code == 401)
         {
-            return await Refreshed().ConfigureAwait(false) is { } again ? await call(again.Access).ConfigureAwait(false) : null;
+            return await Refreshed(t).ConfigureAwait(false) is { } again ? await call(again.Access).ConfigureAwait(false) : null;
         }
     }
 
     List<string> Queued() => Store.LoadOwn(QueueKey, new List<string>());
+
+    void Enqueue(IEnumerable<string> bodies)
+    {
+        lock (changing) SetQueue(Queued().Concat(bodies).ToList());
+    }
 
     void SetQueue(List<string> bodies)
     {
@@ -239,11 +267,11 @@ public sealed class Tracker
     {
         if (flushing || tokens is null) return;
         flushing = true;
+        var owner = profile;
         _ = Task.Run(async () =>
         {
             try
             {
-                var owner = profile;
                 while (owner == profile && Queued().FirstOrDefault() is { } body)
                 {
                     try
@@ -262,12 +290,14 @@ public sealed class Tracker
                     {
                         break;
                     }
-                    SetQueue(Queued().Skip(1).ToList());
+                    // The queue is the profile's on now: only its own watch comes off it.
+                    lock (changing) if (owner == profile) SetQueue(Queued().Skip(1).ToList());
                 }
             }
             finally
             {
                 flushing = false;
+                if (owner != profile) Flush();
             }
         });
     }
@@ -331,9 +361,7 @@ public sealed class Tracker
     public void FinishedAll(HistoryItem at, IReadOnlyList<(int Season, int Episode)?> eps)
     {
         if (at.Imdb is not { } imdb || tokens is null || eps.Count == 0) return;
-        var queue = Queued();
-        queue.AddRange(HistoryBodies(imdb, eps, DateTime.UtcNow.ToString("yyyy-MM-dd'T'HH:mm:ss.fff'Z'"), simkl));
-        SetQueue(queue);
+        Enqueue(HistoryBodies(imdb, eps, DateTime.UtcNow.ToString("yyyy-MM-dd'T'HH:mm:ss.fff'Z'"), simkl));
         Flush();
     }
 
@@ -345,9 +373,7 @@ public sealed class Tracker
         if (tokens is null || eps.Count == 0) return;
         foreach (var ep in eps) Library = Marks.Without(Library, imdb, ep);
         Changed?.Invoke();
-        var queue = Queued();
-        queue.AddRange(HistoryBodies(imdb, eps, null, simkl).Select(b => "-" + b));
-        SetQueue(queue);
+        Enqueue(HistoryBodies(imdb, eps, null, simkl).Select(b => "-" + b));
         Flush();
     }
 

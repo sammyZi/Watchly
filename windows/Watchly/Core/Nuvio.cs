@@ -379,6 +379,8 @@ public static class Nuvio
             }
             // What there is to compare across devices: the same line in the phone's log.
             Log.Info("nuvio", $"watched there: {there.Films.Count} films, {there.Episodes.Values.Sum(e => e.Count)} episodes of {there.Episodes.Count(p => p.Value.Count > 0)} series; ticked here and missing there: {ticked.Count}{(ticked.Count > 0 ? " — sent" : "")}");
+            // Another profile since: its history is not this account's.
+            if (owner != profile) return;
             var (finished, left) = Backlog(History.Load(), there);
             foreach (var rows in finished.Chunk(Page))
             {

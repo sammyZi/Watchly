@@ -1234,7 +1234,7 @@ public sealed class MainWindow : Window
         EpisodeOf(detail, fileName, out var ep) && ep is { } at ? detail.Episodes.FirstOrDefault(e => e.Season == at.Item1 && e.Number == at.Item2) : null;
 
     static Task<List<Hit>> StreamsOf(Title detail, string fileName, CancellationToken ct) => EpisodeIn(detail, fileName) is { } ep
-        ? Search.SearchEpisode(ep.Id, detail.Name, ep.Season, ct, null, detail.StremioType, detail)
+        ? Search.SearchEpisode(ep.Id, detail.Name, ep.Season, null, detail.StremioType, detail)
         : Search.SearchStreams(detail.Name, ct, detail.Imdb, type: detail.StremioType);
 
     static OpenOptions ChangeOptions(Title detail, string fileName) => new()

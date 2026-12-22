@@ -17,6 +17,8 @@ namespace Watchly.Views;
 public sealed class DetailView : UserControl, IDisposable
 {
     static readonly string[] Qualities = { "4K", "1080p", "720p", "CAM" };
+    /// <summary>Calibration knob, the phone's PLAY_GRACE_MS: the first addon's releases wait this long for better ones.</summary>
+    const int PartialMs = 1000;
     const int EpisodePage = 10;
     /// <summary>Past this the list is noise; the best are at the top.</summary>
     const int MaxSources = 60;
@@ -99,7 +101,8 @@ public sealed class DetailView : UserControl, IDisposable
 
         searchDelay.Tick += (_, _) => { searchDelay.Stop(); FindReleases(); };
         shell.LibraryChanged += OnLibrary;
-        shell.OpeningChanged += Render;
+        shell.OpeningChanged += RenderSoon;
+        IsVisibleChanged += (_, _) => { if (IsVisible && dirty) RenderSoon(); };
 
         inOrder = WatchOrders.Of(seed.Imdb);
         Render();
@@ -111,18 +114,37 @@ public sealed class DetailView : UserControl, IDisposable
     async void LoadTmdb()
     {
         tmdb = await Tmdb.Title(title.Imdb, title.Kind);
-        if (tmdb is not null) Render();
+        if (tmdb is not null) RenderSoon();
         if (inOrder is null && title.Kind == "movie" && await Tmdb.OrderOf(title.Imdb) is { } order)
         {
             inOrder = order;
-            Render();
+            RenderSoon();
         }
+    }
+
+    bool closed, dirty, rendering;
+
+    /// <summary>
+    /// The page built once for all that arrives together: the full entry, TMDB, stills and releases each built it
+    /// again, half a dozen times per opening. Not at all once closed, and behind the player only when it is back.
+    /// </summary>
+    void RenderSoon()
+    {
+        dirty = true;
+        if (rendering || closed || !IsVisible) return;
+        rendering = true;
+        Dispatcher.BeginInvoke(() =>
+        {
+            rendering = false;
+            if (!closed && IsVisible) Render();
+        }, DispatcherPriority.Loaded);
     }
 
     public void Dispose()
     {
+        closed = true;
         shell.LibraryChanged -= OnLibrary;
-        shell.OpeningChanged -= Render;
+        shell.OpeningChanged -= RenderSoon;
         Theme.Changed -= PaintTint;
         searching?.Cancel();
         searchDelay.Stop();
@@ -141,7 +163,7 @@ public sealed class DetailView : UserControl, IDisposable
         var found = await Tmdb.Stills(imdb, season);
         if (found.Count == 0) return;
         stills[key] = found;
-        Render();
+        RenderSoon();
     }
 
     async void Tint()
@@ -185,7 +207,7 @@ public sealed class DetailView : UserControl, IDisposable
 
     void OnLibrary()
     {
-        if (IsVisible) Render();
+        RenderSoon();
     }
 
     /// <summary>A shelf row carries no episodes or logo, so the full record is always fetched.</summary>
@@ -208,7 +230,7 @@ public sealed class DetailView : UserControl, IDisposable
                 if (!same) FindReleases();
             }
         }
-        Render();
+        RenderSoon();
     }
 
     static Episode GuessEpisode(string imdb, Dictionary<string, double> progress)
@@ -254,25 +276,43 @@ public sealed class DetailView : UserControl, IDisposable
             searchDelay.Start();
             return;
         }
+        if (closed) return;
         searching?.Cancel();
         var cts = new CancellationTokenSource();
         searching = cts;
         var mine = ++searchGen;
         var key = PickKey;
         error = null;
+        // What the quick addons have, a moment after the first answers (for another to beat it), not when the slowest has.
+        List<Hit>? partial = null;
+        var done = false;
+        void Arrived(List<Hit> sofar) => Dispatcher.BeginInvoke(async () =>
+        {
+            var first = partial is null;
+            partial = sofar;
+            if (first) await Task.Delay(PartialMs);
+            else if (sourceKey != key) return;
+            if (mine == searchGen && !done) Show(partial);
+        });
         var job = picked is not null
-            ? Search.SearchEpisode(picked.Id, title.Name, picked.Season, cts.Token, lang, title.StremioType, title)
-            : Search.SearchStreams(title.Name, cts.Token, title.Imdb, lang: lang, type: title.StremioType);
+            ? Search.SearchEpisode(picked.Id, title.Name, picked.Season, lang, title.StremioType, title, Arrived)
+            : Search.SearchStreams(title.Name, cts.Token, title.Imdb, progress: Arrived, lang: lang, type: title.StremioType);
         job.ContinueWith(t => Dispatcher.BeginInvoke(() =>
         {
             if (mine != searchGen) return;
-            sources = t.IsCompletedSuccessfully ? t.Result : new List<Hit>();
+            done = true;
             if (t.IsFaulted) error = t.Exception?.GetBaseException().Message;
+            Show(t.IsCompletedSuccessfully ? t.Result : new List<Hit>());
+        }));
+
+        void Show(List<Hit> hits)
+        {
+            sources = hits;
             sourceKey = key;
             if (wanted is not null && !sources.Any(h => h.Quality == wanted)) wanted = null;
             if (wantedAddon is not null && !sources.Any(h => h.Addon == wantedAddon)) wantedAddon = null;
-            Render();
-        }));
+            RenderSoon();
+        }
     }
 
     // ── Render ──────────────────────────────────────────────────────────────
@@ -286,6 +326,7 @@ public sealed class DetailView : UserControl, IDisposable
 
     void Render()
     {
+        dirty = false;
         var offset = scroll.VerticalOffset;
         content.Children.Clear();
 
