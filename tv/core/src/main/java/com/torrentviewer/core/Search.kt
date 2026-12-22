@@ -118,7 +118,7 @@ private val ABSOLUTE = listOf(
     Regex("""(?:^|[\s_\])])-[\s_]*(\d{1,4})(?:v\d)?(?=[\s_.\[(]|$)""", RegexOption.IGNORE_CASE),
     Regex("""\b(?:episode|ep|e)[ ._-]?(\d{1,4})(?:v\d)?\b""", RegexOption.IGNORE_CASE),
     Regex("""(?:^|[\s_])\[(\d{1,4})(?:v\d)?]"""), // "Jujutsu Kaisen S2 [29]"
-    // "[yibis]_One_Piece_588_[720p]": a bare number right before the tags (not "Season 12 [1080p]").
+    // "[group]_One_Piece_588_[720p]": a bare number right before the tags (not "Season 12 [1080p]").
     Regex("""(?<!season[\s_]{0,3})[\s_](\d{2,4})(?:v\d)?[\s_]*(?=[\[(]|$)""", RegexOption.IGNORE_CASE),
 )
 private const val SPAN_MARK = """(?:s\d{1,2}[ ._-]*e|ep?)?"""

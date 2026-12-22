@@ -74,7 +74,7 @@ static class Smoke
         // LibTest.kt: addon subtitle rows, subtitlesRanked, IntroDB
         var open = AddonSubs.ToSubs(JsonNode.Parse("""
             {"subtitles":[
-                {"id":"1","url":"https://subs.example.org/a","lang":"eng","subtitleFileName":"Show.S01E01.720p.BluRay.x264-DEMAND.srt","movieReleaseName":"Show.S01E01.720p.BluRay.x264-DEMAND","season":1,"episode":1},
+                {"id":"1","url":"https://subs.example.org/a","lang":"eng","subtitleFileName":"Show.S01E01.720p.BluRay.x264-GROUP.srt","movieReleaseName":"Show.S01E01.720p.BluRay.x264-GROUP","season":1,"episode":1},
                 {"id":"2","url":"https://subs.example.org/b","lang":"ger","subtitleFileName":"film_ger.srt","season":0,"episode":0},
                 {"id":"3","lang":"eng"}
             ]}
@@ -86,9 +86,9 @@ static class Smoke
         Eq(open[1].Release, "film_ger", "opensubs: release from the file name");
         Eq(open[1].Season, (int?)null, "opensubs: a film's 0/0 is no episode");
         static Sub Sb(string release, string lang = "EN") => new(release, release, lang, "u/" + release, null, null);
-        var ranked = Subtitles.Rank(new[] { Sb("Show.S01E01.1080p.WEB-NTb"), Sb("Show.S01E01.720p.BluRay.x264-DEMAND"), Sb("show.s01e01.720p.bluray.x264-demand"), Sb("Show.S01E01.FR", "FR") },
-            "en", "Show.S01E01.720p.BluRay.x264-DEMAND.mkv");
-        Eq(string.Join(",", ranked.Select(r => r.Release)), "Show.S01E01.720p.BluRay.x264-DEMAND,Show.S01E01.1080p.WEB-NTb", "subs: English, one per release, matching release first");
+        var ranked = Subtitles.Rank(new[] { Sb("Show.S01E01.1080p.WEB-OTHER"), Sb("Show.S01E01.720p.BluRay.x264-GROUP"), Sb("show.s01e01.720p.bluray.x264-group"), Sb("Show.S01E01.FR", "FR") },
+            "en", "Show.S01E01.720p.BluRay.x264-GROUP.mkv");
+        Eq(string.Join(",", ranked.Select(r => r.Release)), "Show.S01E01.720p.BluRay.x264-GROUP,Show.S01E01.1080p.WEB-OTHER", "subs: English, one per release, matching release first");
         Eq(string.Join(",", Subtitles.Rank(new[] { Sb("Film.WEB"), Sb("Film.1080p.BluRay", "FR") }, "HI", "Film.1080p.BluRay.mkv").Select(r => r.Language)), "FR,EN", "subs: none in the language, every language");
         Eq(IntroDb.Parse("""{"intro":{"start_sec":12.5,"end_sec":70}}"""), new Intro(12.5, 70), "introdb: seconds");
         Eq(IntroDb.Parse("""{"intro":{"start_ms":5000,"end_ms":65000}}"""), new Intro(5, 65), "introdb: milliseconds");
@@ -231,27 +231,27 @@ static class Smoke
         Eq(Search.ParseEpisode("One.Piece.S01E1071.1080p.mkv"), (1, 1071), "parseEpisode 4-digit episode");
 
         // Anime: running episode numbers, no season.
-        Eq(Search.ParseAbsolute("[SubsPlease] Jujutsu Kaisen - 29 (1080p) [ABCD1234].mkv"), 29, "parseAbsolute dash");
+        Eq(Search.ParseAbsolute("[Group] Jujutsu Kaisen - 29 (1080p) [ABCD1234].mkv"), 29, "parseAbsolute dash");
         Eq(Search.ParseAbsolute("One Piece E1071 1080p"), 1071, "parseAbsolute E1071");
         Eq(Search.ParseAbsolute("Naruto Shippuden Episode 145 [720p]"), 145, "parseAbsolute Episode 145");
-        Eq(Search.ParseAbsolute("[Erai-raws] Show - 05v2 [1080p].mkv"), 5, "parseAbsolute v2");
+        Eq(Search.ParseAbsolute("[Other-group] Show - 05v2 [1080p].mkv"), 5, "parseAbsolute v2");
         Eq(Search.ParseAbsolute("Some Film - 1080p.mkv"), null, "parseAbsolute resolution");
         Eq(Search.ParseAbsolute("Dune - 2021.mkv"), null, "parseAbsolute year");
         Eq(Search.ParseAbsolute("Ted.Lasso.S01E02.mkv"), null, "parseAbsolute leaves SxxEyy");
-        Eq(Search.ParseAbsolute("[orion origin] Jujutsu Kaisen S2 [29] [1080p] [H265 AAC].mp4"), 29, "parseAbsolute bracketed");
-        Eq(Search.ParseAbsolute("[yibis]_One_Piece_588_[720p][C2543B95].mkv"), 588, "parseAbsolute underscores");
+        Eq(Search.ParseAbsolute("[some group] Jujutsu Kaisen S2 [29] [1080p] [H265 AAC].mp4"), 29, "parseAbsolute bracketed");
+        Eq(Search.ParseAbsolute("[group]_One_Piece_588_[720p][C2543B95].mkv"), 588, "parseAbsolute underscores");
         Eq(Search.ParseAbsolute("Show Season 12 [1080p]"), null, "parseAbsolute not a season number");
         Eq(Search.ParseAbsolute("Show 1080p [GROUP]"), null, "parseAbsolute not a resolution");
-        Eq(Search.ScopeOf("[orion origin] Jujutsu Kaisen S2 [29] [1080p]"), "episode", "scope bracketed anime episode");
+        Eq(Search.ScopeOf("[some group] Jujutsu Kaisen S2 [29] [1080p]"), "episode", "scope bracketed anime episode");
         Eq(Search.ScopeOf("Jujutsu Kaisen S2 COMPLETE 1080p"), "season", "scope anime season pack");
         Eq(Search.ParseAbsolute("Stranger.Things.S04.COMPLETE.1080p.x265"), null, "parseAbsolute pack");
-        Eq(Search.EpisodeSpan("[Judas] Show (01-24) [BD 1080p] [Batch]"), (1, 24), "episodeSpan batch");
+        Eq(Search.EpisodeSpan("[Group] Show (01-24) [BD 1080p] [Batch]"), (1, 24), "episodeSpan batch");
         Eq(Search.EpisodeSpan("Show Seasons 1-3"), (1, 3), "episodeSpan is only asked without season labels");
-        Eq(Search.NamesEpisode("[SubsPlease] Jujutsu Kaisen - 29 (1080p)", 2, 5, 29), true, "namesEpisode absolute");
-        Eq(Search.NamesEpisode("[SubsPlease] Jujutsu Kaisen - 05 (1080p)", 2, 5, 29), false, "namesEpisode not season 1's fifth");
+        Eq(Search.NamesEpisode("[Group] Jujutsu Kaisen - 29 (1080p)", 2, 5, 29), true, "namesEpisode absolute");
+        Eq(Search.NamesEpisode("[Group] Jujutsu Kaisen - 05 (1080p)", 2, 5, 29), false, "namesEpisode not season 1's fifth");
         Eq(Search.NamesEpisode("Jujutsu Kaisen Season 2 - 05", 2, 5, 29), true, "namesEpisode season label");
         Eq(Search.NamesEpisode("[RH] Attack on Titan Season 2 - 05 [1080p]", 1, 5, 5), false, "namesEpisode other season's label");
-        Eq(Search.NamesEpisode("[orion origin] Jujutsu Kaisen S2 [29] [1080p]", 2, 5, 29), true, "namesEpisode season label + running number");
+        Eq(Search.NamesEpisode("[some group] Jujutsu Kaisen S2 [29] [1080p]", 2, 5, 29), true, "namesEpisode season label + running number");
         Eq(Search.NamesEpisode("Jujutsu Kaisen S02E05", 2, 5, 29), true, "namesEpisode SxxEyy");
         Eq(Search.NamesEpisode("Jujutsu Kaisen S2 COMPLETE", 2, 5, 29), null, "namesEpisode pack names none");
         Eq(Search.PickTag(2, 5, 29), "S02E05#29", "pickTag absolute");
@@ -300,8 +300,8 @@ static class Smoke
         Eq(new AppSettings().Resized(1).SubSize, "large", "subtitle size up");
         Eq(new AppSettings { SubSize = "huge" }.Resized(1).SubSize, "huge", "subtitle size stops at huge");
         Eq(new AppSettings { SubSize = "small" }.Resized(-1).SubRel, 20, "subtitle size stops at small");
-        Eq(jjk[Meta.IndexOfEpisode(jjk, "[SubsPlease] Jujutsu Kaisen - 29 (1080p).mkv", "JJK/[SubsPlease] Jujutsu Kaisen - 29 (1080p).mkv")].Id, "tt:2:5", "indexOfEpisode running number");
-        Eq(Meta.IndexOfEpisode(jjk, "[SubsPlease] Jujutsu Kaisen - 999 (1080p).mkv", "x.mkv"), -1, "indexOfEpisode a number past the end");
+        Eq(jjk[Meta.IndexOfEpisode(jjk, "[Group] Jujutsu Kaisen - 29 (1080p).mkv", "JJK/[Group] Jujutsu Kaisen - 29 (1080p).mkv")].Id, "tt:2:5", "indexOfEpisode running number");
+        Eq(Meta.IndexOfEpisode(jjk, "[Group] Jujutsu Kaisen - 999 (1080p).mkv", "x.mkv"), -1, "indexOfEpisode a number past the end");
         Eq(string.Join(" ", Meta.SortTitles(new List<Title> { new() { Name = "a", Year = "2019–2022" }, new() { Name = "b", Year = "2023–" }, new() { Name = "c", Year = "2021" } }, "year").Select(t => t.Name)), "b c a", "sorted by the year it began");
         var leftAt = new HistoryItem { Imdb = "tt1", At = 100, LastFileIndex = 0, Files = new() { new() { Index = 0, Name = "Show.S01E02.mkv" } } };
         var movedOn = StremioLibrary.Empty with { Episodes = new() { ["tt1"] = new() { (1, 2) } }, Paused = new() { new("tt1", "Show", null, (1, 3), 40, null, 200) } };
@@ -309,9 +309,9 @@ static class Smoke
         Eq(movedOn.FinishedSince(leftAt with { At = 300 }), false, "played here since");
         Eq(jjk[Meta.IndexOfEpisode(jjk, "Show - 05.mkv", "Show Season 2/Show - 05.mkv")].Id, "tt:2:5", "indexOfEpisode season folder");
         // "S2 - 05" reads as seasons 2 to 5 to SeasonsIn; it's the fifth of season 2.
-        Eq(Search.SeasonSaid("[SubsPlease] Jujutsu Kaisen S2 - 05 (1080p)"), (int?)2, "seasonSaid S2 - 05");
-        Eq(jjk[Meta.IndexOfEpisode(jjk, "[SubsPlease] Jujutsu Kaisen S2 - 05 (1080p).mkv", "[SubsPlease] Jujutsu Kaisen S2 - 05 (1080p).mkv")].Id, "tt:2:5", "indexOfEpisode S2 - 05");
-        Eq(Search.ParseEpisode("[GetItTwisted] Cyberpunk Edgerunners - S01E02v2 [BD 1080p].mkv"), (1, 2), "parseEpisode S01E02v2");
+        Eq(Search.SeasonSaid("[Group] Jujutsu Kaisen S2 - 05 (1080p)"), (int?)2, "seasonSaid S2 - 05");
+        Eq(jjk[Meta.IndexOfEpisode(jjk, "[Group] Jujutsu Kaisen S2 - 05 (1080p).mkv", "[Group] Jujutsu Kaisen S2 - 05 (1080p).mkv")].Id, "tt:2:5", "indexOfEpisode S2 - 05");
+        Eq(Search.ParseEpisode("[Group] Cyberpunk Edgerunners - S01E02v2 [BD 1080p].mkv"), (1, 2), "parseEpisode S01E02v2");
 
         Eq(string.Join(",", Search.SeasonsIn("Stranger.Things.S04.COMPLETE.1080p")), "4", "seasonsIn S04");
         Eq(string.Join(",", Search.SeasonsIn("Stranger.Things.Season.5.Complete.2025.720p")), "5", "seasonsIn Season.5");
@@ -408,7 +408,7 @@ static class Smoke
         Eq(TitleText.SearchableName("Ted Lasso S01E02 1080p WEB-DL"), "Ted Lasso", "searchableName episode");
         Eq(TitleText.SearchableName("Some Show Season 2 Complete"), "Some Show", "searchableName season");
         Eq(TitleText.SearchableName("Dune Part Two (2024) 2160p.mkv"), "Dune Part Two", "searchableName parens");
-        Eq(TitleText.SearchableName("[Anime Time] Attack On Titan - 01.mkv"), "Attack On Titan - 01", "searchableName tags");
+        Eq(TitleText.SearchableName("[Some Group] Attack On Titan - 01.mkv"), "Attack On Titan - 01", "searchableName tags");
         Eq(TitleText.YearOf("The.Matrix.1999.1080p"), "1999", "yearOf");
         Ok(TitleText.IsSeries("Show Season 2 Complete") && !TitleText.IsSeries("The.Matrix.1999.1080p"), "isSeries");
 

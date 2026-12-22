@@ -253,25 +253,25 @@ class LibTest {
     }
 
     @Test fun anime() {
-        assertEquals(1071, parseAbsolute("[SubsPlease] One Piece - 1071 (1080p) [ABCD1234].mkv"))
+        assertEquals(1071, parseAbsolute("[Group] One Piece - 1071 (1080p) [ABCD1234].mkv"))
         assertEquals(145, parseAbsolute("Naruto Shippuden Episode 145"))
         assertEquals(29, parseAbsolute("Jujutsu Kaisen S2 [29]"))
-        assertEquals(588, parseAbsolute("[yibis]_One_Piece_588_[720p]"))
+        assertEquals(588, parseAbsolute("[group]_One_Piece_588_[720p]"))
         assertNull(parseAbsolute("Show Season 12 [1080p]"))
         assertNull(parseAbsolute("Show.S01E02.mkv"))
         assertEquals(Ep(1, 1071), parseEpisode("One.Piece.S01E1071.1080p"))
         assertEquals(1..24, episodeSpan("[Group] Show (01-24) [Batch]"))
-        assertEquals(1144..1155, episodeSpan("[ToonsHub] One Piece EP1144-EP1155 1080p CR WEB-DL DUAL AAC2.0 H.264 [BATCH]"))
-        assertEquals(1144..1155, episodeSpan("One Piece S01E1144-E1155 1080p CR WEB-DL DUAL AAC2.0 H 264-VARYG"))
+        assertEquals(1144..1155, episodeSpan("[Packs] One Piece EP1144-EP1155 1080p CR WEB-DL DUAL AAC2.0 H.264 [BATCH]"))
+        assertEquals(1144..1155, episodeSpan("One Piece S01E1144-E1155 1080p CR WEB-DL DUAL AAC2.0 H 264-GROUP"))
         assertNull(episodeSpan("Show S01-S03 1080p"))
         // One Piece 1150 is Cinemeta's S22E... — absolute 1150.
-        assertEquals(true, spanHolds("[ToonsHub] One Piece EP1144-EP1155 [BATCH]", 22, 1, 1150))
+        assertEquals(true, spanHolds("[Packs] One Piece EP1144-EP1155 [BATCH]", 22, 1, 1150))
         assertEquals(true, spanHolds("One Piece S01E1144-E1155 1080p", 22, 1, 1150))
         assertEquals(false, spanHolds("One Piece S01E1144-E1155 1080p", 22, 1, 1160))
         assertEquals(true, spanHolds("Show S02E01-E10 1080p", 2, 5, 15))
         assertEquals(false, spanHolds("[Group] Show (01-24) [Batch]", 2, 5, 29))
-        assertNull(spanHolds("[Erai-raws] One Piece - 1100 [1080p]", 21, 10, 1100))
-        assertEquals(Scope.EPISODE, scopeOf("[SubsPlease] One Piece - 1071 (1080p)"))
+        assertNull(spanHolds("[Other-group] One Piece - 1100 [1080p]", 21, 10, 1100))
+        assertEquals(Scope.EPISODE, scopeOf("[Group] One Piece - 1071 (1080p)"))
 
         // Arc "seasons": S2E3 after an 8-episode S1 is the 11th.
         val eps = (1..8).map { Episode("a$it", 1, it, "", null, null, null) } + (1..5).map { Episode("b$it", 2, it, "", null, null, null) }
@@ -294,19 +294,19 @@ class LibTest {
         // The addons sit one off: asked for 1001, they answer "- 1002"; the neighbour's id has 1001.
         fun hit(name: String) = Hit(name, name, "magnet:?xt=urn:btih:$name", 10, 0, 0, null, "tv", scopeOf(name), null)
         val kept = sameEpisode(
-            own = listOf(hit("[SubsPlease] One Piece - 1002 (1080p)"), hit("One Piece Season 21 [1080p]"), hit("[ToonsHub] One Piece EP0995-EP1005 [BATCH]")),
-            near = listOf(hit("[SubsPlease] One Piece - 1001 (1080p)"), hit("[Erai-raws] One Piece - 1000 [1080p]")),
+            own = listOf(hit("[Group] One Piece - 1002 (1080p)"), hit("One Piece Season 21 [1080p]"), hit("[Packs] One Piece EP0995-EP1005 [BATCH]")),
+            near = listOf(hit("[Group] One Piece - 1001 (1080p)"), hit("[Other-group] One Piece - 1000 [1080p]")),
             season = 21, episode = 110, absolute = 1001,
         ).map { it.name }.toSet()
-        assertEquals(setOf("One Piece Season 21 [1080p]", "[ToonsHub] One Piece EP0995-EP1005 [BATCH]", "[SubsPlease] One Piece - 1001 (1080p)"), kept)
+        assertEquals(setOf("One Piece Season 21 [1080p]", "[Packs] One Piece EP0995-EP1005 [BATCH]", "[Group] One Piece - 1001 (1080p)"), kept)
         // Nothing said to be this one: what the addons gave, rather than nothing.
-        val only = listOf(hit("[SubsPlease] One Piece - 1002 (1080p)"))
+        val only = listOf(hit("[Group] One Piece - 1002 (1080p)"))
         assertEquals(only, sameEpisode(only, emptyList(), 21, 110, 1001))
         assertEquals("large", SubtitleStyle().resized(1).size)
         assertEquals("huge", SubtitleStyle(size = "huge").resized(1).size)
         assertEquals("small", SubtitleStyle(size = "small").resized(-1).size)
-        assertEquals(true, namesEpisode("[Erai-raws] One Piece - 11 [1080p]", 2, 3, 11))
-        assertEquals(false, namesEpisode("[Erai-raws] One Piece - 3 [1080p]", 2, 3, 11))
+        assertEquals(true, namesEpisode("[Other-group] One Piece - 11 [1080p]", 2, 3, 11))
+        assertEquals(false, namesEpisode("[Other-group] One Piece - 3 [1080p]", 2, 3, 11))
         assertEquals("S02E03#11", pickTag(2, 3, 11))
         val pack = listOf(f(0, "One Piece - 10.mkv", 5), f(1, "One Piece - 11.mkv", 5), f(2, "One Piece - 12.mkv", 5))
         assertEquals(1, pickFile(pack, "S02E03#11"))
@@ -327,7 +327,7 @@ class LibTest {
         assertEquals("Some Show", searchableName("Some Show Season 2 Complete"))
         assertEquals("Dune Part Two", searchableName("Dune Part Two (2024) 2160p.mkv"))
         assertEquals("Arrival", searchableName("Arrival"))
-        assertEquals("Attack On Titan - 01", searchableName("[Anime Time] Attack On Titan - 01.mkv"))
+        assertEquals("Attack On Titan - 01", searchableName("[Some Group] Attack On Titan - 01.mkv"))
         assertEquals("1999", yearOf("The.Matrix.1999.1080p"))
         assertNull(yearOf("Ted Lasso S01E02"))
         assertTrue(isSeries("Ted Lasso S01E02 1080p"))
@@ -458,7 +458,7 @@ class LibTest {
     @Test fun addonSubtitleRows() {
         val subs = toAddonSubs(
             JSONObject("""{"subtitles":[
-                {"id":"1","url":"https://subs5.strem.io/a","lang":"eng","subtitleFileName":"Show.S01E01.720p.BluRay.x264-DEMAND.srt","movieReleaseName":"Show.S01E01.720p.BluRay.x264-DEMAND","season":1,"episode":1},
+                {"id":"1","url":"https://subs5.strem.io/a","lang":"eng","subtitleFileName":"Show.S01E01.720p.BluRay.x264-GROUP.srt","movieReleaseName":"Show.S01E01.720p.BluRay.x264-GROUP","season":1,"episode":1},
                 {"id":"2","url":"https://subs5.strem.io/b","lang":"ger","subtitleFileName":"film_ger.srt","season":0,"episode":0},
                 {"id":"3","lang":"eng"}
             ]}"""),
@@ -475,12 +475,12 @@ class LibTest {
     @Test fun subtitlesRanked() {
         fun sub(release: String, lang: String = "EN") = Sub(release, release, lang, "u/$release", null, null)
         val ranked = rankSubtitles(
-            listOf(sub("Show.S01E01.1080p.WEB-NTb"), sub("Show.S01E01.720p.BluRay.x264-DEMAND"), sub("show.s01e01.720p.bluray.x264-demand"), sub("Show.S01E01.FR", "FR")),
+            listOf(sub("Show.S01E01.1080p.WEB-OTHER"), sub("Show.S01E01.720p.BluRay.x264-GROUP"), sub("show.s01e01.720p.bluray.x264-group"), sub("Show.S01E01.FR", "FR")),
             "en",
-            "Show.S01E01.720p.BluRay.x264-DEMAND.mkv",
+            "Show.S01E01.720p.BluRay.x264-GROUP.mkv",
         )
         // English only, one per release, the release that matches the file first.
-        assertEquals(listOf("Show.S01E01.720p.BluRay.x264-DEMAND", "Show.S01E01.1080p.WEB-NTb"), ranked.map { it.release })
+        assertEquals(listOf("Show.S01E01.720p.BluRay.x264-GROUP", "Show.S01E01.1080p.WEB-OTHER"), ranked.map { it.release })
         // None in the chosen language: every language, rather than nothing.
         assertEquals(listOf("FR", "EN"), rankSubtitles(listOf(sub("Film.WEB", "EN"), sub("Film.1080p.BluRay", "FR")), "HI", "Film.1080p.BluRay.mkv").map { it.language })
     }
@@ -718,10 +718,10 @@ class LibTest {
         assertEquals(300.0 to null, carryOver(listOf(ep1, pack), pack, "Show.S01E01.1080p.mkv"))
         assertNull(carryOver(listOf(ep1, pack), pack, "Show.S01E02.mkv"))
         // Anime by its bare number: 1125 does not start where 1124 was left; another copy of 1124 does.
-        val e1124 = Item("e", "[SubsPlease] One Piece - 1124 (1080p)", at = 3, imdb = "tt8", kind = "tv", files = f("[SubsPlease] One Piece - 1124 (1080p).mkv"), lastFileIndex = 0, positions = mapOf(0 to 1300.0))
-        val next = Item("g", "[Erai-raws] One Piece - 1125", at = 4, imdb = "tt8", kind = "tv")
-        assertNull(carryOver(listOf(e1124, next), next, "[Erai-raws] One Piece - 1125 [1080p].mkv"))
-        assertEquals(1300.0 to null, carryOver(listOf(e1124, next), next, "[Erai-raws] One Piece - 1124 [1080p].mkv"))
+        val e1124 = Item("e", "[Group] One Piece - 1124 (1080p)", at = 3, imdb = "tt8", kind = "tv", files = f("[Group] One Piece - 1124 (1080p).mkv"), lastFileIndex = 0, positions = mapOf(0 to 1300.0))
+        val next = Item("g", "[Other-group] One Piece - 1125", at = 4, imdb = "tt8", kind = "tv")
+        assertNull(carryOver(listOf(e1124, next), next, "[Other-group] One Piece - 1125 [1080p].mkv"))
+        assertEquals(1300.0 to null, carryOver(listOf(e1124, next), next, "[Other-group] One Piece - 1124 [1080p].mkv"))
         // Watched through: start the new copy from the top.
         assertNull(carryOver(listOf(first.copy(positions = mapOf(0 to 5900.0)), second), second, "Film.1080p.mkv"))
         // One spot per title: a release left at 10 min loses to another played since, at 40 min — and wins over an older one.
@@ -822,8 +822,8 @@ class LibTest {
         // Two seasons of 12.
         val eps = (1..2).flatMap { s -> (1..12).map { e -> Episode("a:$s:$e", s, e, "", null, null, null) } }
         // "S2 - 05", or "- 05" in a season 2 folder, is the fifth of season 2 — not the fifth of the show.
-        assertEquals("a:2:5", episodeOfFile(eps, "[SubsPlease] Show S2 - 05 (1080p) [ABCD1234].mkv")?.id)
-        assertEquals("a:2:5", episodeOfFile(eps, "[SubsPlease] Show - 05 (1080p).mkv", folder = "Show Season 2")?.id)
+        assertEquals("a:2:5", episodeOfFile(eps, "[Group] Show S2 - 05 (1080p) [ABCD1234].mkv")?.id)
+        assertEquals("a:2:5", episodeOfFile(eps, "[Group] Show - 05 (1080p).mkv", folder = "Show Season 2")?.id)
         // Counted through the show: past season 2's end, or no season said.
         assertEquals("a:2:5", episodeOfFile(eps, "Show S2 [17]")?.id)
         assertEquals("a:1:5", episodeOfFile(eps, "[Group] Show - 05.mkv")?.id)
@@ -837,14 +837,14 @@ class LibTest {
         assertEquals(setOf(Ep(2, 3)), localWatched(listOf(link)).episodes["tt5"])
 
         // A season pack whose files go by number, the season only in the pack's name: "S01" over "- 02".
-        val folder = "[GetItTwisted] Cyberpunk Edgerunners S01 v2 [BD 1080p HEVC x265 10bit Opus 5.1]"
-        val packFiles = (1..10).map { n -> "[GetItTwisted] Cyberpunk Edgerunners - %02d [BD 1080p HEVC x265 10bit Opus 5.1].mkv".format(n) }
+        val folder = "[Group] Cyberpunk Edgerunners S01 v2 [BD 1080p HEVC x265 10bit Opus 5.1]"
+        val packFiles = (1..10).map { n -> "[Group] Cyberpunk Edgerunners - %02d [BD 1080p HEVC x265 10bit Opus 5.1].mkv".format(n) }
             .mapIndexed { i, name -> StoredFile(i, name, 1, true, false, "$folder/$name") }
         val pack = Item("magnet:?xt=urn:btih:ab&dn=E02", folder, at = 7, imdb = "tt5", torrentName = folder, titleName = "Cyberpunk: Edgerunners · S01E02", files = packFiles, lastFileIndex = 1, positions = mapOf(1 to 1430.0), durations = mapOf(1 to 1490.0))
         assertEquals(mapOf(Ep(1, 2) to 1430.0 / 1490.0), episodeProgress(listOf(pack), "tt5", episodes = eps))
         // The same pack as it really names them: a fixed re-release's "v2" right on the S/E.
         val v2 = pack.copy(files = packFiles.map { it.copy(name = it.name.replace(Regex("- (\\d+)"), "- S01E$1v2")) })
-        assertEquals("[GetItTwisted] Cyberpunk Edgerunners - S01E02v2 [BD 1080p HEVC x265 10bit Opus 5.1].mkv", v2.files!![1].name)
+        assertEquals("[Group] Cyberpunk Edgerunners - S01E02v2 [BD 1080p HEVC x265 10bit Opus 5.1].mkv", v2.files!![1].name)
         assertEquals(Ep(1, 2), parseEpisode(v2.files!![1].name))
         assertEquals(mapOf(Ep(1, 2) to 1430.0 / 1490.0), episodeProgress(listOf(v2), "tt5", episodes = eps))
         assertEquals(Scope.EPISODE, scopeOf("Show - S01E02v2 [1080p]"))
@@ -859,15 +859,15 @@ class LibTest {
         assertEquals("S2:E5", episodeLabel(anime.copy(genres = listOf("Drama")), 2, 5))
         assertEquals("S2:E5", episodeLabel(null, 2, 5))
         assertEquals("Episode 65", fileEpisodeLabel(anime, "Long.Show.S02E05.1080p.mkv"))
-        assertEquals("Episode 1071", fileEpisodeLabel(null, "[SubsPlease] One Piece - 1071 (1080p).mkv"))
-        assertNull(fileEpisodeLabel(Title("y", "movie", "Film"), "[SubsPlease] One Piece - 1071 (1080p).mkv"))
+        assertEquals("Episode 1071", fileEpisodeLabel(null, "[Group] One Piece - 1071 (1080p).mkv"))
+        assertNull(fileEpisodeLabel(Title("y", "movie", "Film"), "[Group] One Piece - 1071 (1080p).mkv"))
     }
 
     @Test fun aSeriesCardOffersOnlyTheEpisodeItWasLeftOnOnceARelease() {
         fun ep(uri: String, name: String, file: String, at: Long) =
             Item(uri, name, at = at, imdb = "tt9", kind = "tv", torrentName = name, files = listOf(StoredFile(0, file, 1, true, false, null)), lastFileIndex = 0)
-        val e14 = ep("a", "[Judas] Show S02", "Show.S02E14.mkv", 5)
-        val e14again = ep("b", "[Judas] Show S02", "Show.S02E14.mkv", 4)
+        val e14 = ep("a", "[Group] Show S02", "Show.S02E14.mkv", 5)
+        val e14again = ep("b", "[Group] Show S02", "Show.S02E14.mkv", 4)
         val e14other = ep("c", "Show S02E14 1080p", "Show.S02E14.mkv", 3)
         val e12 = ep("d", "Show S02E12 1080p", "Show.S02E12.mkv", 2)
         val history = listOf(e14, e14again, e14other, e12)
