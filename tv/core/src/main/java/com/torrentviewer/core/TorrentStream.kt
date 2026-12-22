@@ -186,14 +186,13 @@ private const val STUCK_PIECE_MS = 5_000L
 private const val LAST_BLOCKS_MS = 1_500L
 /**
  * Waiting this long on a piece with this few blocks to go, peers sitting on requests are dropped.
- * A backstop, for when focusing on the piece hasn't done it. Calibration knob: at 1.5s a seek went
+ * A backstop, for when asking a second peer hasn't done it. Calibration knob: at 1.5s a seek went
  * from 91 peers to 38, took longer, and the blocks stayed where they were.
  */
 private const val STALLED_AFTER_MS = 5_000L
 /**
  * A piece this close to done is hanging on its last blocks. Calibration knob: at 32, a quarter of a
- * 2MB piece, every piece of a film the swarm could barely keep up with counted, and the read-ahead
- * was switched off for each one, so the next piece started from nothing.
+ * 2MB piece, every piece of a film the swarm could barely keep up with counted.
  */
 private const val LAST_BLOCKS = 8
 /**
@@ -1734,7 +1733,8 @@ class TorrentStream(
             .map { pieceAt(it.value) }
             .distinct()
         val open = live.filter { it < tailPiece }.ifEmpty { live }
-        val closed = lately.values.map { pieceAt(it.first) }.filter { it < tailPiece && it !in open }.distinct().sorted()
+        // Nor do connections from before a skip linger: the place left took its share of the swarm for 5s after one.
+        val closed = lately.filterKeys { it > seekAfter }.values.map { pieceAt(it.first) }.filter { it < tailPiece && it !in open }.distinct().sorted()
         // Waiting on the player's piece, the spots it just left get nothing: after a seek they kept
         // a share of the swarm for the 10s they linger.
         val waiting = blockingPiece >= 0 && clock - blockedFrom > STARVE_MS
@@ -1822,18 +1822,12 @@ class TorrentStream(
             }
         }
 
-        // The player waiting on a piece's last blocks: for a moment that piece is all there is to do.
-        // A peer only doubles up on a block another holds once it has nothing else to ask for, so
-        // with read-ahead on offer nobody ever did: 2MB took 25s after a seek, while the same piece
-        // as the only one wanted at the start took 1-2s. The read-ahead is back on the next tick.
-        // Never for the seed's piece: nobody is reading it yet, and the focus shut out the header pieces
-        // the player was blocked on.
-        val focus = announcedReady && blocked >= 0 && blocked != seed && clock - blockedFrom > LAST_BLOCKS_MS && hung(h, blocked, clock)
-        val aim = if (focus) listOf(blocked) else targets
-
+        // Late last blocks don't narrow the fetch to their piece: our libtorrent asks a second peer for them itself
+        // (hedge_late_blocks). It was needed before that, but a reader is always at the edge of what is here, so it went
+        // on with half a minute of film in hand, and every other peer ran out of things to send: 4-25% less in our tests.
         // `reach` is what the swarm is told to rush; `width` is what it may fetch at all.
         // Pre-roll targets are already every piece it needs, so nothing past them is rushed.
-        val reach = if (!announcedReady || focus) {
+        val reach = if (!announcedReady) {
             0
         } else {
             val affordable = (status.downloadRate().toLong() * REACH_SECONDS / pieceLen).toInt()
@@ -1852,32 +1846,32 @@ class TorrentStream(
         if (!pictureUp || blocked >= 0 && clock - blockedFrom > STARVE_MS && !allRequested(h, blocked)) narrowUntil = clock + NARROW_HOLD_MS
         val starving = clock < narrowUntil
         val width = when {
-            !announcedReady || focus -> 0
+            !announcedReady -> 0
             starving -> steadyWidth(narrowWidth, maxOf(2, reach)).also { narrowWidth = it }
             else -> maxOf(2, (readaheadBytes / pieceLen).toInt())
         }
-        val back = if (!announcedReady || starving || focus) 0 else maxOf(8, (REWIND_BYTES / pieceLen).toInt())
+        val back = if (!announcedReady || starving) 0 else maxOf(8, (REWIND_BYTES / pieceLen).toInt())
 
         // Download ahead → Whole file: the rest of the film at LOW — but not during pre-roll, nor
         // while the player waits on a piece. With it on from the first tick every peer had LOW
         // pieces queued, so none was idle to take over a slow peer's last blocks: a resume on the
         // phone pulled 12MB/s for 50s (~600MB) while pieces 0 and 1791 sat at 29 of 32 blocks for
         // 20s each, re-asked every 4s.
-        val whole = wholeFile && announcedReady && !starving && !focus
+        val whole = wholeFile && announcedReady && !starving
         // Re-aim with hysteresis: a rewind inside the band already covered is not a new zone.
         val stale = zoneWidth != width ||
             zoneRushedTail != announcedReady ||
             zoneWhole != whole ||
             zoneSeed != seed ||
-            zoneStarts.size != aim.size ||
-            aim.any { t -> zoneStarts.none { t >= it - back && t <= it + width / 2 } }
+            zoneStarts.size != targets.size ||
+            targets.any { t -> zoneStarts.none { t >= it - back && t <= it + width / 2 } }
         val clobbered = !stale && zoneIgnored >= 0 &&
             runCatching { h.piecePriority(zoneIgnored) != Priority.IGNORE }.getOrDefault(false)
         if (clobbered) log("zone: priorities were rewritten (piece $zoneIgnored wanted again) — re-applying")
-        if (stale || clobbered) applyZone(h, aim, width, back, rushTail = announcedReady, whole = whole, seed = seed, seedWidth = prerollPieces - 1)
+        if (stale || clobbered) applyZone(h, targets, width, back, rushTail = announcedReady, whole = whole, seed = seed, seedWidth = prerollPieces - 1)
 
         val keep = mutableSetOf<Int>()
-        aim.forEachIndexed { rank, target ->
+        targets.forEachIndexed { rank, target ->
             val end = minOf(target + if (target == seed) minOf(reach, prerollPieces - 1) else reach, lastPiece)
             for (p in target..end) {
                 keep.add(p)
