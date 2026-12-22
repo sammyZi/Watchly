@@ -23,12 +23,14 @@ public sealed partial class PlayerView
     /// <summary>Kept across redraws, or a message half typed would go with every one.</summary>
     readonly TextBox chatBox = new()
     {
-        FontSize = 13, MaxLength = Party.ChatMax, VerticalContentAlignment = VerticalAlignment.Center, VerticalAlignment = VerticalAlignment.Center,
+        FontSize = 15, MaxLength = Party.ChatMax, VerticalContentAlignment = VerticalAlignment.Center, VerticalAlignment = VerticalAlignment.Center,
         Background = Brushes.Transparent, Foreground = Brushes.White, CaretBrush = Brushes.White, BorderThickness = new Thickness(0),
     };
-    /// <summary>The box's look: a rounded field the height of the Send button beside it, with a word in it until typed in.</summary>
-    Border? chatField;
-    readonly TextBlock chatHint = new() { Text = "Message", FontSize = 13, Foreground = new SolidColorBrush(Color.FromArgb(0x70, 0xff, 0xff, 0xff)), VerticalAlignment = VerticalAlignment.Center, IsHitTestVisible = false };
+    /// <summary>The word in the box until something is typed; and the button beside it, red once there is something to send.</summary>
+    readonly TextBlock chatHint = new() { Text = "Message", FontSize = 15, Foreground = White(0x73), VerticalAlignment = VerticalAlignment.Center, IsHitTestVisible = false };
+    Button? chatSend;
+    /// <summary>The panel's People tab, rather than its chat.</summary>
+    bool partyPeople;
 
     // ---------------------------------------------------------------- what the party asks of the player
 
@@ -118,6 +120,7 @@ public sealed partial class PlayerView
         var open = !partyOpen;
         CloseSheets();
         partyOpen = open;
+        partyPeople = false;
         party.PanelOpen = partyOpen;
         Render();
     }
@@ -144,176 +147,175 @@ public sealed partial class PlayerView
         chatBox.Text = "";
     }
 
+    static readonly Brush PartyBack = Frozen(Color.FromArgb(0xf2, 0x10, 0x10, 0x12));
+    static readonly Brush OwnBlue = Frozen(Color.FromRgb(0x7a, 0xa7, 0xff));
+
+    /// <summary>A filled button with words, and an icon before them.</summary>
+    Button Filled(string label, Action onClick, Brush? back, double radius, Thickness pad, string? icon = null, double size = 15, Brush? ink = null, string? tip = null)
+    {
+        var words = Across(Pad(WText(label, size, ink, FontWeights.Bold), 0, 0));
+        if (icon is not null) words.Children.Insert(0, At(WIcon(icon, 18), 0, 0, 8));
+        return Tap(words, onClick, tip ?? label, radius, pad, back);
+    }
+
     /// <summary>The party button with no party yet: what a watch party is, and one button to begin it.</summary>
-    FrameworkElement StartPartySheet()
+    FrameworkElement StartPartyPanel()
     {
         party.PanelOpen = true;
-        var close = Circle(WIcon("x", 16), 30, () => { partyOpen = false; party.PanelOpen = false; Render(); }, 0x55, "Close");
-        close.HorizontalAlignment = HorizontalAlignment.Right;
-        var start = Controls.Ui.Button(new Border
-        {
-            CornerRadius = new CornerRadius(20), Background = new SolidColorBrush(Color.FromRgb(0xe5, 0x09, 0x14)), Padding = new Thickness(24, 10, 24, 10),
-            Child = WText("Start a watch party", 14, Brushes.White, FontWeights.SemiBold),
-        }, () =>
+        TextBlock Middle(TextBlock t) { t.TextAlignment = TextAlignment.Center; t.TextWrapping = TextWrapping.Wrap; return t; }
+        var words = Middle(WText("Start a party and share its code. Everyone who joins with it plays the film in step with you, with chat and reactions. No account, and only play, pause and the spot are shared — encrypted.", 13, White(0xb3)));
+        words.MaxWidth = 340;
+        var start = Filled("Start a watch party", () =>
         {
             if (((IPartyPlayer)this).PartyShare() is not { } media) return;
             CopyInvite(Party.Host(media));
             Render();
-        }, "Bare", "Start a watch party");
-        start.HorizontalAlignment = HorizontalAlignment.Left;
-        start.Margin = new Thickness(0, 20, 0, 0);
-        var words = WText("Start a party and send its code. Everyone who joins with it plays the film in step with you, with chat and reactions. No account, and only play, pause and the spot are shared — encrypted.", 12, White(0xb0));
-        words.TextWrapping = TextWrapping.Wrap;
-        words.Margin = new Thickness(0, 8, 0, 0);
-        return SheetBox(new StackPanel
+        }, Red, 10, new Thickness(20, 12, 20, 12), "users");
+        start.MinWidth = 240;
+        var body = Place(new StackPanel
         {
-            Width = 380, Margin = new Thickness(10),
-            Children = { close, WText($"Watch {request.MetaTitle ?? request.Title} together", 18, Brushes.White, FontWeights.Bold), words, start },
-        });
+            Children =
+            {
+                Place(WIcon("users", 44, White(0x99)), HorizontalAlignment.Center, VerticalAlignment.Center),
+                At(Middle(WText($"Watch {request.MetaTitle ?? request.Title} together", 18, null, FontWeights.SemiBold)), 0, 18),
+                At(words, 0, 8),
+                At(Place(start, HorizontalAlignment.Center, VerticalAlignment.Center), 0, 20),
+            },
+        }, HorizontalAlignment.Stretch, VerticalAlignment.Center);
+        var head = Ends(Pad(WText("Watch party", 15, null, FontWeights.Bold), 0, 0), PanelIcon("x", 20, 9, ClosePanels, "Close"));
+        DockPanel.SetDock(head, Dock.Top);
+        return Beside(new DockPanel { Margin = new Thickness(18, 10, 8, 8), Children = { head, At(body, 0, 0, 10) } }, 460, PartyBack);
     }
 
-    FrameworkElement PartySheet()
+    /// <summary>The party beside the film: its code, who is here, and the chat with its reactions — the phone's panel.</summary>
+    FrameworkElement PartyPanel()
     {
         var r = Party.Room!;
         party.PanelOpen = true;
         r.Unread = 0;
         var people = r.Members.Values.OrderByDescending(m => m.Leader).ThenByDescending(m => m.Me).ThenBy(m => m.Name, StringComparer.OrdinalIgnoreCase).ToList();
-        // As tall as the room above the controls (the sheet's margins, 68 and 96, its padding and this
-        // margin): the chat takes what the rest leaves, and the message row is always in sight at the foot.
-        var tall = Math.Max(320, ActualHeight / ControlsScale - 68 - 96 - 12 - 20);
-        var sheet = new DockPanel { Width = 380, Height = tall, Margin = new Thickness(10), LastChildFill = true };
-        var body = new StackPanel();
-        DockPanel.SetDock(body, Dock.Top);
+        var page = new DockPanel { Margin = new Thickness(14, 10, 8, 8) };
+        void Put(FrameworkElement e, Dock side) { DockPanel.SetDock(e, side); page.Children.Add(e); }
 
-        var head = new DockPanel();
-        var close = Circle(WIcon("x", 16), 30, () => { partyOpen = false; party.PanelOpen = false; Render(); }, 0x55, "Close");
-        DockPanel.SetDock(close, Dock.Right);
-        head.Children.Add(close);
-        head.Children.Add(new StackPanel
+        var name = new StackPanel
         {
+            VerticalAlignment = VerticalAlignment.Center,
             Children =
             {
-                WText(r.Leader ? "Your watch party" : "Watch party", 18, Brushes.White, FontWeights.Bold),
-                WText(r.Connected ? $"{Math.Max(people.Count, r.People)} watching · encrypted" : "Reconnecting…", 11, r.Connected ? White(0x99) : Brushes.Orange),
+                WText(r.Leader ? "Your watch party" : "Watch party", 15, null, FontWeights.Bold),
+                WText(r.Connected ? $"{Math.Max(people.Count, r.People)} watching · encrypted" : "Reconnecting…", 12, r.Connected ? White(0x8c) : Amber),
             },
-        });
-        body.Children.Add(head);
+        };
+        Put(Ends(name, Across(
+            PanelIcon("user-plus", 20, 9, () => CopyInvite(r), "Invite"),
+            PanelIcon("log-out", 20, 9, () => { partyOpen = false; Party.Leave(); Render(); }, r.Leader ? "End party" : "Leave"),
+            PanelIcon("x", 20, 9, ClosePanels, "Close"))), Dock.Top);
 
-        var buttons = new StackPanel { Orientation = Orientation.Horizontal, Margin = new Thickness(0, 10, 0, 4) };
-        buttons.Children.Add(Pill("copy", r.Code is { } code ? $"Code {Party.ShowCode(code)}" : "Copy invite link", () => CopyInvite(r)));
-        buttons.Children.Add(Pill("x", r.Leader ? "End party" : "Leave", () =>
+        if (r.Code is { } code)
         {
-            partyOpen = false;
-            Party.Leave();
-            Render();
-        }));
-        body.Children.Add(buttons);
+            var line = Ends(Across(Pad(WText("Party code", 12, White(0x8c)), 0, 10), Pad(WText(Party.ShowCode(code), 18, null, FontWeights.Bold), 0, 0)), WIcon("copy", 16, White(0xb3)));
+            Put(At(Tap(line, () => CopyInvite(r), "Copy the party code", 10, new Thickness(12, 8, 12, 8), White(0x14), give: false), 0, 8, 6), Dock.Top);
+        }
 
         if (party.HeldFor is { Count: > 0 } held)
         {
-            var wait = new DockPanel { Margin = new Thickness(0, 8, 0, 0) };
-            if (r.Leader)
-            {
-                var go = Pill(null, "Go on", party.GoOnWithout);
-                DockPanel.SetDock(go, Dock.Right);
-                wait.Children.Add(go);
-            }
-            wait.Children.Add(WText($"Waiting for {string.Join(", ", held)}", 12, Brushes.Orange));
-            body.Children.Add(wait);
+            var wait = Ends(Across(Spin(14, Amber), Pad(WText($"Waiting for {string.Join(", ", held)}", 13, null, FontWeights.Medium), 8, 8)),
+                r.Leader ? Filled("Go on", party.GoOnWithout, null, 8, new Thickness(8, 4, 8, 4), size: 13, ink: Amber) : new Border());
+            Put(new Border { CornerRadius = new CornerRadius(10), Background = Frozen(Color.FromArgb(0x29, 0xff, 0xb3, 0x40)), Padding = new Thickness(12, 6, 8, 6), Margin = new Thickness(0, 6, 6, 0), Child = wait }, Dock.Top);
         }
 
-        body.Children.Add(Overline("PEOPLE"));
-        var list = new StackPanel();
-        foreach (var m in people) list.Children.Add(PersonRow(m));
-        if (people.Count <= 1) list.Children.Add(WText("No one else yet — copy the invite link and send it.", 12, White(0x99)));
-        body.Children.Add(new ScrollViewer { MaxHeight = Math.Min(150, tall * 0.25), VerticalScrollBarVisibility = ScrollBarVisibility.Auto, Content = list });
-
-        var reactions = new StackPanel { Orientation = Orientation.Horizontal, Margin = new Thickness(0, 10, 0, 0) };
-        foreach (var e in Party.Reactions)
+        Button Tab(string label, bool on, Action pick, int column)
         {
-            var b = Controls.Ui.Button(Reaction(e, 30, new Thickness(6, 2, 6, 2)), () => r.React(e), "Bare", $"React {e}");
-            reactions.Children.Add(b);
+            var words = WText(label, 13, on ? Brushes.White : White(0x99), on ? FontWeights.Bold : FontWeights.Medium);
+            words.HorizontalAlignment = HorizontalAlignment.Center;
+            var b = Tap(words, pick, label, 8, new Thickness(7), on ? White(0x29) : null, give: false);
+            Grid.SetColumn(b, column);
+            return b;
         }
-        body.Children.Add(reactions);
+        var tabs = new Grid { Children = { Tab("Chat", !partyPeople, () => { partyPeople = false; Render(); }, 0), Tab($"People · {people.Count}", partyPeople, () => { partyPeople = true; Render(); }, 1) } };
+        tabs.ColumnDefinitions.Add(new ColumnDefinition());
+        tabs.ColumnDefinitions.Add(new ColumnDefinition());
+        Put(new Border { CornerRadius = new CornerRadius(10), Background = White(0x12), Padding = new Thickness(3), Margin = new Thickness(0, 8, 6, 6), Child = tabs }, Dock.Top);
 
-        body.Children.Add(Overline("CHAT"));
-        sheet.Children.Add(body);
+        if (partyPeople) page.Children.Add(Scroller("people", PeopleList(people)));
+        else ChatPage(r, page);
+        return Beside(page, 460, PartyBack);
+    }
 
+    FrameworkElement PeopleList(List<PartyMember> people)
+    {
+        var list = Rows(people.Select(PersonRow));
+        if (people.Count <= 1)
+        {
+            var alone = WText("No one else yet — send them the party code.", 13, White(0x8c));
+            alone.TextWrapping = TextWrapping.Wrap;
+            list.Children.Add(At(alone, 0, 8));
+        }
+        list.Children.Add(At(WText("ON THE PICTURE", 11, Faint, FontWeights.Bold), 0, 16, 0, 8));
         var s = shell.Settings;
-        var toggles = new StackPanel { Orientation = Orientation.Horizontal, Margin = new Thickness(0, 10, 0, 0) };
-        toggles.Children.Add(Pad(WText("On the picture", 11, White(0x99)), 0, 10));
-        var chatChip = Controls.Ui.Chip("Chat", s.PartyShowChat, () => { shell.ChangeSettings(shell.Settings with { PartyShowChat = !shell.Settings.PartyShowChat }); Render(); });
-        chatChip.Margin = new Thickness(0, 0, 8, 0);
-        toggles.Children.Add(chatChip);
-        toggles.Children.Add(Controls.Ui.Chip("Reactions", s.PartyShowReactions, () => { shell.ChangeSettings(shell.Settings with { PartyShowReactions = !shell.Settings.PartyShowReactions }); Render(); }));
-        DockPanel.SetDock(toggles, Dock.Bottom);
-        sheet.Children.Add(toggles);
+        list.Children.Add(Across(
+            DarkChip("Chat messages", s.PartyShowChat, () => { shell.ChangeSettings(shell.Settings with { PartyShowChat = !shell.Settings.PartyShowChat }); Render(); }),
+            At(DarkChip("Reactions", s.PartyShowReactions, () => { shell.ChangeSettings(shell.Settings with { PartyShowReactions = !shell.Settings.PartyShowReactions }); Render(); }), 8)));
+        return list;
+    }
 
-        // The message row: one rounded field and a Send of the same height, centred on one line.
+    /// <summary>What was said, the reactions across under it, and the message row always in sight at the foot.</summary>
+    void ChatPage(Room r, DockPanel page)
+    {
         var typing = chatBox.IsKeyboardFocusWithin;
-        Detach(chatBox);
-        Detach(chatHint);
         chatBox.KeyDown -= OnChatKey;
         chatBox.KeyDown += OnChatKey;
         chatBox.TextChanged -= OnChatTyped;
         chatBox.TextChanged += OnChatTyped;
-        chatHint.Visibility = chatBox.Text.Length == 0 ? Visibility.Visible : Visibility.Collapsed;
-        if (chatField is not null) chatField.Child = null;
-        chatField = new Border
-        {
-            Height = 36, CornerRadius = new CornerRadius(18), Background = White(0x1f), BorderBrush = White(0x30), BorderThickness = new Thickness(1),
-            Padding = new Thickness(14, 0, 14, 0), VerticalAlignment = VerticalAlignment.Center,
-            Child = new Grid { Children = { chatHint, chatBox } },
-        };
-        var send = Controls.Ui.Button(new Border
-        {
-            Height = 36, CornerRadius = new CornerRadius(18), Background = Red, Padding = new Thickness(18, 0, 18, 0),
-            Child = new StackPanel { Orientation = Orientation.Horizontal, VerticalAlignment = VerticalAlignment.Center, Children = { WText("Send", 13, Brushes.White, FontWeights.SemiBold) } },
-        }, () => { SendChat(); Bump(); }, "Bare", "Send (Enter)");
-        send.Margin = new Thickness(8, 0, 0, 0);
-        send.VerticalAlignment = VerticalAlignment.Center;
-        var row = new DockPanel { Margin = new Thickness(0, 10, 0, 0), LastChildFill = true };
-        DockPanel.SetDock(send, Dock.Right);
-        row.Children.Add(send);
-        row.Children.Add(chatField);
+        chatSend = Tap(WIcon("send-horizontal", 20), SendChat, "Send (Enter)", 22);
+        chatSend.Width = chatSend.Height = 44;
+        OnChatTyped(chatBox, null);
+        var field = new Border { Height = 44, CornerRadius = new CornerRadius(22), Background = White(0x1a), Padding = new Thickness(16, 0, 16, 0), Child = new Grid { Children = { Take(chatHint), Take(chatBox) } } };
+        var row = At(Ends(field, At(chatSend, 8)), 0, 6, 6);
         DockPanel.SetDock(row, Dock.Bottom);
-        sheet.Children.Add(row);
+        page.Children.Add(row);
         if (typing) Dispatcher.BeginInvoke(() => chatBox.Focus(), System.Windows.Threading.DispatcherPriority.Input);
 
-        // Last, so it fills what is left between the people above and the message row below.
-        var lines = new StackPanel();
-        if (r.Chat.Count == 0) lines.Children.Add(WText("Say hello. Only the people in this party see it, and it's gone when the party ends.", 12, White(0x99)));
-        foreach (var l in r.Chat) lines.Children.Add(ChatRow(l));
-        var scroll = new ScrollViewer { VerticalScrollBarVisibility = ScrollBarVisibility.Auto, Content = lines };
+        var reactions = new System.Windows.Controls.Primitives.UniformGrid { Rows = 1, Margin = new Thickness(0, 6, 6, 0) };
+        foreach (var e in Party.Reactions) reactions.Children.Add(Tap(Reaction(e, 30, new Thickness(6, 4, 6, 4)), () => r.React(e), $"React {e}"));
+        DockPanel.SetDock(reactions, Dock.Bottom);
+        page.Children.Add(reactions);
+
+        // Last, so it fills what is left.
+        if (r.Chat.Count == 0)
+        {
+            var words = WText("Only the people in this party see it, and it's gone when the party ends.", 13, White(0x8c));
+            words.TextWrapping = TextWrapping.Wrap;
+            words.TextAlignment = TextAlignment.Center;
+            words.MaxWidth = 280;
+            page.Children.Add(new StackPanel
+            {
+                VerticalAlignment = VerticalAlignment.Center,
+                Children =
+                {
+                    Place(WIcon("message-circle", 28, White(0x66)), HorizontalAlignment.Center, VerticalAlignment.Center),
+                    At(Place(WText("Say hello", 15, null, FontWeights.SemiBold), HorizontalAlignment.Center, VerticalAlignment.Center), 0, 10),
+                    At(words, 0, 4),
+                },
+            });
+            return;
+        }
+        var scroll = new ScrollViewer { VerticalScrollBarVisibility = ScrollBarVisibility.Auto, Content = Rows(r.Chat.Select(ChatRow)) };
         scroll.Loaded += (_, _) => scroll.ScrollToEnd();
-        sheet.Children.Add(scroll);
-        return SheetBox(sheet);
+        page.Children.Add(scroll);
     }
 
-    void OnChatTyped(object sender, TextChangedEventArgs e) => chatHint.Visibility = chatBox.Text.Length == 0 ? Visibility.Visible : Visibility.Collapsed;
+    void OnChatTyped(object sender, TextChangedEventArgs? e)
+    {
+        chatHint.Visibility = chatBox.Text.Length == 0 ? Visibility.Visible : Visibility.Collapsed;
+        if (chatSend is not null) chatSend.Background = string.IsNullOrWhiteSpace(chatBox.Text) ? White(0x1a) : Red;
+    }
 
     void OnChatKey(object sender, KeyEventArgs e)
     {
         if (e.Key != Key.Enter) return;
         SendChat();
         e.Handled = true;
-    }
-
-    FrameworkElement Pill(string? icon, string label, Action onClick)
-    {
-        var content = new StackPanel { Orientation = Orientation.Horizontal };
-        if (icon is not null) content.Children.Add(WIcon(icon, 13));
-        content.Children.Add(WText(icon is null ? label : "  " + label, 12, Brushes.White, FontWeights.SemiBold));
-        var b = Controls.Ui.Button(new Border { CornerRadius = new CornerRadius(14), Background = White(0x24), Padding = new Thickness(12, 6, 12, 6), Child = content }, () => { onClick(); Bump(); }, "Bare", label);
-        b.Margin = new Thickness(0, 0, 8, 0);
-        return b;
-    }
-
-    static TextBlock Overline(string text)
-    {
-        var t = WText(text, 10, White(0x88), FontWeights.Bold);
-        t.Margin = new Thickness(0, 12, 0, 6);
-        return t;
     }
 
     internal static FrameworkElement NameDot(string name, double size)
@@ -344,47 +346,39 @@ public sealed partial class PlayerView
     {
         var (word, colour) = m.Status switch
         {
-            "watching" => ("Watching", (Brush)Brushes.LightGreen),
-            "paused" => ("Paused", White(0x99)),
-            "loading" => ("Loading…", Brushes.Orange),
-            "behind" => ("Watching on their own", new SolidColorBrush(Color.FromRgb(0x7a, 0xa7, 0xff))),
-            _ => ("Opening the film…", White(0x99)),
+            "watching" => ("Watching", Green),
+            "paused" => ("Paused", White(0x8c)),
+            "loading" => ("Loading…", Amber),
+            "behind" => ("Watching on their own", OwnBlue),
+            _ => ("Opening the film…", White(0x8c)),
         };
-        var words = new StackPanel { Margin = new Thickness(10, 0, 0, 0), VerticalAlignment = VerticalAlignment.Center };
-        words.Children.Add(WText(m.Name + (m.Me ? " (you)" : "") + (m.Leader ? "  ★ leader" : ""), 13, Brushes.White, FontWeights.SemiBold));
-        words.Children.Add(WText(word, 11, colour));
-        return new StackPanel { Orientation = Orientation.Horizontal, Margin = new Thickness(0, 0, 0, 8), Children = { NameDot(m.Name, 30), words } };
+        var name = Across(WText(m.Name + (m.Me ? " (you)" : ""), 15, null, FontWeights.SemiBold));
+        if (m.Leader) name.Children.Add(At(WIcon("crown", 14, Frozen(Color.FromRgb(0xf5, 0xc5, 0x42))), 6));
+        return At(Across(NameDot(m.Name, 32), Pad(new StackPanel { Children = { name, WText(word, 13, colour) } }, 10, 0)), 0, 6, 0, 6);
     }
 
     FrameworkElement ChatRow(ChatLine l)
     {
-        if (l.From is null)
-        {
-            var t = WText(l.Text, 11, White(0x80));
-            t.HorizontalAlignment = HorizontalAlignment.Center;
-            t.Margin = new Thickness(0, 2, 0, 6);
-            return t;
-        }
-        var text = WText(l.Text, 13, Brushes.White);
+        if (l.From is null) return At(Place(WText(l.Text, 13, White(0x80)), HorizontalAlignment.Center, VerticalAlignment.Center), 0, 4, 0, 4);
+        var text = WText(l.Text, 15);
         text.TextWrapping = TextWrapping.Wrap;
-        var bubble = new StackPanel();
-        if (!l.Mine) bubble.Children.Add(WText(l.From, 11, White(0xa6), FontWeights.Bold));
-        bubble.Children.Add(text);
-        var box = new Border
+        var words = new StackPanel();
+        if (!l.Mine) words.Children.Add(WText(l.From, 13, White(0xa6), FontWeights.Bold));
+        words.Children.Add(text);
+        var bubble = new Border
         {
-            CornerRadius = new CornerRadius(12), Padding = new Thickness(10, 6, 10, 6), MaxWidth = 290,
-            Background = l.Mine ? Red : White(0x1a), Child = bubble,
-            HorizontalAlignment = l.Mine ? HorizontalAlignment.Right : HorizontalAlignment.Left,
+            CornerRadius = new CornerRadius(12), Padding = new Thickness(11, 7, 11, 7), MaxWidth = 300, Child = words,
+            Background = l.Mine ? Frozen(Color.FromArgb(0xd9, 0xe5, 0x09, 0x14)) : White(0x1a),
         };
-        if (l.Mine) return new Border { Margin = new Thickness(40, 0, 0, 6), Child = box };
-        return new StackPanel { Orientation = Orientation.Horizontal, Margin = new Thickness(0, 0, 40, 6), Children = { NameDot(l.From, 24), Pad(box, 8, 0) } };
+        if (l.Mine) return At(Place(bubble, HorizontalAlignment.Right, VerticalAlignment.Center), 40, 3, 6, 3);
+        return At(Across(Place(NameDot(l.From, 24), HorizontalAlignment.Left, VerticalAlignment.Top), At(bubble, 8)), 0, 3, 0, 3);
     }
 
     // ---------------------------------------------------------------- over the picture
 
     void PartyCards()
     {
-        if (Party.Room is null || Preparing) return;
+        if (Party.Room is null) return;
 
         if (party.HeldFor is { Count: > 0 } held && party.AskShown is null && party.Choice is null)
         {
@@ -392,76 +386,64 @@ public sealed partial class PlayerView
             var text = others.Count == 0 ? "Everyone is waiting while yours loads"
                 : held.Contains(party.Me) ? $"Waiting for you and {string.Join(", ", others)}"
                 : $"Waiting for {string.Join(", ", others)} to load";
-            var row = new StackPanel { Orientation = Orientation.Horizontal, Children = { Spin(), Pad(WText(text, 13, Brushes.White, FontWeights.SemiBold), 10, 0) } };
-            if (party.Leader) row.Children.Add(Pad(Pill(null, "Go on", party.GoOnWithout), 12, 0));
-            chrome.Children.Add(Card(row, VerticalAlignment.Top, new Thickness(0, 76, 0, 0)));
+            var row = Across(Spin(18), Pad(WText(text, 15, null, FontWeights.SemiBold), 10, 10));
+            if (party.Leader) row.Children.Add(Filled("Go on", party.GoOnWithout, Red, 8, new Thickness(14, 9, 14, 9)));
+            chrome.Children.Add(Appear(TopCard(row), "held", 200));
         }
 
         if (party.Choice is { } c)
         {
             var verb = c.SeekTo is null ? "pause" : "jump";
-            var words = party.LeaderState?.Asks == false ? $"Only the leader can {verb} the party — or {verb} just for you, and catch up after."
-                : $"Just for you, or ask the leader to {verb} for everyone?";
-            var buttons = new StackPanel { Orientation = Orientation.Horizontal, HorizontalAlignment = HorizontalAlignment.Center, Margin = new Thickness(0, 12, 0, 0) };
-            buttons.Children.Add(Pill("user", "Just me", party.JustMe));
-            if (party.LeaderState?.Asks != false) buttons.Children.Add(Pill("users", "Everyone", party.Everyone));
-            buttons.Children.Add(Pill(null, "Cancel", party.DismissChoice));
-            var message = WText(words, 12, White(0xb0));
+            var asks = party.LeaderState?.Asks != false;
+            var message = WText(asks ? $"Just for you, or ask the leader to {verb} for everyone?" : $"Only the leader can {verb} the party — or {verb} just for you, and catch up after.", 13, White(0xb3));
             message.TextWrapping = TextWrapping.Wrap;
-            message.MaxWidth = 320;
+            message.MaxWidth = 300;
             message.TextAlignment = TextAlignment.Center;
-            var title = WText(c.SeekTo is { } to ? $"Jump to {Format.Clock(to)}" : "Pause", 17, Brushes.White, FontWeights.Bold);
-            title.HorizontalAlignment = HorizontalAlignment.Center;
-            chrome.Children.Add(Card(new StackPanel { Children = { title, Pad(message, 0, 0), buttons } }, VerticalAlignment.Center, new Thickness(0)));
+            var pad = new Thickness(16, 11, 16, 11);
+            var buttons = Across(Filled("Just me", party.JustMe, White(0x1f), 10, pad, "user"));
+            if (asks) buttons.Children.Add(At(Filled("Everyone", party.Everyone, Red, 10, pad, "users"), 10));
+            // Esc and a click outside are not the card's: it needs its own way out.
+            buttons.Children.Add(At(Filled("Cancel", party.DismissChoice, null, 10, pad, ink: White(0xb3)), 4));
+            var title = WText(c.SeekTo is { } to ? $"Jump to {Format.Clock(to)}" : "Pause", 18, null, FontWeights.Bold);
+            chrome.Children.Add(Appear(Place(new Border
+            {
+                CornerRadius = new CornerRadius(14), Background = PartyBack, Padding = new Thickness(16),
+                Child = new StackPanel { Children = { Place(title, HorizontalAlignment.Center, VerticalAlignment.Center), At(message, 0, 4), At(Place(buttons, HorizontalAlignment.Center, VerticalAlignment.Center), 0, 14) } },
+            }, HorizontalAlignment.Center, VerticalAlignment.Center), "choice", 200));
         }
 
         if (party.AskShown is { } a)
         {
             var what = a.What switch { "pause" => "pause", "play" => "play", _ => $"jump to {Format.Clock(a.Pos)}" };
-            chrome.Children.Add(Card(new StackPanel
-            {
-                Orientation = Orientation.Horizontal,
-                Children =
-                {
-                    WIcon("users", 16),
-                    Pad(WText($"{a.From} asks to {what}", 13, Brushes.White, FontWeights.SemiBold), 10, 14),
-                    Pill(null, "No", party.Refuse),
-                    Pill(null, "Allow", () => party.Allow(a)),
-                },
-            }, VerticalAlignment.Top, new Thickness(0, 76, 0, 0)));
+            chrome.Children.Add(Appear(TopCard(Across(
+                WIcon("users", 18, Red),
+                Pad(WText($"{a.From} asks to {what}", 15, null, FontWeights.SemiBold), 10, 10),
+                Filled("No", party.Refuse, null, 8, new Thickness(12, 9, 12, 9), ink: White(0xb3)),
+                Filled("Allow", () => party.Allow(a), Red, 8, new Thickness(14, 9, 14, 9)))), "ask", 200));
         }
 
-        if (party.Guest && party.Detached)
+        if (party.Guest && party.Detached && !locked)
         {
-            chrome.Children.Add(Card(new StackPanel
-            {
-                Orientation = Orientation.Horizontal,
-                Children = { WIcon("user", 14), Pad(WText("On your own", 12, Brushes.White), 8, 12), Pill("users", "Catch up", party.CatchUp) },
-            }, VerticalAlignment.Bottom, new Thickness(0, 0, 0, showUi ? 120 : 24)));
+            var row = Across(WIcon("user", 16, OwnBlue), Pad(WText("On your own", 13, null, FontWeights.SemiBold), 8, 12), Filled("Catch up", party.CatchUp, Red, 16, new Thickness(14, 8, 14, 8), size: 13));
+            chrome.Children.Add(Appear(At(Place(new Border { CornerRadius = new CornerRadius(24), Background = Black(0xcc), Padding = new Thickness(16, 6, 6, 6), Child = row },
+                HorizontalAlignment.Center, VerticalAlignment.Bottom), 0, 0, 0, showUi ? 132 : 22), "own", 200));
         }
 
-        if (party.Peek is { From: { } from } peek && !partyOpen)
+        if (party.Peek is { From: { } from } peek && !SheetOpen && !locked)
         {
-            var text = WText(peek.Text, 13, Brushes.White);
-            text.TextWrapping = TextWrapping.Wrap;
-            text.MaxWidth = 280;
-            var card = Card(new StackPanel { Orientation = Orientation.Horizontal, Children = { NameDot(from, 26), Pad(new StackPanel { Children = { WText(from, 11, White(0xa6), FontWeights.Bold), text } }, 10, 0) } },
-                VerticalAlignment.Bottom, new Thickness(16, 0, 0, showUi ? 120 : 24));
-            card.HorizontalAlignment = HorizontalAlignment.Left;
-            chrome.Children.Add(card);
+            var text = Lines(WText(peek.Text, 15), 21, 2);
+            text.MaxWidth = 262;
+            var card = Tap(Across(NameDot(from, 24), Pad(new StackPanel { Children = { WText(from, 13, White(0xb3), FontWeights.Bold), text } }, 10, 0)), OpenParty, "Open the chat", 12, new Thickness(12, 9, 12, 9), Black(0xc7), give: false);
+            card.MaxWidth = 320;
+            chrome.Children.Add(Appear(At(Place(card, HorizontalAlignment.Left, VerticalAlignment.Bottom), 16, 0, 0, showUi ? 130 : 24), $"peek {from}: {peek.Text}", 250, dx: -120));
         }
     }
 
-    static Border Card(UIElement content, VerticalAlignment where, Thickness margin) => new()
+    static Border TopCard(UIElement content) => At(Place(new Border
     {
-        CornerRadius = new CornerRadius(14),
-        Background = Black(0xdd),
-        Padding = new Thickness(16, 10, 10, 10),
-        HorizontalAlignment = HorizontalAlignment.Center,
-        VerticalAlignment = where,
-        Margin = margin,
+        CornerRadius = new CornerRadius(12), Background = Black(0xd9), Padding = new Thickness(16, 6, 6, 6), MinHeight = 48,
         Child = content,
-    };
+    }, HorizontalAlignment.Center, VerticalAlignment.Top), 0, 64);
 
     /// <summary>The picture for each reaction the phone and TV send: Fluent Emoji, as the profile faces are.</summary>
     static readonly Dictionary<string, string> ReactionFiles = new()
