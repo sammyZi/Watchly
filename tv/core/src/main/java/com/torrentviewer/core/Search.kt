@@ -233,6 +233,8 @@ data class Hit(
     val addonUrl: String = "",
     /** The release's own name: a season pack's, where [name] is the one file in it the addon meant. */
     val release: String = name,
+    /** The whole torrent's name as the addon gives it, where [name] may be one film of many in it. */
+    val torrent: String = name,
 ) {
     /** Plays straight from its link: no swarm, no seeders to count. */
     val direct get() = !external && isDirectLink(uri)
@@ -305,7 +307,7 @@ fun toStreamHits(streams: JSONArray, kind: String, addon: String = "", addonUrl:
         quality = quality(name) ?: quality("$label $text"), kind = kind, scope = scopeOf(release), imdb = null, perFileSize = true, addon = addon,
         external = hash == null && url == null, headers = if (url != null) headers else emptyMap(),
         fileIdx = s.optInt("fileIdx", -1).takeIf { hash != null && it >= 0 },
-        addonUrl = addonUrl, release = release,
+        addonUrl = addonUrl, release = release, torrent = first.ifEmpty { name },
     )
 }
 
@@ -402,14 +404,31 @@ fun merge(lists: List<List<Hit>>): List<Hit> {
     return best.values.toList()
 }
 
-/** Links first — they play at once — then seeders over leechers, other apps' last; a name matching every word typed doubles. */
+private val WORD = Regex("[^\\p{L}\\p{N}]+")
+private val YEAR = Regex("\\b(?:19|20)\\d\\d\\b")
+private val SMALL_WORDS = setOf("the", "a", "an", "of", "and")
+
+/**
+ * A film out of a torrent of many, which names neither the film nor its year: "AV1 Movies Done Encoding", 126 films.
+ * Its seeders are the whole pack's, and few have any one film: 539 claimed, 1-3 there, and none sending.
+ */
+internal fun fromPack(h: Hit, title: String): Boolean {
+    if (h.kind != "movie" || h.torrent == h.name) return false
+    val asked = title.lowercase().split(WORD).filter { it.isNotEmpty() && it !in SMALL_WORDS }
+    val year = YEAR.find(h.name)?.value
+    return asked.isNotEmpty() && h.torrent.lowercase().split(WORD).none { it in asked } && (year == null || year !in h.torrent)
+}
+
+/** Links first — they play at once — then seeders over leechers, other apps' last; a name matching every word typed doubles. A many-film pack only after every copy with a seeder. */
 fun rank(hits: List<Hit>, query: String = ""): List<Hit> {
     val words = query.lowercase().split(Regex("\\s+")).filter { it.isNotEmpty() }
     fun score(h: Hit): Double {
         val full = words.isNotEmpty() && words.all { h.name.lowercase().contains(it) }
         return (h.seeders + h.leechers / 4.0) * if (full) 2 else 1
     }
-    return hits.sortedWith(compareByDescending<Hit> { it.direct }.thenBy { it.external }.thenByDescending(::score))
+    val packs = hits.filter { fromPack(it, query) }.toSet()
+    fun place(h: Hit) = if (h in packs) 1 else if (packs.isNotEmpty() && h.seeders < 1) 2 else 0
+    return hits.sortedWith(compareByDescending<Hit> { it.direct }.thenBy { it.external }.thenBy(::place).thenByDescending(::score))
 }
 
 /** Links first, then this season's pack, then loose episodes, whole-series dumps last. */

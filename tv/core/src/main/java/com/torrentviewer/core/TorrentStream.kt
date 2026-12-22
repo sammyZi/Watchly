@@ -1472,6 +1472,8 @@ class TorrentStream(
         fileIndex = index
         announcedReady = false
         pictureUp = false
+        // Counted per server: a skip in the last film left this film's first connections out.
+        seekAfter = 0L
         resumeReadAt = -1L
         peerSaveTick = 0
         ticks = 0
