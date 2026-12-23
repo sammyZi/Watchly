@@ -32,10 +32,9 @@ public static class DailyCount
     public static void Send()
     {
 #if !DEBUG
-        // ponytail: the Mac app isn't counted: the privacy policy and party/count.js don't name it yet. Add it to both first.
-        if (!On || !Party.Enabled || OperatingSystem.IsMacOS()) return;
+        if (!On || !Party.Enabled) return;
         var today = DateTime.UtcNow.ToString("yyyy-MM-dd", System.Globalization.CultureInfo.InvariantCulture);
-        var body = Body(OperatingSystem.IsWindows() ? "windows" : "linux", Updates.Version, Store.Load<string?>(LastKey, null), today);
+        var body = Body(OperatingSystem.IsWindows() ? "windows" : OperatingSystem.IsMacOS() ? "mac" : "linux", Updates.Version, Store.Load<string?>(LastKey, null), today);
         if (body is null || Interlocked.Exchange(ref sending, 1) == 1) return;
         _ = Task.Run(async () =>
         {

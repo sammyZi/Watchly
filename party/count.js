@@ -4,7 +4,7 @@
 //   POST /ping   {"app":"phone","v":"2.5.0","month":true,"first":false}
 //   GET  /stats  the totals, behind the STATS_KEY password (any user name)
 
-const APPS = { phone: 'Android phone', tv: 'Android TV', lg: 'LG TV', samsung: 'Samsung TV', windows: 'Windows', linux: 'Linux' };
+const APPS = { phone: 'Android phone', tv: 'Android TV', lg: 'LG TV', samsung: 'Samsung TV', windows: 'Windows', mac: 'Mac', linux: 'Linux' };
 
 const ADD = `INSERT INTO counts (day, app, version, country, devices, month, new) VALUES (?1, ?2, ?3, ?4, 1, ?5, ?6)
 ON CONFLICT DO UPDATE SET devices = devices + 1, month = month + ?5, new = new + ?6`;

@@ -49,6 +49,9 @@ test('the page needs the password, and filters', async () => {
   assert.match(all, /India/); assert.match(all, /Germany/); assert.match(all, /<b>2<\/b>this month/);
   const one = await (await stats(look('a:long one', '?country=IN'), env)).text();
   assert.match(one, /<b>1<\/b>this month/); assert.doesNotMatch(one, /Germany/);
+  await ping(hello({ app: 'mac', v: '2.6.0', month: true, first: true }, 'JP'), env);
+  const mac = await (await stats(look('a:long one', '?app=mac'), env)).text();
+  assert.match(mac, /<b>1<\/b>this month/); assert.match(mac, /Japan/);
   const odd = await (await stats(look('a:long one', '?version=' + encodeURIComponent('"><script>')), env)).text();
   assert.doesNotMatch(odd, /<script>/);
 });
