@@ -11,8 +11,8 @@
 <meta property="og:title" content="Watchly media player">
 <meta property="og:description" content="One player for your phone, TV and PC. Free, open source, and it comes with no films: you bring your own.">
 <link rel="icon" href="img/icon.png">
-<link rel="preload" href="fonts/poppins-semibold.woff2" as="font" type="font/woff2" crossorigin>
-<link rel="stylesheet" href="style.css?v=5">
+<link rel="preload" href="fonts/poppins-extrabold.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="stylesheet" href="style.css?v=8">
 </head>
 <body>
 <a class="skip" href="#main">Skip to content</a>
@@ -44,6 +44,7 @@
 <header>
   <a class="brand" href="#main"><img src="img/icon.png" alt="">Watchly</a>
   <nav aria-label="Main">
+    <a href="#screens">Screens</a>
     <a href="#features">Features</a>
     <a href="#sources">Sources</a>
     <a href="#questions">Questions</a>
@@ -57,7 +58,8 @@
 <!-- Only films we may show belong in the screens on this page: public domain, or openly licensed and credited.
      Never a studio's poster or still. -->
 <section class="hero">
-  <div class="wrap copy">
+  <div class="wrap split">
+  <div class="copy">
     <h1>One player for your phone, TV and PC</h1>
     <p class="lead">Connect your media server, the addons you choose, or a link. Watchly turns them into one library with artwork, subtitles and your place kept.</p>
     <div class="acts">
@@ -82,6 +84,7 @@
         <div class="syn">A masked figure beneath the Paris Opera will stop at nothing to make the young singer he loves a star.</div><div class="soft" style="margin-top:2cqw">Director: Rupert Julian</div><div class="five"><span><svg class="i" viewBox="0 0 24 24"><use href="#i-plus"/></svg>My List</span><span><svg class="i" viewBox="0 0 24 24"><use href="#i-heart"/></svg>Like</span><span><svg class="i" viewBox="0 0 24 24"><use href="#i-film"/></svg>Trailer</span><span><svg class="i" viewBox="0 0 24 24"><use href="#i-chat"/></svg>Reviews</span></div></div>
     </div>
   </div>
+  </div>
   <div class="shown"><ul class="wrap">
     <li><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><use href="#i-ph"/></svg>Android™</li>
     <li><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><use href="#i-tv"/></svg>Android TV and Google TV</li>
@@ -89,25 +92,36 @@
   </ul></div>
 </section>
 
-<section class="paper band" id="features">
+<section class="band" id="screens">
   <div class="wrap">
-
-    <div class="pair">
-      <div class="in">
-        <h2>Pick up where you left off</h2>
-        <p>Stop on the TV, carry on from your phone. Sign in to your Stremio or Nuvio account and your library, Continue Watching and watched marks follow you. Watchly works without an account too.</p>
-        <ul class="ticks">
-          <li><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><use href="#i-tick"/></svg>A film you left part-way opens in about a second</li>
-          <li><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><use href="#i-tick"/></svg>Bring your addons to the TV with one QR scan</li>
-          <li><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><use href="#i-tick"/></svg>Cast from the phone, or shrink it to a mini player</li>
-        </ul>
-      </div>
-      <div class="pose" aria-hidden="true">
-    <div class="ph"><div class="shelf"><b style="font-size:7.4cqw">Continue Watching</b></div><div class="about"><div class="row"><div class="po" style="--at:62%"><img src="img/w-sherlock.webp" width="320" height="180" alt=""><i></i></div><div><b>Sherlock Jr.</b><div class="soft">17 min left</div></div></div><div class="row"><div class="po" style="--at:30%"><img src="img/w-safety.webp" width="320" height="180" alt=""><i></i></div><div><b>Safety Last!</b><div class="soft">51 min left</div></div></div><div class="row"><div class="po" style="--at:45%"><img src="img/w-lost.webp" width="320" height="180" alt=""><i></i></div><div><b>The Lost World</b><div class="soft">58 min left</div></div></div><div class="row"><div class="po" style="--at:12%"><img src="img/w-general.webp" width="320" height="180" alt=""><i></i></div><div><b>The General</b><div class="soft">1h 9m left</div></div></div><div class="row"><div class="po" style="--at:80%"><img src="img/w-phantom.webp" width="320" height="180" alt=""><i></i></div><div><b>The Phantom of the Opera</b><div class="soft">21 min left</div></div></div></div><div class="dock"><span><svg class="i" viewBox="0 0 24 24"><use href="#i-home"/></svg>Home</span><span><svg class="i" viewBox="0 0 24 24"><use href="#i-search"/></svg>Search</span><span class="on"><svg class="i" viewBox="0 0 24 24"><use href="#i-lib"/></svg>Library</span><span><svg class="i" viewBox="0 0 24 24"><use href="#i-set"/></svg>Settings</span></div></div>
-      </div>
+    <div class="two in">
+      <h2>Stop on the sofa. Carry on from the train.</h2>
+      <p>Sign in to your Stremio or Nuvio account and your library, Continue Watching and watched marks follow you between screens. No account? Watchly works without one.</p>
     </div>
+    <div class="stage" role="img" aria-label="Illustration of Watchly on a television, a Windows PC and a phone.">
+      <div class="tv">
+        <img class="bg" src="img/art-thief.webp" width="560" height="594" alt="">
+        <div class="rail"><svg class="i" viewBox="0 0 24 24"><use href="#i-search"/></svg><span><svg class="i" viewBox="0 0 24 24"><use href="#i-home"/></svg></span><svg class="i" viewBox="0 0 24 24"><use href="#i-lib"/></svg><svg class="i" viewBox="0 0 24 24"><use href="#i-set"/></svg></div>
+        <div class="say"><div class="t">The Thief of Bagdad</div><div class="soft">1924 · 2h 29m · Adventure</div><div class="plot">A thief falls for the caliph’s daughter, and sets out to prove himself worthy of her.</div><span class="pill">Resume</span><span class="pill">My List</span></div>
+        <div class="keep"><b>Continue Watching</b><div class="cards"><div class="po" style="--at:62%"><img src="img/w-sherlock.webp" width="320" height="180" alt=""><i></i></div><div class="po" style="--at:30%"><img src="img/w-safety.webp" width="320" height="180" alt=""><i></i></div><div class="po" style="--at:45%"><img src="img/w-lost.webp" width="320" height="180" alt=""><i></i></div></div></div>
+      </div>
+      <div class="pc">
+        <div class="bar"><img src="img/icon.png" alt="">Watchly<span>–□×</span></div>
+        <div class="keep"><b>My List</b><div class="cards"><div class="po"><img src="img/po-phantom.webp" width="300" height="450" alt=""></div><div class="po"><img src="img/po-general.webp" width="300" height="450" alt=""></div><div class="po"><img src="img/po-thief.webp" width="300" height="450" alt=""></div><div class="po"><img src="img/po-sherlock.webp" width="300" height="450" alt=""></div></div></div>
+      </div>
+    <div class="ph"><div class="shelf"><b style="font-size:7.4cqw">Continue Watching</b></div><div class="about"><div class="row"><div class="po" style="--at:62%"><img src="img/w-sherlock.webp" width="320" height="180" alt=""><i></i></div><div><b>Sherlock Jr.</b><div class="soft">17 min left</div></div></div><div class="row"><div class="po" style="--at:30%"><img src="img/w-safety.webp" width="320" height="180" alt=""><i></i></div><div><b>Safety Last!</b><div class="soft">51 min left</div></div></div><div class="row"><div class="po" style="--at:45%"><img src="img/w-lost.webp" width="320" height="180" alt=""><i></i></div><div><b>The Lost World</b><div class="soft">58 min left</div></div></div><div class="row"><div class="po" style="--at:12%"><img src="img/w-general.webp" width="320" height="180" alt=""><i></i></div><div><b>The General</b><div class="soft">1h 9m left</div></div></div><div class="row"><div class="po" style="--at:80%"><img src="img/w-phantom.webp" width="320" height="180" alt=""><i></i></div><div><b>The Phantom of the Opera</b><div class="soft">21 min left</div></div></div></div><div class="dock"><span><svg class="i" viewBox="0 0 24 24"><use href="#i-home"/></svg>Home</span><span><svg class="i" viewBox="0 0 24 24"><use href="#i-search"/></svg>Search</span><span class="on"><svg class="i" viewBox="0 0 24 24"><use href="#i-lib"/></svg>Library</span><span><svg class="i" viewBox="0 0 24 24"><use href="#i-set"/></svg>Settings</span></div></div>
+    </div>
+    <div class="cols">
+      <div class="in"><h3>On the TV</h3><p>Built for the remote. Scan one QR code to bring your addons over from your phone.</p></div>
+      <div class="in"><h3>On Windows</h3><p>Plays the formats VLC does, with every audio track and subtitle.</p></div>
+      <div class="in"><h3>On the phone</h3><p>Double-tap to skip, shrink it to a mini player, or cast it to the TV.</p></div>
+    </div>
+  </div>
+</section>
 
-    <div class="pair flip look">
+<section class="band alt" id="features">
+  <div class="wrap">
+    <div class="pair look">
       <div class="in">
         <h2>Make it look like yours</h2>
         <p>These are the phone app’s real colours and themes. Try them on.</p>
@@ -126,7 +140,7 @@
           <label><input type="radio" name="t" id="t-black"><i style="--c:#000"></i>AMOLED black</label>
         </div></fieldset>
       </div>
-      <div class="pose" aria-hidden="true">
+      <div class="disc" aria-hidden="true">
     <div class="ph">
       <div class="art"><img src="img/art-sherlock.webp" width="560" height="594" alt=""><div class="over"><div class="t">Sherlock Jr.</div></div></div>
       <div class="about"><div>1924 • 45m</div><div class="soft">Comedy • Romance</div>
@@ -135,23 +149,27 @@
     </div>
       </div>
     </div>
+  </div>
+</section>
 
-    <div class="pair">
+<section class="band">
+  <div class="wrap">
+    <div class="room">
+      <img class="glow" src="img/art-phantom.webp" width="560" height="594" alt="" loading="lazy">
       <div class="in">
         <h2>Movie night, miles apart</h2>
         <p>Start a watch party and send an 8-character code. Play, pause and jumps stay in step for up to 20 people, with chat and reactions. No account, and messages are end-to-end encrypted.</p>
         <p class="fine">Watch parties currently work with peer-to-peer sources only, not plain links or local files.</p>
       </div>
-      <div class="pose" style="--fill:#141414">
-        <ul class="chat" aria-label="Example party chat">
-          <li class="code">Party code<strong>K7Q2-M9XD</strong></li>
-          <li><img src="img/maya.webp" alt=""><p><b>Maya</b>wait, pause, getting popcorn</p></li>
-          <li><img src="img/omar.webp" alt=""><p><b>Omar</b>again??</p></li>
-          <li><img src="img/iris.webp" alt=""><p><b>Iris</b>nobody talk during the train scene</p></li>
-        </ul>
-      </div>
+      <ul class="chat" aria-label="Example party chat">
+        <li class="code">Party code<strong>K7Q2-M9XD</strong></li>
+        <li><img src="img/maya.webp" alt=""><p><b>Maya</b>wait, pause, getting popcorn</p></li>
+        <li><img src="img/omar.webp" alt=""><p><b>Omar</b>again??</p></li>
+        <li><img src="img/iris.webp" alt=""><p><b>Iris</b>nobody talk during the unmasking</p></li>
+      </ul>
     </div>
 
+    <h2 class="in small">The small things, done properly</h2>
     <dl class="more">
       <div class="in"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><use href="#i-play"/></svg><dt>Plays nearly anything</dt><dd>4K, HDR and the formats VLC handles, with every audio track.</dd></div>
       <div class="in"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><use href="#i-skip"/></svg><dt>Skip intro and Up Next</dt><dd>Straight past the titles, then on to the next episode.</dd></div>
@@ -163,14 +181,12 @@
   </div>
 </section>
 
-<section class="bring band" id="sources">
+<section class="bring" id="sources">
   <div class="wrap pair">
     <div class="in">
       <h2>Watchly comes empty. You bring what’s yours.</h2>
       <p><strong>There are no films, streams or links inside.</strong> Watchly is a player. It doesn’t host, sell or index anything to watch.</p>
-      <p>You choose what goes in: your own media server, addons for services you use, or a link to a video. Only add what you have the right to watch.</p>
-      <p>Want something to try? <a href="https://studio.blender.org/films/">Blender Studio’s open films</a> are free to watch and share, and the <a href="https://archive.org/details/feature_films">Internet Archive</a> keeps many public-domain classics.</p>
-    </div>
+      <p>You choose what goes in: your own media server, addons for services you use, or a link to a video. Only add what you have the right to watch.</p>    </div>
     <div class="pose">
     <div class="ph"><img src="img/library.webp" width="720" height="1542" alt="Watchly’s Library page on a new profile: “Nothing here yet. Anything you play turns up in this list.”" loading="lazy"></div>
     <div class="ph"><img src="img/search.webp" width="720" height="1542" alt="Watchly’s Search page, empty, with filters for films, series, genre and year." loading="lazy"></div>
