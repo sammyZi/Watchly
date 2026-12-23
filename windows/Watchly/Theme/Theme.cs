@@ -242,13 +242,32 @@ public static class Theme
             var wash = at < 0.55 ? top + (mid - top) * at / 0.55 : mid + (foot - mid) * (at - 0.55) / 0.45;
             for (var x = y * w; x < (y + 1) * w; x++)
             {
-                int Mix(int shift, byte over) => (int)((px[x] >> shift & 255) * (1 - wash) + over * wash);
+                var by = Math.Max(wash, WashFor(px[x], page));
+                int Mix(int shift, byte over) => (int)((px[x] >> shift & 255) * (1 - by) + over * by);
                 px[x] = unchecked((int)0xFF000000) | Mix(16, page.R) << 16 | Mix(8, page.G) << 8 | Mix(0, page.B);
             }
         }
         var made = BitmapSource.Create(w, h, 96, 96, PixelFormats.Bgra32, null, px, w * 4);
         made.Freeze();
         return made;
+    }
+
+    /// <summary>
+    /// Calibration knobs: how bright a dark page's backdrop may get, and from where it is eased to that. The grey words
+    /// and the rail (Faint, 122) need it: a white picture washed like any other was a grey they vanished in.
+    /// </summary>
+    const double Brightest = 56, EaseFrom = 32;
+
+    /// <summary>How much of the page's colour a blurred pixel takes to stay under <see cref="Brightest"/>; none on a light page, whose wash is heavy.</summary>
+    static double WashFor(int p, Color page)
+    {
+        static double Luma(int r, int g, int b) => 0.2126 * r + 0.7152 * g + 0.0722 * b;
+        double l = Luma(p >> 16 & 255, p >> 8 & 255, p & 255), under = Luma(page.R, page.G, page.B);
+        if (under > 127 || l <= EaseFrom) return 0;
+        // Eased, not cut: the picture's own light and shade still show in what is brought down.
+        const double room = Brightest - EaseFrom;
+        var to = EaseFrom + room * (1 - Math.Exp(-(l - EaseFrom) / (2 * room)));
+        return (l - to) / (l - under);
     }
 
     /// <summary>One running-sum box blur along every row (or column), the edges held.</summary>
