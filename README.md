@@ -198,7 +198,7 @@ shows how they fit together, with diagrams:
 | 💻 Mac and Linux (beta) | [`linux/`](linux), packed for the Mac by [`macos/`](macos) | Avalonia over the Windows app's core and engine; LibVLCSharp |
 | 📺 LG and Samsung TV (beta) | [`webtv/`](webtv) | JavaScript, with a Node.js streaming service on the TV |
 | 🎉 Watch party relay | [`party/`](docs/watch-party.md#running-your-own-relay) | Cloudflare Worker + Durable Objects |
-| 🌐 Website | [`site/`](site/index.html) | Static HTML and CSS, no build step |
+| 🌐 Website | [`landing-site/`](landing-site/index.html) | Static HTML and CSS, no build step |
 
 The phone and the TV share one Gradle module, `tv/core`: the addon client, the
 Stremio and Nuvio account sync, the players, metadata, the store and the look.

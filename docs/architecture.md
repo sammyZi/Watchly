@@ -1,7 +1,7 @@
 # Architecture
 
 How Watchly's seven apps fit together, as of version 2.5.0. The same story for everyone is on the
-[website](https://sammyzi.github.io/Watchly/tech.html) (`site/tech.html`): change both together.
+[website](https://sammyzi.github.io/Watchly/tech.html) (`landing-site/tech.html`): change both together.
 
 Two parts have documents of their own:
 
@@ -54,7 +54,7 @@ titles, IDs or IP addresses.
 | `webtv/service/` | Its streaming service, which runs on the TV |
 | `webtv/lg/`, `webtv/samsung/` | What is each TV's own: its manifest and how the service starts |
 | `party/` | The watch party relay and the daily count (Cloudflare Worker) |
-| `site/` | The website: static HTML and CSS |
+| `landing-site/` | The website: static HTML and CSS |
 
 ## The stack
 
