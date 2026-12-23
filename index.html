@@ -1,0 +1,250 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Watchly media player</title>
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="description" content="Watchly is a free, open-source media player for Android phones, Android TV and Windows. It comes with no films or sources: you add your own.">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'self' 'unsafe-inline'; font-src 'self'; img-src 'self' data:; base-uri 'none'; form-action 'none'">
+<meta name="referrer" content="no-referrer">
+<meta name="theme-color" content="#0a0a0a">
+<meta property="og:title" content="Watchly media player">
+<meta property="og:description" content="One player for your phone, TV and PC. Free, open source, and it comes with no films: you bring your own.">
+<link rel="icon" href="img/icon.png">
+<link rel="preload" href="fonts/poppins-extrabold.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="stylesheet" href="style.css?v=8">
+</head>
+<body>
+<a class="skip" href="#main">Skip to content</a>
+
+<svg width="0" height="0" style="position:absolute" aria-hidden="true"><defs>
+  <g id="i-home"><path d="M3 11 12 3l9 8v9a1 1 0 0 1-1 1h-5v-7H9v7H4a1 1 0 0 1-1-1z"/></g>
+  <g id="i-search"><circle cx="11" cy="11" r="7"/><path d="m21 21-5-5"/></g>
+  <g id="i-lib"><path d="M4 4v16M9 7v13M14 4v16M18 6l3 14"/></g>
+  <g id="i-set"><path d="M4 7h9M18 7h2M4 17h2M11 17h9"/><circle cx="15.500" cy="7" r="2.500"/><circle cx="8.500" cy="17" r="2.500"/></g>
+  <g id="i-down"><path d="M12 4v12M6.500 11l5.500 5.500L17.500 11M5 20.500h14"/></g>
+  <g id="i-go"><path d="M5 12h14M13 6l6 6-6 6"/></g>
+  <g id="i-tick"><path d="m5 12.500 4.500 4.500L19 7.500"/></g>
+  <g id="i-play"><path d="M7 4.500v15l12-7.500z"/></g>
+  <g id="i-skip"><path d="M5 5v14l10-7zM19 5v14"/></g>
+  <g id="i-people"><circle cx="9" cy="8" r="4"/><path d="M2 20.500c0-4 3-6 7-6s7 2 7 6M16 4.500a4 4 0 0 1 0 7M18.500 15c2.200.800 3.500 2.600 3.500 5.500"/></g>
+  <g id="i-warn"><path d="M12 3.500 2.500 20h19zM12 10v4.500M12 17.300v.200"/></g>
+  <g id="i-sub"><rect x="2.500" y="5" width="19" height="14" rx="2.500"/><path d="M6.500 14.500h5M14.500 14.500h3M6.500 11h3M12.500 11h5"/></g>
+  <g id="i-list"><path d="M9 6h12M9 12h12M9 18h12M3.500 6h1M3.500 12h1M3.500 18h1"/></g>
+  <g id="i-pc"><rect x="2" y="4" width="20" height="13" rx="1.500"/><path d="M8 21h8M12 17v4"/></g>
+  <g id="i-ph"><rect x="6.500" y="2" width="11" height="20" rx="2.500"/><path d="M11 19h2"/></g>
+  <g id="i-tv"><rect x="1.500" y="4" width="21" height="13.500" rx="1"/><path d="m6 20.500 2-3m10 3-2-3"/></g>
+  <g id="i-plus"><path d="M12 5v14M5 12h14"/></g>
+  <g id="i-heart"><path d="M12 20.500C5 15.500 2.500 12 2.500 8.500a5 5 0 0 1 9.500-2 5 5 0 0 1 9.500 2c0 3.500-2.500 7-9.500 12z"/></g>
+  <g id="i-film"><rect x="3" y="3" width="18" height="18" rx="2.500"/><path d="M7.500 3v18M16.500 3v18M3 12h18M3 7.500h4.500M3 16.500h4.500M16.500 7.500H21M16.500 16.500H21"/></g>
+  <g id="i-chat"><path d="M3 5.500A2.500 2.500 0 0 1 5.500 3h13A2.500 2.500 0 0 1 21 5.500v9a2.500 2.500 0 0 1-2.500 2.500H8l-5 4zM7.500 8h9M7.500 12h6"/></g>
+  <g id="i-bell"><path d="M5 17h14c-1.500-1.500-2-3-2-7a5 5 0 0 0-10 0c0 4-.500 5.500-2 7zM10 20.500h4"/></g>
+</defs></svg>
+
+<header>
+  <a class="brand" href="#main"><img src="img/icon.png" alt="">Watchly</a>
+  <nav aria-label="Main">
+    <a href="#screens">Screens</a>
+    <a href="#features">Features</a>
+    <a href="#sources">Sources</a>
+    <a href="#questions">Questions</a>
+    <a href="https://github.com/sammyZi/Watchly">GitHub</a>
+  </nav>
+  <a class="btn" href="#download"><svg class="i down" viewBox="0 0 24 24" aria-hidden="true"><use href="#i-down"/></svg>Download</a>
+</header>
+
+<main id="main">
+
+<!-- Only films we may show belong in the screens on this page: public domain, or openly licensed and credited.
+     Never a studio's poster or still. -->
+<section class="hero">
+  <div class="wrap split">
+  <div class="copy">
+    <h1>One player for your phone, TV and PC</h1>
+    <p class="lead">Connect your media server, the addons you choose, or a link. Watchly turns them into one library with artwork, subtitles and your place kept.</p>
+    <div class="acts">
+      <a class="btn" href="#download"><svg class="i down" viewBox="0 0 24 24" aria-hidden="true"><use href="#i-down"/></svg>Get Watchly</a>
+      <a class="btn quiet" href="https://github.com/sammyZi/Watchly">See the source<svg class="i go" viewBox="0 0 24 24" aria-hidden="true"><use href="#i-go"/></svg></a>
+    </div>
+    <p class="fine">Free and open source under GPL-3.0. Comes with no films or streams.</p>
+  </div>
+  <div class="fan" role="img" aria-label="Three Watchly phone screens: settings, the home page and a film’s page.">
+    <div class="ph"><img src="img/settings.webp" width="720" height="1542" alt=""></div>
+    <div class="ph">
+      <div class="art"><img src="img/art-thief.webp" width="560" height="594" alt=""><div class="tip"><b>WATCHLY</b><span><svg class="i" viewBox="0 0 24 24"><use href="#i-people"/></svg></span><span><svg class="i" viewBox="0 0 24 24"><use href="#i-bell"/></svg></span><img src="img/omar.webp" alt=""></div>
+        <div class="over mid"><div class="t">The Thief of Bagdad</div><div>1924 · 2h 29m</div><div class="soft">Adventure • Fantasy</div><div class="dots"><i></i><i></i><i class="on"></i><i></i><i></i></div></div></div>
+      <div class="shelf"><b>Silent classics</b><span class="soft">See all ›</span></div>
+      <div class="ranks"><span>1</span><div class="po"><img src="img/po-general.webp" width="300" height="450" alt=""></div><span>2</span><div class="po"><img src="img/po-lost.webp" width="300" height="450" alt=""></div><span>3</span><div class="po"><img src="img/po-safety.webp" width="300" height="450" alt=""></div></div>
+      <div class="dock"><span class="on"><svg class="i" viewBox="0 0 24 24"><use href="#i-home"/></svg>Home</span><span><svg class="i" viewBox="0 0 24 24"><use href="#i-search"/></svg>Search</span><span><svg class="i" viewBox="0 0 24 24"><use href="#i-lib"/></svg>Library</span><span><svg class="i" viewBox="0 0 24 24"><use href="#i-set"/></svg>Settings</span></div>
+    </div>
+    <div class="ph">
+      <div class="art"><img src="img/art-phantom.webp" width="560" height="594" alt=""><div class="over"><div class="t">The Phantom of the Opera</div></div></div>
+      <div class="about"><div>1925 • 1h 47m</div><div class="soft">Horror • Drama</div>
+        <div class="go2"><div class="play"><svg class="i" viewBox="0 0 24 24"><use href="#i-play"/></svg>Play</div><div class="ok"><svg class="i" viewBox="0 0 24 24"><use href="#i-tick"/></svg></div></div>
+        <div class="syn">A masked figure beneath the Paris Opera will stop at nothing to make the young singer he loves a star.</div><div class="soft" style="margin-top:2cqw">Director: Rupert Julian</div><div class="five"><span><svg class="i" viewBox="0 0 24 24"><use href="#i-plus"/></svg>My List</span><span><svg class="i" viewBox="0 0 24 24"><use href="#i-heart"/></svg>Like</span><span><svg class="i" viewBox="0 0 24 24"><use href="#i-film"/></svg>Trailer</span><span><svg class="i" viewBox="0 0 24 24"><use href="#i-chat"/></svg>Reviews</span></div></div>
+    </div>
+  </div>
+  </div>
+  <div class="shown"><ul class="wrap">
+    <li><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><use href="#i-ph"/></svg>Android™</li>
+    <li><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><use href="#i-tv"/></svg>Android TV and Google TV</li>
+    <li><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><use href="#i-pc"/></svg>Windows 10 and 11</li>
+  </ul></div>
+</section>
+
+<section class="band" id="screens">
+  <div class="wrap">
+    <div class="two in">
+      <h2>Stop on the sofa. Carry on from the train.</h2>
+      <p>Sign in to your Stremio or Nuvio account and your library, Continue Watching and watched marks follow you between screens. No account? Watchly works without one.</p>
+    </div>
+    <div class="stage" role="img" aria-label="Illustration of Watchly on a television, a Windows PC and a phone.">
+      <div class="tv">
+        <img class="bg" src="img/art-thief.webp" width="560" height="594" alt="">
+        <div class="rail"><svg class="i" viewBox="0 0 24 24"><use href="#i-search"/></svg><span><svg class="i" viewBox="0 0 24 24"><use href="#i-home"/></svg></span><svg class="i" viewBox="0 0 24 24"><use href="#i-lib"/></svg><svg class="i" viewBox="0 0 24 24"><use href="#i-set"/></svg></div>
+        <div class="say"><div class="t">The Thief of Bagdad</div><div class="soft">1924 · 2h 29m · Adventure</div><div class="plot">A thief falls for the caliph’s daughter, and sets out to prove himself worthy of her.</div><span class="pill">Resume</span><span class="pill">My List</span></div>
+        <div class="keep"><b>Continue Watching</b><div class="cards"><div class="po" style="--at:62%"><img src="img/w-sherlock.webp" width="320" height="180" alt=""><i></i></div><div class="po" style="--at:30%"><img src="img/w-safety.webp" width="320" height="180" alt=""><i></i></div><div class="po" style="--at:45%"><img src="img/w-lost.webp" width="320" height="180" alt=""><i></i></div></div></div>
+      </div>
+      <div class="pc">
+        <div class="bar"><img src="img/icon.png" alt="">Watchly<span>–□×</span></div>
+        <div class="keep"><b>My List</b><div class="cards"><div class="po"><img src="img/po-phantom.webp" width="300" height="450" alt=""></div><div class="po"><img src="img/po-general.webp" width="300" height="450" alt=""></div><div class="po"><img src="img/po-thief.webp" width="300" height="450" alt=""></div><div class="po"><img src="img/po-sherlock.webp" width="300" height="450" alt=""></div></div></div>
+      </div>
+    <div class="ph"><div class="shelf"><b style="font-size:7.4cqw">Continue Watching</b></div><div class="about"><div class="row"><div class="po" style="--at:62%"><img src="img/w-sherlock.webp" width="320" height="180" alt=""><i></i></div><div><b>Sherlock Jr.</b><div class="soft">17 min left</div></div></div><div class="row"><div class="po" style="--at:30%"><img src="img/w-safety.webp" width="320" height="180" alt=""><i></i></div><div><b>Safety Last!</b><div class="soft">51 min left</div></div></div><div class="row"><div class="po" style="--at:45%"><img src="img/w-lost.webp" width="320" height="180" alt=""><i></i></div><div><b>The Lost World</b><div class="soft">58 min left</div></div></div><div class="row"><div class="po" style="--at:12%"><img src="img/w-general.webp" width="320" height="180" alt=""><i></i></div><div><b>The General</b><div class="soft">1h 9m left</div></div></div><div class="row"><div class="po" style="--at:80%"><img src="img/w-phantom.webp" width="320" height="180" alt=""><i></i></div><div><b>The Phantom of the Opera</b><div class="soft">21 min left</div></div></div></div><div class="dock"><span><svg class="i" viewBox="0 0 24 24"><use href="#i-home"/></svg>Home</span><span><svg class="i" viewBox="0 0 24 24"><use href="#i-search"/></svg>Search</span><span class="on"><svg class="i" viewBox="0 0 24 24"><use href="#i-lib"/></svg>Library</span><span><svg class="i" viewBox="0 0 24 24"><use href="#i-set"/></svg>Settings</span></div></div>
+    </div>
+    <div class="cols">
+      <div class="in"><h3>On the TV</h3><p>Built for the remote. Scan one QR code to bring your addons over from your phone.</p></div>
+      <div class="in"><h3>On Windows</h3><p>Plays the formats VLC does, with every audio track and subtitle.</p></div>
+      <div class="in"><h3>On the phone</h3><p>Double-tap to skip, shrink it to a mini player, or cast it to the TV.</p></div>
+    </div>
+  </div>
+</section>
+
+<section class="band alt" id="features">
+  <div class="wrap">
+    <div class="pair look">
+      <div class="in">
+        <h2>Make it look like yours</h2>
+        <p>These are the phone app’s real colours and themes. Try them on.</p>
+        <fieldset><legend>Colour</legend><div class="opts">
+          <label><input type="radio" name="a" id="a-crimson" checked><i style="--c:#b81d24"></i>Crimson</label>
+          <label><input type="radio" name="a" id="a-ocean"><i style="--c:#1e88e5"></i>Ocean</label>
+          <label><input type="radio" name="a" id="a-violet"><i style="--c:#9c3fb8"></i>Violet</label>
+          <label><input type="radio" name="a" id="a-emerald"><i style="--c:#43a047"></i>Emerald</label>
+          <label><input type="radio" name="a" id="a-amber"><i style="--c:#ff8f00"></i>Amber</label>
+          <label><input type="radio" name="a" id="a-rose"><i style="--c:#e8336b"></i>Rose</label>
+          <label><input type="radio" name="a" id="a-white"><i style="--c:#f5f5f5"></i>White</label>
+        </div></fieldset>
+        <fieldset><legend>Theme</legend><div class="opts">
+          <label><input type="radio" name="t" id="t-dark" checked><i style="--c:#181818"></i>Dark</label>
+          <label><input type="radio" name="t" id="t-light"><i style="--c:#f6f2ee"></i>Light</label>
+          <label><input type="radio" name="t" id="t-black"><i style="--c:#000"></i>AMOLED black</label>
+        </div></fieldset>
+      </div>
+      <div class="disc" aria-hidden="true">
+    <div class="ph">
+      <div class="art"><img src="img/art-sherlock.webp" width="560" height="594" alt=""><div class="over"><div class="t">Sherlock Jr.</div></div></div>
+      <div class="about"><div>1924 • 45m</div><div class="soft">Comedy • Romance</div>
+        <div class="go2"><div class="play"><svg class="i" viewBox="0 0 24 24"><use href="#i-play"/></svg>Play</div><div class="ok"><svg class="i" viewBox="0 0 24 24"><use href="#i-tick"/></svg></div></div>
+        <div class="syn">A cinema projectionist dreams himself into the film he’s showing, and sets out to solve the case.</div><div class="soft" style="margin-top:2cqw">Director: Buster Keaton</div><div class="five"><span><svg class="i" viewBox="0 0 24 24"><use href="#i-plus"/></svg>My List</span><span><svg class="i" viewBox="0 0 24 24"><use href="#i-heart"/></svg>Like</span><span><svg class="i" viewBox="0 0 24 24"><use href="#i-film"/></svg>Trailer</span><span><svg class="i" viewBox="0 0 24 24"><use href="#i-chat"/></svg>Reviews</span></div></div>
+    </div>
+      </div>
+    </div>
+  </div>
+</section>
+
+<section class="band">
+  <div class="wrap">
+    <div class="room">
+      <img class="glow" src="img/art-phantom.webp" width="560" height="594" alt="" loading="lazy">
+      <div class="in">
+        <h2>Movie night, miles apart</h2>
+        <p>Start a watch party and send an 8-character code. Play, pause and jumps stay in step for up to 20 people, with chat and reactions. No account, and messages are end-to-end encrypted.</p>
+        <p class="fine">Watch parties currently work with peer-to-peer sources only, not plain links or local files.</p>
+      </div>
+      <ul class="chat" aria-label="Example party chat">
+        <li class="code">Party code<strong>K7Q2-M9XD</strong></li>
+        <li><img src="img/maya.webp" alt=""><p><b>Maya</b>wait, pause, getting popcorn</p></li>
+        <li><img src="img/omar.webp" alt=""><p><b>Omar</b>again??</p></li>
+        <li><img src="img/iris.webp" alt=""><p><b>Iris</b>nobody talk during the unmasking</p></li>
+      </ul>
+    </div>
+
+    <h2 class="in small">The small things, done properly</h2>
+    <dl class="more">
+      <div class="in"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><use href="#i-play"/></svg><dt>Plays nearly anything</dt><dd>4K, HDR and the formats VLC handles, with every audio track.</dd></div>
+      <div class="in"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><use href="#i-skip"/></svg><dt>Skip intro and Up Next</dt><dd>Straight past the titles, then on to the next episode.</dd></div>
+      <div class="in"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><use href="#i-people"/></svg><dt>Profiles for everyone</dt><dd>Each with its own history. Add a PIN, or one for kids.</dd></div>
+      <div class="in"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><use href="#i-warn"/></svg><dt>Warns before it stutters</dt><dd>Versions your device can’t play smoothly are marked first.</dd></div>
+      <div class="in"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><use href="#i-sub"/></svg><dt>Subtitles your way</dt><dd>Language, size, colour and timing, remembered.</dd></div>
+      <div class="in"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><use href="#i-list"/></svg><dt>What order to watch</dt><dd>67 franchises, in release or story order.</dd></div>
+    </dl>
+  </div>
+</section>
+
+<section class="bring" id="sources">
+  <div class="wrap pair">
+    <div class="in">
+      <h2>Watchly comes empty. You bring what’s yours.</h2>
+      <p><strong>There are no films, streams or links inside.</strong> Watchly is a player. It doesn’t host, sell or index anything to watch.</p>
+      <p>You choose what goes in: your own media server, addons for services you use, or a link to a video. Only add what you have the right to watch.</p>    </div>
+    <div class="pose">
+    <div class="ph"><img src="img/library.webp" width="720" height="1542" alt="Watchly’s Library page on a new profile: “Nothing here yet. Anything you play turns up in this list.”" loading="lazy"></div>
+    <div class="ph"><img src="img/search.webp" width="720" height="1542" alt="Watchly’s Search page, empty, with filters for films, series, genre and year." loading="lazy"></div>
+    </div>
+  </div>
+</section>
+
+<!-- On a new release: change v2.5.0 / 2.5.0 and the sizes in this section. -->
+<section class="get band" id="download">
+  <div class="wrap">
+    <div class="top in"><h2>Pick your screen</h2><p>Version 2.5.0. Free, with no ads and no Watchly account.</p></div>
+    <div class="files">
+      <a class="in" href="https://github.com/sammyZi/Watchly/releases/download/v2.5.0/Watchly-phone-v2.5.0-arm64-v8a.apk"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><use href="#i-ph"/></svg><span><strong>Android phone</strong><span>64-bit APK, 88 MB</span></span><svg class="i down" viewBox="0 0 24 24" aria-hidden="true"><use href="#i-down"/></svg></a>
+      <a class="in" href="https://github.com/sammyZi/Watchly/releases/download/v2.5.0/Watchly-tv-v2.5.0-armeabi-v7a.apk"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><use href="#i-tv"/></svg><span><strong>Android TV</strong><span>And Google TV. APK, 59 MB</span></span><svg class="i down" viewBox="0 0 24 24" aria-hidden="true"><use href="#i-down"/></svg></a>
+      <a class="in" href="https://github.com/sammyZi/Watchly/releases/download/v2.5.0/Watchly-windows-v2.5.0-x64-setup.exe"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><use href="#i-pc"/></svg><span><strong>Windows</strong><span>10 or 11, 64-bit, 81 MB</span></span><svg class="i down" viewBox="0 0 24 24" aria-hidden="true"><use href="#i-down"/></svg></a>
+    </div>
+    <p class="fine">Files come from GitHub. For older 32-bit phones, other devices or a newer version, see <a href="https://github.com/sammyZi/Watchly/releases/latest">all downloads</a>. You’re responsible for what you add and play: <a href="legal.html">read the legal notes</a>.</p>
+    <div class="how">
+      <details><summary>Installing on an Android phone</summary><p>Open the APK from your browser’s downloads, and let the browser install apps when Android asks. You can turn that permission off again afterwards.</p></details>
+      <details><summary>Installing on a TV</summary><ol><li>Install <a href="https://localsend.org">LocalSend</a> on the TV and on your phone or PC, on the same Wi-Fi.</li><li>Download the TV file on your phone or PC and send it to the TV.</li><li>Open it from LocalSend on the TV and allow the install when asked.</li></ol></details>
+      <details><summary>Installing on Windows</summary><ol><li>Run the setup file. It isn’t code-signed yet, so Windows may show “Windows protected your PC”.</li><li>If you downloaded it from the link above and are happy to go on, choose More info, then Run anyway.</li><li>Allow the firewall prompt the first time Watchly opens.</li></ol></details>
+    </div>
+  </div>
+</section>
+
+<section class="faq band" id="questions">
+  <div class="wrap">
+    <h2 class="in">Good questions</h2>
+    <div>
+      <details open><summary>Does it come with films or series?</summary><p>No. Watchly shows and plays what your own addons, servers and links provide. Without any, there’s nothing to play.</p></details>
+      <details><summary>Is it legal?</summary><p>Watchly is an ordinary open-source media player. Whether you may watch something depends on where it comes from and the law where you live. Some addons link to films they have no right to share: don’t use those.</p></details>
+      <details><summary>Does it use peer-to-peer?</summary><p>Only when an addon or link you add is a peer-to-peer source. Then, like any such app, your device downloads from other people and uploads pieces back to them, and they can see your IP address. Sharing something you have no rights to can be against the law even if you only meant to watch it.</p></details>
+      <details><summary>What does it know about me?</summary><p>There’s no Watchly account, no ads and no analytics in the apps. Your history stays on your device unless you link an account such as Stremio, Nuvio or AniList. The <a href="legal.html#privacy">privacy notes</a> list which services the apps contact.</p></details>
+      <details><summary>Is it really free?</summary><p>Yes. It’s free software under the GNU GPL 3.0, so you can use it, read it, change it and share it. An addon or service you connect may charge you separately.</p></details>
+    </div>
+  </div>
+</section>
+
+</main>
+
+<footer>
+  <div class="wrap">
+    <div>
+      <a class="brand" href="#main"><img src="img/icon.png" alt="">Watchly</a>
+      <ul>
+        <li><a href="legal.html">Legal</a></li>
+        <li><a href="legal.html#privacy">Privacy</a></li>
+        <li><a href="legal.html#copyright">Copyright</a></li>
+        <li><a href="https://github.com/sammyZi/Watchly">Source code</a></li>
+        <li><a href="https://github.com/sammyZi/Watchly/issues">Report a problem</a></li>
+      </ul>
+    </div>
+    <div>
+      <p>Watchly is an independent project. It isn’t affiliated with, endorsed by or sponsored by Google, Microsoft, VideoLAN, Stremio, Nuvio, AniList or any other company or service named here. Their names are used only to say what Watchly works with.</p>
+      <p>Android, Android TV, Google TV and Google Cast are trademarks of Google LLC. Windows is a trademark of the Microsoft group of companies. Other names belong to their owners.</p>
+      <p>Search, Library and Settings are shown as they look on a phone. The other app screens are illustrations, using film posters from the 1920s that are in the public domain in the United States. This product uses the TMDB API but is not endorsed or certified by TMDB.</p>
+    </div>
+  </div>
+</footer>
+</body>
+</html>
