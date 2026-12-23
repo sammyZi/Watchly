@@ -256,7 +256,8 @@ public sealed class WatchOrdersView : UserControl
         }
         input.TextChanged += (_, _) => Show();
         Show();
-        var scroll = new ScrollViewer { VerticalScrollBarVisibility = Avalonia.Controls.Primitives.ScrollBarVisibility.Auto, Padding = new Thickness(24, 0, 12, 32), Content = grid };
+        var scroll = new ScrollViewer { VerticalScrollBarVisibility = Avalonia.Controls.Primitives.ScrollBarVisibility.Auto, Content = grid };
+        grid.Margin = new Thickness(24, 0, 12, 32); // see LibraryView: not Padding
         Ui.SmoothWheel(scroll);
         var page = new DockPanel();
         DockPanel.SetDock(note, Dock.Top);
@@ -460,7 +461,7 @@ public sealed class TopView : UserControl
         this.kind = kind;
         genre = mine.Count > 0 ? YourGenres : null;
         var (root, _, body) = Ui.Screen("Top on IMDb", () => MainWindow.Shell.CloseLayer(this));
-        var scroll = new ScrollViewer { VerticalScrollBarVisibility = Avalonia.Controls.Primitives.ScrollBarVisibility.Auto, Padding = new Thickness(24, 8, 24, 40), Content = new StackPanel { Children = { status, grid } } };
+        var scroll = new ScrollViewer { VerticalScrollBarVisibility = Avalonia.Controls.Primitives.ScrollBarVisibility.Auto, Content = new StackPanel { Margin = new Thickness(24, 8, 24, 40), Children = { status, grid } } };
         Ui.SmoothWheel(scroll);
         var page = new DockPanel();
         DockPanel.SetDock(chips, Dock.Top);
@@ -587,7 +588,8 @@ public sealed class PersonView : UserControl
             grid.Children.Add(button);
         }
         page.Children.Add(grid);
-        var scroll = new ScrollViewer { VerticalScrollBarVisibility = Avalonia.Controls.Primitives.ScrollBarVisibility.Auto, Padding = new Thickness(24, 4, 24, 40), Content = page };
+        var scroll = new ScrollViewer { VerticalScrollBarVisibility = Avalonia.Controls.Primitives.ScrollBarVisibility.Auto, Content = page };
+        page.Margin = new Thickness(24, 4, 24, 40); // see LibraryView: not Padding
         Ui.SmoothWheel(scroll);
         body.Content = scroll;
     }

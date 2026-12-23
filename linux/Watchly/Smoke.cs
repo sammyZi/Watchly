@@ -2,6 +2,7 @@ using System.IO;
 using System.Text.Json.Nodes;
 using Avalonia;
 using Avalonia.Controls;
+using Avalonia.VisualTree;
 using Watchly.Controls;
 using Watchly.Core;
 using Watchly.Views;
@@ -530,5 +531,35 @@ static class Smoke
                 Failures.Add($"{name}: {ex.GetBaseException().Message}");
             }
         }
+
+        // Nothing on a padded page runs past its right edge: a ScrollViewer's Padding isn't taken off the width its page is given.
+        typeof(MainWindow).GetProperty(nameof(MainWindow.Who))!.SetValue(window, new Profile { Name = "Test" });
+        foreach (var (name, view) in new (string, Control)[] { ("library", new LibraryView()), ("watch orders", new WatchOrdersView()) })
+        {
+            view.Width = 932;
+            Layout(view, name);
+            var scroller = view.GetVisualDescendants().OfType<ScrollViewer>().First(s => s.Content is not null && s.TemplatedParent is null);
+            var edge = ((Control)scroller.Content!).GetVisualDescendants().Where(v => v.IsEffectivelyVisible && v is Border or TextBlock)
+                .Select(v => v.TranslatePoint(new Point(v.Bounds.Width, 0), scroller)?.X ?? 0).DefaultIfEmpty(double.MaxValue).Max();
+            Ok(edge <= scroller.Bounds.Width - 12 + 0.5, $"{name}: runs to {edge:0} in {scroller.Bounds.Width:0}");
+        }
+        typeof(MainWindow).GetProperty(nameof(MainWindow.Who))!.SetValue(window, null);
+
+        // A row's arrows, faded in and out under the mouse: the button's own transition and Motion's animation collided.
+        var arrow = Ui.Round("chevron-left", () => { });
+        arrow.Opacity = 0;
+        Layout(arrow, "arrow");
+        void Caught(object? _, Avalonia.Threading.DispatcherUnhandledExceptionEventArgs e) => Failures.Add($"fading a button: {e.Exception.Message}");
+        Avalonia.Threading.Dispatcher.UIThread.UnhandledException += Caught;
+        for (var i = 0; i <= 40; i++)
+        {
+            Motion.Fade(arrow, i % 2 == 0 ? 0.92 : 0, 140);
+            var frame = new Avalonia.Threading.DispatcherFrame();
+            // Back again before, as and after the last fade ends; long enough to settle at the end.
+            Avalonia.Threading.DispatcherTimer.RunOnce(() => frame.Continue = false, TimeSpan.FromMilliseconds(i == 40 ? 500 : 20 + i * 37 % 280));
+            Avalonia.Threading.Dispatcher.UIThread.PushFrame(frame);
+        }
+        Avalonia.Threading.Dispatcher.UIThread.UnhandledException -= Caught;
+        Eq(arrow.Opacity, 0.92, "a button faded in stays in");
     }
 }

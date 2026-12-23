@@ -56,7 +56,9 @@ public sealed class LibraryView : UserControl
         DockPanel.SetDock(searchSlot, Dock.Top);
         dock.Children.Add(tabs);
         dock.Children.Add(searchSlot);
-        scroller = new ScrollViewer { VerticalScrollBarVisibility = ScrollBarVisibility.Auto, Content = list, Padding = new Thickness(24, 12, 24, 32) };
+        scroller = new ScrollViewer { VerticalScrollBarVisibility = ScrollBarVisibility.Auto, Content = list };
+        // Not the ScrollViewer's Padding: it isn't taken off the width the page is given, so cards and rows ran off the right.
+        list.Margin = new Thickness(24, 12, 24, 32);
         dock.Children.Add(scroller);
         body.Content = dock;
         Content = root;

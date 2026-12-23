@@ -60,6 +60,14 @@ public static class Motion
 
     public static void Fade(Visual e, double to, double ms = Fast, Action? done = null)
     {
+        // A button fades by itself (App.axaml's transition). An animation over that, each setting the other off as it
+        // ended, threw "The observable can only be subscribed once" when a row's arrows came and went.
+        if (e.Transitions?.OfType<TransitionBase>().Any(t =>t.Property == Visual.OpacityProperty) == true)
+        {
+            e.Opacity = to;
+            if (done is not null) DispatcherTimer.RunOnce(done, TimeSpan.FromMilliseconds(ms));
+            return;
+        }
         var a = new Animation
         {
             Duration = TimeSpan.FromMilliseconds(ms),

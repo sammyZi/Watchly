@@ -47,7 +47,8 @@ public sealed class SearchView : UserControl
         trailing = trail;
         box.Margin = new Thickness(24, 4, 24, 12);
 
-        var scroll = new ScrollViewer { VerticalScrollBarVisibility = ScrollBarVisibility.Auto, Content = results, Padding = new Thickness(24, 0, 24, 32) };
+        var scroll = new ScrollViewer { VerticalScrollBarVisibility = ScrollBarVisibility.Auto, Content = results };
+        results.Margin = new Thickness(24, 0, 24, 32); // see LibraryView: not Padding
         var dock = new DockPanel();
         foreach (var top in new Control[] { box, recentRow, chipRow })
         {
