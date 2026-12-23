@@ -1294,6 +1294,7 @@ public sealed partial class PlayerView : UserControl, IDisposable, IPartyPlayer
         SavePosition();
         dismissedNext = true;
         carrySleep = true;
+        if (session is { } s) s.GoesOn = true;
         var wasFullscreen = fullscreen;
         // Hand the screen back first: if the next episode has to be searched for
         // and nothing turns up, the page underneath is where that is said.

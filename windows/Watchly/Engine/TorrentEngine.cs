@@ -134,6 +134,7 @@ public sealed class TorrentEngine
         if (app.MaxUploadKbps > 0) settings.MaximumUploadRate = app.MaxUploadKbps * 1024;
         dhtSeeded = Task.Run(SeedDhtNodes);
         engine = new ClientEngine(settings.ToSettings(), Factories.Default
+            .WithTrackerCreator("udp", uri => new MonoTorrent.Trackers.Tracker(Udp(uri, AddressFamily.InterNetwork), Udp(uri, AddressFamily.InterNetworkV6)))
             .WithBlockCacheCreator((writer, capacity, policy, buffer) => new BlockCache(Factories.Default.CreateBlockCache(writer, capacity, policy, buffer)))
             // Three copies of a block at most: what MonoTorrent asks for to fetch a magnet's file list, and nothing else.
             .WithPieceRequesterCreator(s => s.MaximumDuplicateRequests == 3 ? new MetadataRequester() : Factories.Default.CreatePieceRequester(s)));
@@ -144,6 +145,12 @@ public sealed class TorrentEngine
         WatchNetwork();
         Log.Info("engine", $"ClientEngine initialized (DiskCache: 128MB, MaxConn: 600, HalfOpen: {Dials})");
     }
+
+    /// <summary>
+    /// Calibration knob: a tracker that hasn't answered is asked again after this. MonoTorrent waited 15 s, for the
+    /// hello and again for the question: one lost packet, and its peers came 15-30 s into a start.
+    /// </summary>
+    static MonoTorrent.Connections.Tracker.UdpTrackerConnection Udp(Uri uri, AddressFamily family) => new(uri, family) { RetryDelay = TimeSpan.FromSeconds(3) };
 
     /// <summary>Calibration knobs: peers dialled at once, and that many more for the ones a file list's arrival dropped.</summary>
     const int Dials = 200, DialsAgain = 100;
@@ -670,7 +677,7 @@ public sealed class TorrentEngine
     {
         await Task.Delay(TimeSpan.FromMinutes(3));
         // Let go of and fetched again since, the hash is another's by now.
-        if (Find(hex) == manager && Claim(hex)) await Remove(manager, false);
+        if (!handed.ContainsKey(hex) && Find(hex) == manager && Claim(hex)) await Remove(manager, false);
     }
 
     /// <summary>
@@ -695,7 +702,7 @@ public sealed class TorrentEngine
     public async Task Cool(string uri)
     {
         // Its file list still on the way, a download may be waiting for it too: that fetch ends by itself.
-        if (TitleText.HashOf(uri)?.ToLowerInvariant() is { } hex && Find(hex) is { HasMetadata: true } manager && Claim(hex)) await Remove(manager, false);
+        if (TitleText.HashOf(uri)?.ToLowerInvariant() is { } hex && !handed.ContainsKey(hex) && Find(hex) is { HasMetadata: true } manager && Claim(hex)) await Remove(manager, false);
     }
 
     /// <summary>A torrent whose file list was on disk already, running and wanting nothing, as a magnet just fetched is.</summary>
@@ -757,6 +764,7 @@ public sealed class TorrentEngine
         {
             try { file.Delete(); cleared++; } catch { }
         }
+        KnownPeers.Clear();
         return cleared;
     }
 
@@ -783,7 +791,7 @@ public sealed class TorrentEngine
         // A fetched magnet saving somewhere else (a download, not the stream cache)
         // can't be moved while it runs; start that one afresh.
         if (Find(hex) is { } probe && IsProbe(hex) && !SamePath(probe.SavePath, saveDir) && Claim(hex))
-            await Remove(probe, false);
+            await Remove(probe, handed.TryGetValue(hex, out var left) && left.DeleteFiles);
 
         TorrentManager manager;
         await DhtReady();
@@ -848,6 +856,54 @@ public sealed class TorrentEngine
         Log.Torrent($"attached {added} trackers to '{manager.Name}'");
         try { _ = manager.TrackerManager.AnnounceAsync(CancellationToken.None); } catch { }
         try { _ = manager.DhtAnnounceAsync(); } catch { }
+        var known = KnownPeers.Of(Hex(manager.InfoHashes));
+        // A private torrent takes peers from its tracker only: it throws.
+        try { if (known.Count > 0) Log.Torrent($"{await manager.AddPeersAsync(known.Select(u => new PeerInfo(u)))} of {known.Count} peers from last time"); } catch { }
+    }
+
+    /// <summary>Its peers' addresses kept for next time, those that gave the most first. One that dialled us has none to dial back.</summary>
+    static async Task Remember(TorrentManager manager)
+    {
+        try
+        {
+            var peers = await manager.GetPeersAsync();
+            KnownPeers.Put(Hex(manager.InfoHashes), peers.Where(p => p.ConnectionDirection == Direction.Outgoing).OrderByDescending(p => p.Monitor.DataBytesReceived).Select(p => p.Uri));
+        }
+        catch (Exception e) { Log.Warn("torrent", $"peers not kept: {e.Message}"); }
+    }
+
+    sealed class Left(bool deleteFiles) { public readonly bool DeleteFiles = deleteFiles; }
+    /// <summary>
+    /// Streams handed over (<see cref="HandOver"/>): the last one's wait is the one that counts, and only that closes
+    /// it — the title page letting go of what it warmed would lose the episode's kept start and leave its files.
+    /// </summary>
+    readonly System.Collections.Concurrent.ConcurrentDictionary<string, Left> handed = new();
+    /// <summary>Calibration knobs: how long a season waits, connected, for its next episode; and how much of it may lie on disk before it is closed instead, which frees it.</summary>
+    const int HandOverSeconds = 15;
+    const long HandOverMost = 6L * 1024 * 1024 * 1024;
+
+    /// <summary>
+    /// Left for another episode, most often one of the same torrent: it stays running for that to take, its peers
+    /// connected and sending. Removed and added again, each Next began with 4-12 peers and 6-14 s to the picture.
+    /// Nobody takes it: it closes as it would have.
+    /// </summary>
+    /// <returns>False, nothing done: it is to be closed now.</returns>
+    public bool HandOver(TorrentManager manager, bool deleteFiles, StartKeep? keep)
+    {
+        var hex = Hex(manager.InfoHashes);
+        if (manager.Torrent is not { } torrent || torrent.Files.Count < 2 || manager.State is not (TorrentState.Downloading or TorrentState.Seeding)
+            || !SamePath(manager.SavePath, Path.Combine(Paths.StreamCache, hex))
+            || manager.Bitfield.TrueCount * (long)torrent.PieceLength > HandOverMost) return false;
+        var mine = new Left(deleteFiles);
+        handed[hex] = mine;
+        lock (probes) probes.Add(hex);
+        Log.Torrent($"{hex} stays up for the next episode, {manager.OpenConnections} peers");
+        _ = Task.Run(async () =>
+        {
+            await Task.Delay(TimeSpan.FromSeconds(HandOverSeconds));
+            if (handed.TryRemove(new KeyValuePair<string, Left>(hex, mine)) && Find(hex) == manager && Claim(hex)) await Remove(manager, deleteFiles, keep);
+        });
+        return true;
     }
 
     /// <param name="keep">Its start is kept rather than its files deleted ([StartKits]), where it can be.</param>
@@ -865,6 +921,7 @@ public sealed class TorrentEngine
 
     async Task RemoveCore(TorrentManager manager, bool deleteFiles, StartKeep? keep)
     {
+        await Remember(manager);
         try
         {
             if (manager.State is not (TorrentState.Stopped or TorrentState.Error)) await manager.StopAsync(TimeSpan.FromSeconds(GoodbyeSeconds));
@@ -1075,7 +1132,8 @@ public sealed class StreamSession : IAsyncDisposable
 
         if (!borrowed)
         {
-            for (var i = 0; i < manager.Files.Count; i++)
+            // This file first: handed over from the last episode, a moment with nothing wanted would lose the peers' turn to send.
+            foreach (var i in Enumerable.Range(0, manager.Files.Count).OrderBy(i => i != fileIndex))
                 await manager.SetFilePriorityAsync(manager.Files[i], i == fileIndex ? Priority.Normal : subs.Contains(i) ? Priority.Highest : Priority.DoNotDownload);
         }
         else
@@ -1311,6 +1369,9 @@ public sealed class StreamSession : IAsyncDisposable
         Log.Stream($"warm: next file's first {pieces.Length} piece(s) ('{f.Path}')");
     }
 
+    /// <summary>Closing for another episode, which may be in this torrent too: see <see cref="TorrentEngine.HandOver"/>.</summary>
+    public bool GoesOn { private get; set; }
+
     public async ValueTask DisposeAsync()
     {
         if (Current == this) Current = null;
@@ -1327,7 +1388,9 @@ public sealed class StreamSession : IAsyncDisposable
                 : ratio > 0 && ratio < StartKits.Watched ? new StartKeep(FileIndex, lastReading ?? ratio, bps, next, subs)
                 : next is int n && Manager.Files[n].BitField.TrueCount > 0 ? new StartKeep(FileIndex, ratio, bps, next, subs, KeepFile: false)
                 : null;
-            await TorrentEngine.Instance.Remove(Manager, deleteFiles, keep);
+            // Nothing more of this episode is fetched. Before it is handed over: the next one sets its own.
+            window?.Watch(FileIndex);
+            if (!GoesOn || !TorrentEngine.Instance.HandOver(Manager, deleteFiles, keep)) await TorrentEngine.Instance.Remove(Manager, deleteFiles, keep);
         }
         if (leftover is not null) try { File.Delete(leftover); } catch { }
     }
