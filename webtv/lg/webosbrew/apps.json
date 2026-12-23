@@ -19,11 +19,11 @@
         "iconUri": "https://raw.githubusercontent.com/sammyZi/Watchly/main/webtv/app/img/icon-130.png",
         "sourceUrl": "https://github.com/sammyZi/Watchly",
         "rootRequired": false,
-        "ipkUrl": "https://github.com/sammyZi/Watchly/releases/download/v2.5.0/Watchly-lg-v2.5.0.ipk",
+        "ipkUrl": "https://github.com/sammyZi/Watchly/releases/download/v2.5.0/Beta-Watchly-lg-v2.5.0.ipk",
         "ipkHash": {
-          "sha256": "cc2d676573b7a6aba6dd74c80711d679ce13aeb8041400443301a34b5f699cff"
+          "sha256": "36f756c5c6f6c0cb9a08298ae5027b2eee34e8fa6e9f42e8647be0421bb2828b"
         },
-        "ipkSize": 1198334
+        "ipkSize": 1198388
       },
       "pool": "main",
       "shortDescription": "Watchly for LG TVs: films, series and anime, streamed by its own torrent service."

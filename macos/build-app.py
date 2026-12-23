@@ -1,4 +1,4 @@
-"""Builds macos/out/Watchly-mac-v<version>-arm64.zip, a signed Watchly.app, on any machine: no Mac needed.
+"""Builds macos/out/Beta-Watchly-mac-v<version>-arm64.zip, a signed Watchly.app, on any machine: no Mac needed.
 
     cargo install apple-codesign      (once: rcodesign, which signs Mac apps anywhere)
     python macos/build-app.py [path to rcodesign]
@@ -70,7 +70,7 @@ def icns(ico: bytes) -> bytes:
 subprocess.run([rcodesign, "sign", str(app)], check=True)
 
 # By hand rather than with a zip tool: Windows keeps no "may be run" bit, and a Mac won't start a program without it.
-done = out / f"Watchly-mac-v{version}-arm64.zip"
+done = out / f"Beta-Watchly-mac-v{version}-arm64.zip"
 with zipfile.ZipFile(done, "w", zipfile.ZIP_DEFLATED) as z:
     for file in sorted(p for p in app.rglob("*") if p.is_file()):
         info = zipfile.ZipInfo.from_file(file, file.relative_to(out).as_posix())

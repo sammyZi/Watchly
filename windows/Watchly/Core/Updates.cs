@@ -47,8 +47,8 @@ public static class Updates
 
     /// <summary>This system's file, among the ones a release holds for every device.</summary>
     static bool Ours(string name) =>
-        OperatingSystem.IsMacOS() ? name.StartsWith("Watchly-mac-")
-        : OperatingSystem.IsLinux() ? name.StartsWith("Watchly-linux-")
+        OperatingSystem.IsMacOS() ? name.Contains("Watchly-mac-") // "Beta-" may come first
+        : OperatingSystem.IsLinux() ? name.Contains("Watchly-linux-")
         : name.StartsWith("Watchly-windows-") && name.EndsWith("-setup.exe");
 
     /// <summary>This system's file on GitHub's latest release. Null when a release has none.</summary>

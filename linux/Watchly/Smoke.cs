@@ -533,7 +533,7 @@ static class Smoke
         }
 
         // A new version: this system's own file out of the release's, and the card and the Settings row that offer it.
-        var file = OperatingSystem.IsMacOS() ? "Watchly-mac-v9.0.0-arm64.zip" : "Watchly-linux-v9.0.0-x86_64.AppImage";
+        var file = OperatingSystem.IsMacOS() ? "Beta-Watchly-mac-v9.0.0-arm64.zip" : "Beta-Watchly-linux-v9.0.0-x86_64.AppImage";
         string Asset(string n) => $$"""{"name":"{{n}}","size":1000000,"digest":"sha256:ab","browser_download_url":"https://github.com/sammyZi/Watchly/releases/download/v9.0.0/{{n}}"}""";
         var release = Updates.Parse($$"""{"tag_name":"v9.0.0","assets":[{{Asset("Watchly-windows-v9.0.0-x64-setup.exe")}},{{Asset(file)}}]}""");
         Ok(release?.Url.EndsWith(file) == true && release.Version == "9.0.0", "update: this system's file");

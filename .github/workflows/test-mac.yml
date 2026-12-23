@@ -78,7 +78,7 @@ jobs:
           merge-multiple: true
       - name: Unpack, check the signature
         run: |
-          ditto -xk Watchly-mac-*.zip .
+          ditto -xk Beta-Watchly-mac-*.zip .
           codesign --verify --deep --strict --verbose=2 Watchly.app
       - name: Self-test
         run: |

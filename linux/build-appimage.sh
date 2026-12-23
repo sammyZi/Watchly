@@ -1,5 +1,5 @@
 #!/bin/sh
-# Builds linux/out/Watchly-linux-v<version>-x86_64.AppImage. From the repo root:
+# Builds linux/out/Beta-Watchly-linux-v<version>-x86_64.AppImage. From the repo root:
 #   dotnet publish linux/Watchly -c Release -o linux/out/publish
 #   docker build -t watchly-linux linux
 #   docker run --rm -v "$PWD:/repo" watchly-linux sh /repo/linux/build-appimage.sh
@@ -53,5 +53,5 @@ EOF
 convert "../windows/Watchly/Assets/app.ico[$(identify -format '%w %p\n' ../windows/Watchly/Assets/app.ico | sort -n | tail -1 | cut -d' ' -f2)]" -resize 256x256 $A/watchly.png
 ln -sf watchly.png $A/.DirIcon
 
-ARCH=x86_64 appimagetool --no-appstream $A out/Watchly-linux-v$VERSION-x86_64.AppImage
+ARCH=x86_64 appimagetool --no-appstream $A out/Beta-Watchly-linux-v$VERSION-x86_64.AppImage
 ls -la out/*.AppImage

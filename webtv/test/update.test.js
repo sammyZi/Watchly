@@ -24,7 +24,7 @@ const said = async () => { const all = []; ctx.checkUpdate(m => all.push(m)); aw
 (async () => {
   assert(ctx.isNewer('v2.10.0', '2.9.0') && ctx.isNewer('2.5.1', '2.5.0') && !ctx.isNewer('v2.5.0', '2.5.0') && !ctx.isNewer('2.4.9', '2.5.0'));
   assert.deepStrictEqual(await said(), [], 'offline: nothing said');
-  answer = release('v2.6.0', ['Watchly-lg-v2.6.0.ipk', 'Watchly-samsung-v2.6.0.wgt']);
+  answer = release('v2.6.0', ['Beta-Watchly-lg-v2.6.0.ipk', 'Beta-Watchly-samsung-v2.6.0.wgt']);
   assert.deepStrictEqual(await said(), ['Version 2.6.0 is ready — see Settings'], 'and asked again after');
   const n = asked;
   assert.deepStrictEqual(await said(), []);
@@ -32,7 +32,7 @@ const said = async () => { const all = []; ctx.checkUpdate(m => all.push(m)); aw
   ctx.later();
   assert.deepStrictEqual(await said(), [], 'the same version is said once');
   ctx.reset();
-  answer = release('v2.6.0', ['Watchly-samsung-v2.6.0.wgt', 'Watchly-tv-v2.6.0-universal.apk']);
+  answer = release('v2.6.0', ['Beta-Watchly-samsung-v2.6.0.wgt', 'Watchly-tv-v2.6.0-universal.apk']);
   assert.deepStrictEqual(await said(), [], 'a release without this TV\'s file');
   ctx.reset(); ctx.TV.platform = 'tizen';
   assert.strictEqual((await said()).length, 1, 'Samsung looks for its own');

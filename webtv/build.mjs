@@ -80,7 +80,7 @@ mkdirSync('dist', { recursive: true });
 console.log('dist/tizen and dist/webos are ready.');
 
 // ---- LG .ipk for a GitHub release, and its entry in the webOS Homebrew Channel repository ----
-//   node build.mjs ipk v2.6.0  →  dist/Watchly-lg-v<version>.ipk to upload to that release, and lg/webosbrew/apps.json.
+//   node build.mjs ipk v2.6.0  →  dist/Beta-Watchly-lg-v<version>.ipk to upload to that release, and lg/webosbrew/apps.json.
 // Homebrew Channel → Settings → Repositories: https://raw.githubusercontent.com/sammyZi/Watchly/main/webtv/lg/webosbrew/apps.json
 // Bump package.json's version for each release, or TVs that have it aren't offered the update.
 if (process.argv[2] === 'ipk') {
@@ -88,7 +88,7 @@ if (process.argv[2] === 'ipk') {
   if (!tag) throw new Error('Give the release tag: node build.mjs ipk v2.6.0');
   // LG's packager, from npm's cache: --no-minify, as its minifier doesn't take the app's ES2017.
   execSync('npx --yes -p @webos-tools/cli@3.2.6 ares-package --no-minify -o dist dist/webos/app dist/webos/service', { stdio: 'inherit' });
-  const ipk = `Watchly-lg-v${version}.ipk`; // as the release's other files: Watchly-<platform>-v<version>…
+  const ipk = `Beta-Watchly-lg-v${version}.ipk`; // as the release's other files: Watchly-<platform>-v<version>…, "Beta-" first until it is out of beta
   renameSync(`dist/${WEBOS_ID}_${version}_all.ipk`, `dist/${ipk}`);
   const bytes = readFileSync(`dist/${ipk}`);
   const raw = 'https://raw.githubusercontent.com/sammyZi/Watchly/main/webtv/';
@@ -104,7 +104,7 @@ if (process.argv[2] === 'ipk') {
     packages: [{ id: WEBOS_ID, title: 'Watchly', iconUri: manifest.iconUri, manifest, pool: 'main', shortDescription: about }]
   }, null, 2) + '\n');
   // Samsung's file, unsigned: each TV takes only a certificate made for it, which the installer on the viewer's PC adds.
-  const wgt = `Watchly-samsung-v${version}.wgt`;
+  const wgt = `Beta-Watchly-samsung-v${version}.wgt`;
   execSync(`python -m zipfile -c ../${wgt} ${readdirSync('dist/tizen').join(' ')}`, { cwd: 'dist/tizen', stdio: 'inherit' });
   console.log(`dist/${ipk} (${bytes.length} bytes), dist/${wgt} and lg/webosbrew/apps.json are ready: upload both to ${tag}, then commit apps.json.`);
 }

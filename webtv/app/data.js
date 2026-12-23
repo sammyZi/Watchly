@@ -659,10 +659,10 @@ function isNewer(latest, current) { // number by number: 2.10 is newer than 2.9
 /** GitHub's latest release, when it is newer and has this TV's file; null when there is none. */
 function findUpdate() {
   versionAsked = Date.now();
-  const file = { webos: 'Watchly-lg-', tizen: 'Watchly-samsung-' }[TV.platform];
+  const file = { webos: 'Watchly-lg-', tizen: 'Watchly-samsung-' }[TV.platform];  // "Beta-" may come first
   if (!file || !KEY.VERSION) return Promise.resolve(null);
   return TV.getJSON('https://api.github.com/repos/sammyZi/Watchly/releases/latest').then(r => {
-    const has = (r.assets || []).some(a => a.name.indexOf(file) === 0);
+    const has = (r.assets || []).some(a => a.name.indexOf(file) >= 0);
     return (newVersion = has && isNewer(r.tag_name, KEY.VERSION) ? r.tag_name.replace(/^v/, '') : null);
   });
 }
