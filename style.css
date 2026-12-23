@@ -69,7 +69,8 @@ header .btn{min-height:42px;padding-inline:19px;font-size:14px}
 .copy>:nth-child(2){animation-delay:.08s}.copy>:nth-child(3){animation-delay:.16s}.copy>:nth-child(4){animation-delay:.24s}
 .fan{--w:min(14.2vw,205px);position:relative;isolation:isolate;display:flex;justify-content:center;align-items:center;gap:min(1.2vw,16px)}
 .fan::before{content:"";position:absolute;z-index:-1;inset:15% -50vw 15% 17%;border-radius:36px 0 0 36px;background:var(--red);animation:wipe 1s .1s var(--rise) both}
-.fan .ph{width:var(--w);animation:up 1.1s .3s var(--rise) both}
+/* Slid in, never faded: the red band showed through a half-clear phone, as if it were in front */
+.fan .ph{width:var(--w);animation:slide 1.1s .3s var(--rise) both}
 .fan .ph:not(:nth-child(2)){width:calc(var(--w)*.86)}
 .fan .ph:nth-child(2){animation-delay:.2s}
 .shown{border-block:1px solid #242424;padding-block:16px}
@@ -255,6 +256,72 @@ footer li a{display:inline-block;padding-block:9px}
 .legal ul{padding-left:1.2em;list-style:disc}
 .legal li{margin-bottom:8px}
 .legal strong{color:#fff;font-weight:600}
+
+/* tech.html: the diagrams are boxes and arrows in HTML, so they turn from across to down on a phone */
+.tech{padding-block:clamp(40px,6vw,84px) 100px}
+.tech .lead{margin-top:16px;max-width:680px;font-size:17px}
+.tech section{padding-top:clamp(56px,7vw,100px);scroll-margin-top:-36px}
+.tech h2+p{margin-top:12px;max-width:680px}
+.tech .deep{margin-top:22px;font-size:15px;max-width:760px}
+.tech dt a,.tech .deep a,.tech figcaption a{color:#fff}
+.jump{display:flex;flex-wrap:wrap;gap:8px;margin-top:28px}
+.jump a{padding:8px 15px;border-radius:99px;background:var(--surface);font-size:14px;font-weight:500;text-decoration:none;transition:background .2s}
+.jump a:hover{background:var(--surface2)}
+.dia{margin:30px 0 0;padding:clamp(16px,2.400vw,34px);border-radius:28px;background:#121212}
+.dia h3{font-size:14px;color:var(--muted)}
+.dia figcaption{margin-top:24px;color:var(--muted);font-size:14px}
+.node{position:relative;padding:15px 17px;border-radius:16px;background:#1f1f1f;border:1px solid #333}
+.node b{display:block;font-weight:600;font-size:15px;line-height:1.35}
+.node span{display:block;margin-top:4px;color:var(--muted);font-size:13px;line-height:1.5}
+.node.core{background:#33090c;border-color:#7d141a}
+.node.core span{color:#e3bdbf}
+.node.own{border-color:#ffd21f}
+.lanes{display:grid;grid-template-columns:repeat(3,1fr);gap:16px}
+.lane{display:flex;flex-direction:column;position:relative;padding-bottom:44px}
+.apps{display:flex;gap:8px;margin-top:10px}
+.apps span{flex:1;padding:11px 6px;border-radius:12px;background:#262626;text-align:center;font-weight:500;font-size:14px}
+.lane .core{margin-top:44px;flex:1}
+.bus{padding:12px 18px;border-radius:99px;background:#fff;color:#0a0a0a;text-align:center;font-weight:600;font-size:14px}
+.ends{display:grid;grid-template-columns:repeat(5,1fr);gap:12px;margin-top:44px}
+.flow{display:flex;gap:42px;margin:0;padding:0;list-style:none}
+.flow>*{flex:1}
+.lane .core::before,.lane::after,.ends .node::before,.flow>*+*::before{content:"";position:absolute;width:14px;height:28px;left:calc(50% - 7px);background:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 14 28' fill='none' stroke='%23999' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M7 1v25M2 21l5 5 5-5'/%3E%3C/svg%3E")}
+.lane .core::before,.ends .node::before{top:-37px}
+.lane::after{bottom:8px}
+.flow>*+*::before{left:-29px;top:calc(50% - 14px);rotate:-90deg}
+.ways{display:grid;gap:16px;margin-top:26px}
+.way{padding:18px;border:1px dashed #444;border-radius:20px}
+.way .flow{margin-top:12px}
+.pairs{display:grid;grid-template-columns:repeat(4,1fr);gap:12px;margin-top:22px}
+.stacks{display:grid;grid-template-columns:repeat(3,1fr);gap:16px;margin-top:30px;align-items:start}
+.stack{padding:24px;border-radius:24px;background:var(--surface)}
+.stack ul+h3{margin-top:28px}
+.stack dl{margin-top:8px}
+.stack dt{margin-top:14px;color:var(--muted);font-size:13px}
+.stack dd{font-size:15px;line-height:1.5}
+.stack ul{margin-top:10px}
+.stack li{display:flex;justify-content:space-between;align-items:baseline;gap:14px;padding-block:9px;border-top:1px solid #2c2c2c;font-size:15px}
+.stack li:first-child{border-top:0}
+.stack li span{color:var(--muted);font-size:13px;text-align:right}
+.tech .acts{display:flex;flex-wrap:wrap;gap:12px;margin-top:24px}
+@media(max-width:1000px){
+  .stacks{grid-template-columns:1fr}
+  .ends,.pairs{grid-template-columns:1fr 1fr}
+  .ends{margin-top:44px}
+  .ends .node:nth-child(n+3)::before{display:none}
+  .way .flow,.lanes{gap:12px}
+  .way .flow{flex-direction:column;gap:40px}
+  .way .flow>*+*::before{left:calc(50% - 7px);top:-35px;rotate:none}
+}
+@media(max-width:760px){
+  .lanes{grid-template-columns:1fr;gap:26px}
+  .lane:not(:last-child){padding-bottom:0}
+  .lane:not(:last-child)::after{display:none}
+  .ends,.pairs{grid-template-columns:1fr}
+  .ends .node:nth-child(2)::before{display:none}
+  .flow{flex-direction:column;gap:40px}
+  .flow>*+*::before{left:calc(50% - 7px);top:-35px;rotate:none}
+}
 
 @keyframes up{from{opacity:0;translate:0 34px}}
 @keyframes wipe{from{clip-path:inset(0 0 0 100%)}to{clip-path:inset(0)}}

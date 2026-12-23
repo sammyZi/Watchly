@@ -1,0 +1,297 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>How Watchly is built</title>
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="description" content="Watchly's architecture and complete tech stack: how its seven apps work, and every open-source project and online service they use.">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'self' 'unsafe-inline'; font-src 'self'; img-src 'self' data:; base-uri 'none'; form-action 'none'">
+<meta name="referrer" content="no-referrer">
+<meta name="theme-color" content="#0a0a0a">
+<link rel="icon" href="img/icon.png">
+<link rel="stylesheet" href="style.css?v=12">
+</head>
+<body>
+<header>
+  <a class="brand" href="index.html"><img src="img/icon.png" alt="">Watchly</a>
+  <a class="btn quiet" href="index.html">Back to the site</a>
+</header>
+
+<!-- Facts here come from the code. The same story for developers: docs/architecture.md. Change both together. -->
+<main class="tech wrap">
+  <h1>How Watchly is built</h1>
+  <p class="lead">Seven apps from three codebases, with no Watchly account behind them. Almost everything happens on your own device. This is version 2.5.0.</p>
+  <nav class="jump" aria-label="On this page">
+    <a href="#overview">Architecture</a><a href="#play">Play to picture</a><a href="#engine">Streaming engine</a><a href="#stack">Tech stack</a><a href="#party">Watch party</a><a href="#storage">Your data</a><a href="#release">Releases</a><a href="#third-party">Third-party software</a><a href="#services">Online services</a>
+  </nav>
+
+  <section id="overview">
+    <h2>The whole picture</h2>
+    <p>Each family of devices shares one core, so a fix there reaches every app above it. The apps then talk straight to each service, with no Watchly server in between.</p>
+    <figure class="dia">
+      <div class="lanes">
+        <div class="lane">
+          <h3>Android</h3>
+          <div class="apps"><span>Phone</span><span>Android TV</span></div>
+          <div class="node core"><b>Shared core</b><span>Kotlin: engine, players, addons, accounts, storage and theme</span></div>
+        </div>
+        <div class="lane">
+          <h3>Desktop</h3>
+          <div class="apps"><span>Windows</span><span>Mac</span><span>Linux</span></div>
+          <div class="node core"><b>Shared core and engine</b><span>C#: the same source files, compiled into both desktop apps</span></div>
+        </div>
+        <div class="lane">
+          <h3>Web TV</h3>
+          <div class="apps"><span>LG</span><span>Samsung</span></div>
+          <div class="node core"><b>Shared app and service</b><span>JavaScript: one web app, with a small streaming service on the TV</span></div>
+        </div>
+      </div>
+      <div class="bus">The internet, straight from your device</div>
+      <div class="ends">
+        <div class="node"><b>What you add</b><span>Addons, debrid services, media servers and peers</span></div>
+        <div class="node"><b>Titles and artwork</b><span>Cinemeta, TMDB, TVmaze, Kitsu, AniList, Wikipedia</span></div>
+        <div class="node"><b>Subtitles and intros</b><span>OpenSubtitles addon, SubDL, IntroDB, TheIntroDB</span></div>
+        <div class="node"><b>Accounts you link</b><span>Stremio, Nuvio, Simkl, MDBList, AniList, TorBox</span></div>
+        <div class="node own"><b>Watchly’s own</b><span>A small Cloudflare Worker for watch parties and the daily count</span></div>
+      </div>
+      <figcaption>Only the last box is run by this project. Party messages reach it sealed, and the daily count holds no titles.</figcaption>
+    </figure>
+  </section>
+
+  <section id="play">
+    <h2>From Play to picture</h2>
+    <p>Watchly has no streams of its own, so every film starts with a question to the addons you added.</p>
+    <figure class="dia">
+      <ol class="flow">
+        <li class="node"><b>You press Play</b><span>The app looks up the title by its ID</span></li>
+        <li class="node"><b>Your addons answer</b><span>All asked at once, over the Stremio addon protocol</span></li>
+        <li class="node"><b>Streams are sorted</b><span>What your device can’t play smoothly is marked</span></li>
+        <li class="node"><b>One is opened</b><span>By what kind of stream it is</span></li>
+      </ol>
+      <div class="ways">
+        <div class="way">
+          <h3>If it’s a link</h3>
+          <ol class="flow">
+            <li class="node"><b>Server</b><span>Debrid, TorBox or your own</span></li>
+            <li class="node"><b>HTTPS</b><span>Nothing in between</span></li>
+            <li class="node core"><b>Player</b><span>Media3, VLC or the TV’s own</span></li>
+          </ol>
+        </div>
+        <div class="way">
+          <h3>If it’s peer-to-peer</h3>
+          <ol class="flow">
+            <li class="node"><b>Peers</b><span>Found by trackers and DHT</span></li>
+            <li class="node"><b>Engine</b><span>Asks for what plays next</span></li>
+            <li class="node"><b>Storage</b><span>Pieces on your device</span></li>
+            <li class="node"><b>Film server</b><span>127.0.0.1, on the device</span></li>
+            <li class="node core"><b>Player</b><span>Reads it like any web video</span></li>
+          </ol>
+        </div>
+      </div>
+      <figcaption>The small film server is the trick: the player asks for any part of the film, and the request simply waits until that part has arrived.</figcaption>
+    </figure>
+  </section>
+
+  <section id="engine">
+    <h2>The streaming engine</h2>
+    <p>An ordinary downloader wants the whole file, in any order. A player wants the next few seconds, now.</p>
+    <dl class="more">
+      <div><dt>Most urgent first</dt><dd>Where you’re watching, the file’s header and its index come before anything else. Jump ahead and the download jumps with you.</dd></div>
+      <div><dt>Served in 16 KB blocks</dt><dd>One piece can be 16 MB. The player gets each block as it lands, not after the whole piece.</dd></div>
+      <div><dt>Slow peers don’t hold it up</dt><dd>A block that’s late is asked for again from someone faster, on Android and desktop.</dd></div>
+      <div><dt>A cache that rolls</dt><dd>On Android and LG, parts you’ve watched are freed as you go, so a 50 GB film fits on a TV with little space.</dd></div>
+      <div><dt>Quick to resume</dt><dd>Android and desktop keep a film’s start, index and last spot for 14 days, so it opens again quickly.</dd></div>
+      <div><dt>Survives a network change</dt><dd>Move from Wi-Fi to a hotspot, and it calls its peers back once the new network works.</dd></div>
+    </dl>
+    <p class="deep">Every setting, number and reason is in the <a href="https://github.com/sammyZi/Watchly/blob/main/docs/rolling-cache-architecture.md">streaming engine document</a>.</p>
+  </section>
+
+  <section id="stack">
+    <h2>The tech stack</h2>
+    <p>The same job in each family of apps, and what does it.</p>
+    <div class="stacks">
+      <div class="stack">
+        <h3>Android phone and TV</h3>
+        <dl>
+          <dt>Language</dt><dd>Kotlin 2.4, with a little C</dd>
+          <dt>Interface</dt><dd>Jetpack Compose, touch on the phone and remote control on TV</dd>
+          <dt>Player</dt><dd>Media3 (ExoPlayer) 1.9 with the Jellyfin FFmpeg audio decoders, and libVLC 3.6 when a file needs it</dd>
+          <dt>Peer-to-peer</dt><dd>libtorrent 2.1 through libtorrent4j, with Watchly’s own patches on ARM. The phone can use Nuvio Engine instead</dd>
+          <dt>Network</dt><dd>OkHttp 5, and Coil 3 for pictures</dd>
+          <dt>Extras</dt><dd>Google Cast on the phone, WorkManager for new episode alerts, ZXing for QR codes</dd>
+          <dt>Runs on</dt><dd>Android 7 or newer</dd>
+          <dt>Ships as</dt><dd>APK for arm64, armv7 and x86</dd>
+        </dl>
+      </div>
+      <div class="stack">
+        <h3>Windows, Mac and Linux</h3>
+        <dl>
+          <dt>Language</dt><dd>C# on .NET 8, which comes inside the app</dd>
+          <dt>Interface</dt><dd>WPF on Windows, Avalonia 11 on Mac and Linux</dd>
+          <dt>Player</dt><dd>VLC’s libVLC 3 through LibVLCSharp</dd>
+          <dt>Peer-to-peer</dt><dd>MonoTorrent 3, with Watchly’s own rules for which block to ask of whom</dd>
+          <dt>Network</dt><dd>.NET’s HttpClient, with Cloudflare DNS as a backup</dd>
+          <dt>Extras</dt><dd>A download manager, CommunityToolkit.Mvvm, QRCoder</dd>
+          <dt>Runs on</dt><dd>Windows 10 or newer, Macs with M1 or newer, 64-bit Linux</dd>
+          <dt>Ships as</dt><dd>Inno Setup installer for Windows, .app in a zip for Mac, AppImage for Linux</dd>
+        </dl>
+      </div>
+      <div class="stack">
+        <h3>LG and Samsung TV</h3>
+        <dl>
+          <dt>Language</dt><dd>JavaScript, HTML and CSS, with no framework</dd>
+          <dt>Interface</dt><dd>One web app, with its own remote control navigation</dd>
+          <dt>Player</dt><dd>The TV’s own: HTML5 video on LG, AVPlay on Samsung</dd>
+          <dt>Peer-to-peer</dt><dd>torrent-stream in a Node.js service on the TV, with Watchly’s IPv6 and encryption added</dd>
+          <dt>Network</dt><dd>The TV’s browser engine</dd>
+          <dt>Extras</dt><dd>matroska-subtitles on LG, and Watchly’s own Blu-ray subtitle reader</dd>
+          <dt>Runs on</dt><dd>2020 models or newer</dd>
+          <dt>Ships as</dt><dd>.ipk for LG, .wgt for Samsung, bundled by esbuild</dd>
+        </dl>
+      </div>
+    </div>
+    <p class="deep">The watch party relay is JavaScript on Cloudflare Workers, with Durable Objects for rooms and a D1 database for the daily count. This website is plain HTML and CSS, with no scripts.</p>
+  </section>
+
+  <section id="party">
+    <h2>The watch party</h2>
+    <p>Everyone streams their own copy. Only short, sealed messages such as “paused at 41:07” travel between you.</p>
+    <figure class="dia">
+      <ol class="flow">
+        <li class="node core"><b>Your device</b><span>Makes a code like K7Q2-M9XD, and seals each message with it</span></li>
+        <li class="node own"><b>The relay</b><span>One room on Cloudflare. It passes on messages it can’t read, and stores none</span></li>
+        <li class="node core"><b>Your friends</b><span>Type the code, which opens the room and the messages</span></li>
+      </ol>
+      <div class="pairs">
+        <div class="node"><b>The code makes two things</b><span>It’s hashed with SHA-256 100,000 times. One part names the room. The other is the key, which the relay never gets.</span></div>
+        <div class="node"><b>AES-GCM encryption</b><span>Every play, pause, jump and chat line is sealed before it’s sent.</span></div>
+        <div class="node"><b>One shared clock</b><span>Each device measures its delay to the relay, so everyone knows exactly where the film should be.</span></div>
+        <div class="node"><b>Gentle catching up</b><span>A small gap is closed by playing up to 8% faster or slower. Over 2 seconds, it jumps.</span></div>
+      </div>
+      <figcaption>A room holds up to 20 people. More in the <a href="https://github.com/sammyZi/Watchly/blob/main/docs/watch-party.md">watch party document</a>.</figcaption>
+    </figure>
+  </section>
+
+  <section id="storage">
+    <h2>Where your data lives</h2>
+    <dl class="more">
+      <div><dt>On your device</dt><dd>Profiles, history, My List, addons and settings. They leave it only for an account you link.</dd></div>
+      <div><dt>Sign-ins on Android</dt><dd>Encrypted with a key made in the Android Keystore, which never gives it out.</dd></div>
+      <div><dt>Sign-ins on desktop</dt><dd>Windows seals them with DPAPI. Mac and Linux use AES-GCM, with a key only your user account can read.</dd></div>
+      <div><dt>Sign-ins on LG and Samsung</dt><dd>In the app’s own storage on the TV, without extra encryption.</dd></div>
+      <div><dt>On Watchly’s server</dt><dd>Daily totals by app, version and country. No IDs, no IP addresses, no titles. You can turn it off.</dd></div>
+      <div><dt>In a watch party</dt><dd>Nothing is stored. When everyone leaves, the room is empty.</dd></div>
+    </dl>
+    <p class="deep">The full list of who each app contacts is in the <a href="legal.html#privacy">privacy notes</a>.</p>
+  </section>
+
+  <section id="release">
+    <h2>How a release is made</h2>
+    <figure class="dia">
+      <ol class="flow">
+        <li class="node"><b>Source code</b><span>Public on GitHub under the GPL 3.0</span></li>
+        <li class="node"><b>Builds and tests</b><span>Gradle, .NET, esbuild and Docker, all on one PC</span></li>
+        <li class="node"><b>GitHub release</b><span>One version with a file for every device</span></li>
+        <li class="node"><b>This website</b><span>Links straight to those files</span></li>
+        <li class="node core"><b>Your apps</b><span>Ask GitHub for a newer version, and tell you</span></li>
+      </ol>
+      <figcaption>Even the Mac app is built without a Mac. An open-source tool, rcodesign, adds the basic signature an M1 Mac asks for.</figcaption>
+    </figure>
+  </section>
+
+  <section id="third-party">
+    <h2>Third-party software</h2>
+    <p>Watchly stands on these projects, nearly all of them open source. Thank you to everyone who makes them.</p>
+    <div class="stacks">
+      <div class="stack">
+        <h3>Android</h3>
+        <ul>
+          <li><a href="https://github.com/androidx/media">AndroidX Media3</a><span>Apache 2.0</span></li>
+          <li><a href="https://github.com/jellyfin/jellyfin-androidx-media">Jellyfin FFmpeg decoder</a><span>GPL 3.0</span></li>
+          <li><a href="https://code.videolan.org/videolan/vlc-android">LibVLC for Android</a><span>LGPL 2.1</span></li>
+          <li><a href="https://libtorrent.org">libtorrent</a><span>BSD 3-Clause</span></li>
+          <li><a href="https://github.com/aldenml/libtorrent4j">libtorrent4j</a><span>MIT</span></li>
+          <li><a href="https://github.com/NuvioMedia/NuvioTV">Nuvio Engine</a><span>GPL 3.0</span></li>
+          <li><a href="https://www.openssl.org">OpenSSL</a><span>Apache 2.0</span></li>
+          <li><a href="https://kotlinlang.org">Kotlin</a><span>Apache 2.0</span></li>
+          <li><a href="https://developer.android.com/jetpack/compose">Jetpack Compose</a><span>Apache 2.0</span></li>
+          <li><a href="https://github.com/square/okhttp">OkHttp</a><span>Apache 2.0</span></li>
+          <li><a href="https://github.com/coil-kt/coil">Coil</a><span>Apache 2.0</span></li>
+          <li><a href="https://github.com/zxing/zxing">ZXing</a><span>Apache 2.0</span></li>
+          <li><a href="https://github.com/chrisbanes/haze">Haze</a><span>Apache 2.0</span></li>
+          <li><a href="https://github.com/justshivv/Opentune">OpenTune</a><span>GPL 3.0</span></li>
+          <li><a href="https://developers.google.com/cast">Google Cast SDK</a><span>Google’s terms</span></li>
+        </ul>
+      </div>
+      <div class="stack">
+        <h3>Desktop</h3>
+        <ul>
+          <li><a href="https://www.videolan.org/vlc/libvlc.html">VLC and libVLC</a><span>LGPL 2.1, parts GPL 2.0</span></li>
+          <li><a href="https://github.com/videolan/libvlcsharp">LibVLCSharp</a><span>LGPL 2.1</span></li>
+          <li><a href="https://github.com/alanmcgovern/monotorrent">MonoTorrent</a><span>MIT</span></li>
+          <li><a href="https://github.com/dotnet/runtime">.NET</a><span>MIT</span></li>
+          <li><a href="https://github.com/AvaloniaUI/Avalonia">Avalonia</a><span>MIT</span></li>
+          <li><a href="https://github.com/CommunityToolkit/dotnet">CommunityToolkit.Mvvm</a><span>MIT</span></li>
+          <li><a href="https://github.com/codebude/QRCoder">QRCoder</a><span>MIT</span></li>
+          <li><a href="https://github.com/microsoft/fluentui-emoji">Fluent Emoji</a><span>MIT</span></li>
+        </ul>
+        <h3>LG and Samsung</h3>
+        <ul>
+          <li><a href="https://github.com/mafintosh/torrent-stream">torrent-stream</a><span>MIT</span></li>
+          <li><a href="https://github.com/mathiasvr/matroska-subtitles">matroska-subtitles</a><span>MIT</span></li>
+          <li><a href="https://www.nayuki.io/page/qr-code-generator-library">QR Code generator</a><span>MIT</span></li>
+        </ul>
+      </div>
+      <div class="stack">
+        <h3>The look, everywhere</h3>
+        <ul>
+          <li><a href="https://lucide.dev">Lucide icons</a><span>ISC</span></li>
+          <li><a href="https://github.com/itfoundry/Poppins">Poppins typeface</a><span>SIL OFL 1.1</span></li>
+          <li><a href="https://github.com/googlefonts/AntonFont">Anton typeface</a><span>SIL OFL 1.1</span></li>
+          <li><a href="https://www.openpeeps.com">Open Peeps portraits</a><span>CC0 1.0</span></li>
+        </ul>
+        <h3>Tools that build it</h3>
+        <ul>
+          <li><a href="https://gradle.org">Gradle</a><span>Apache 2.0</span></li>
+          <li><a href="https://esbuild.github.io">esbuild</a><span>MIT</span></li>
+          <li><a href="https://jrsoftware.org/isinfo.php">Inno Setup</a><span>Its own licence</span></li>
+          <li><a href="https://github.com/AppImage/appimagetool">appimagetool</a><span>MIT</span></li>
+          <li><a href="https://github.com/indygreg/apple-platform-rs">rcodesign</a><span>MPL 2.0</span></li>
+          <li><a href="https://github.com/webos-tools/cli">webOS CLI</a><span>Apache 2.0</span></li>
+        </ul>
+      </div>
+    </div>
+    <p class="deep">Links to the licence texts are in the <a href="https://github.com/sammyZi/Watchly/blob/main/THIRD_PARTY_NOTICES.md">third-party notices</a>.</p>
+  </section>
+
+  <section id="services">
+    <h2>Online services</h2>
+    <p>What the apps look things up in while you use them. Their content belongs to them and isn’t part of Watchly.</p>
+    <dl class="more">
+      <div><dt><a href="https://www.stremio.com">Stremio and Cinemeta</a></dt><dd>Film and series catalogues, details and artwork. Library sync, if you sign in.</dd></div>
+      <div><dt><a href="https://www.themoviedb.org">TMDB</a></dt><dd>Suggestions, cast, age ratings and film collections.</dd></div>
+      <div><dt><a href="https://www.tvmaze.com">TVmaze</a></dt><dd>Episode pictures, under CC BY-SA 4.0.</dd></div>
+      <div><dt><a href="https://kitsu.app">Kitsu</a> and <a href="https://anilist.co">AniList</a></dt><dd>Anime catalogues, scores and airing times. AniList also syncs, if you link it.</dd></div>
+      <div><dt><a href="https://www.wikipedia.org">Wikipedia</a></dt><dd>Cast photos with free licences.</dd></div>
+      <div><dt><a href="https://introdb.app">IntroDB</a> and <a href="https://theintrodb.org">TheIntroDB</a></dt><dd>When the intro starts and ends, for Skip intro.</dd></div>
+      <div><dt><a href="https://www.opensubtitles.org">OpenSubtitles</a> and <a href="https://subdl.com">SubDL</a></dt><dd>Subtitles. The first comes as an addon you can remove.</dd></div>
+      <div><dt><a href="https://nuvio.tv">Nuvio</a>, <a href="https://simkl.com">Simkl</a> and <a href="https://mdblist.com">MDBList</a></dt><dd>Your library and watched marks, if you link them.</dd></div>
+      <div><dt><a href="https://torbox.app">TorBox</a></dt><dd>Streams over HTTPS instead of from peers, with your own key.</dd></div>
+      <div><dt><a href="https://github.com/Fribb/anime-lists">anime-lists</a></dt><dd>Matches an anime on AniList to its IMDb title.</dd></div>
+      <div><dt><a href="https://workers.cloudflare.com">Cloudflare</a></dt><dd>Runs the watch party relay and the daily count, and is the desktop apps’ backup DNS.</dd></div>
+      <div><dt><a href="https://github.com/sammyZi/Watchly">GitHub</a></dt><dd>The source code, the downloads, update checks and this website.</dd></div>
+    </dl>
+    <p class="deep">This product uses the TMDB API but is not endorsed or certified by TMDB. Watchly isn’t affiliated with any project, company or service named here.</p>
+  </section>
+
+  <section class="end">
+    <h2>Read the code</h2>
+    <p>All of it is open, with documents for developers.</p>
+    <div class="acts">
+      <a class="btn" href="https://github.com/sammyZi/Watchly">Source on GitHub</a>
+      <a class="btn quiet" href="https://github.com/sammyZi/Watchly/blob/main/docs/architecture.md">Architecture document</a>
+    </div>
+  </section>
+</main>
+</body>
+</html>
