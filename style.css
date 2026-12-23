@@ -267,6 +267,7 @@ footer li a{display:inline-block;padding-block:9px}
 .jump{display:flex;flex-wrap:wrap;gap:8px;margin-top:28px}
 .jump a{padding:8px 15px;border-radius:99px;background:var(--surface);font-size:14px;font-weight:500;text-decoration:none;transition:background .2s}
 .jump a:hover{background:var(--surface2)}
+.jump a::after{content:none}
 .dia{margin:30px 0 0;padding:clamp(16px,2.400vw,34px);border-radius:28px;background:#121212}
 .dia h3{font-size:14px;color:var(--muted)}
 .dia figcaption{margin-top:24px;color:var(--muted);font-size:14px}
