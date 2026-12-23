@@ -68,6 +68,35 @@ public sealed partial class PlayerView
         LineStackingStrategy = LineStackingStrategy.BlockLineHeight,
     };
 
+    /// <summary>Calibration knobs: how fast a name too long for its row slides, in pixels a second, and how long it rests at either end.</summary>
+    const double SlideSpeed = 40, SlideRest = 1.5;
+
+    /// <summary>A line that slides to its end and back when it is too long for its place: two tracks often differ only in how their names end.</summary>
+    static FrameworkElement Sliding(TextBlock text)
+    {
+        var slide = new TranslateTransform();
+        text.TextTrimming = TextTrimming.None;
+        text.RenderTransform = slide;
+        // A canvas lets the line be as long as it is; a panel would cut it to the row before it could slide.
+        var box = new Canvas { Height = text.LineHeight, ClipToBounds = true, Children = { text } };
+        void Run()
+        {
+            text.Measure(new Size(double.PositiveInfinity, double.PositiveInfinity));
+            var over = text.DesiredSize.Width - box.ActualWidth;
+            if (over < 1 || box.ActualWidth <= 0) { slide.BeginAnimation(TranslateTransform.XProperty, null); return; }
+            var end = SlideRest + over / SlideSpeed;
+            var move = new DoubleAnimationUsingKeyFrames { AutoReverse = true, RepeatBehavior = RepeatBehavior.Forever };
+            foreach (var (at, x) in new[] { (0, 0), (SlideRest, 0), (end, -over), (end + SlideRest, -over) })
+                move.KeyFrames.Add(new LinearDoubleKeyFrame(x, TimeSpan.FromSeconds(at)));
+            // Over a film: half the frames are plenty for a slow line of text.
+            Timeline.SetDesiredFrameRate(move, 30);
+            slide.BeginAnimation(TranslateTransform.XProperty, move);
+        }
+        box.SizeChanged += (_, _) => Run();
+        box.Unloaded += (_, _) => slide.BeginAnimation(TranslateTransform.XProperty, null);
+        return box;
+    }
+
     /// <summary>Text over at most <paramref name="lines"/> lines, cut with an ellipsis after them.</summary>
     static TextBlock Lines(TextBlock t, double lineHeight, int lines)
     {
@@ -861,7 +890,7 @@ public sealed partial class PlayerView
 
     FrameworkElement TrackRow(string label, bool on, Action onClick, string? icon = null)
     {
-        var name = Pad(WText(label, 13, on ? Brushes.White : Muted, on ? FontWeights.Bold : FontWeights.Medium), 8, 0);
+        var name = Pad(Sliding(WText(label, 13, on ? Brushes.White : Muted, on ? FontWeights.Bold : FontWeights.Medium)), 8, 0);
         var mark = icon is null ? Tick(on, Brushes.White) : new Grid { Width = 18, Height = 18, Children = { WIcon(icon, 15, Muted) } };
         return Tap(new DockPanel { Children = { mark, name } }, onClick, label, 8, new Thickness(10, 6, 10, 6), give: false);
     }
