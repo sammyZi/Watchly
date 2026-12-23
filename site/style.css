@@ -214,6 +214,7 @@ legend{padding:0;font-weight:600;font-size:14px;margin-bottom:10px}
 .files a:active{scale:.97}
 .files .i{width:42px;height:42px;stroke-width:1.500}
 .files a>span{grid-row:2;grid-column:1/-1}
+.files .beta{position:absolute;left:80px;top:33px;padding:3px 10px;border-radius:99px;background:#ffd21f;color:#0a0a0a;font-weight:600;font-size:13px;font-style:normal;line-height:1.4}
 .files strong{display:block;font-weight:800;font-size:21px;line-height:1.3;letter-spacing:-.02em}
 .files span span{color:var(--muted);font-size:14px;transition:color .3s}
 .files a:hover span span,.files a:focus-visible span span{color:#fff}
@@ -295,6 +296,8 @@ footer li a{display:inline-block;padding-block:9px}
   .files .i{width:32px;height:32px}
   .files .down{width:20px;height:20px}
   .files strong{font-size:17px}
+  .files a:has(.beta){grid-template-columns:auto 1fr auto auto}
+  .files .beta{position:static;grid-area:1/3;font-size:12px}
 }
 @media(prefers-reduced-motion:reduce){
   html{scroll-behavior:auto}
