@@ -55,7 +55,7 @@ header::after{content:"";position:absolute;left:0;right:0;bottom:0;height:2px;ba
 .brand:hover img{rotate:-12deg}
 nav{display:flex;gap:24px}
 nav a{position:relative;padding-block:12px;font-size:14px;font-weight:500;text-decoration:none;color:var(--muted);transition:color .25s}
-nav a::after{content:"";position:absolute;left:0;right:0;bottom:7px;height:2px;background:var(--red);scale:0 1;transform-origin:0 50%;transition:scale .35s var(--rise)}
+nav a::after{content:"";position:absolute;left:1ch;right:1ch;bottom:7px;height:2px;background:var(--red);scale:0 1;transform-origin:0 50%;transition:scale .35s var(--rise)}
 nav a:hover{color:#fff}
 nav a:hover::after{scale:1 1}
 header .btn{min-height:42px;padding-inline:19px;font-size:14px}
