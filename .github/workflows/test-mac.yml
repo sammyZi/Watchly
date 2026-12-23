@@ -85,6 +85,8 @@ jobs:
           Watchly.app/Contents/MacOS/Watchly --smoke && code=0 || code=$?
           cat "$TMPDIR/watchly-smoke.log"
           exit $code
+      # The film's picture stays black here: this Mac is a virtual one with no OpenGL, which libVLC draws with
+      # ("Failure to create CGL context"). The rest of the player runs. The picture needs a real Mac.
       - name: Every screen, then a film
         if: always()
         run: |

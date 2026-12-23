@@ -515,11 +515,8 @@ static class Smoke
             ("catalog", () => new CatalogView(new Shelf("Trending films", "movie"))),
             ("files", () => new FilesView(new TorrentMeta("Some.Show.S01.1080p", new() { F(0, "Some.Show.S01E01.mkv", 1_000_000), F(1, "Some.Show.S01E02.mkv", 1_000_000), F(2, "info.nfo", 10, false) }), "stream", _ => { }, _ => { }, () => { }, () => { })),
             ("mode picker", () => new ModePickerView(new TorrentMeta("x", new() { F(0, "a.mkv", 1) }), () => { }, () => { }, () => { })),
-            ("player", () =>
-            {
-                LibVLCSharp.Shared.Core.Initialize();
-                return new PlayerView(new PlaybackRequest { Title = "missing.mkv", LocalPath = Path.Combine(Path.GetTempPath(), "watchly-smoke-missing.mkv") });
-            }),
+            // Finds libVLC itself, as in the app: on a Mac it is not where LibVLCSharp looks.
+            ("player", () => new PlayerView(new PlaybackRequest { Title = "missing.mkv", LocalPath = Path.Combine(Path.GetTempPath(), "watchly-smoke-missing.mkv") })),
         })
         {
             try

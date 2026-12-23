@@ -252,12 +252,14 @@ public sealed class LibraryView : UserControl
         var connect = Ui.Button(Ui.Text("Sign in to Stremio", "Label", "Accent", 13, FontWeight.SemiBold), () => _ = shell.ConnectStremio());
         var later = Ui.Button(Ui.Text("Not now", "Label", "Muted", 13), () => { Store.SaveOwn("stremio-later", true); Render(); });
         later.Margin = new Thickness(20, 0, 0, 0);
+        var words = Ui.Text("Your Stremio library, Continue Watching and addons here, kept in step both ways. Sign in on Stremio's own page — your password never comes to Watchly.", "Meta", "Faint", 12);
+        words.TextWrapping = TextWrapping.Wrap;
         var card = Ui.Card(new StackPanel
         {
             Children =
             {
                 Ui.Text("Bring your Stremio library", "TitleText", "Text", 15, FontWeight.SemiBold),
-                Ui.Text("Your Stremio library, Continue Watching and addons here, kept in step both ways. Sign in on Stremio's own page — your password never comes to Watchly.", "Meta", "Faint", 12),
+                words,
                 new StackPanel { Orientation = Orientation.Horizontal, Margin = new Thickness(0, 12, 0, 0), Children = { connect, later } },
             },
         }, "Surface", 10, new Thickness(16));
