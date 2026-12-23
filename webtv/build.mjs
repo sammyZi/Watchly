@@ -2,7 +2,7 @@
 // and samsung/) and dist/webos/app + dist/webos/service (an LG app and its JS service, from app/, service/, lg/). Then:
 //   Samsung: tizen package -t wgt -s <your certificate profile> -- dist/tizen
 //   LG:      node build.mjs ipk <release tag> (below)
-import { build } from 'esbuild';
+import { build, transformSync } from 'esbuild';
 import { cpSync, existsSync, mkdirSync, renameSync, rmSync, writeFileSync, readFileSync } from 'node:fs';
 import { dirname, join, resolve } from 'node:path';
 import { createRequire } from 'node:module';
@@ -44,17 +44,31 @@ async function service(entry, out, external, target) {
 // The app (app/) and the torrent service (service/) are both TVs'; samsung/ and lg/ hold what is each one's own:
 // its service entry and its manifest, whose version is package.json's.
 // serve.json is the desktop test server's (no caching), not the TVs'.
-const appOnly = { recursive: true, filter: s => !s.endsWith('serve.json') };
+const appOnly = { recursive: true, filter: s => !/serve\.json$|\.js$|\.css$|index\.html$/.test(s) };
+// The scripts go in as one, in index.html's order and with their comments and spaces gone: a TV reads and parses all of
+// them before it draws anything. They share their top-level names, so those stay; target: what the oldest set runs.
+const small = (code, loader) => transformSync(code, { loader, minify: true, target: 'chrome56', charset: 'utf8' }).code;
+const html = readFileSync('app/index.html', 'utf8');
+const TAG = /[ \t]*<script src="([^"]+)"><\/script>\r?\n/g;
+const js = small("'use strict';\n" + [...html.matchAll(TAG)].map(m => readFileSync('app/' + m[1], 'utf8')).join('\n;'), 'js');
+const css = small(readFileSync('app/style.css', 'utf8'), 'css');
+function app(to) {
+  cpSync('app', to, appOnly);
+  writeFileSync(to + '/index.html', html.replace(TAG, '').replace('</body>', '  <script src="app.js"></script>\n</body>'));
+  writeFileSync(to + '/app.js', js);
+  writeFileSync(to + '/style.css', css);
+}
+console.log(`the app: ${js.length >> 10} KB of script, ${css.length >> 10} KB of style`);
 
 // ---- Samsung ----
-cpSync('app', 'dist/tizen', appOnly);
+app('dist/tizen');
 await service('samsung/service.js', 'dist/tizen/service/index.js', ['matroska-subtitles'], 'node4');
 writeFileSync('dist/tizen/config.xml', readFileSync('samsung/config.xml', 'utf8').replace('version="0.0.0"', `version="${version}"`));
 
 // ---- LG ----
 const appinfo = Object.assign(JSON.parse(readFileSync('lg/appinfo.json', 'utf8')), { version });
 const WEBOS_ID = appinfo.id;
-cpSync('app', 'dist/webos/app', appOnly);
+app('dist/webos/app');
 writeFileSync('dist/webos/app/appinfo.json', JSON.stringify(appinfo, null, 2));
 await service('lg/service.js', 'dist/webos/service/index.js', ['webos-service'], 'node8');
 writeFileSync('dist/webos/service/package.json', JSON.stringify({ name: WEBOS_ID + '.service', version, main: 'index.js' }, null, 2));

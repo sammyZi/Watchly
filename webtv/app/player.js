@@ -371,6 +371,7 @@ function playHit(ctx, hit, allHits) {
   /* ---- The bar ---- */
   function showBar(focusEl) {
     bar = true;
+    update();
     el.classList.add('bar');
     pausedCard.classList.remove('on');
     clearTimeout(pausedT);
@@ -446,8 +447,9 @@ function playHit(ctx, hit, allHits) {
   }
   paintControls();
 
-  function update() {
-    if (!p || !started) return;
+  // The bar and the clocks, only while they are in sight: moved four times a second behind the film, they had the TV
+  // laying the page out and drawing it again for as long as anything played.
+  function paintBar() {
     const t = scrubAt != null ? scrubAt : p.time(), d = p.duration();
     const frac = d ? Math.max(0, Math.min(1, t / d)) : 0;
     fill.style.width = frac * 100 + '%';
@@ -458,6 +460,11 @@ function playHit(ctx, hit, allHits) {
     const now = new Date();
     clockEl.textContent = timeOfDay(now);
     endsEl.textContent = d ? 'Ends at ' + timeOfDay(new Date(now.getTime() + (d - p.time()) * 1000 / rate)) : '';
+  }
+  function update() {
+    if (!p || !started) return;
+    const d = p.duration();
+    if (bar || scrubAt != null) paintBar();
     const live = p.time() + subShift;
     if (pics.length || picOn) showPic(live);
     const cue = cues.filter(c => c.s <= live && c.e >= live).map(c => c.text).join('\n');

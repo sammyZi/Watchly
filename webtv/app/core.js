@@ -82,6 +82,23 @@ function add(el, kids) {
 }
 function clear(el) { while (el.firstChild) el.removeChild(el.firstChild); return el; }
 function swap(el, kids) { return add(clear(el), kids); }
+// A long row or grid is built as it is walked, as Compose's lazy lists are: [first] of its cells now, and always [ahead]
+// past the one in focus (TV.reveal). Home alone was 499 cards at once, each a picture held in the TV's memory.
+function feed(box, list, make, first, ahead) {
+  clear(box);
+  const upTo = n => { while (box.children.length < n && box.children.length < list.length) box.appendChild(make(list[box.children.length], box.children.length)); };
+  box._feed = cell => {
+    if (box.children.length >= list.length) return;
+    let past = 0;
+    for (let c = cell.nextElementSibling; c && past < ahead; c = c.nextElementSibling) past++;
+    upTo(box.children.length + ahead - past);
+  };
+  upTo(first);
+  return box;
+}
+const ROW_FIRST = 8, ROW_AHEAD = 7, GRID_FIRST = 30, GRID_AHEAD = 24; // a row shows 4 or 5 cards, a grid 5 across and 2 or 3 down
+function feedRow(box, list, make) { return feed(box, list, make, ROW_FIRST, ROW_AHEAD); }
+function feedGrid(box, list, make, first) { return feed(box, list, make, Math.max(GRID_FIRST, first || 0), GRID_AHEAD); }
 
 const SVGNS = 'http://www.w3.org/2000/svg';
 function icon(name, size) {
@@ -155,11 +172,19 @@ function offsetIn(el, box) {
   return { x, y };
 }
 function slideTo(inner, axis, v) {
+  if (inner['_' + axis] === v) return;
   inner['_' + axis] = v;
   inner.style.transform = 'translate(' + (-(inner._x || 0)) + 'px,' + (-(inner._y || 0)) + 'px)';
 }
+let liveTrack = null; // the row being walked: its own layer on the GPU while it is, so a step slides it and draws nothing again
 TV.reveal = function (el) {
+  for (let n = el; n.parentNode; n = n.parentNode) if (n.parentNode._feed) { n.parentNode._feed(n); break; }
   const track = el.closest('.track');
+  if (track !== liveTrack) {
+    if (liveTrack) liveTrack.classList.remove('live');
+    if (track) track.classList.add('live');
+    liveTrack = track;
+  }
   if (track) {
     const inner = track.firstElementChild;
     const cs = getComputedStyle(track);
@@ -172,6 +197,7 @@ TV.reveal = function (el) {
   if (rows) {
     const row = el.closest('.trow') || el;
     slideTo(rows.firstElementChild, 'y', offsetIn(row, rows.firstElementChild).y);
+    if (rows._reach) rows._reach(row);
     return;
   }
   const vs = el.closest('.vscroll');

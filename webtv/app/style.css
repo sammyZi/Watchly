@@ -1,10 +1,17 @@
 /* Watchly for LG and Samsung: the Android TV app's look, line for line.
    1rem = 1dp: Android TV lays out on 960x540dp, so a 1920 screen is 2px a dp. */
-@font-face { font-family: Poppins; font-weight:400; src: url(fonts/poppins_regular.ttf); }
-@font-face { font-family: Poppins; font-weight:500; src: url(fonts/poppins_medium.ttf); }
-@font-face { font-family: Poppins; font-weight:600; src: url(fonts/poppins_semibold.ttf); }
-@font-face { font-family: Poppins; font-weight:700; src: url(fonts/poppins_bold.ttf); }
-@font-face { font-family: Poppins; font-weight:800; src: url(fonts/poppins_extrabold.ttf); }
+/* Each weight in two files, the Hindi letters (_hi) apart: a TV reads those only when there are some to show.
+   Cut from Android's .ttf with pyftsubset --flavor=woff2 --layout-features='*' --unicodes=<the range below>. */
+@font-face { font-family: Poppins; font-weight:400; font-display: swap; src: url(fonts/poppins_regular.woff2); }
+@font-face { font-family: Poppins; font-weight:500; font-display: swap; src: url(fonts/poppins_medium.woff2); }
+@font-face { font-family: Poppins; font-weight:600; font-display: swap; src: url(fonts/poppins_semibold.woff2); }
+@font-face { font-family: Poppins; font-weight:700; font-display: swap; src: url(fonts/poppins_bold.woff2); }
+@font-face { font-family: Poppins; font-weight:800; font-display: swap; src: url(fonts/poppins_extrabold.woff2); }
+@font-face { font-family: Poppins; font-weight:400; font-display: swap; src: url(fonts/poppins_regular_hi.woff2); unicode-range: U+900-97F, U+1CD0-1CFF, U+200C-200D, U+25CC, U+A8E0-A8FF; }
+@font-face { font-family: Poppins; font-weight:500; font-display: swap; src: url(fonts/poppins_medium_hi.woff2); unicode-range: U+900-97F, U+1CD0-1CFF, U+200C-200D, U+25CC, U+A8E0-A8FF; }
+@font-face { font-family: Poppins; font-weight:600; font-display: swap; src: url(fonts/poppins_semibold_hi.woff2); unicode-range: U+900-97F, U+1CD0-1CFF, U+200C-200D, U+25CC, U+A8E0-A8FF; }
+@font-face { font-family: Poppins; font-weight:700; font-display: swap; src: url(fonts/poppins_bold_hi.woff2); unicode-range: U+900-97F, U+1CD0-1CFF, U+200C-200D, U+25CC, U+A8E0-A8FF; }
+@font-face { font-family: Poppins; font-weight:800; font-display: swap; src: url(fonts/poppins_extrabold_hi.woff2); unicode-range: U+900-97F, U+1CD0-1CFF, U+200C-200D, U+25CC, U+A8E0-A8FF; }
 
 :root {
   --bg: #0A0A0A; --surface: #181818; --surface2: #262626; --stroke: #333333;
@@ -44,6 +51,12 @@ svg.i { display: block; flex: none; fill: none; stroke: currentColor; stroke-wid
 .fx:focus { transform: scale(var(--grow, 1.06)); transition: transform 240ms var(--ease-out); z-index: 2; }
 .ring::after { content: ''; position: absolute; left: 0; top: 0; right: 0; bottom: 0; border-radius: inherit; border: 3rem solid #fff; opacity: 0; transition: opacity 170ms var(--ease); pointer-events: none; z-index: 3; }
 .ring:focus::after { opacity: 1; transition: opacity 240ms var(--ease-out); }
+
+/* What changes in a card, a row or a page is laid out and drawn there, not across the whole screen. */
+.lcard, .poster, .libcard, .still, .page { contain: layout paint; }
+.homerows > .in, .track.live > .in { will-change: transform; }
+/* In the background (tv.js): its pictures are let go of, so the TV has their memory back and is less likely to close the app. */
+.away .art, .away .pic, .away .bgart { background-image: none !important; }
 
 /* ---------- Art ---------- */
 .art { background: var(--surface) center / cover no-repeat; }
@@ -135,8 +148,8 @@ svg.i { display: block; flex: none; fill: none; stroke: currentColor; stroke-wid
 .bbart .pic.fade { animation: fadein 650ms var(--ease-out) both; }
 @keyframes fadein { from { opacity: 0; } }
 .heroscrims::before, .heroscrims::after { content: ''; position: absolute; pointer-events: none; z-index: 1; }
-.heroscrims::before { left: 0; top: 0; bottom: 0; width: 55%; background: linear-gradient(to right, var(--bg) 0%, rgba(10,10,10,.85) 25%, transparent 100%); }
-.heroscrims::after { left: 0; right: 0; bottom: 0; height: 55%; background: linear-gradient(to bottom, transparent, var(--bg)); }
+.heroscrims::before { left: -1px; top: 0; bottom: 0; width: 55%; background: linear-gradient(to right, var(--bg) 0%, rgba(10,10,10,.85) 25%, transparent 100%); }
+.heroscrims::after { left: 0; right: 0; bottom: -1px; height: 55%; background: linear-gradient(to bottom, transparent, var(--bg)); }
 /* Sat on the rows' heading, not centred: a long plot ran into "Top movies on IMDb". The rows start 15% up the billboard. */
 .bbwords { position: absolute; left: var(--gutter); bottom: calc(15% + 34rem); width: 470rem; z-index: 2; }
 .bbwords.rise { animation: rise 480ms var(--ease) both; }
@@ -189,9 +202,10 @@ svg.i { display: block; flex: none; fill: none; stroke: currentColor; stroke-wid
 .detail .bgart { position: absolute; right: 0; top: 0; width: 80%; height: 82%; background: center / cover no-repeat; transition: opacity 400ms; }
 .detail.low .bgart { opacity: .3; }
 .detail .bgart::before { content: ''; position: absolute; left: 0; top: 0; bottom: 0; width: 46%; background: linear-gradient(to right, var(--page, var(--bg)) 0%, var(--page85, rgba(10,10,10,.85)) 22%, transparent 100%); }
-.detail .bgart::after { content: ''; position: absolute; left: 0; right: 0; bottom: 0; height: 32%; background: linear-gradient(to bottom, transparent, var(--page, var(--bg))); }
+.detail .bgart::after { content: ''; position: absolute; left: 0; right: 0; bottom: -1px; height: 32%; background: linear-gradient(to bottom, transparent, var(--page, var(--bg))); }
 /* Colours from artwork: the page in the picture's tone, deepening to its foot (Theme.kt's pageTones). */
-.detail { transition: background-color 600ms; }
+/* At once, not faded: the scrims over the picture take the colour at once, so a fade showed the picture's edges, and
+   drew the whole screen again each frame of it. */
 .detail .tintfoot { position: absolute; left: 0; right: 0; bottom: 0; height: 30%; opacity: 0; transition: opacity 600ms; pointer-events: none; }
 .detail .vscroll > .in { padding: calc(var(--sy) + 72rem) 0 420rem; }
 .dhead { padding: 0 var(--sx) 0 calc(var(--sx) + 12rem); max-width: calc(600rem + var(--sx) + 12rem); }

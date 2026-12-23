@@ -93,6 +93,8 @@ var TV = (function () {
     try { navigator.sendBeacon(SERVICE + '/stop'); } catch (e) { /* the service is gone already */ }
   });
 
+  document.addEventListener('visibilitychange', function () { document.body.classList.toggle('away', document.hidden); });
+
   // ---- Players: one interface, AVPlay on Samsung and <video> everywhere else ----
   // on(fn) gets fn('ready'|'buffering'|'playing'|'ended'|'error', detail).
 
@@ -257,11 +259,30 @@ var TV = (function () {
   // ---- Spatial navigation: arrows move to the nearest .f element that way ----
   function visible(el) { return el.getClientRects().length > 0; }
 
+  function firstIn(el) {
+    var f = el.querySelectorAll('.f');
+    for (var i = 0; i < f.length; i++) if (visible(f[i])) return f[i];
+    return null;
+  }
+
+  // Measuring every card on the page was four fifths of a key press. A row of cards (.track) is walked by its order,
+  // and from above or below it counts as one thing: only what isn't in a row is measured by itself.
   function move(root, dir) {
     var cur = document.activeElement;
-    var all = Array.prototype.filter.call(root.querySelectorAll('.f'), visible);
-    if (!all.length) return false;
-    if (!cur || !root.contains(cur) || !cur.classList.contains('f')) { focus(all[0]); return true; }
+    if (!cur || !root.contains(cur) || !cur.classList.contains('f')) { var f0 = firstIn(root); focus(f0); return !!f0; }
+    var mine = cur.closest('.track'), along = dir === 'right' || dir === 'left';
+    if (mine && along) {
+      var cell = cur;
+      while (cell.parentNode.parentNode !== mine) cell = cell.parentNode;
+      while ((cell = dir === 'right' ? cell.nextElementSibling : cell.previousElementSibling)) {
+        var hit = cell.classList.contains('f') ? (visible(cell) ? cell : null) : firstIn(cell);
+        if (hit) { focus(hit); return true; }
+      }
+      return false;
+    }
+    var all = Array.prototype.filter.call(root.querySelectorAll('.f'), function (el) { return along || !el.closest('.track'); });
+    if (!along) all = all.concat(Array.prototype.filter.call(root.querySelectorAll('.track'), function (t) { return t !== mine && t.querySelector('.f'); }));
+    all = all.filter(visible);
     var r = cur.getBoundingClientRect();
     var best = null, bestScore = Infinity;
     all.forEach(function (el) {
@@ -280,7 +301,7 @@ var TV = (function () {
       } else {
         if (dir === 'down' ? b.top < cy || b.bottom <= r.bottom + 1 : b.bottom > cy || b.top >= r.top - 1) return;
         primary = dir === 'down' ? b.top - r.bottom : r.top - b.bottom;
-        off = Math.abs((b.left + b.right) / 2 - cx);
+        off = el.classList.contains('track') ? Math.max(0, b.left - cx, cx - b.right) : Math.abs((b.left + b.right) / 2 - cx);
       }
       var score = Math.max(0, primary) * 2 + off;
       if (score < bestScore) { bestScore = score; best = el; }
@@ -291,16 +312,19 @@ var TV = (function () {
     if (row && !row.contains(cur) && (dir === 'up' || dir === 'down')) {
       best = row._last && row.contains(row._last) && visible(row._last) ? row._last : row.querySelector('.f') || best;
     }
+    if (best.classList.contains('track')) best = firstIn(best) || cur;
     focus(best);
     return true;
   }
 
   // Pages scroll by transforms (see app's reveal), never by the browser: a focus that scrolled an
-  // overflow box itself (Chrome 56 has no preventScroll) is put back.
+  // overflow box itself (Chrome 56 has no preventScroll) is put back. Asking each box lays the page out, so not elsewhere.
+  var keepsStill = false;
+  try { document.createElement('div').focus({ get preventScroll() { keepsStill = true; return true; } }); } catch (e) { /* put back, then */ }
   function focus(el) {
     if (!el) return;
     try { el.focus({ preventScroll: true }); } catch (e) { el.focus(); }
-    for (var p = el.parentElement; p; p = p.parentElement) { if (p.scrollTop) p.scrollTop = 0; if (p.scrollLeft) p.scrollLeft = 0; }
+    if (!keepsStill) for (var p = el.parentElement; p; p = p.parentElement) { if (p.scrollTop) p.scrollTop = 0; if (p.scrollLeft) p.scrollLeft = 0; }
     var row = el.closest('[data-row]');
     if (row) row._last = el;
     if (api.reveal) api.reveal(el);
