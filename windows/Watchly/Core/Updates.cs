@@ -45,12 +45,18 @@ public static class Updates
         return false;
     }
 
-    /// <summary>The Windows installer on GitHub's latest release, which also holds the phone's and TV's APKs. Null when a release has none.</summary>
+    /// <summary>This system's file, among the ones a release holds for every device.</summary>
+    static bool Ours(string name) =>
+        OperatingSystem.IsMacOS() ? name.StartsWith("Watchly-mac-")
+        : OperatingSystem.IsLinux() ? name.StartsWith("Watchly-linux-")
+        : name.StartsWith("Watchly-windows-") && name.EndsWith("-setup.exe");
+
+    /// <summary>This system's file on GitHub's latest release. Null when a release has none.</summary>
     public static AppRelease? Parse(string json)
     {
         var o = JsonNode.Parse(json);
         var version = o?["tag_name"]?.GetValue<string>().TrimStart('v');
-        var asset = (o?["assets"] as JsonArray)?.FirstOrDefault(a => a?["name"]?.GetValue<string>() is { } name && name.StartsWith("Watchly-windows-") && name.EndsWith("-setup.exe"));
+        var asset = (o?["assets"] as JsonArray)?.FirstOrDefault(a => a?["name"]?.GetValue<string>() is { } name && Ours(name));
         if (version is null || asset is null) return null;
         // Run as soon as it is downloaded, so: this project's own release files only, and only with the checksum GitHub states for them.
         var url = asset["browser_download_url"]!.GetValue<string>();

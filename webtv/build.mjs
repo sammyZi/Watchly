@@ -3,7 +3,7 @@
 //   Samsung: tizen package -t wgt -s <your certificate profile> -- dist/tizen
 //   LG:      node build.mjs ipk <release tag> (below)
 import { build, transformSync } from 'esbuild';
-import { cpSync, existsSync, mkdirSync, renameSync, rmSync, writeFileSync, readFileSync } from 'node:fs';
+import { cpSync, existsSync, mkdirSync, readdirSync, renameSync, rmSync, writeFileSync, readFileSync } from 'node:fs';
 import { dirname, join, resolve } from 'node:path';
 import { createRequire } from 'node:module';
 import { createHash } from 'node:crypto';
@@ -103,5 +103,8 @@ if (process.argv[2] === 'ipk') {
     paging: { page: 1, count: 1, maxPage: 1, itemsTotal: 1 },
     packages: [{ id: WEBOS_ID, title: 'Watchly', iconUri: manifest.iconUri, manifest, pool: 'main', shortDescription: about }]
   }, null, 2) + '\n');
-  console.log(`dist/${ipk} (${bytes.length} bytes) and lg/webosbrew/apps.json are ready: upload the .ipk to ${tag}, then commit apps.json.`);
+  // Samsung's file, unsigned: each TV takes only a certificate made for it, which the installer on the viewer's PC adds.
+  const wgt = `Watchly-samsung-v${version}.wgt`;
+  execSync(`python -m zipfile -c ../${wgt} ${readdirSync('dist/tizen').join(' ')}`, { cwd: 'dist/tizen', stdio: 'inherit' });
+  console.log(`dist/${ipk} (${bytes.length} bytes), dist/${wgt} and lg/webosbrew/apps.json are ready: upload both to ${tag}, then commit apps.json.`);
 }

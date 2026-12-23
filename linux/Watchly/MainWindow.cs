@@ -243,6 +243,9 @@ public sealed class MainWindow : Window
         Marks.Changed += LibraryMoved;
         Activated += (_, _) => Trackers.Refresh();
         Activated += (_, _) => { if (agreement is null) DailyCount.Send(); };
+        Updates.Changed += () => Dispatcher.UIThread.Post(ShowUpdate);
+        if (agreed) Updates.Check();
+        Root.Children.Add(update);
         if (!agreed)
         {
             agreement = new AgreementView(() =>
@@ -250,6 +253,7 @@ public sealed class MainWindow : Window
                 Root.Children.Remove(agreement!);
                 agreement = null;
                 Begin();
+                Updates.Check();
                 DailyCount.Send();
             });
             agreement.ZIndex = 400;
@@ -1474,6 +1478,45 @@ public sealed class MainWindow : Window
             Imdb = target.Imdb,
             Kind = target.Kind,
         });
+    }
+
+    // ── A new version ───────────────────────────────────────────────────────
+
+    /// <summary>The floating card at the top while a new version waits, as on Windows; under the player.</summary>
+    readonly ContentControl update = new() { Focusable = false, VerticalAlignment = VerticalAlignment.Top, HorizontalAlignment = HorizontalAlignment.Center, Margin = new Thickness(0, 14, 0, 0), ZIndex = 70 };
+
+    /// <summary>The new AppImage or Mac app comes down in the browser: there is no installer here to hand over to, as on Windows.</summary>
+    public void DownloadUpdate(AppRelease r)
+    {
+        Ui.Open(r.Url);
+        Updates.Skip(r.Version); // the card goes; Settings still offers it
+        Toast("Downloading in your browser. Then open the new file in place of this one.");
+    }
+
+    void ShowUpdate()
+    {
+        Grid.SetColumnSpan(update, 2);
+        update.Content = null;
+        if (Updates.Found is not { } r || Updates.Hidden) return;
+        var words = new StackPanel
+        {
+            VerticalAlignment = VerticalAlignment.Center,
+            Children =
+            {
+                Ui.Text("Update available", "Label", "Text", 15, FontWeight.SemiBold),
+                Ui.Text($"Version {r.Version}  ·  {Format.Bytes(r.Size)}", "Meta", "Faint", 13),
+            },
+        };
+        var later = Ui.Round("x", () => Updates.Skip(r.Version), "Muted", "Tint", 36, 18, "Not now");
+        later.Margin = new Thickness(8, 0, 0, 0);
+        var buttons = new StackPanel
+        {
+            Orientation = Orientation.Horizontal, Margin = new Thickness(28, 0, 0, 0), VerticalAlignment = VerticalAlignment.Center,
+            Children = { Ui.Action("Download", "download", () => DownloadUpdate(r), primary: true), later },
+        };
+        var card = Ui.Card(new DockPanel { Children = { words, buttons } }, "Surface", 14, new Thickness(16, 10, 12, 10));
+        card.BoxShadow = BoxShadows.Parse("0 4 20 0 #59000000");
+        update.Content = card;
     }
 
     // ── Feedback ────────────────────────────────────────────────────────────

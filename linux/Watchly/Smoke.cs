@@ -532,6 +532,25 @@ static class Smoke
             }
         }
 
+        // A new version: this system's own file out of the release's, and the card and the Settings row that offer it.
+        var file = OperatingSystem.IsMacOS() ? "Watchly-mac-v9.0.0-arm64.zip" : "Watchly-linux-v9.0.0-x86_64.AppImage";
+        string Asset(string n) => $$"""{"name":"{{n}}","size":1000000,"digest":"sha256:ab","browser_download_url":"https://github.com/sammyZi/Watchly/releases/download/v9.0.0/{{n}}"}""";
+        var release = Updates.Parse($$"""{"tag_name":"v9.0.0","assets":[{{Asset("Watchly-windows-v9.0.0-x64-setup.exe")}},{{Asset(file)}}]}""");
+        Ok(release?.Url.EndsWith(file) == true && release.Version == "9.0.0", "update: this system's file");
+        Eq(Updates.Parse($$"""{"tag_name":"v9.0.0","assets":[{{Asset("Watchly-windows-v9.0.0-x64-setup.exe")}}]}"""), null, "update: a release without this system's file");
+        var foundUpdate = typeof(Updates).GetProperty(nameof(Updates.Found))!;
+        foundUpdate.SetValue(null, release);
+        ((Action?)typeof(Updates).GetField("Changed", System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Static)!.GetValue(null))?.Invoke();
+        Avalonia.Threading.Dispatcher.UIThread.RunJobs();
+        Layout(window, "update card");
+        int Offers() => window.GetVisualDescendants().OfType<TextBlock>().Count(t => t.IsEffectivelyVisible && t.Text == "Update available");
+        Eq(Offers(), 2, "update: the card, and Settings, the tab left open");
+        Updates.Skip("9.0.0");
+        Avalonia.Threading.Dispatcher.UIThread.RunJobs();
+        Layout(window, "update skipped");
+        Eq(Offers(), 1, "update: put off, only Settings offers it");
+        foundUpdate.SetValue(null, null);
+
         // Nothing on a padded page runs past its right edge: a ScrollViewer's Padding isn't taken off the width its page is given.
         typeof(MainWindow).GetProperty(nameof(MainWindow.Who))!.SetValue(window, new Profile { Name = "Test" });
         foreach (var (name, view) in new (string, Control)[] { ("library", new LibraryView()), ("watch orders", new WatchOrdersView()) })

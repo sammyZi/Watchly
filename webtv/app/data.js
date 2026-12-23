@@ -644,6 +644,35 @@ function dailyCount() {
     .then(() => { counting = false; });
 }
 
+/* ---------- A new version (Updates.kt) ---------- */
+// A TV can't put it in by itself: it is said once, then waits in Settings with a code to scan.
+const DOWNLOADS = 'https://sammyzi.github.io/Watchly/#download';
+let newVersion = null, versionAsked = 0;
+function isNewer(latest, current) { // number by number: 2.10 is newer than 2.9
+  const a = String(latest).replace(/^v/, '').split('.'), b = String(current).replace(/^v/, '').split('.');
+  for (let i = 0; i < Math.max(a.length, b.length); i++) {
+    const d = (parseInt(a[i], 10) || 0) - (parseInt(b[i], 10) || 0);
+    if (d) return d > 0;
+  }
+  return false;
+}
+/** GitHub's latest release, when it is newer and has this TV's file; null when there is none. */
+function findUpdate() {
+  versionAsked = Date.now();
+  const file = { webos: 'Watchly-lg-', tizen: 'Watchly-samsung-' }[TV.platform];
+  if (!file || !KEY.VERSION) return Promise.resolve(null);
+  return TV.getJSON('https://api.github.com/repos/sammyZi/Watchly/releases/latest').then(r => {
+    const has = (r.assets || []).some(a => a.name.indexOf(file) === 0);
+    return (newVersion = has && isNewer(r.tag_name, KEY.VERSION) ? r.tag_name.replace(/^v/, '') : null);
+  });
+}
+/** When the app is opened or come back to, quietly: a TV can keep it open for days. */
+function checkUpdate(say) {
+  if (Date.now() - versionAsked < 6 * 3600000) return;
+  const known = newVersion;
+  findUpdate().then(v => { if (v && v !== known) say('Version ' + v + ' is ready — see Settings'); }, () => { versionAsked = 0; });
+}
+
 /* ---------- Continue Watching: the releases a spot was played from (ReleasesSheet) ---------- */
 function releasesOf(e) {
   const r = e.releases || {};

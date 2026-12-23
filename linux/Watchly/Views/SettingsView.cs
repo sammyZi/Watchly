@@ -22,9 +22,6 @@ public sealed class SettingsView : UserControl
 
     static readonly (int Kbps, string Label)[] Limits = { (0, "Unlimited"), (1024, "1 MB/s"), (5 * 1024, "5 MB/s"), (10 * 1024, "10 MB/s") };
 
-    /// <summary>Where Linux builds are published; Check for updates opens it (Updates in Core only knows the Windows installer).</summary>
-    const string Releases = "https://github.com/sammyZi/Watchly/releases/latest";
-
     public SettingsView()
     {
         var (root, _, body) = Ui.Screen("Settings");
@@ -41,7 +38,7 @@ public sealed class SettingsView : UserControl
         // Not while something is being typed here: a sync landing mid-word drew the page again under the viewer.
         shell.LibraryChanged += () => { if (IsVisible && !Typing) Render(); };
         PropertyChanged += (_, e) => { if (e.Property == IsVisibleProperty && IsVisible) Render(); };
-        // Linux: no Updates.Changed — the in-app installer download is the Windows .exe's; see Entries().
+        Updates.Changed += () => Avalonia.Threading.Dispatcher.UIThread.Post(() => { if (IsVisible && !Typing) Render(); });
         Render();
     }
 
@@ -73,7 +70,8 @@ public sealed class SettingsView : UserControl
     List<List<Entry>> Entries()
     {
         var groups = new List<List<Entry>>();
-        // Linux: no "Update available" / "Cancel the update" card — Updates.Found is the Windows setup .exe, run once downloaded.
+        if (Updates.Found is { } r)
+            groups.Add(new() { new("download", "Update available", $"Version {r.Version}  ·  {Format.Bytes(r.Size)}", "new version upgrade", () => shell.DownloadUpdate(r), "Accent") });
         groups.Add(new()
         {
             new("user", "Account", "Profile, PIN, Stremio and Nuvio", "lock sign in login", () => Go("Account")),
@@ -100,8 +98,7 @@ public sealed class SettingsView : UserControl
         groups.Add(new()
         {
             new("hard-drive", "Storage", "Backup, cache, history and saved torrent info", "clear delete backup restore export import", () => Go("Storage")),
-            // Linux: the releases page in the browser, where the newest AppImage is.
-            new("refresh-cw", "Check for updates", $"You have version {Updates.Version}", "new version upgrade", () => Ui.Open(Releases)),
+            new("refresh-cw", "Check for updates", $"You have version {Updates.Version}", "new version upgrade", () => _ = Updates.CheckNow(m => shell.Toast(m))),
         });
         groups.Add(new()
         {

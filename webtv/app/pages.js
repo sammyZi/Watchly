@@ -1044,8 +1044,8 @@ function settingsPage() {
   function stopAll() { Array.prototype.forEach.call(body.querySelectorAll('*'), n => { if (n._stop) n._stop(); }); }
   function entry(ic, title, hint, words, go) { return { ic, title, hint, words: words || '', go }; }
   function groups() {
-    return [
-      [entry('user', 'Account', 'Profile, PIN, Stremio and Nuvio', 'lock sign in login', () => open('Account')),
+    return (newVersion ? [[entry('download', 'Update available', 'Version ' + newVersion, 'new version upgrade', () => open('Update available'))]] : []).concat([
+      [entry('user', 'Account','Profile, PIN, Stremio and Nuvio', 'lock sign in login', () => open('Account')),
         entry('users', 'Switch profile', 'Change to a different profile', '', () => switchProfile())],
       [entry('palette', 'Appearance', 'Accent colour and home screen genres', 'theme accent colour', () => open('Appearance')),
         entry('chart-no-axes-column', 'Your stats', 'Hours watched, favourites and streaks', 'statistics hours', () => open('Your stats'))],
@@ -1056,10 +1056,12 @@ function settingsPage() {
       [entry('link', 'Integrations', 'Simkl, MDBList and AniList', 'tracking watched sync anime', () => open('Integrations')),
         kidsOn() ? null : entry('key', 'Services', 'SubDL and TorBox keys', 'debrid subtitles api key', () => open('Services')),
         pstore.who.guest ? null : entry('smartphone', 'Copy from phone', 'Settings, lists and history from Watchly on your phone', 'backup restore import transfer', () => open('Copy from phone'))].filter(Boolean),
+      TV.platform === 'browser' ? null : [entry('refresh-cw', 'Check for updates', 'You have version ' + KEY.VERSION, 'new version upgrade', () => findUpdate().then(
+        v => v ? open('Update available') : toast('You\'re on the latest version'), () => toast('Couldn\'t check for updates')))],
       [entry('scale', 'Legal notice', 'Watchly is a media player only', 'disclaimer copyright dmca', () => open('Legal notice')),
         entry('shield', 'Privacy policy', 'What stays here and what is sent', 'data', () => open('Privacy policy')),
         entry('file-text', 'Terms and conditions', 'The rules for using Watchly', 'agreement licence', () => open('Terms and conditions'))]
-    ];
+    ].filter(Boolean));
   }
   function open(p) { opened = p; page = p; paint(); }
   view.onBack = () => { if (page) { stopAll(); page = null; paint(); return true; } return false; };
@@ -1069,7 +1071,7 @@ function settingsPage() {
     const kids = [];
     if (!page) {
       kids.push(h('div.t-display', { text: 'Settings' }));
-      kids.push(h('div.t-meta.faint', { text: 'Version 2.0.0 for ' + (TV.platform === 'tizen' ? 'Samsung' : TV.platform === 'webos' ? 'LG' : 'the web'), style: 'margin-top:4rem' }));
+      kids.push(h('div.t-meta.faint', { text: 'Version ' + (KEY.VERSION || '') + ' for ' +(TV.platform === 'tizen' ? 'Samsung' : TV.platform === 'webos' ? 'LG' : 'the web'), style: 'margin-top:4rem' }));
       kids.push(h('div.t-meta.faint', { text: 'This product uses the TMDB API but is not endorsed or certified by TMDB.', style: 'margin:2rem 0 18rem;font-size:11rem' }));
       const f = field('Search settings', { icon: 'search', value: query, onInput: v => { query = v; paintList(); } });
       f.style.maxWidth = '760rem'; f.style.marginBottom = '14rem';
@@ -1173,6 +1175,14 @@ function settingsPage() {
         kids.push(keySection('TorBox', torboxKey, setTorboxKey, 'Your TorBox API key', 'TorBox key',
           'A TorBox account plays what it has cached straight from its servers — no peers to wait for. Releases it has show "Instant". The key is on torbox.app under Settings.',
           'Saved on this TV — cached releases play from TorBox. Enter another to replace it.', torboxAccount));
+      }
+      if (page === 'Update available') {
+        kids.push(h('div.t-title.bold', { text: 'Version ' + newVersion }));
+        kids.push(h('div.qrbox', { style: 'margin-top:16rem' }, [QR.canvas(DOWNLOADS, 168), h('div', { style: 'max-width:520rem;margin-left:24rem' }, [
+          h('div.t-meta.faint', { text: 'A TV can’t install it by itself. Scan this, or on a computer go to' }),
+          h('div.t-title.bold', { text: DOWNLOADS.replace('https://', '').replace('/#download', ''), style: 'margin:8rem 0' }),
+          h('div.t-meta.faint', { text: 'Download the file for this TV and install it the way you installed this one.' })
+        ])]));
       }
       if (page === 'Copy from phone') {
         kids.push(h('div.t-meta.faint', { text: 'Brings this profile\'s history, resume points, lists, searches, addons and every setting from Watchly on your phone, replacing what is here. The SubDL and TorBox keys stay put — they are not sent.', style: 'margin-bottom:10rem;max-width:760rem' }));

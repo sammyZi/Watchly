@@ -360,6 +360,6 @@ document.addEventListener('wheel', e => {
 
 /* ---------- Boot ---------- */
 applyAccent();
-loadLanguage().then(() => agreement(() => { dailyCount(); profilesScreen(enterProfile, null); }));
+loadLanguage().then(() => agreement(() => { dailyCount(); checkUpdate(toast); profilesScreen(enterProfile, null); }));
 // A TV keeps the app in the background for days: counted as it comes back too.
-document.addEventListener('visibilitychange', () => { if (!document.hidden) dailyCount(); });
+document.addEventListener('visibilitychange', () => { if (!document.hidden) { dailyCount(); if (pstore.who) checkUpdate(toast); } });
