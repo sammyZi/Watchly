@@ -18,7 +18,7 @@
 </p>
 
 <p align="center">
-  <a href="https://github.com/sammyZi/Watchly/releases/latest"><img src="https://img.shields.io/badge/Download-latest_release-E50914?style=for-the-badge" alt="Download the latest release" height="40"></a>
+  <a href="https://sammyzi.github.io/Watchly/#download"><img src="https://img.shields.io/badge/Download-pick_your_screen-E50914?style=for-the-badge" alt="Download Watchly for your device" height="40"></a>
   &nbsp;
   <a href="#install"><img src="https://img.shields.io/badge/How_to-install-2B2B2B?style=for-the-badge" alt="How to install" height="40"></a>
 </p>
@@ -73,7 +73,8 @@
 <a name="install"></a>
 <h2><img src="https://img.shields.io/badge/Install-2B8CFF?style=for-the-badge" alt="Install" height="34"></h2>
 
-Every file is on the **[latest release](https://github.com/sammyZi/Watchly/releases/latest)**. Most people need one of these three:
+The easy way: **[pick your screen on the website](https://sammyzi.github.io/Watchly/#download)**, and the right file downloads.
+Every file is also on the [latest release](https://github.com/sammyZi/Watchly/releases/latest). Most people need one of these three:
 
 <table>
   <tr>
