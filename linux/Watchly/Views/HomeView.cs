@@ -24,7 +24,7 @@ public sealed class HomeView : UserControl
 {
     static readonly Shelf[] Fixed =
     {
-        new("Trending Movies", "movie"),
+        new("Trending Movies", "movie", Meta.TrendingShelf),
         new("Popular Series", "tv"),
         new("Anime", "tv", Meta.AnimeGenre),
     };
@@ -169,25 +169,8 @@ public sealed class HomeView : UserControl
         Net.OnlineChanged += () => Dispatcher.UIThread.Post(() => { if (Net.IsOnline) Refresh(); });
         // The player checkpoints history every few seconds; a hidden page must not
         // rebuild seven shelves each time. It catches up when it is shown again.
-        // WPF's IsVisibleChanged follows the ancestors too (a tab switch, a page or the player over Home): watch each one's IsVisible.
-        AttachedToVisualTree += (_, _) =>
-        {
-            foreach (var a in this.GetSelfAndVisualAncestors()) { a.PropertyChanged += Shown; ancestors.Add(a); }
-        };
-        DetachedFromVisualTree += (_, _) =>
-        {
-            foreach (var a in ancestors) a.PropertyChanged -= Shown;
-            ancestors.Clear();
-        };
+        this.OnShown(() => { if (IsEffectivelyVisible && dirty) Refresh(); });
         Refresh();
-    }
-
-    readonly List<Visual> ancestors = new();
-
-    void Shown(object? sender, AvaloniaPropertyChangedEventArgs e)
-    {
-        if (e.Property == IsVisibleProperty)
-            Dispatcher.UIThread.Post(() => { if (IsEffectivelyVisible && dirty) Refresh(); });
     }
 
     /// <summary>The wordmark's fade: from black on a dark page, from the page's own colour on a light one (black read as a dirty band).</summary>

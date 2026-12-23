@@ -234,13 +234,13 @@ public sealed class MainWindow : Window
         var agreed = !AgreementView.Needed;
         if (agreed) Begin();
 
-        History.Changed += items => Dispatcher.UIThread.Post(() => { HistoryList = items; LibraryChanged?.Invoke(); });
-        Saved.Changed += items => Dispatcher.UIThread.Post(() => { SavedList = items; LibraryChanged?.Invoke(); });
-        Stremio.Changed += () => Dispatcher.UIThread.Post(() => LibraryChanged?.Invoke());
-        Nuvio.Changed += () => Dispatcher.UIThread.Post(() => LibraryChanged?.Invoke());
-        foreach (var tracker in Trackers.All) tracker.Changed += () => Dispatcher.UIThread.Post(() => LibraryChanged?.Invoke());
-        AniList.Changed += () => Dispatcher.UIThread.Post(() => LibraryChanged?.Invoke());
-        Marks.Changed += () => Dispatcher.UIThread.Post(() => LibraryChanged?.Invoke());
+        History.Changed += items => Dispatcher.UIThread.Post(() => { HistoryList = items; LibraryMoved(); });
+        Saved.Changed += items => Dispatcher.UIThread.Post(() => { SavedList = items; LibraryMoved(); });
+        Stremio.Changed += LibraryMoved;
+        Nuvio.Changed += LibraryMoved;
+        foreach (var tracker in Trackers.All) tracker.Changed += LibraryMoved;
+        AniList.Changed += LibraryMoved;
+        Marks.Changed += LibraryMoved;
         Activated += (_, _) => Trackers.Refresh();
         if (!agreed)
         {
@@ -253,15 +253,15 @@ public sealed class MainWindow : Window
             agreement.ZIndex = 400;
             Root.Children.Add(agreement);
         }
-        Addons.Changed += () => Dispatcher.UIThread.Post(() => LibraryChanged?.Invoke());
-        TorBox.Changed += () => Dispatcher.UIThread.Post(() => LibraryChanged?.Invoke());
+        Addons.Changed += LibraryMoved;
+        TorBox.Changed += LibraryMoved;
         Net.OnlineChanged += () => Dispatcher.UIThread.Post(() => Offline.IsVisible = !Net.IsOnline);
         Downloads.Instance.Failed += message => Dispatcher.UIThread.Post(() => Toast(message, true));
 
         Opened += (_, _) => Downloads.Instance.Restore();
         AddHandler(KeyDownEvent, OnKey, Avalonia.Interactivity.RoutingStrategies.Tunnel);
         // Space's release: a tap pauses, and a hold's 2× ends.
-        AddHandler(KeyUpEvent, (_, e) => { if (PlayerHost.Content is PlayerView p && PlayerHost.IsVisible) p.HandleKeyUp(e); }, Avalonia.Interactivity.RoutingStrategies.Tunnel);
+        AddHandler(KeyUpEvent, (_, e) => Playing?.HandleKeyUp(e), Avalonia.Interactivity.RoutingStrategies.Tunnel);
         PointerPressed += (_, e) =>
         {
             if (e.GetCurrentPoint(this).Properties.IsXButton1Pressed) { GoBack(); e.Handled = true; }
@@ -530,10 +530,39 @@ public sealed class MainWindow : Window
 
     public string CurrentTab => tab;
 
+    int libraryPending;
+
+    /// <summary>
+    /// The pages drawn once for all the accounts that answer together, on any thread: a start, or coming back to the
+    /// window, has up to six of them, and each built the whole of Home again.
+    /// </summary>
+    void LibraryMoved()
+    {
+        if (Interlocked.Exchange(ref libraryPending, 1) == 1) return;
+        Dispatcher.UIThread.Post(async () =>
+        {
+            await Task.Delay(LibraryMs);
+            Interlocked.Exchange(ref libraryPending, 0);
+            LibraryChanged?.Invoke();
+        });
+    }
+
+    /// <summary>Calibration knob: how long a change to the library waits for the ones that come with it.</summary>
+    const int LibraryMs = 120;
+
     // ── Layers over the tabs ────────────────────────────────────────────────
+
+    /// <summary>
+    /// A page asked for that has to be looked up first. Whatever is opened or closed meanwhile takes its turn: the
+    /// answer came seconds later and opened over what the viewer had gone on to.
+    /// </summary>
+    public int LookUp() => ++LookedUp;
+    public int LookedUp { get; private set; }
+
 
     void PushLayer(Control page)
     {
+        LookUp();
         page.SetResourceReference(page is TemplatedControl ? TemplatedControl.BackgroundProperty : Panel.BackgroundProperty, "PageBg");
         if (page is TemplatedControl inset) inset.Padding = RailRoom;
         Layers.Children.Add(page);
@@ -543,6 +572,7 @@ public sealed class MainWindow : Window
 
     public void CloseLayer(Control page)
     {
+        LookUp();
         Layers.Children.Remove(page);
         (page as IDisposable)?.Dispose();
         ShowTopLayerOnly();
@@ -578,14 +608,17 @@ public sealed class MainWindow : Window
     {
         if (ConfirmLayer.IsVisible) { CloseConfirm(); return; }
         if (joinCode is not null) { CloseJoinCode(); return; }
-        if (PlayerHost.Content is PlayerView player) { player.RequestExit(); return; }
+        if (Playing is { } player) { player.RequestExit(); return; }
         if (Layers.Children.Count > 0) CloseLayer(Layers.Children[^1]);
     }
+
+    /// <summary>The player on screen: one that has been left stays in place, hidden, until libVLC lets go, and took the keys until then.</summary>
+    PlayerView? Playing => PlayerHost.IsVisible ? PlayerHost.Content as PlayerView : null;
 
     void OnKey(object? sender, KeyEventArgs e)
     {
         if (picker is not null || agreement is not null) return;
-        if (PlayerHost.Content is PlayerView player && PlayerHost.IsVisible)
+        if (Playing is { } player)
         {
             player.HandleKey(e);
             return;
@@ -945,6 +978,7 @@ public sealed class MainWindow : Window
     async Task<bool> Open(HistoryItem next, int? fileIndex, OpenOptions opts)
     {
         opening?.Cancel();
+        playTurn++;
         var detail = CurrentDetail;
         HistoryList = History.Put(next with
         {
@@ -1010,7 +1044,7 @@ public sealed class MainWindow : Window
 
         if (fileIndex is int index)
         {
-            Play(fresh.Uri, torrent, meta, index, opts.KeepProgress);
+            await Play(fresh.Uri, torrent, meta, index, opts.KeepProgress);
             return true;
         }
 
@@ -1021,7 +1055,7 @@ public sealed class MainWindow : Window
             var chosen = indices is { Count: > 0 } ? indices[0] : named is not null ? named.Index : Pick.PickEpisodeFile(meta.Files, opts.Auto == "best" ? null : opts.Auto, opts.FileIdx);
             if (chosen is int pick)
             {
-                Play(fresh.Uri, torrent, meta, pick, opts.KeepProgress);
+                await Play(fresh.Uri, torrent, meta, pick, opts.KeepProgress);
                 return true;
             }
         }
@@ -1062,7 +1096,7 @@ public sealed class MainWindow : Window
             {
                 if (mode == "download") { CloseLayer(view!); BeginDownload(Job(new() { file.Index })); return; }
                 CloseLayer(view!);
-                Play(item.Uri, torrent, meta, file.Index, false);
+                _ = Play(item.Uri, torrent, meta, file.Index, false);
             },
             download: file => { CloseLayer(view!); BeginDownload(Job(new() { file.Index })); },
             downloadAll: () =>
@@ -1094,9 +1128,11 @@ public sealed class MainWindow : Window
 
     public async void OpenItem(HistoryItem target)
     {
+        var mine = LookUp();
         var found = target.Imdb is not null
             ? await Meta.LoadTitle(target.Imdb, target.Kind ?? "movie") ?? await Meta.ResolveTitle(target.TorrentName ?? target.Title)
             : await Meta.ResolveTitle(target.TorrentName ?? target.Title);
+        if (mine != LookedUp) return;
         if (found is not null)
         {
             OpenTitle(found);
@@ -1108,8 +1144,10 @@ public sealed class MainWindow : Window
         _ = Open(target, target.LastFileIndex, new OpenOptions { Auto = "best" });
     }
 
-    async void Play(string uri, Torrent torrent, TorrentMeta meta, int index, bool startOver, bool torbox = true)
+    /// <summary><paramref name="torbox"/> false goes straight to the swarm: TorBox already failed this file.</summary>
+    async Task Play(string uri, Torrent torrent, TorrentMeta meta, int index, bool startOver, bool torbox = true)
     {
+        var turn = ++playTurn;
         var detail = CurrentDetail;
         string? remote = null;
         if (torbox && TorBox.On && TorBox.HashOf(uri) is not null)
@@ -1117,6 +1155,8 @@ public sealed class MainWindow : Window
             Toast("Checking TorBox…");
             try { remote = await TorBox.Link(uri, meta.Files[index].Path, meta.Files[index].Size); }
             catch (Exception e) { Toast($"TorBox: {e.Message.TrimEnd('.')} — streaming from peers instead.", true); }
+            // Something else was started while TorBox was asked: it isn't cut off by this.
+            if (turn != playTurn) return;
         }
         var stored = HistoryList.FirstOrDefault(h => h.Uri == uri) ?? new HistoryItem { Uri = uri, Title = meta.Name };
         var file = meta.Files[index];
@@ -1144,7 +1184,7 @@ public sealed class MainWindow : Window
         {
             if (seconds > 0) SavePosition(uri, index, seconds);
             Toast(why, true);
-            Play(uri, torrent, meta, index, false, torbox: false);
+            _ = Play(uri, torrent, meta, index, false, torbox: false);
         };
     }
 
@@ -1221,7 +1261,7 @@ public sealed class MainWindow : Window
     (string Name, Func<Task> Go)? UpNext(HistoryItem stored, Torrent? torrent, TorrentMeta meta, int index, Title? detail)
     {
         if (torrent is not null && Pick.NextEpisode(meta.Files, index) is { } following)
-            return (following.Name, () => { Play(stored.Uri, torrent, meta, following.Index, true); return Task.CompletedTask; });
+            return (following.Name, () => Play(stored.Uri, torrent, meta, following.Index, true));
         if (detail is not { Kind: "tv" }) return null;
         var list = detail.Episodes;
         var i = Meta.IndexOfEpisode(list, meta.Files[index].Name, meta.Files[index].Path);
@@ -1249,7 +1289,9 @@ public sealed class MainWindow : Window
     async Task FindEpisode(Title show, Episode ep)
     {
         var tag = Search.EpisodeTag(ep.Season, ep.Number);
+        var turn = playTurn;
         var hits = await Search.SearchEpisode(ep.Id, show.Name, ep.Season, type: show.StremioType, title: show);
+        if (turn != playTurn) return;
         if (hits.Count == 0)
         {
             Toast($"No streams found for {tag}", true);
@@ -1272,8 +1314,7 @@ public sealed class MainWindow : Window
         var at = show.Episodes.FindIndex(e => e.Id == ep.Id);
         if (torrent is null || meta.Files.Where(f => f.IsVideo && Meta.IndexOfEpisode(show.Episodes, f.Name, f.Path) == at).MaxBy(f => f.Size) is not { } file)
             return FindEpisode(show, ep);
-        Play(stored.Uri, torrent, meta, file.Index, true);
-        return Task.CompletedTask;
+        return Play(stored.Uri, torrent, meta, file.Index, true);
     }
 
     public void PlayLocal(string path, string title) =>
@@ -1281,8 +1322,13 @@ public sealed class MainWindow : Window
 
     public bool PlayerOpen => PlayerHost.IsVisible;
 
+    /// <summary>Goes up with everything started: what was still being looked up for an earlier one gives way.</summary>
+    int playTurn;
+
     PlayerView OpenPlayer(PlaybackRequest request)
     {
+        playTurn++;
+        LookUp();
         if (PlayerHost.Content is PlayerView old) _ = old.Shutdown();
         PlayerHost.IsVisible = true;
         var player = new PlayerView(request);

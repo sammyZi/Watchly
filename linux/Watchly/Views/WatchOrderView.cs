@@ -102,7 +102,7 @@ public static class OrderUi
         var done = order.Films.Count(seen.Contains);
         var box = new Grid { Height = 132, Width = width };
         box.Children.Add(Layer(Brushes.Black));
-        box.Children.Add(Picture(order.Art, 640));
+        box.Children.Add(Picture(order.SmallArt, 640));
         box.Children.Add(Layer(SideFade));
         var name = White(order.Name, "TitleText", 17, FontWeight.Bold);
         name.TextWrapping = TextWrapping.Wrap;
@@ -177,7 +177,7 @@ public static class OrderUi
         var t = pick.Title;
         var box = new Grid { Width = 354, Height = 199 };
         box.Children.Add(Layer(Brushes.Black));
-        box.Children.Add(Picture(t.Wide, 640));
+        box.Children.Add(Picture(Images.SmallArt(t.Wide), 640));
         box.Children.Add(Layer(FootFade));
         var mark = Ui.TitleMark(t, 48, 310, 20, Brushes.White);
         mark.Margin = new Thickness(0, 0, 0, 6);
@@ -220,8 +220,12 @@ public static class OrderUi
 
     static async void Open(TmdbCard card)
     {
-        if (await Tmdb.ImdbOf(card) is { } imdb) MainWindow.Shell.OpenTitle(new Title { Imdb = imdb, Kind = card.Kind, Name = card.Title, Year = card.Year, Poster = card.Poster });
-        else MainWindow.Shell.Toast($"Couldn't open {card.Title}", true);
+        var shell = MainWindow.Shell;
+        var mine = shell.LookUp();
+        var imdb = await Tmdb.ImdbOf(card);
+        if (mine != shell.LookedUp) return;
+        if (imdb is not null) shell.OpenTitle(new Title { Imdb = imdb, Kind = card.Kind, Name = card.Title, Year = card.Year, Poster = card.Poster });
+        else shell.Toast($"Couldn't open {card.Title}", true);
     }
 }
 
@@ -294,12 +298,22 @@ public sealed class WatchOrderView : UserControl, IDisposable
         back.Margin = new Thickness(20, 16, 0, 0);
         Content = new Grid { Children = { stage, scroll, back } };
 
-        shell.LibraryChanged += Render;
+        shell.LibraryChanged += OnLibrary;
+        this.OnShown(() => { if (IsEffectivelyVisible && dirty) Render(); });
         Render();
         Load();
     }
 
-    public void Dispose() => shell.LibraryChanged -= Render;
+    public void Dispose() => shell.LibraryChanged -= OnLibrary;
+
+    bool dirty;
+
+    /// <summary>The player saves its spot every few seconds: the page behind it waits until it is back.</summary>
+    void OnLibrary()
+    {
+        if (IsEffectivelyVisible) Render();
+        else dirty = true;
+    }
 
     /// <summary>By id, so changing the order needs no second load. A film Cinemeta won't answer for is a bare card.</summary>
     async void Load()
@@ -311,6 +325,7 @@ public sealed class WatchOrderView : UserControl, IDisposable
 
     void Render()
     {
+        dirty = false;
         var offset = scroll.Offset.Y;
         content.Children.Clear();
         var seen = WatchOrders.Seen(shell.HistoryList);
@@ -382,7 +397,7 @@ public sealed class WatchOrderView : UserControl, IDisposable
     {
         var box = new Grid { Height = 208 };
         box.Children.Add(OrderUi.Layer(Brushes.Black));
-        box.Children.Add(OrderUi.Picture(title.Wide, 760));
+        box.Children.Add(OrderUi.Picture(Images.SmallArt(title.Wide), 760));
         box.Children.Add(OrderUi.Layer(OrderUi.FootFade));
         if (watched) box.Children.Add(OrderUi.Layer(new SolidColorBrush(Color.FromArgb(0x73, 0, 0, 0))));
         var rank = OrderUi.Outlined($"{number}", 64, this);

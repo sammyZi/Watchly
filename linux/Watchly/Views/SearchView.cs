@@ -239,7 +239,7 @@ public sealed class SearchView : UserControl
             if (hits is { Count: > 0 })
             {
                 list.Children.Add(Ui.Text($"{hits.Count} STREAMS", "Overline", "Faint"));
-                foreach (var hit in hits) list.Children.Add(HitRow(hit));
+                Ui.Fill(list, hits, hit => list.Children.Add(HitRow(hit)));
             }
             else if (!busy)
             {

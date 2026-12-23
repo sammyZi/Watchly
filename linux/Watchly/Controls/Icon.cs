@@ -9,9 +9,9 @@ using Avalonia.Media;
 namespace Watchly.Controls;
 
 /// <summary>
-/// The Feather line icons of windows/Watchly/Controls/Icon.cs, drawn the same way: 24×24 path data,
+/// The line icons of windows/Watchly/Controls/Icon.cs, drawn the same way: 24×24 path data,
 /// stroked 2px with round caps. The glyph table is read from that file itself (embedded at build), so
-/// the two apps never drift: each line is ("name", "path" + Circle(cx, cy, r) + …).
+/// the two apps never drift: each line is ("name", "path" + Circle(cx, cy, r) + Speaker + …).
 /// </summary>
 public sealed class Icon : Control
 {
@@ -23,10 +23,13 @@ public sealed class Icon : Control
         using var stream = Assembly.GetExecutingAssembly().GetManifestResourceStream("Icon.cs");
         if (stream is null) return parsed;
         var source = new StreamReader(stream).ReadToEnd();
+        // A path several icons share, by its name there (Speaker).
+        var shared = Regex.Matches(source, @"const string (\w+) = ""([^""]*)""").ToDictionary(m => m.Groups[1].Value, m => m.Groups[2].Value);
         foreach (Match m in Regex.Matches(source, @"^\s*\(""([a-z0-9-]+)"",\s*(.+)\),\s*$", RegexOptions.Multiline))
         {
-            var data = string.Concat(Regex.Matches(m.Groups[2].Value, @"""([^""]*)""|Circle\(([\d.]+),\s*([\d.]+),\s*([\d.]+)\)").Select(p =>
-                p.Groups[1].Success ? p.Groups[1].Value : Circle(D(p.Groups[2].Value), D(p.Groups[3].Value), D(p.Groups[4].Value))));
+            var data = string.Concat(Regex.Matches(m.Groups[2].Value, @"""([^""]*)""|Circle\(([\d.]+),\s*([\d.]+),\s*([\d.]+)\)|(\w+)").Select(p =>
+                p.Groups[1].Success ? p.Groups[1].Value : p.Groups[5].Success ? shared[p.Groups[5].Value]
+                : Circle(D(p.Groups[2].Value), D(p.Groups[3].Value), D(p.Groups[4].Value))));
             try { parsed[m.Groups[1].Value] = Geometry.Parse(data); } catch { }
         }
         return parsed;

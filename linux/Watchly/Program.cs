@@ -16,6 +16,8 @@ static class Program
         // tries those first: every request, tracker and DHT bootstrap hung until its timeout. IPv4 only, then.
         if (!HasIPv6()) AppContext.SetSwitch("System.Net.DisableIPv6", true);
         if (!args.Contains("--smoke") && !args.Contains("--shots") && !App.First(args)) return 0;
+        // Release names are read with far more patterns than the 15 .NET keeps built: each was built again per name.
+        System.Text.RegularExpressions.Regex.CacheSize = 256;
         App.Args = args;
         return BuildAvaloniaApp().StartWithClassicDesktopLifetime(args);
     }

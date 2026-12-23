@@ -1,3 +1,5 @@
+using System.Runtime.InteropServices;
+using Avalonia;
 using Avalonia.Controls;
 using Avalonia.Media;
 using Avalonia.Media.Imaging;
@@ -67,6 +69,29 @@ public static class Images
             try { File.Delete(file); } catch { }
             return null;
         }
+    }
+
+    /// <summary>The same picture at a third of the width: enough for a card, and there sooner.</summary>
+    public static string? SmallArt(string? url) => url?.Replace("metahub.space/background/medium/", "metahub.space/background/small/");
+
+    /// <summary>A picture's pixels as 0xAARRGGBB, from a copy <paramref name="width"/> wide; null if it won't load.</summary>
+    public static async Task<(int[] Pixels, int Width, int Height)?> Pixels(string? url, int width)
+    {
+        if (await Fetch(url, width) is not { } bitmap) return null;
+        var size = bitmap.PixelSize;
+        var pixels = new int[size.Width * size.Height];
+        var pin = GCHandle.Alloc(pixels, GCHandleType.Pinned);
+        try { bitmap.CopyPixels(new PixelRect(size), pin.AddrOfPinnedObject(), pixels.Length * 4, size.Width * 4); }
+        catch { return null; }
+        finally { pin.Free(); }
+        // Bgra8888 reads as 0xAARRGGBB already; Rgba8888 has red and blue the other way round.
+        if (bitmap.Format == Avalonia.Platform.PixelFormats.Rgba8888)
+            for (var i = 0; i < pixels.Length; i++)
+            {
+                var p = pixels[i];
+                pixels[i] = (int)(((uint)p & 0xFF00FF00) | ((uint)p >> 16 & 0xFF) | ((uint)p & 0xFF) << 16);
+            }
+        return (pixels, size.Width, size.Height);
     }
 
     /// <summary>An Image that fills in when the picture lands; nothing shows if it never does.</summary>

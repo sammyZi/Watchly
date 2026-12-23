@@ -36,7 +36,8 @@ public sealed class SettingsView : UserControl
         searchBox = box;
         search = input;
         search.TextChanged += (_, _) => RenderList();
-        shell.SettingsChanged += Render;
+        // Hidden, it is drawn when it is shown: the volume alone, turned in the player, drew it at every step.
+        shell.SettingsChanged += () => { if (IsVisible) Render(); };
         // Not while something is being typed here: a sync landing mid-word drew the page again under the viewer.
         shell.LibraryChanged += () => { if (IsVisible && !Typing) Render(); };
         PropertyChanged += (_, e) => { if (e.Property == IsVisibleProperty && IsVisible) Render(); };
@@ -86,7 +87,7 @@ public sealed class SettingsView : UserControl
         groups.Add(new()
         {
             new("radio", "Streaming", "Trackers and how the cache works", "magnet storage", () => Go("Streaming")),
-            new("play", "Playback", "Skip intros", "player", () => Go("Playback")),
+            new("play", "Playback", "Skip intros, default audio and subtitles", "player audio subtitles language track", () => Go("Playback")),
             // ponytail: shown whether or not this build has the relay; the page says when it hasn't.
             new("users", "Watch party", "Join one, and how yours runs", "together friends group sync invite", () => Go("Watch party")),
             new("download", "Downloads", "Folder, speed limits and seeding", "upload", () => Go("Downloads")),
@@ -193,6 +194,17 @@ public sealed class SettingsView : UserControl
                 page.Children.Add(Group("Playback",
                     Row("Skip intros automatically", "Where an episode's intro is known, jump past it instead of showing the Skip intro button. Once per episode — seek back to watch it.",
                         Toggle(S.AutoSkipIntro, v => Set(S with { AutoSkipIntro = v })))));
+                var langs = Lang.All.Select(l => (l.Code, l.Name));
+                page.Children.Add(Group("Languages", new StackPanel
+                {
+                    Children =
+                    {
+                        ChoiceRow("Default audio", "Each video starts on its track in this language, where it has one.",
+                            new[] { ("", "File's default") }.Concat(langs).ToArray(), S.AudioLang, v => Set(S with { AudioLang = v })),
+                        ChoiceRow("Default subtitles", "Each video turns on its subtitles in this language, where it has them.",
+                            new[] { ("", "Off") }.Concat(langs).ToArray(), S.DefaultSubLang, v => Set(S with { DefaultSubLang = v })),
+                    },
+                }));
                 break;
             case "Watch party": PartyPage(); break;
             case "Downloads": DownloadsPage(); break;
@@ -376,7 +388,9 @@ public sealed class SettingsView : UserControl
                 ChoiceRow("Theme", "Match the system, or lock light or dark",
                     new[] { ("system", "System"), ("light", "Light"), ("dark", "Dark") }, S.ThemeMode, v => Set(S with { ThemeMode = v })),
                 Row("AMOLED black", "Pure black pages in the dark theme, for OLED screens", Toggle(S.Amoled, v => Set(S with { Amoled = v }))),
-                Row("Colours from artwork", "A title's page takes on the colours of its picture", Toggle(S.ArtTint, v => Set(S with { ArtTint = v }))),
+                ChoiceRow("Title page", S.Cinematic ? "A soft, blurred copy of the title's picture behind the page." : S.ArtTint ? "The page takes on the colours of its picture." : "The theme's own background.",
+                    new[] { ("cinematic", "Cinematic"), ("tint", "Colours from artwork"), ("plain", "Plain") }, S.Cinematic ? "cinematic" : S.ArtTint ? "tint" : "plain",
+                    v => Set(v == "cinematic" ? S with { Cinematic = true } : S with { Cinematic = false, ArtTint = v == "tint" })),
                 Divider(),
                 AccentPicker(),
             },

@@ -60,6 +60,24 @@ static class Smoke
         var back = File.ReadAllBytes(kit);
         Ok(back.Length == 16384 && back[4095] == 0xff && back[4096] == 0 && back[8191] == 0 && back[8192] == 0xff, "start kit: only that range, size kept");
         File.Delete(kit);
+        // What libVLC asks the film server for: the start, on from somewhere, the last bytes, past the end.
+        Eq(Engine.FilmServer.Range(null, 100), (0L, 99L), "no range is the whole film");
+        Eq(Engine.FilmServer.Range("bytes=40-", 100), (40L, 99L), "on from a place");
+        Eq(Engine.FilmServer.Range("bytes=40-49", 100), (40L, 49L), "a part");
+        Eq(Engine.FilmServer.Range("bytes=-10", 100), (90L, 99L), "the last bytes");
+        Eq(Engine.FilmServer.Range("bytes=100-", 100), null, "past the end");
+        const string ftyp = "00000010667479706973" + "6F6D00000200", none = "0000000000000000";
+        Eq(Engine.FilmServer.Mp4Index(Convert.FromHexString(ftyp + "000000646D6F6F76" + none), 1000), (116L, 1000L), "an MP4's index first");
+        Eq(Engine.FilmServer.Mp4Index(Convert.FromHexString(ftyp + "000002006D646174" + none), 1000), (32L, 528L), "an MP4's index last");
+        Eq(Engine.FilmServer.Mp4Index(new byte[64], 1000), null, "no MP4");
+        // The seek bar's grey, by bytes, lined up at the playhead (2:01 of 23:52 read at 14.5% of the file).
+        var bar = Engine.StreamSession.OnTimeline(new[] { (0.0, 1.0), (0.15, 0.2) }, 0.145, 0.0845);
+        Eq(bar[0], (0.0, 1.0), "the whole file still fills the bar");
+        Ok(bar[1].From > 0.0845, "a span past the read point draws past the playhead");
+        // A pack's other file beside a kept start: all of it goes, or all but a kept piece's share (16-byte pieces).
+        Eq(Engine.StartKits.Outside(0, 40, 16, new HashSet<int> { 5 }), null, "a file touching no kept piece is deleted");
+        var outside = Engine.StartKits.Outside(40, 40, 16, new HashSet<int> { 2, 4 })!;
+        Ok(outside.Count == 1 && outside[0] == (8L, 24L), "only the unkept middle piece is zeroed");
 
         var sealedKey = Secrets.Protect(System.Text.Encoding.UTF8.GetBytes("subdl_smoke"));
         Ok(!System.Text.Encoding.UTF8.GetString(sealedKey).Contains("subdl_smoke"), "SubDL key stored encrypted");
@@ -296,6 +314,12 @@ static class Smoke
         Eq(new AppSettings { SubSize = "huge" }.Resized(1).SubSize, "huge", "subtitle size stops at huge");
         Eq(new AppSettings { SubSize = "small" }.Resized(-1).SubRel, 20, "subtitle size stops at small");
         Eq(jjk[Meta.IndexOfEpisode(jjk, "[Group] Jujutsu Kaisen - 29 (1080p).mkv", "JJK/[Group] Jujutsu Kaisen - 29 (1080p).mkv")].Id, "tt:2:5", "indexOfEpisode running number");
+        Eq(Meta.IndexOfEpisode(jjk, "[Group] Jujutsu Kaisen - 999 (1080p).mkv", "x.mkv"), -1, "indexOfEpisode a number past the end");
+        Eq(string.Join(" ", Meta.SortTitles(new List<Title> { new() { Name = "a", Year = "2019–2022" }, new() { Name = "b", Year = "2023–" }, new() { Name = "c", Year = "2021" } }, "year").Select(t => t.Name)), "b c a", "sorted by the year it began");
+        var leftAt = new HistoryItem { Imdb = "tt1", At = 100, LastFileIndex = 0, Files = new() { new() { Index = 0, Name = "Show.S01E02.mkv" } } };
+        var movedOn = StremioLibrary.Empty with { Episodes = new() { ["tt1"] = new() { (1, 2) } }, Paused = new() { new("tt1", "Show", null, (1, 3), 40, null, 200) } };
+        Eq(movedOn.FinishedSince(leftAt), true, "watched on elsewhere, and into the next episode");
+        Eq(movedOn.FinishedSince(leftAt with { At = 300 }), false, "played here since");
         Eq(jjk[Meta.IndexOfEpisode(jjk, "Show - 05.mkv", "Show Season 2/Show - 05.mkv")].Id, "tt:2:5", "indexOfEpisode season folder");
         // "S2 - 05" reads as seasons 2 to 5 to SeasonsIn; it's the fifth of season 2.
         Eq(Search.SeasonSaid("[Group] Jujutsu Kaisen S2 - 05 (1080p)"), (int?)2, "seasonSaid S2 - 05");
@@ -362,6 +386,7 @@ static class Smoke
         Ok(!morning.SequenceEqual(tomorrow) && morning.Intersect(tomorrow).Count() < morning.Count, "recommend changes next day");
         Ok(morning.Count > 0 && morning.Count <= Recommend.ShelfSize, "recommend shelf size");
         Ok(Recommend.ForToday(pool, null, noTaste, new HashSet<string?> { pool[0].Imdb }, false, day1).All(t => t.Imdb != pool[0].Imdb), "recommend skips watched");
+        Eq(string.Join(",", Recommend.ForToday(pool, Meta.TrendingShelf, noTaste, new HashSet<string?> { pool[1].Imdb }, false, day1).Take(2).Select(t => t.Imdb)), $"{pool[0].Imdb},{pool[2].Imdb}", "recommend keeps trending in its order");
         var perShelf = genresCycle.Select(g => Recommend.ForToday(pool, g, noTaste, noneWatched, true, day1).Select(t => t.Imdb)).ToList();
         Ok(perShelf.SelectMany(x => x).GroupBy(x => x).All(g => g.Count() == 1), "recommend one genre shelf per title a day");
 
