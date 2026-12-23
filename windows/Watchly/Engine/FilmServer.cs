@@ -1,3 +1,4 @@
+using System.Buffers.Binary;
 using System.IO;
 using System.Net;
 using MonoTorrent;
@@ -91,6 +92,8 @@ public sealed class FilmServer : IDisposable
             response.ContentLength64 = to - from + 1;
             if (context.Request.HttpMethod == "HEAD") { response.Close(); return; }
 
+            // An MKV's index, where the player looks for it. Calibration knob: no index is more than 64 MB, and no resume so near the end.
+            if (!boxed && from > headTo && from > file.Length - 64L * 1024 * 1024) Interlocked.Exchange(ref tailFrom, Math.Min(from, Interlocked.Read(ref tailFrom)));
             var mine = CancellationTokenSource.CreateLinkedTokenSource(closed.Token);
             CancellationTokenSource? before;
             lock (turn)
@@ -142,6 +145,12 @@ public sealed class FilmServer : IDisposable
                 throw new IOException($"piece {piece} could not be read back");
             var skip = inPiece - start;
             var count = (int)Math.Min(length - skip, to - at + 1);
+            if (at == 0 && Mp4Index(buffer.AsSpan(skip, count), file.Length) is var (headEnd, tailStart))
+            {
+                Interlocked.Exchange(ref headTo, headEnd);
+                Interlocked.Exchange(ref tailFrom, tailStart);
+                boxed = true;
+            }
             await output.WriteAsync(buffer.AsMemory(skip, count), ct);
             at += count;
             Tell(mine, r => r.ReadOn(at));
@@ -164,6 +173,61 @@ public sealed class FilmServer : IDisposable
     }
 
     bool Has(int piece, int block) => (manager.Bitfield is { } have && piece < have.Length && have[piece]) || blocks.Has(piece, block);
+
+    /* ------------------------------------------------------------ what opening the film takes */
+
+    // An MKV: its head, and its index at the end. An MP4 says in its first bytes where its index is and how big.
+    long headTo = 256 * 1024, tailFrom = long.MaxValue;
+    bool boxed;
+
+    /// <summary>
+    /// The top boxes of an MP4, from the file's first bytes: up to 10 MB of index before the film, all of it read before
+    /// the player knows the film, or an index after it.
+    /// </summary>
+    /// <returns>Where the index ends when it is first, where it begins when it is last; null when these aren't an MP4's first bytes.</returns>
+    public static (long HeadTo, long TailFrom)? Mp4Index(ReadOnlySpan<byte> first, long length)
+    {
+        if (first.Length < 16 || !first.Slice(4, 4).SequenceEqual("ftyp"u8)) return null;
+        for (long at = 0; at + 16 <= first.Length;)
+        {
+            var box = first[(int)at..];
+            long size = BinaryPrimitives.ReadUInt32BigEndian(box);
+            if (size == 1) size = BinaryPrimitives.ReadInt64BigEndian(box[8..]);
+            if (size < 8 || at + size > length) return null;
+            if (box.Slice(4, 4).SequenceEqual("moov"u8)) return (at + size, length);
+            if (box.Slice(4, 4).SequenceEqual("mdat"u8)) return (first.Length, at + size);
+            at += size;
+        }
+        return null;
+    }
+
+    /// <summary>
+    /// How far along the player's opening of the film is: the bytes here of those it must read before it knows the film,
+    /// in whatever order they came, read by it or not; and how many those are.
+    /// </summary>
+    public (long Here, long Need) Opening()
+    {
+        long head = Math.Min(Interlocked.Read(ref headTo), file.Length), tail = Math.Clamp(Interlocked.Read(ref tailFrom) is var t && t != long.MaxValue ? t : file.Length - 1024 * 1024, head, file.Length);
+        return (Here(0, head) + Here(tail, file.Length), head + file.Length - tail);
+    }
+
+    /// <summary>Bytes here between these places in the file, gaps or not.</summary>
+    public long Here(long from, long to)
+    {
+        (from, to) = (file.OffsetInTorrent + Math.Clamp(from, 0, file.Length), file.OffsetInTorrent + Math.Clamp(to, 0, file.Length));
+        long size = ((IPieceRequesterData)manager).PieceLength, here = 0;
+        while (from < to)
+        {
+            var inPiece = from % size;
+            var next = Math.Min(to, from - inPiece + Math.Min(size, (inPiece / BlockRequester.Block + 1) * BlockRequester.Block));
+            if (Has((int)(from / size), (int)(inPiece / BlockRequester.Block))) here += next - from;
+            from = next;
+        }
+        return here;
+    }
+
+    /// <summary>Where the film itself begins, past an index that comes first.</summary>
+    public long FilmFrom => boxed ? Math.Min(Interlocked.Read(ref headTo), file.Length) : 0;
 
     /// <summary>How many bytes are here from this place in the file on, without a gap, up to <paramref name="most"/>.</summary>
     public long InHand(long at, long most)

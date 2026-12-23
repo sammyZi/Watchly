@@ -1108,7 +1108,7 @@ public sealed class StreamSession : IAsyncDisposable
             throw;
         }
         Log.Stream($"Streaming HTTP ready at {server.Url} for '{file.Path}'");
-        return Current = new StreamSession(manager, meta, fileIndex, server, borrowed, deleteFilesAfter, window);
+        return Current = new StreamSession(manager, meta, fileIndex, server, borrowed, deleteFilesAfter, window) { startRatio = resumeRatio };
     }
 
     [System.Runtime.InteropServices.DllImport("kernel32.dll", SetLastError = true)]
@@ -1205,6 +1205,22 @@ public sealed class StreamSession : IAsyncDisposable
 
     /// <summary>Bytes of film here past the point the player has read to, without a gap; looked at up to 256 MB on.</summary>
     public long InHand => server.InHand(window?.Reader ?? 0, 256L * 1024 * 1024);
+
+    double startRatio;
+    /// <summary>Calibration knob: what the picture takes past the film's opening, before its bitrate is known; some seconds of it.</summary>
+    const long FirstFilm = 2 * 1024 * 1024;
+
+    /// <summary>
+    /// How far along the start is, 0-1, by what is here of all that it takes: the film's opening, then film to play.
+    /// </summary>
+    /// <param name="film">How much of the film in hand it is to have is there, once the player knows the film; null before.</param>
+    public double StartShare(double? film)
+    {
+        var (here, need) = server.Opening();
+        if (film is double share) return (need + FirstFilm * share) / (need + FirstFilm);
+        var from = Math.Max(server.FilmFrom, (long)(startRatio * Manager.Files[FileIndex].Length));
+        return (here + server.Here(from, from + FirstFilm)) / (double)(need + FirstFilm);
+    }
 
     /// <summary>Where in the file the player has read to, in bytes.</summary>
     public long ReadTo => window?.Reader ?? 0;

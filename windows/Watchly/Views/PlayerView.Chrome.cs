@@ -360,25 +360,18 @@ public sealed partial class PlayerView
     double startShare;
 
     /// <summary>
-    /// How far along the start is, 0 to 100, as the phone's ring counts it (core startPercent): the film opening, up to
-    /// half, then libVLC filling up and the film in hand the picture is held for (<see cref="FilmInHand"/>). A file or a
-    /// link has only libVLC's filling. Never back — the reader jumps to the index and returns, and what is in hand there
-    /// is less — and 100 only once the picture is up.
+    /// How far along the start is, 0 to 100: the film opening, then the film in hand the picture is held for
+    /// (<see cref="FilmInHand"/>, or the longest it is held), by their bytes (<see cref="StreamSession.StartShare"/>).
+    /// A link or a file has only libVLC's filling. Never back — what it takes goes up when the index turns out big, or
+    /// the film slows — and 100 only once the picture is up.
     /// </summary>
     double StartShare()
     {
         if (!Preparing) return 100;
         if (!started) return startShare;
-        var fill = Math.Clamp(bufferPct / 100, 0, 1);
-        double now;
-        if (session is not { } s) now = fill;
-        else if (duration > 0) now = 0.5 + 0.2 * fill + 0.3 * FilmInHand();
-        else
-        {
-            // ponytail: libVLC never says how much it reads before it knows the length; 4 MB stands for the header and
-            // the index. A film that needs more waits at half.
-            now = 0.5 * Math.Min(1, s.InHand / Math.Min(4e6, Math.Max(1, s.Meta.Files[request.FileIndex].Size)));
-        }
+        var held = heldSince is { } since ? (DateTime.UtcNow - since).TotalSeconds / HoldSeconds : 0;
+        var now = session is { } s ? s.StartShare(duration > 0 ? Math.Clamp(Math.Max(held, FilmInHand()), 0, 1) : null)
+            : Math.Clamp(bufferPct / 100, 0, 1);
         return startShare = Math.Max(startShare, Math.Min(99, now * 100));
     }
 

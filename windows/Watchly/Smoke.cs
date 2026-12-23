@@ -57,6 +57,10 @@ static class Smoke
         Eq(Engine.FilmServer.Range("bytes=40-49", 100), (40L, 49L), "a part");
         Eq(Engine.FilmServer.Range("bytes=-10", 100), (90L, 99L), "the last bytes");
         Eq(Engine.FilmServer.Range("bytes=100-", 100), null, "past the end");
+        const string ftyp = "00000010667479706973" + "6F6D00000200", none = "0000000000000000";
+        Eq(Engine.FilmServer.Mp4Index(Convert.FromHexString(ftyp + "000000646D6F6F76" + none), 1000), (116L, 1000L), "an MP4's index first");
+        Eq(Engine.FilmServer.Mp4Index(Convert.FromHexString(ftyp + "000002006D646174" + none), 1000), (32L, 528L), "an MP4's index last");
+        Eq(Engine.FilmServer.Mp4Index(new byte[64], 1000), null, "no MP4");
         // The seek bar's grey, by bytes, lined up at the playhead (2:01 of 23:52 read at 14.5% of the file).
         var bar = Engine.StreamSession.OnTimeline(new[] { (0.0, 1.0), (0.15, 0.2) }, 0.145, 0.0845);
         Eq(bar[0], (0.0, 1.0), "the whole file still fills the bar");
