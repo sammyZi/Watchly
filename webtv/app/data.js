@@ -626,6 +626,24 @@ function episodeAlerts(onNew) {
 let legal = null;
 function loadLegal() { return legal ? Promise.resolve(legal) : fetch('data/legal.json').then(r => r.json()).then(j => (legal = j)); }
 
+/* ---------- The daily count (DailyCount.kt) ---------- */
+// Once a day the TV says which app and version it is to the project's own server (party/count.js), which adds one to a
+// total. No id goes with it, and nothing about what is watched. Off in Settings → Privacy policy.
+let counting = false;
+function dailyCount() {
+  const app = { webos: 'lg', tizen: 'samsung' }[TV.platform];
+  if (!app || !KEY.PARTY_URL || !KEY.VERSION || counting || store.get('count-off', false)) return;
+  if (!legal || store.get('agreed', null) !== legal.updated) return; // not before the terms are accepted
+  const today = new Date().toISOString().slice(0, 10);
+  const last = store.get('count-last', null); // '': used before there was a count, so not a new device
+  if (last === today) return;
+  counting = true;
+  // Sent as plain text, which a web page may post without asking the server first.
+  fetch(KEY.PARTY_URL.replace(/\/+$/, '') + '/ping', { method: 'POST', body: JSON.stringify({ app, v: KEY.VERSION, month: (last || '').slice(0, 7) !== today.slice(0, 7), first: last === null }) })
+    .then(r => { if (r.ok) store.set('count-last', today); }, () => { /* offline: the next time the app is opened */ })
+    .then(() => { counting = false; });
+}
+
 /* ---------- Continue Watching: the releases a spot was played from (ReleasesSheet) ---------- */
 function releasesOf(e) {
   const r = e.releases || {};

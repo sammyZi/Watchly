@@ -91,8 +91,8 @@ watch party.
 
 ## The daily count
 
-The same Worker counts how many devices use Watchly, apart from the parties (`party/count.js`). Once a
-day each app posts its name, its version, and whether this is the device's first day this month or ever.
+The same Worker counts how many devices use Watchly, apart from the parties (`party/count.js`). The
+first time an app is opened on a day, it posts its name, its version, and whether this is the device's first day this month or ever.
 The Worker adds one to a total for that day, app, version and country. No ID, IP address or anything
 about what is watched is stored, and Settings → Privacy policy turns it off. A debug build never counts.
 

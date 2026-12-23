@@ -1287,4 +1287,4 @@ Dari Stremio  ·  {1}
 Daftarku  ·  {1}
 Ditonton  ·  {1}
 Hitung perangkat ini
-Sekali sehari, Watchly menambahkan satu ke total perangkat di setiap negara. Tidak ada ID yang dikirim, dan tidak ada apa pun tentang yang Anda tonton.
+Pada hari Anda membuka Watchly, aplikasi menambahkan satu ke total perangkat di setiap negara. Tidak ada ID yang dikirim, dan tidak ada apa pun tentang yang Anda tonton.

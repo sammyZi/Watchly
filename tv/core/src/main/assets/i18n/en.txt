@@ -1287,4 +1287,4 @@ From Stremio  ·  {}
 My List  ·  {}
 Watched  ·  {}
 Count this device
-Once a day, Watchly adds one to a total of devices in each country. No ID is sent, and nothing about what you watch.
+On days you open Watchly, it adds one to a total of devices in each country. No ID is sent, and nothing about what you watch.

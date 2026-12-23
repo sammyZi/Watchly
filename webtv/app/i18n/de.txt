@@ -1286,3 +1286,5 @@ Serien {1}
 Von Stremio  ·  {1}
 Meine Liste  ·  {1}
 Gesehen  ·  {1}
+Dieses Gerät mitzählen
+An Tagen, an denen du Watchly öffnest, erhöht es die Gesamtzahl der Geräte in jedem Land um eins. Es wird keine ID gesendet und nichts darüber, was du ansiehst.

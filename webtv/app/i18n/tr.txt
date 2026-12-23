@@ -1286,3 +1286,5 @@ Diziler {1}
 Stremio'dan  ·  {1}
 Listem  ·  {1}
 İzlendi  ·  {1}
+Bu cihazı say
+Watchly, onu açtığınız günlerde her ülkedeki toplam cihaz sayısına bir ekler. Kimlik ya da ne izlediğinize dair hiçbir şey gönderilmez.

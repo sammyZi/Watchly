@@ -44,6 +44,7 @@ test('the page needs the password, and filters', async () => {
   assert.match(await (await stats(look('a:long one'), env)).text(), /Nothing yet/);
   await ping(hello({ app: 'phone', v: '2.6.0', month: true, first: true }, 'IN'), env);
   await ping(hello({ app: 'windows', v: '2.6.0', month: true, first: true }, 'DE'), env);
+  for (const app of ['lg', 'samsung']) assert.equal((await ping(hello({ app, v: '2.6.0' }, 'DE'), env)).headers.get('access-control-allow-origin'), '*');
   const all = await (await stats(look('a:long one'), env)).text();
   assert.match(all, /India/); assert.match(all, /Germany/); assert.match(all, /<b>2<\/b>this month/);
   const one = await (await stats(look('a:long one', '?country=IN'), env)).text();

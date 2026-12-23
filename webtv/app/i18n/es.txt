@@ -1286,3 +1286,5 @@ Series {1}
 De Stremio  ·  {1}
 Mi lista  ·  {1}
 Visto  ·  {1}
+Contar este dispositivo
+Los días que abres Watchly, suma uno al total de dispositivos de cada país. No se envía ningún identificador ni nada sobre lo que ves.

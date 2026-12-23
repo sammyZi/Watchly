@@ -1180,6 +1180,7 @@ function settingsPage() {
           { label: 'Show QR code', app: 'Copy everything from Watchly on this phone', all: true, done: () => { applyAccent(); toast('Copied from your phone'); } }));
       }
       if (page === 'Legal notice' || page === 'Privacy policy' || page === 'Terms and conditions') {
+        if (page === 'Privacy policy') kids.push(section('Count this device', 'On days you open Watchly, it adds one to a total of devices in each country. No ID is sent, and nothing about what you watch.', options([true, false], !store.get('count-off', false), v => v ? 'On' : 'Off', v => { store.set('count-off', v ? null : true); })));
         const box = h('div.legal');
         kids.push(box);
         loadLegal().then(j => {

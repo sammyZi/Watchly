@@ -1286,3 +1286,5 @@ Séries {1}
 Depuis Stremio  ·  {1}
 Ma liste  ·  {1}
 Vu  ·  {1}
+Compter cet appareil
+Les jours où vous ouvrez Watchly, il ajoute un au total des appareils de chaque pays. Aucun identifiant n’est envoyé, ni rien sur ce que vous regardez.

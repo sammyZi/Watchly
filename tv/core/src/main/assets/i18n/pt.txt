@@ -1287,4 +1287,4 @@ Do Stremio  ·  {1}
 Minha lista  ·  {1}
 Assistido  ·  {1}
 Contar este dispositivo
-Uma vez por dia, o Watchly soma um ao total de dispositivos de cada país. Nenhum ID é enviado, nem nada sobre o que você assiste.
+Nos dias em que você abre o Watchly, ele soma um ao total de dispositivos de cada país. Nenhum ID é enviado, nem nada sobre o que você assiste.

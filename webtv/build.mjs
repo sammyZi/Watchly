@@ -21,11 +21,11 @@ function envFiles() {
 const lines = envFiles().flatMap(f => readFileSync(f, 'utf8').split(/\r?\n/)).map(l => l.trim());
 const keys = {};
 NAMES.forEach(n => { const l = lines.find(x => x.startsWith(n + '=')); if (l) keys[n] = l.slice(n.length + 1).trim(); });
-writeFileSync('app/keys.js', '// Written by build.mjs from the .env files; never committed.\nvar KEYS = ' + JSON.stringify(keys) + ';\n');
+const version = JSON.parse(readFileSync('package.json', 'utf8')).version;
+writeFileSync('app/keys.js', '// Written by build.mjs from the .env files; never committed.\nvar KEYS = ' + JSON.stringify(Object.assign({ VERSION: version }, keys)) + ';\n');
 console.log('keys: ' + (Object.keys(keys).join(', ') || 'none found'));
 if (process.argv[2] === 'keys') process.exit(0);
 
-const version = JSON.parse(readFileSync('package.json', 'utf8')).version;
 rmSync('dist', { recursive: true, force: true });
 
 // The service, one file with its dependencies. Tizen 5.5 runs Node 4, so it is lowered as far as esbuild goes;

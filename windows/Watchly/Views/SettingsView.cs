@@ -213,7 +213,7 @@ public sealed class SettingsView : UserControl
             case "Storage": StoragePage(); break;
             case "Legal notice": page.Children.Add(AgreementView.Sections(Legal.Notice)); break;
             case "Privacy policy":
-                page.Children.Add(Row("Count this device", "Once a day, Watchly adds one to a total of devices in each country. No ID is sent, and nothing about what you watch.", Toggle(DailyCount.On, v => DailyCount.On = v)));
+                page.Children.Add(Row("Count this device", "On days you open Watchly, it adds one to a total of devices in each country. No ID is sent, and nothing about what you watch.", Toggle(DailyCount.On, v => DailyCount.On = v)));
                 page.Children.Add(AgreementView.Sections(Legal.Privacy));
                 break;
             case "Terms and conditions": page.Children.Add(AgreementView.Sections(Legal.Terms)); break;

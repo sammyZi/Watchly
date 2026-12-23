@@ -283,7 +283,7 @@ function agreement(done) {
         swap(inner, [h('div.t-display', { text: agreed ? 'Our terms have changed' : 'Before you start' }),
           h('div.lead', { text: j.summary, style: 'margin-top:14rem' }), h('div.lead', { text: j.accept, style: 'margin-top:12rem' }),
           h('div.row', { 'data-row': '1', style: 'margin-top:28rem;gap:14rem' }, [
-            tvButton('I accept', () => { store.set('agreed', j.updated); closeLayer(l); done(); }, { icon: 'check', primary: true, first: true }),
+            tvButton('I accept', () => { if (agreed && store.get('count-last', null) === null) store.set('count-last', ''); store.set('agreed', j.updated); closeLayer(l); done(); }, { icon: 'check', primary: true, first: true }),
             tvButton('Privacy policy', () => { reading = ['Privacy policy', 'privacy']; paint(); }, { icon: 'shield' }),
             tvButton('Terms and conditions', () => { reading = ['Terms and conditions', 'terms']; paint(); }, { icon: 'file-text' }),
             tvButton('Legal notice', () => { reading = ['Legal notice', 'notice']; paint(); }, { icon: 'scale' })])]);
@@ -360,4 +360,6 @@ document.addEventListener('wheel', e => {
 
 /* ---------- Boot ---------- */
 applyAccent();
-loadLanguage().then(() => agreement(() => profilesScreen(enterProfile, null)));
+loadLanguage().then(() => agreement(() => { dailyCount(); profilesScreen(enterProfile, null); }));
+// A TV keeps the app in the background for days: counted as it comes back too.
+document.addEventListener('visibilitychange', () => { if (!document.hidden) dailyCount(); });
