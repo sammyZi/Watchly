@@ -1019,7 +1019,7 @@ fun SettingsScreen(watch: Watch, who: Profile, onSwitchProfile: () -> Unit, onEd
         if (!settings.nuvioEngine) {
         Section(
             "Storage for one film",
-            "How much of a film may sit on this phone at once. When it fills, what you've watched is let go to make room. Auto uses the free space, keeping a few GB spare.",
+            "How much of a film may sit on this phone at once. When it fills, what you've watched is let go to make room, all but the last couple of minutes. Auto uses the free space, keeping 1.5 GB spare.",
         ) {
             FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 CACHE_CAPS.forEach { mb -> Chip(cacheCapLabel(mb), settings.cacheCapMb == mb, onClick = { set(settings.copy(cacheCapMb = mb)) }) }

@@ -20,6 +20,8 @@ public static class Recommend
     public static List<Title> ForToday(IReadOnlyList<Title> pool, string? genre, IReadOnlyDictionary<string, double> taste,
         ISet<string?> watched, bool onePerGenre, DateTime? now = null)
     {
+        // Trending is an order already, and the week's: shaken like the rest it would be neither.
+        if (genre == Meta.TrendingShelf) return pool.Where(t => !watched.Contains(t.Imdb)).Take(ShelfSize).ToList();
         var when = now ?? DateTime.Now;
         var day = DateOnly.FromDateTime(when).DayNumber;
         return pool

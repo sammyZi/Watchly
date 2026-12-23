@@ -64,6 +64,10 @@ abstract class Video(context: Context) : FrameLayout(context) {
     abstract val time: Long
     /** How far past the picture this has read. */
     open val aheadSeconds: Double get() = 0.0
+    /** Nearly out of film while still playing. libVLC doesn't say, only that it has run out. */
+    open val short: Boolean get() = false
+    /** How much of what it takes to start playing is here, 0 to 1. */
+    open val startFill: Float get() = 0f
     abstract fun seekTo(ms: Long)
     abstract fun setPaused(value: Boolean)
     abstract val isPaused: Boolean
@@ -113,6 +117,8 @@ class VlcView(context: Context) : Video(context) {
     private var paused = false
     private var rate = 1f
     private var cacheMs = 3000
+    override var startFill = 0f
+        private set
     /** Applied on load — tracks do not exist until the media is parsed. */
     private var wantedSpu: Int? = null
     private var wantedAudio: Int? = null
@@ -421,7 +427,10 @@ class VlcView(context: Context) : Video(context) {
             MediaPlayer.Event.Vout -> if (event.voutCount > 0) tellWindowSize()
             MediaPlayer.Event.TimeChanged -> onTime(event.timeChanged)
             // Fires continuously; 100 means done.
-            MediaPlayer.Event.Buffering -> report(event.buffering < 100f)
+            MediaPlayer.Event.Buffering -> {
+                startFill = event.buffering / 100f
+                report(event.buffering < 100f)
+            }
             MediaPlayer.Event.EndReached -> onEnded()
             MediaPlayer.Event.EncounteredError -> onFailed("This file could not be played")
             MediaPlayer.Event.ESAdded, MediaPlayer.Event.ESDeleted -> sendTracks(p)

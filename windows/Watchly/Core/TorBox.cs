@@ -44,8 +44,7 @@ public static class TorBox
             if (k.Length == 0) File.Delete(KeyFile);
             else
             {
-                Directory.CreateDirectory(Store.Root);
-                File.WriteAllBytes(KeyFile, Secrets.Protect(Encoding.UTF8.GetBytes(k)));
+                Store.WriteBytes(KeyFile, Secrets.Protect(Encoding.UTF8.GetBytes(k)));
             }
         }
         catch (Exception e)

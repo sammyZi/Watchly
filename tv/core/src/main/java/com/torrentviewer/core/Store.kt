@@ -799,6 +799,21 @@ internal fun mp4Index(head: ByteArray, fileSize: Long): LongRange? {
 internal fun readyToOpen(head: Long, headNeed: Long, start: Long, startNeed: Long, resuming: Boolean): Boolean =
     head >= headNeed && (resuming || start >= startNeed)
 
+/** The least film in hand before the picture starts, or goes on after a wait. Calibration knob: lower starts sooner and stalls sooner. */
+internal const val START_BUFFER_MS = 3_000L
+/** How much of the film to come a slow start is made to cover: the swarm is usually up to speed by then. Calibration knob, as above. */
+private const val START_COVERS_MS = 10_000L
+
+/**
+ * How much film to have in hand before playing, with [have] ms of it in after a wait of [waited] ms. Playing on one
+ * second of it, a film with heavy first scenes showed that second and then waited 28s. One coming in slower than it
+ * plays runs dry however it starts, so it gets what it will be short of; one coming in faster starts at the least.
+ */
+internal fun startBufferMs(have: Long, waited: Long): Long {
+    val pace = if (waited <= 0) 1.0 else have.toDouble() / waited
+    return ((1 - pace) * START_COVERS_MS).toLong().coerceAtLeast(START_BUFFER_MS)
+}
+
 /** A block: the unit a piece is asked for, sent and written in. */
 internal const val BLOCK_BYTES = 16 * 1024
 
@@ -814,6 +829,31 @@ internal fun finishedRun(done: java.util.BitSet, from: Int, pieceSize: Int, bloc
     val end = done.nextClearBit(first)
     if (end <= first) return 0
     return (minOf(end.toLong() * blockSize, pieceSize.toLong()) - from).toInt()
+}
+
+/**
+ * How far ahead the fetch goes in all, once the read-ahead is in: what "Next 5 minutes" says. At two, a TV that got
+ * 11MB/s for a film of 2.9 had nothing left to ask for after 40s, and little in hand when the swarm slowed down.
+ */
+private const val AHEAD_SECONDS = 300L
+
+/**
+ * What goes past the read-ahead, to make [AHEAD_SECONDS] in all, or twice the read-ahead when that is more. Within
+ * half the [cap], so what is ahead doesn't fill it and set off a roll. On mobile data, or with no cap because
+ * there is no room to speak of, half the read-ahead.
+ */
+internal fun spareBytes(readahead: Long, perSecond: Long, cap: Long, metered: Boolean): Long {
+    if (metered || cap <= 0) return readahead / 2
+    return maxOf(minOf(maxOf(readahead * 2, perSecond * AHEAD_SECONDS), cap / 2) - readahead, readahead / 2)
+}
+
+/** Kept behind the picture, so that going back to hear a line again downloads nothing. Calibration knob. */
+private const val REWIND_SECONDS = 120L
+
+/** [REWIND_SECONDS] of film, 128MB when its rate isn't known: within a quarter of the [cap], but never under 32MB. */
+internal fun rewindBytes(perSecond: Long, cap: Long): Long {
+    val mb = 1024L * 1024
+    return maxOf(32 * mb, minOf(maxOf(128 * mb, perSecond * REWIND_SECONDS), cap / 4))
 }
 
 /**
@@ -879,7 +919,7 @@ fun Item.leftLabel(): String? {
     return if (at / of >= 0.95) "Watched" else left(of - at)
 }
 
-fun remoteArt(vararg urls: String?): String? = urls.firstOrNull { it != null && Regex("^https?://", RegexOption.IGNORE_CASE).containsMatchIn(it) }
+fun remoteArt(vararg urls: String?): String? = urls.firstOrNull { it != null && rx("^https?://", RegexOption.IGNORE_CASE).containsMatchIn(it) }
 
 object History {
     private const val KEY = "torrent-history"
@@ -1169,5 +1209,30 @@ object Searches {
     fun clear(): List<String> {
         Kv.set(KEY, null)
         return emptyList()
+    }
+}
+
+/**
+ * A deadline this far gone or further is none to our libtorrent: what is past it says which blocks of the piece to
+ * fetch before anything else (want_first, see libtorrent/build.sh). See [firstBlocks].
+ */
+private const val FIRST_BLOCKS = -1_000_000_000
+
+/** Said as a deadline: our libtorrent (forget_piece, see libtorrent/build.sh) no longer has the piece, and stays connected. */
+internal const val FORGET_PIECE = -2_000_000_000
+
+/**
+ * The pieces holding [bytes] of a torrent from its byte [at], each with the deadline that tells our libtorrent to
+ * start on just those blocks. A piece is otherwise fetched from its first block on. In a season pack of 16MB pieces
+ * an episode began near the end of one, and its index was the last 38KB of another: 22s to the first picture, all but
+ * a second or two of it spent on bytes the player had no use for yet.
+ */
+internal fun firstBlocks(at: Long, bytes: Long, pieceLen: Long): List<Pair<Int, Int>> {
+    if (bytes <= 0 || pieceLen <= 0) return emptyList()
+    val block = minOf(16_384L, pieceLen)
+    return (at / pieceLen..(at + bytes - 1) / pieceLen).map { piece ->
+        val from = (maxOf(at, piece * pieceLen) - piece * pieceLen) / block
+        val to = (minOf(at + bytes, (piece + 1) * pieceLen) - 1 - piece * pieceLen) / block
+        piece.toInt() to (FIRST_BLOCKS - (from * 8192 + minOf(to - from + 1, 8191L))).toInt()
     }
 }

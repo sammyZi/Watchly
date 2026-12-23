@@ -28,7 +28,15 @@ public sealed record StremioLibrary(
     public Dictionary<string, long> FinishedAt { get; init; } = new();
 
     /// <summary>Played here, then finished on another device: this PC's own spot is out of date. A play here since keeps it.</summary>
-    public bool FinishedSince(HistoryItem item) => item.Imdb is { } imdb && FinishedAt.TryGetValue(imdb, out var at) && at > item.LastPlayed;
+    public bool FinishedSince(HistoryItem item)
+    {
+        if (item.Imdb is not { } imdb) return false;
+        if (FinishedAt.TryGetValue(imdb, out var at) && at > item.LastPlayed) return true;
+        // A series moved on there: the episode left here is watched there, and another is left part-way since — which
+        // (Nuvio) takes the show's finish time away, so the check above misses it (core finishedSince).
+        if (item.LastFileIndex is not int i || Search.ParseEpisode(item.Files?.FirstOrDefault(f => f.Index == i)?.Name ?? item.Title) is not { } ep) return false;
+        return (Episodes.GetValueOrDefault(imdb)?.Contains(ep) ?? false) && Paused.Any(p => p.Imdb == imdb && p.Ep != ep && p.LeftAt > item.LastPlayed);
+    }
 
     public double? PausedAt(string imdb, (int, int)? ep) => Paused.FirstOrDefault(p => p.Imdb == imdb && p.Ep == ep)?.Progress;
 
@@ -335,8 +343,7 @@ public static class Stremio
                 if (next is null) File.Delete(FileOf(owner));
                 else
                 {
-                    Directory.CreateDirectory(Store.Root);
-                    File.WriteAllBytes(FileOf(owner), Secrets.Protect(Encoding.UTF8.GetBytes(new JsonObject { ["authKey"] = next, ["email"] = email }.ToJsonString())));
+                    Store.WriteBytes(FileOf(owner), Secrets.Protect(Encoding.UTF8.GetBytes(new JsonObject { ["authKey"] = next, ["email"] = email }.ToJsonString())));
                 }
             }
             catch (Exception e)

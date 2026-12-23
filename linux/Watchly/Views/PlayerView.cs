@@ -140,8 +140,6 @@ public sealed partial class PlayerView : UserControl, IDisposable, IPartyPlayer
     Core.Title? titleMeta;
     /// <summary>The title's logo for the pause card; null (no logo) falls back to its name.</summary>
     Bitmap? logo;
-    /// <summary>When the pause card came up, so a re-render mid-fade carries the fade on.</summary>
-    DateTime? pauseCardAt;
     bool started;
     bool showUi = true;
     bool locked;
@@ -165,8 +163,15 @@ public sealed partial class PlayerView : UserControl, IDisposable, IPartyPlayer
     bool more;
     /// <summary>Playback speed: every speed in a list to pick from, as the phone's sheet.</summary>
     bool speedOpen;
-    bool SheetOpen => picking || searchingSubs || more || episodesOpen || partyOpen || speedOpen;
-    void CloseSheets() => picking = searchingSubs = more = episodesOpen = partyOpen = sourcesOpen = speedOpen = false;
+    /// <summary>The picture modes, and the languages to look for subtitles in: lists to pick from too.</summary>
+    bool pictureOpen, langOpen;
+    bool SheetOpen => picking || searchingSubs || more || episodesOpen || partyOpen || sourcesOpen || speedOpen || pictureOpen || langOpen;
+    void CloseSheets()
+    {
+        picking = searchingSubs = more = episodesOpen = partyOpen = sourcesOpen = speedOpen = pictureOpen = langOpen = false;
+        // Opened again, a list starts from its own start.
+        scrolled.Clear();
+    }
     /// <summary>Change stream: open, the releases found (null while asking), and the quality the list is narrowed to.</summary>
     bool sourcesOpen;
     List<Core.Hit>? sourceHits;
@@ -190,7 +195,7 @@ public sealed partial class PlayerView : UserControl, IDisposable, IPartyPlayer
     bool pip;
     string? failure;
     bool failureFatal;
-    string? hud;
+    string? hud, hudIcon;
     /// <summary>Clears the HUD on its own: left to the tick, anything that failed earlier in it kept the HUD up for good.</summary>
     readonly DispatcherTimer hudTimer = new(DispatcherPriority.Normal);
     DateTime lastSave = DateTime.UtcNow;
@@ -244,9 +249,6 @@ public sealed partial class PlayerView : UserControl, IDisposable, IPartyPlayer
 
     // Chrome, rebuilt when state changes rather than bound.
     readonly Grid chrome = new();
-    readonly TextBlock clockText = new() { Foreground = Brushes.White, FontSize = 12, FontWeight = FontWeight.Medium, MinWidth = 52, VerticalAlignment = VerticalAlignment.Center };
-    readonly TextBlock lengthText = new() { Foreground = Brushes.White, FontSize = 12, FontWeight = FontWeight.Medium, MinWidth = 52, TextAlignment = TextAlignment.Right, VerticalAlignment = VerticalAlignment.Center };
-    readonly SeekBar seek = new();
 
     public PlayerView(PlaybackRequest request)
     {
@@ -292,7 +294,8 @@ public sealed partial class PlayerView : UserControl, IDisposable, IPartyPlayer
 
         // Sized for a phone; on a desktop screen watched from further away everything reads
         // small. One scale keeps text, icons and buttons in proportion.
-        overlay.Children.Add(new LayoutTransformControl { LayoutTransform = new ScaleTransform(ControlsScale, ControlsScale), Child = chrome });
+        // Dark whatever the app's theme: the panels' scroll bars and menus lie over a film.
+        overlay.Children.Add(new LayoutTransformControl { LayoutTransform = new ScaleTransform(ControlsScale, ControlsScale), Child = new ThemeVariantScope { RequestedThemeVariant = ThemeVariant.Dark, Child = chrome } });
         // Over the controls and never rebuilt with them, so a reaction rises on through a redraw.
         overlay.Children.Add(floatLayer);
         overlay.PointerMoved += OnOverlayMouseMove;
@@ -314,6 +317,8 @@ public sealed partial class PlayerView : UserControl, IDisposable, IPartyPlayer
 
         seek.Scrub += ratio => { seekAt = DateTime.UtcNow; current = (long)(ratio * duration); UpdateClock(); Bump(); };
         seek.Commit += ratio => SeekTo((long)(ratio * duration));
+        // The rail shows the number itself: no HUD, whose redraw would take the rail from under the mouse.
+        volume.Changed += level => { SetVolume(level, quiet: true); UpdateLive(); Bump(); };
 
         // Stretch and Crop follow the window's shape, so a resize re-applies them (once it settles).
         scaleAfterResize.Tick += (_, _) => { scaleAfterResize.Stop(); ApplyScale(); };
@@ -323,7 +328,7 @@ public sealed partial class PlayerView : UserControl, IDisposable, IPartyPlayer
         hideTimer.Tick += (_, _) =>
         {
             if (disposed) return;
-            if (SheetOpen)
+            if (SheetOpen || seek.Held || volume.Held)
             {
                 return;
             }
@@ -362,13 +367,23 @@ public sealed partial class PlayerView : UserControl, IDisposable, IPartyPlayer
         HandleKey(e);
     }
 
-    /// <summary>This episode's or film's intro.</summary>
+    /// <summary>The episode the intro was last asked for: a pack's "- 05" is only placed once the episode list or the torrent is in.</summary>
+    object? introAsked;
+
+    /// <summary>This episode's or film's intro — asked again as the episode becomes known, as on the TV.</summary>
     async Task LoadIntro()
     {
-        if (request.Imdb is not { Length: > 0 } imdb) return;
-        if (PlayingEp is { } at) intro = await IntroDb.Find(imdb, at.Season, at.Episode);
-        else if (request.Kind == "movie") intro = await IntroDb.Find(imdb);
-        if (!disposed && intro is not null) Render();
+        if (intro is not null || request.Imdb is not { Length: > 0 } imdb) return;
+        var ep = PlayingEp;
+        var key = (object?)ep ?? "none";
+        if (Equals(introAsked, key)) return;
+        introAsked = key;
+        var found = ep is { } at ? await IntroDb.Find(imdb, at.Season, at.Episode)
+            : request.Kind == "movie" ? await IntroDb.Find(imdb) : null;
+        // An earlier ask, still out when this one answered, never clears what it found.
+        if (found is null || disposed) return;
+        intro = found;
+        Render();
     }
 
     /// <summary>The pause card's rating, facts and plot — Cinemeta's, cached, so usually already here.</summary>
@@ -382,7 +397,9 @@ public sealed partial class PlayerView : UserControl, IDisposable, IPartyPlayer
             logo = await Images.Fetch($"https://images.metahub.space/logo/medium/{imdb}/img");
         }
         catch { }
-        if (!disposed && PauseCard) Render();
+        if (disposed) return;
+        _ = LoadIntro();
+        if (PauseCard || Preparing) Render();
     }
 
     /// <summary>The libVLC player, its events wired.</summary>
@@ -401,6 +418,14 @@ public sealed partial class PlayerView : UserControl, IDisposable, IPartyPlayer
             player.Volume = shell.Settings.Volume;
             // A player swapped in for a new subtitle size keeps the timing.
             if (subDelay != 0) player.SetSpuDelay(subDelay * 1000);
+            // Too little film in hand: held on the loading screen, not begun and stopped a second later (OnTick lets it go).
+            if (firstPlay && !letGo && FilmInHand() < 1)
+            {
+                if (heldSince is null) (heldSince, heldAt) = (DateTime.UtcNow, session?.ReadTo);
+                player.SetPause(true);
+                return;
+            }
+            (letGo, heldSince, heldAt) = (true, null, null);
             OnPlaying();
             Bump();
             Render();
@@ -424,6 +449,7 @@ public sealed partial class PlayerView : UserControl, IDisposable, IPartyPlayer
             // Between asking for a seek and it landing this still reports the old spot.
             if ((DateTime.UtcNow - seekAt).TotalMilliseconds < 1200) return;
             current = e.Time;
+            if (Math.Abs(current - request.ResumeAt * 1000) > 1000) moved = true;
             if (current > reloadFrom + 5000) reloads = 0;
             UpdateClock();
         });
@@ -432,7 +458,8 @@ public sealed partial class PlayerView : UserControl, IDisposable, IPartyPlayer
         {
             // From TorBox: on to Watchly's own engine at the same spot, not an error on screen.
             if (request.Remote is not null && !leftTorBox) { LeaveTorBox("TorBox stopped — streaming from peers instead."); return; }
-            if (duration > 0) Warn("Playback stalled — waiting for data");
+            // libVLC has given up on it: said as "waiting for data", the picture never came back.
+            if (duration > 0 && media is not null) Reopen("Playback stalled — trying again", ReopenAfterError);
             else Fail("This file could not be played", true);
         });
         // The picture mode goes in once the video output exists, not while libVLC is creating it.
@@ -533,6 +560,8 @@ public sealed partial class PlayerView : UserControl, IDisposable, IPartyPlayer
             Fail($"Could not start: {e.Message}", true);
             return;
         }
+        // The torrent's file names are in now: an episode only they could place.
+        _ = LoadIntro();
         Load(url, request.ResumeAt);
     }
 
@@ -542,6 +571,8 @@ public sealed partial class PlayerView : UserControl, IDisposable, IPartyPlayer
     /// </summary>
     public event Action<double, string>? TorBoxFailed;
     bool leftTorBox;
+    /// <summary>The picture has moved: watched a while and sought back to the start is not a stream that never began.</summary>
+    bool moved;
 
     void LeaveTorBox(string why)
     {
@@ -557,12 +588,11 @@ public sealed partial class PlayerView : UserControl, IDisposable, IPartyPlayer
     /// </summary>
     void WatchTorBox()
     {
-        var from = (long)(request.ResumeAt * 1000);
         var timer = new DispatcherTimer { Interval = TimeSpan.FromSeconds(45) };
         timer.Tick += (_, _) =>
         {
             timer.Stop();
-            if (!disposed && current < from + 1000 && SafeState != VLCState.Paused)
+            if (!disposed && !moved && SafeState != VLCState.Paused)
                 LeaveTorBox("TorBox didn't start — trying peers. If this won't play either, this release's video may not suit this PC: try another.");
         };
         timer.Start();
@@ -583,8 +613,12 @@ public sealed partial class PlayerView : UserControl, IDisposable, IPartyPlayer
             if (k.Equals("user-agent", StringComparison.OrdinalIgnoreCase)) media.AddOption($":http-user-agent={v}");
             else if (k.Equals("referer", StringComparison.OrdinalIgnoreCase)) media.AddOption($":http-referrer={v}");
         }
+        // The ring starts over with a new loading screen, never while one is up.
+        if (!Preparing) startShare = 0;
+        bufferPct = 0;
         started = true;
         buffering = true;
+        (letGo, heldSince, heldAt) = (false, null, null);
         current = (long)(startSeconds * 1000);
         if (old is not null)
         {
@@ -620,6 +654,61 @@ public sealed partial class PlayerView : UserControl, IDisposable, IPartyPlayer
     bool firstPlay = true;
     /// <summary>The subtitle to pick again after a reload for a new size: an external file's path, else a track id.</summary>
     (string? Path, int Id)? restoreSub;
+    int? restoreAudio;
+    bool restorePause;
+    /// <summary>The tracks picked in this film, by the viewer or for their languages; null while they are libVLC's own choice.</summary>
+    int? pickedSub, pickedAudio;
+
+    /// <summary>What a reload puts back: it opened the film's first audio and no subtitles, whatever had been picked.</summary>
+    void KeepTracks()
+    {
+        if (pickedSub is int sub) restoreSub = (slaveTracks.FirstOrDefault(kv => kv.Value == sub).Key, sub);
+        restoreAudio = pickedAudio;
+    }
+
+    /// <summary>The picture may begin; and since when it has been held back for more film.</summary>
+    bool letGo;
+    DateTime? heldSince;
+    /// <summary>
+    /// Where the player had read to as it was held: it reads on while held, and what it took in since is in hand too.
+    /// </summary>
+    long? heldAt;
+    /// <summary>While held: when, and all that had come by then. See <see cref="SpeedNow"/>.</summary>
+    readonly List<(DateTime At, long Bytes)> came = new();
+    /// <summary>Calibration knob: how far back the speed is judged over while held.</summary>
+    const double SpeedSeconds = 1.5;
+
+    /// <summary>
+    /// What came in over the last moments, by the second. MonoTorrent's own figure is an average that starts from
+    /// nothing: for seconds it called a fast line slow, so eight seconds of film were waited for where two would do.
+    /// </summary>
+    double SpeedNow()
+    {
+        if (came.Count < 3) return 0;
+        var (at, bytes) = came[^1];
+        var back = came.FindLast(c => (at - c.At).TotalSeconds >= SpeedSeconds) is { Bytes: > 0 } old ? old : came[0];
+        return (bytes - back.Bytes) / Math.Max(0.1, (at - back.At).TotalSeconds);
+    }
+
+    /// <summary>
+    /// Calibration knobs: seconds of film in hand before the picture, when it arrives well faster than it plays, about
+    /// as fast, and slower; and the longest it is held for them.
+    /// </summary>
+    const double HandFast = 2, HandEven = 3, HandSlow = 8, HoldSeconds = 10;
+
+    /// <summary>How much of the film in hand that a smooth start wants is here, 0–1. A link, a file here, a download: 1.</summary>
+    double FilmInHand()
+    {
+        if (session is not { Borrowed: false } s || duration <= 0 || s.Progress is not { Percent: < 100 } now) return 1;
+        var size = s.Meta.Files[request.FileIndex].Size;
+        var perSecond = size / (duration / 1000.0);
+        if (perSecond <= 0) return 1;
+        var speed = Math.Max(now.Speed, SpeedNow());
+        var want = perSecond * (speed > perSecond * 1.5 ? HandFast : speed > perSecond ? HandEven : HandSlow);
+        // No more than what is left of it.
+        want = Math.Min(want, size * (1 - current / (double)duration) * 0.8);
+        return want <= 0 ? 1 : Math.Min(1, (heldAt is long from ? s.InHandFrom(from) : s.InHand) / want);
+    }
 
     void OnPlaying()
     {
@@ -629,6 +718,46 @@ public sealed partial class PlayerView : UserControl, IDisposable, IPartyPlayer
         restoreSub = null;
         foreach (var sub in externalSubs) AddSlave(sub.Path, restore?.Path is { } p && p.Equals(sub.Path, StringComparison.OrdinalIgnoreCase));
         if (restore is { Path: null, Id: var id }) _ = PickAgain(id);
+        if (restoreAudio is int voice && voice != SafeAudio()) SetAudio(voice);
+        restoreAudio = null;
+        if (restorePause) player.SetPause(true);
+        restorePause = false;
+        _ = ApplyLangs();
+    }
+
+    /// <summary>The Settings languages, once per video — not again on a reload for a new subtitle size.</summary>
+    bool langsDone;
+
+    /// <summary>The video's audio and subtitles in the Settings languages, where it has them, as on the phone and TV.</summary>
+    async Task ApplyLangs()
+    {
+        if (langsDone) return;
+        langsDone = true;
+        var s = shell.Settings;
+        if (Lang.All.FirstOrDefault(l => l.Code == s.AudioLang) is { } a && TrackFor(player.AudioTrackDescription, a) is { } audio && SafeAudio() != audio)
+        {
+            SetAudio(audio);
+        }
+        if (Lang.All.FirstOrDefault(l => l.Code == s.DefaultSubLang) is not { } sl) return;
+        // A subtitle file beside the video is listed a moment after it starts.
+        for (var i = 0; i < 10 && !disposed; i++)
+        {
+            if (TrackFor(player.SpuDescription, sl) is { } sub)
+            {
+                if (player.Spu != sub) SetSub(sub);
+                return;
+            }
+            await Task.Delay(300);
+        }
+    }
+
+    static readonly System.Text.RegularExpressions.Regex ExtraTrack = new(@"\b(forced|commentary|signs)\b", System.Text.RegularExpressions.RegexOptions.IgnoreCase);
+
+    /// <summary>The track in <paramref name="lang"/> by its name: a full one before forced, commentary or signs.</summary>
+    static int? TrackFor(IEnumerable<LibVLCSharp.Shared.Structures.TrackDescription> tracks, Lang lang)
+    {
+        var hits = tracks.Where(t => t.Id >= 0 && lang.Match.IsMatch(t.Name ?? "")).ToList();
+        return hits.Count == 0 ? null : hits.FirstOrDefault(t => !ExtraTrack.IsMatch(t.Name ?? ""), hits[0]).Id;
     }
 
     /// <summary>The film's own track, once libVLC lists it again — or none, if subtitles were off.</summary>
@@ -660,6 +789,8 @@ public sealed partial class PlayerView : UserControl, IDisposable, IPartyPlayer
             shell.ChangeSettings(next);
             var spu = player.Spu;
             restoreSub = (slaveTracks.FirstOrDefault(kv => kv.Value == spu).Key, spu);
+            restoreAudio = SafeAudio() is >= 0 and var voice ? voice : null;
+            restorePause = SafeState == VLCState.Paused;
             ShowHud($"Subtitle size: {SizeName(next.SubSize)}");
             var old = player;
             // Stopped before the window goes to the new player: libVLC drawing into a window taken from it
@@ -668,6 +799,9 @@ public sealed partial class PlayerView : UserControl, IDisposable, IPartyPlayer
             if (disposed) return;
             vlc = VlcLibrary.For(next.SubRel);
             player = NewPlayer();
+            // It has no picture mode yet, and no picture to give one to.
+            appliedScale = (null, null, 0);
+            hasVout = false;
             video.MediaPlayer = player;
             _ = Task.Run(() => { try { old.Dispose(); } catch { } });
             Load(media.Mrl, current / 1000.0);
@@ -686,8 +820,15 @@ public sealed partial class PlayerView : UserControl, IDisposable, IPartyPlayer
     /// <summary>A subtitle track (-1: off), with the audio checked after: see <see cref="KeepAudio"/>.</summary>
     void SetSub(int id)
     {
+        pickedSub = id;
         try { player.SetSpu(id); } catch { }
         KeepAudio("a subtitle change");
+    }
+
+    void SetAudio(int id)
+    {
+        pickedAudio = id;
+        try { player.SetAudioTrack(id); } catch { }
     }
 
     int SafeAudio()
@@ -728,10 +869,14 @@ public sealed partial class PlayerView : UserControl, IDisposable, IPartyPlayer
             var expected = session?.Meta.Files.FirstOrDefault(f => path.EndsWith(f.Path.Replace('/', Path.DirectorySeparatorChar), StringComparison.OrdinalIgnoreCase))?.Size;
             if (bytes.Length == 0 || (expected is > 0 && bytes.Length < expected)) return null;
             var utf16 = bytes.Length >= 2 && ((bytes[0] == 0xFF && bytes[1] == 0xFE) || (bytes[0] == 0xFE && bytes[1] == 0xFF));
-            if (!utf16 && Array.IndexOf(bytes, (byte)0) >= 0) return null;
+            // Pictures, not text (VobSub, PGS), are full of zeros by nature: known by how they begin, and whole once
+            // their end is. Taken for a file not yet written, they were read again three times a second for the whole film.
+            var pictures = IsPictures(bytes);
+            if (pictures ? bytes.AsSpan(Math.Max(0, bytes.Length - 2048)).IndexOfAnyExcept((byte)0) < 0 : !utf16 && Array.IndexOf(bytes, (byte)0) >= 0) return null;
             var dir = Path.Combine(Paths.StreamCache, "subs");
             Directory.CreateDirectory(dir);
-            var copy = Path.Combine(dir, $"{Math.Abs(StringComparer.OrdinalIgnoreCase.GetHashCode(path)):x8}-{Path.GetFileName(path)}");
+            // One name for a VobSub's two files: libVLC finds the pictures (.sub) by the index's (.idx) name.
+            var copy = Path.Combine(dir, $"{Math.Abs(StringComparer.OrdinalIgnoreCase.GetHashCode(Path.ChangeExtension(path, null))):x8}-{Path.GetFileName(path)}");
             File.WriteAllBytes(copy, bytes);
             return copy;
         }
@@ -741,6 +886,9 @@ public sealed partial class PlayerView : UserControl, IDisposable, IPartyPlayer
             return null;
         }
     }
+
+    /// <summary>A VobSub's .sub (an MPEG stream) or a PGS .sup, rather than subtitles as text.</summary>
+    static bool IsPictures(ReadOnlySpan<byte> bytes) => bytes.StartsWith(new byte[] { 0, 0, 1, 0xBA }) || bytes.StartsWith("PG"u8);
 
     void AddSlave(string path, bool select)
     {
@@ -782,8 +930,9 @@ public sealed partial class PlayerView : UserControl, IDisposable, IPartyPlayer
             slaveTracks[path] = added;
             if (select)
             {
+                pickedSub = added;
                 if (player.Spu != added) SetSub(added);
-                ShowHud($"Subtitles: {label}");
+                ShowHud($"Subtitles: {label}", icon: "captions");
             }
             else if (picking) Render();
             return;
@@ -798,9 +947,19 @@ public sealed partial class PlayerView : UserControl, IDisposable, IPartyPlayer
         {
             stats = session.Progress;
             _ = session.KeepBuffer(current / 1000.0, duration / 1000.0);
-            seek.Downloaded = session.Downloaded();
+            seek.Downloaded = OnBar(session);
+            // Well before the end — 70% through, or ten minutes left — the next episode is made ready (mobile Player.kt).
+            if (request.Next is not null && duration > 0 && (current >= duration * 0.7 || duration - current <= 600_000)) _ = session.WarmNext();
         }
         if (showInfo) UpdateInfo();
+        if (heldSince is null) came.Clear();
+        else if (session is { } from) came.Add((DateTime.UtcNow, from.Manager.Monitor.DataBytesReceived));
+        if (heldSince is { } since && ((DateTime.UtcNow - since).TotalSeconds > HoldSeconds || FilmInHand() >= 1))
+        {
+            Log.Player($"film in hand after {(DateTime.UtcNow - since).TotalMilliseconds:0} ms: {(session is { } s ? Format.Bytes(s.InHandFrom(heldAt ?? 0)) : "")}");
+            (letGo, heldSince, heldAt) = (true, null, null);
+            player.SetPause(false);
+        }
 
         // The stall libVLC never reports: the socket blocks on a piece that has
         // not landed, the picture freezes, and no event fires. A clock that stops
@@ -830,7 +989,9 @@ public sealed partial class PlayerView : UserControl, IDisposable, IPartyPlayer
         // disk — libVLC's subtitle reader ran off the end and the app crashed.
         if (session is not null && IsPlayingSafe)
         {
-            foreach (var path in session.ReadySubtitles())
+            var ready = session.ReadySubtitles().ToList();
+            // A VobSub's pictures before its index, which opens them.
+            foreach (var path in ready.OrderBy(p => p.EndsWith(".idx", StringComparison.OrdinalIgnoreCase)))
             {
                 if (!torrentSubs.Add(path)) continue;
                 if (SubtitleCopy(path) is not { } copy)
@@ -839,6 +1000,8 @@ public sealed partial class PlayerView : UserControl, IDisposable, IPartyPlayer
                     torrentSubs.Remove(path);
                     continue;
                 }
+                // The index is what libVLC opens, not the pictures beside it.
+                if (path.EndsWith(".sub", StringComparison.OrdinalIgnoreCase) && ready.Contains(Path.ChangeExtension(path, ".idx"), StringComparer.OrdinalIgnoreCase)) continue;
                 if (!externalSubs.Any(s => s.Path.Equals(copy, StringComparison.OrdinalIgnoreCase)))
                     externalSubs.Add(new SavedSub(copy, Path.GetFileName(path)));
                 AddSlave(copy, false);
@@ -896,58 +1059,10 @@ public sealed partial class PlayerView : UserControl, IDisposable, IPartyPlayer
 
     void Refresh()
     {
-        if (Signature() != lastSignature) Render();
+        // Not while a bar is dragged: a redraw takes it out for a moment, and the mouse lets go of it.
+        if (Signature() != lastSignature && !seek.Held && !volume.Held) Render();
         else UpdateLive();
     }
-
-    void UpdateLive()
-    {
-        if (disposed) return;
-        UpdateClock();
-        if (stats is { } s)
-        {
-            liveSwarm.Text = $"{s.Seeds}/{s.Peers}";
-            liveSpeed.Text = Format.Speed(s.Speed);
-            livePct.Text = $"· {s.Percent:0}%";
-            liveMeta.Text = $"{Format.Speed(s.Speed)} · {s.Seeds} seeds · {s.Peers} peers";
-        }
-        // No swarm to report on for a file on disk or a link.
-        var plain = request.LocalPath is not null || request.Link is not null;
-        liveStage.Text = plain ? "Opening" : !started ? StageLabel(stats) : $"Buffering {Math.Round(bufferPct)}%";
-        liveUpNext.Text = $"Up next in {Math.Max(0, (int)Math.Ceiling((duration - current) / 1000.0))}s";
-        liveVolume.Text = shell.Settings.Volume.ToString();
-        volumeFill.Height = VolumeTrack * Math.Clamp(shell.Settings.Volume, 0, 150) / 150.0;
-        var ends = DateTime.Now.AddMilliseconds(Math.Max(0, duration - current) / rate);
-        liveNow.Text = DateTime.Now.ToString("t");
-        liveEnds.Text = duration > 0 ? $"Ends at {ends:t}" : "";
-        livePauseEnds.Text = $"Ends at {ends:t} if you resume now";
-        liveDot.Fill = plain || (stats?.Peers ?? 0) > 0 ? Green : White(0x55);
-        ring.Percent = bufferPct;
-    }
-
-    static TextBlock Live(double size, byte alpha, FontWeight? weight = null) => new()
-    {
-        FontSize = size,
-        Foreground = new SolidColorBrush(Color.FromArgb(alpha, 255, 255, 255)),
-        FontWeight = weight ?? FontWeight.Normal,
-        VerticalAlignment = VerticalAlignment.Center,
-    };
-
-    readonly TextBlock liveSwarm = Live(11, 0xd0, FontWeight.Medium);
-    readonly TextBlock liveSpeed = Live(11, 0xd0, FontWeight.Medium);
-    readonly TextBlock livePct = Live(11, 0x90);
-    readonly TextBlock liveMeta = Live(11, 0x80);
-    readonly TextBlock liveStage = Live(12, 0xb0);
-    readonly TextBlock liveUpNext = Live(11, 0xa0);
-    readonly TextBlock liveVolume = Live(12, 0xff, FontWeight.SemiBold);
-    readonly TextBlock liveNow = Live(14, 0xff, FontWeight.Bold);
-    readonly TextBlock liveEnds = Live(11, 0xa0);
-    readonly TextBlock livePauseEnds = Live(11, 0x80);
-    readonly Avalonia.Controls.Shapes.Ellipse liveDot = new() { Width = 8, Height = 8, VerticalAlignment = VerticalAlignment.Center };
-    readonly Ring ring = new();
-    /// <summary>The volume meter's fill, out of 150 (libVLC's ceiling).</summary>
-    readonly Border volumeFill = new() { CornerRadius = new CornerRadius(3), VerticalAlignment = VerticalAlignment.Bottom, Background = Brushes.White, IsHitTestVisible = false };
-    const double VolumeTrack = 72;
 
     void SavePosition()
     {
@@ -956,7 +1071,7 @@ public sealed partial class PlayerView : UserControl, IDisposable, IPartyPlayer
     }
 
     /// <summary>Paused with the controls away: what you are watching and how much is left.</summary>
-    bool PauseCard => started && !Preparing && !showUi && !locked && !pip && !buffering && !stalled && SafeState == VLCState.Paused;
+    bool PauseCard => started && !Preparing && !showUi && !SheetOpen && !locked && !pip && !buffering && !stalled && SafeState == VLCState.Paused;
 
     bool SkipIntroVisible => intro is { } i && started && duration > 0 && !Preparing && !locked && !SheetOpen && !UpNextVisible && i.Covers(current / 1000.0);
 
@@ -1015,6 +1130,13 @@ public sealed partial class PlayerView : UserControl, IDisposable, IPartyPlayer
     void SleepRanOut(object? sender, EventArgs e)
     {
         sleepTimer.Stop();
+        // Run out while the next episode was opening: paused once it is up, not left playing.
+        if (Preparing)
+        {
+            sleepTimer.Interval = TimeSpan.FromSeconds(1);
+            sleepTimer.Start();
+            return;
+        }
         sleepIdx = 0;
         if (SafeState == VLCState.Playing) player.SetPause(true);
         SavePosition();
@@ -1052,45 +1174,6 @@ public sealed partial class PlayerView : UserControl, IDisposable, IPartyPlayer
         Render();
     }
 
-    /// <summary>Timing a tenth of a second at a time, the middle putting it back; and Sync to this line for a subtitle file.</summary>
-    Control TimingRows()
-    {
-        var box = new StackPanel();
-        Control Step(string glyph, long by, string tip)
-        {
-            var b = Bare(WIcon(glyph, 16), () => { SetDelay(subDelay + by); Bump(); }, tip);
-            b.Padding = new Thickness(8);
-            b.CornerRadius = new CornerRadius(8);
-            return b;
-        }
-        var value = WText($"{(subDelay >= 0 ? "+" : "−")}{Math.Abs(subDelay) / 1000.0:0.0} s", 12);
-        value.Width = 56;
-        value.TextAlignment = TextAlignment.Center;
-        var reset = Bare(value, () => { SetDelay(0); Bump(); }, "Back to no delay");
-        reset.VerticalAlignment = VerticalAlignment.Center;
-        var row = new DockPanel { Margin = new Thickness(10, 2, 4, 4) };
-        var steps = new StackPanel { Orientation = Orientation.Horizontal, Children = { Step("minus", -100, "Subtitles earlier"), reset, Step("plus", 100, "Subtitles later") } };
-        DockPanel.SetDock(steps, Dock.Right);
-        row.Children.Add(steps);
-        var label = WText("Timing", 12, White(0x90));
-        label.VerticalAlignment = VerticalAlignment.Center;
-        row.Children.Add(label);
-        box.Children.Add(row);
-        // Only a subtitle file has lines to read; one built into the video is timed with − and +.
-        if (player.Spu >= 0 && externalSubs.Count > 0)
-        {
-            box.Children.Add(Option("Sync to this line — click as someone starts speaking", false, SyncToLine));
-            if (syncNote is not null)
-            {
-                var note = WText(syncNote, 11, White(0x90));
-                note.TextWrapping = TextWrapping.Wrap;
-                note.Margin = new Thickness(10, 2, 10, 6);
-                box.Children.Add(note);
-            }
-        }
-        return box;
-    }
-
     void OnEnded()
     {
         // "End of stream" over a torrent can mean the connection dropped twenty
@@ -1112,20 +1195,31 @@ public sealed partial class PlayerView : UserControl, IDisposable, IPartyPlayer
         }
         if (duration > 0 && !nearEnd && media is not null)
         {
-            if (reloads > 2)
-            {
-                Fail("The stream keeps dropping", true);
-                return;
-            }
-            reloads++;
-            reloadFrom = current;
-            Warn("Stream dropped — picking it back up");
-            var at = current / 1000.0;
-            var url = media.Mrl;
-            Dispatcher.UIThread.Post(() => Load(url, at));
+            Reopen("Stream dropped — picking it back up", TimeSpan.Zero);
             return;
         }
         RequestExit();
+    }
+
+    /// <summary>Calibration knob: what refused the film once is given this long before it is asked again.</summary>
+    static readonly TimeSpan ReopenAfterError = TimeSpan.FromSeconds(3);
+
+    /// <summary>The film again from where it stopped, with the tracks picked; said to have failed after three in one place.</summary>
+    async void Reopen(string why, TimeSpan after)
+    {
+        if (reloads > 2)
+        {
+            Fail("The stream keeps dropping", true);
+            return;
+        }
+        reloads++;
+        reloadFrom = current;
+        KeepTracks();
+        Warn(why);
+        var (on, at) = (player, current / 1000.0);
+        await Task.Delay(after);
+        if (disposed || on != player || media is null) return;
+        Load(media.Mrl, at);
     }
 
     async void LoadSeries()
@@ -1148,90 +1242,6 @@ public sealed partial class PlayerView : UserControl, IDisposable, IPartyPlayer
         Render();
     }
 
-    /// <summary>The height a piece of a sheet takes at the sheet's width.</summary>
-    static double Taken(Control e, double width)
-    {
-        e.Measure(new Size(width, double.PositiveInfinity));
-        return e.DesiredSize.Height;
-    }
-
-    /// <summary>Every episode of the show by season, the one playing in view; picking one plays it.</summary>
-    Control EpisodeSheet()
-    {
-        var show = series!;
-        var at = Meta.IndexOfEpisode(show.Episodes, request.Title, request.Title);
-        var playing = at >= 0 ? show.Episodes[at] : null;
-        // Specials after the seasons.
-        var seasons = show.Episodes.Select(e => e.Season).Distinct().OrderBy(s => s == 0 ? int.MaxValue : s).ToList();
-        var season = seriesSeason ?? playing?.Season ?? seasons[0];
-        var seen = shell.EpisodeProgress(show.Episodes, show.Imdb);
-        var chips = new WrapPanel { Margin = new Thickness(0, 8, 0, 6) };
-        if (seasons.Count > 1)
-            foreach (var s in seasons)
-            {
-                var chip = Controls.Ui.Chip(s == 0 ? "Specials" : $"Season {s}", s == season, () => { seriesSeason = s; Render(); }, done: Meta.SeasonWatched(show.Episodes, s, seen));
-                chip.Margin = new Thickness(0, 0, 8, 6);
-                chips.Children.Add(chip);
-            }
-        var shown = show.Episodes.Where(e => e.Season == season).ToList();
-        LoadStills(show.Imdb, season);
-        const double RowHeight = 84;
-        var rows = new StackPanel();
-        foreach (var ep in shown)
-        {
-            var backup = stills.GetValueOrDefault($"{show.Imdb}:{season}")?.GetValueOrDefault(ep.Number) ?? show.Wide;
-            var art = new Grid { Width = 128, Height = 72, Children = { Controls.Ui.Art(ep.Thumbnail ?? backup, ep.Name, 128, 72, 6, fallback: backup) } };
-            var watched = seen.GetValueOrDefault(ep.Id) >= Stremio.WatchedAt;
-            if (seen.GetValueOrDefault(ep.Id) is > 0 and < Stremio.WatchedAt and var part)
-            {
-                var bar = Controls.Ui.Bar(part);
-                bar.VerticalAlignment = VerticalAlignment.Bottom;
-                art.Children.Add(bar);
-            }
-            // Watched through: a green disc with a tick on the picture, and the word under the name.
-            if (watched)
-                art.Children.Add(new Border
-                {
-                    Width = 18, Height = 18, CornerRadius = new CornerRadius(9), Background = Watchly.Theme.Brush("Good"),
-                    HorizontalAlignment = HorizontalAlignment.Right, VerticalAlignment = VerticalAlignment.Top, Margin = new Thickness(0, 4, 4, 0),
-                    Child = Controls.Ui.Glyph("check", 12, "OnAccent"),
-                });
-            var here = ep.Id == playing?.Id;
-            var name = WText($"{ep.Number}. {ep.Name}", 14, Brushes.White, FontWeight.SemiBold);
-            name.TextWrapping = TextWrapping.Wrap;
-            name.MaxHeight = 40;
-            name.TextTrimming = TextTrimming.CharacterEllipsis;
-            var words = new StackPanel { VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(12, 0, 0, 0), Children = { name } };
-            if (watched)
-                words.Children.Add(new StackPanel
-                {
-                    Orientation = Orientation.Horizontal, Margin = new Thickness(0, 2, 0, 0),
-                    Children = { Controls.Ui.Glyph("check", 13, "Good"), WText(" Watched", 12, Watchly.Theme.Brush("Good"), FontWeight.SemiBold) },
-                });
-            if (here) words.Children.Add(WText("Now playing", 12, White(0xb0)));
-            var dock = new DockPanel();
-            DockPanel.SetDock(art, Dock.Left);
-            dock.Children.Add(art);
-            dock.Children.Add(words);
-            var row = Bare(new Border { Height = RowHeight, Padding = new Thickness(6), CornerRadius = new CornerRadius(8), Background = here ? White(0x1f) : Brushes.Transparent, Child = dock }, () => PlayEpisode(ep));
-            rows.Children.Add(row);
-        }
-        var heading = WText("Episodes", 18, Brushes.White, FontWeight.Bold);
-        // The list gets what is left above the controls once the heading and the season chips have theirs: a show
-        // with many seasons wraps its chips onto more lines, and a fixed share left the last row cut off.
-        // The sheet's own margins (68 above, 96 below), padding (12) and the page's margin (20).
-        var room = Bounds.Height / ControlsScale - 68 - 96 - 12 - 20;
-        var list = new ScrollViewer { MaxHeight = Math.Max(120, room - Taken(heading, 400) - Taken(chips, 400)), VerticalScrollBarVisibility = ScrollBarVisibility.Auto, Content = rows };
-        var index = shown.FindIndex(e => e.Id == playing?.Id);
-        if (index > 0) list.Loaded += (_, _) => Dispatcher.UIThread.Post(() => list.Offset = new Vector(0, index * RowHeight), DispatcherPriority.Background);
-        return SheetBox(new StackPanel
-        {
-            Width = 400,
-            Margin = new Thickness(10),
-            Children = { heading, chips, list },
-        });
-    }
-
     /// <summary>Change stream opened: the releases asked for the first time, the sheet up meanwhile.</summary>
     void OpenSources()
     {
@@ -1251,64 +1261,6 @@ public sealed partial class PlayerView : UserControl, IDisposable, IPartyPlayer
                 if (!disposed && sourcesOpen) Render();
             });
         });
-    }
-
-    /// <summary>
-    /// Change stream, as on the phone: the other releases of what is playing, quality chips over them, each row
-    /// what the title's page shows of it (DetailView.SourceRow) in the player's own colours. The one playing is left out.
-    /// </summary>
-    Control SourceSheet()
-    {
-        var heading = WText("Change stream", 18, Brushes.White, FontWeight.Bold);
-        var others = (sourceHits ?? new()).Where(h => h.Uri != request.HistoryUri).ToList();
-        var qualities = others.Select(h => h.Quality).OfType<string>().Distinct()
-            .OrderBy(q => Array.IndexOf(QualityOrder, q) is >= 0 and var i ? i : QualityOrder.Length).ToList();
-        if (sourceQuality is not null && !qualities.Contains(sourceQuality)) sourceQuality = null;
-        var chips = new WrapPanel { Margin = new Thickness(0, 8, 0, 6) };
-        if (qualities.Count > 1)
-            foreach (var q in new string?[] { null }.Concat(qualities))
-            {
-                var chip = Controls.Ui.Chip(q ?? "All", q == sourceQuality, () => { sourceQuality = q; Render(); });
-                chip.Margin = new Thickness(0, 0, 8, 6);
-                chips.Children.Add(chip);
-            }
-        var rows = new StackPanel();
-        if (sourceHits is null) rows.Children.Add(WText("Finding releases…", 13, White(0xb0)));
-        else if (others.Count == 0) rows.Children.Add(WText("No other release found.", 13, White(0xb0)));
-        foreach (var hit in others.Where(h => sourceQuality is null || h.Quality == sourceQuality))
-        {
-            var tone = Controls.Ui.HealthTone(hit.Seeders);
-            var dock = new DockPanel();
-            if (hit.Quality is not null)
-            {
-                var tag = new Border { CornerRadius = new CornerRadius(4), Padding = new Thickness(7, 3, 7, 3), Margin = new Thickness(0, 0, 12, 0), VerticalAlignment = VerticalAlignment.Center, Background = White(0x24), Child = WText(hit.Quality, 11, Brushes.White, FontWeight.Bold) };
-                DockPanel.SetDock(tag, Dock.Left);
-                dock.Children.Add(tag);
-            }
-            var grade = hit.Direct ? WText("Direct", 13, Watchly.Theme.Brush("Good"), FontWeight.Bold)
-                : WText(tone.Label, 13, Watchly.Theme.Brush(tone.Fg), FontWeight.Bold);
-            grade.VerticalAlignment = VerticalAlignment.Center;
-            grade.Margin = new Thickness(10, 0, 0, 0);
-            DockPanel.SetDock(grade, Dock.Right);
-            dock.Children.Add(grade);
-            var name = WText(hit.Name, 13, Brushes.White, FontWeight.SemiBold);
-            name.TextTrimming = TextTrimming.CharacterEllipsis;
-            ToolTip.SetTip(name, hit.Name);
-            var scope = hit.Scope switch { "season" => "Season pack", "complete" => "Complete series", _ => null };
-            var facts = WText(string.Join("  ·  ", new[] { scope, hit.Size > 0 ? Format.Bytes(hit.Size) : null, hit.IsTorrent ? hit.SwarmText : null, hit.Addon.Length > 0 ? hit.Addon : null }.Where(s => s is not null)), 12, White(0x99));
-            facts.Margin = new Thickness(0, 2, 0, 0);
-            var lines = new StackPanel { VerticalAlignment = VerticalAlignment.Center, Children = { name, facts } };
-            if (hit.IsTorrent && TorBox.IsCached(hit.Id)) lines.Children.Add(WText("Instant · TorBox", 12, Watchly.Theme.Brush("Good"), FontWeight.SemiBold));
-            dock.Children.Add(lines);
-            var picked = hit;
-            var row = Bare(new Border { Padding = new Thickness(12, 10, 10, 10), CornerRadius = new CornerRadius(8), Background = White(0x14), Child = dock }, () => SwitchStream(picked));
-            row.Margin = new Thickness(0, 0, 0, 6);
-            rows.Children.Add(row);
-        }
-        // As the Episodes sheet: what is left above the controls once the heading and chips have theirs.
-        var room = Bounds.Height / ControlsScale - 68 - 96 - 12 - 20;
-        var list = new ScrollViewer { MaxHeight = Math.Max(120, room - Taken(heading, 480) - Taken(chips, 480)), VerticalScrollBarVisibility = ScrollBarVisibility.Auto, Content = rows };
-        return SheetBox(new StackPanel { Width = 480, Margin = new Thickness(10), Children = { heading, chips, list } });
     }
 
     /// <summary>A release picked from Change stream: this one closes, its spot saved, and that one opens there.</summary>
@@ -1341,10 +1293,12 @@ public sealed partial class PlayerView : UserControl, IDisposable, IPartyPlayer
         SavePosition();
         dismissedNext = true;
         carrySleep = true;
+        if (session is { } s) s.GoesOn = true;
         var wasFullscreen = fullscreen;
         // Hand the screen back first: if the next episode has to be searched for
         // and nothing turns up, the page underneath is where that is said.
-        _ = Close().ContinueWith(_ => Dispatcher.UIThread.Post(async () =>
+        // As soon as the picture is off, not when the swarm has been said goodbye to: that was seconds more of black.
+        _ = Task.WhenAny(Close(), pictureOff.Task).ContinueWith(_ => Dispatcher.UIThread.Post(async () =>
         {
             Exited?.Invoke();
             // Only for the player this opens; a search that finds nothing leaves no flag behind.
@@ -1404,7 +1358,7 @@ public sealed partial class PlayerView : UserControl, IDisposable, IPartyPlayer
         if (e.Handled || disposed) return;
         if (Typing())
         {
-            if (e.Key == Key.Escape) { searchingSubs = false; Render(); e.Handled = true; }
+            if (e.Key == Key.Escape) { CloseSheets(); Render(); e.Handled = true; }
             return;
         }
         if (locked && e.Key != Key.Escape) { Bump(); e.Handled = true; return; }
@@ -1433,11 +1387,7 @@ public sealed partial class PlayerView : UserControl, IDisposable, IPartyPlayer
                 e.Handled = true;
                 return;
             case Key.M:
-                userMuted = !userMuted;
-                player.Mute = userMuted;
-                // Not player.Mute: libVLC applies it to the audio output a moment later, so
-                // reading it back straight away still gives the old state ("Muted" on unmute).
-                ShowHud(userMuted ? "Muted" : $"Volume {shell.Settings.Volume}%");
+                ToggleMute();
                 e.Handled = true;
                 return;
             case Key.A:
@@ -1548,7 +1498,7 @@ public sealed partial class PlayerView : UserControl, IDisposable, IPartyPlayer
         {
             boosting = true;
             player.SetRate(2f);
-            ShowHud("2× — let go of Space for normal speed", 600_000);
+            ShowHud("2×", 600_000, "fast-forward");
             Render();
         }
         return true;
@@ -1582,7 +1532,7 @@ public sealed partial class PlayerView : UserControl, IDisposable, IPartyPlayer
         var currentId = player.AudioTrack;
         var idx = tracks.FindIndex(t => t.Id == currentId);
         var next = tracks[(idx + 1) % tracks.Count];
-        player.SetAudioTrack(next.Id);
+        SetAudio(next.Id);
         var label = string.IsNullOrWhiteSpace(next.Name) ? $"Track {next.Id}" : next.Name;
         ShowHud($"Audio: {label}");
         Render();
@@ -1601,7 +1551,7 @@ public sealed partial class PlayerView : UserControl, IDisposable, IPartyPlayer
         {
             var first = tracks[0];
             SetSub(first.Id);
-            ShowHud($"Subtitles: {FriendlySub(first.Name, first.Id)}");
+            ShowHud($"Subtitles: {FriendlySub(first.Name, first.Id)}", icon: "captions");
         }
         else
         {
@@ -1610,12 +1560,12 @@ public sealed partial class PlayerView : UserControl, IDisposable, IPartyPlayer
             {
                 var next = tracks[idx + 1];
                 SetSub(next.Id);
-                ShowHud($"Subtitles: {FriendlySub(next.Name, next.Id)}");
+                ShowHud($"Subtitles: {FriendlySub(next.Name, next.Id)}", icon: "captions");
             }
             else
             {
                 SetSub(-1);
-                ShowHud("Subtitles: Off");
+                ShowHud("Subtitles: Off", icon: "captions");
             }
         }
         Render();
@@ -1632,13 +1582,13 @@ public sealed partial class PlayerView : UserControl, IDisposable, IPartyPlayer
         if (player.Spu >= 0)
         {
             SetSub(-1);
-            ShowHud("Subtitles: Off");
+            ShowHud("Subtitles: Off", icon: "captions");
         }
         else
         {
             var first = tracks[0];
             SetSub(first.Id);
-            ShowHud($"Subtitles: {FriendlySub(first.Name, first.Id)}");
+            ShowHud($"Subtitles: {FriendlySub(first.Name, first.Id)}", icon: "captions");
         }
         Render();
     }
@@ -1658,15 +1608,6 @@ public sealed partial class PlayerView : UserControl, IDisposable, IPartyPlayer
         shell.ChangeSettings(shell.Settings with { PlaybackRate = rate });
         ShowHud($"Speed {rate}x");
         Render();
-    }
-
-    Control SpeedSheet()
-    {
-        var list = new StackPanel { Width = 220 };
-        list.Children.Add(SheetTitle("PLAYBACK SPEED"));
-        foreach (var r in Rates)
-            list.Children.Add(Option($"{r}×", r == rate, () => { speedOpen = false; SetSpeed(r); }, r == 1 ? "Normal" : null));
-        return SheetBox(list);
     }
 
     void SeekRatio(double ratio)
@@ -1696,6 +1637,19 @@ public sealed partial class PlayerView : UserControl, IDisposable, IPartyPlayer
         Render();
     }
 
+    /// <summary>Where the stream read when a seek was asked for: until it moves, the downloaded spans can't be placed against the new playhead.</summary>
+    double? readAtSeek;
+
+    /// <summary>What is downloaded, on the running-time bar, lined up at the playhead: see <see cref="StreamSession.OnTimeline"/>.</summary>
+    List<(double From, double To)> OnBar(StreamSession s)
+    {
+        var spans = s.Downloaded();
+        if (duration <= 0 || s.ReadingAt() is not { } reading) return spans;
+        // Just after a seek libVLC hasn't asked for the new spot yet: nothing drawn until the stream follows.
+        if (reading == readAtSeek && (DateTime.UtcNow - seekAt).TotalSeconds < 5) return new();
+        return StreamSession.OnTimeline(spans, reading, (double)current / duration);
+    }
+
     /// <summary><paramref name="fromParty"/>: a jump the watch party decided on — any other a guest is asked about first.</summary>
     void SeekTo(long ms, bool fromParty = false)
     {
@@ -1703,6 +1657,7 @@ public sealed partial class PlayerView : UserControl, IDisposable, IPartyPlayer
         if (!fromParty && party.OnSeek(ms / 1000.0)) return;
         var to = Math.Clamp(ms, 0, duration - 1000);
         seekAt = DateTime.UtcNow;
+        readAtSeek = session?.ReadingAt();
         current = to;
         // The clock is held still for 1.2 s after a seek (see TimeChanged); don't read that as a stall.
         lastMovedAt = seekAt.AddMilliseconds(1200);
@@ -1711,27 +1666,43 @@ public sealed partial class PlayerView : UserControl, IDisposable, IPartyPlayer
         party.Tell();
     }
 
+    int skipSum;
+    DateTime skipAt;
+
+    /// <summary>Skips in a row in one direction add up to one running total, as on the phone: +10, +20, +30 seconds.</summary>
     void Skip(int seconds)
     {
+        var now = DateTime.UtcNow;
+        skipSum = (now - skipAt).TotalMilliseconds < 1000 && skipSum != 0 && (skipSum < 0) == (seconds < 0) ? skipSum + seconds : seconds;
+        skipAt = now;
         SeekTo(current + seconds * 1000L);
-        ShowHud($"{(seconds < 0 ? "−" : "+")}{Math.Abs(seconds)} seconds");
+        ShowFlash(skipSum);
     }
 
     void StepVolume(int by) => SetVolume(shell.Settings.Volume + by);
 
-    void SetVolume(int level)
+    void ToggleMute()
+    {
+        userMuted = !userMuted;
+        player.Mute = userMuted;
+        // Not player.Mute: libVLC applies it to the audio output a moment later, so
+        // reading it back straight away still gives the old state ("Muted" on unmute).
+        ShowHud(userMuted ? "Muted" : $"Volume {shell.Settings.Volume}%", icon: userMuted ? "volume-x" : "volume");
+    }
+
+    void SetVolume(int level, bool quiet = false)
     {
         var next = Math.Clamp(level, 0, 150);
         player.Volume = next;
         player.Mute = false;
         userMuted = false;
-        ShowHud($"Volume {next}%");
+        if (!quiet) ShowHud($"Volume {next}%", icon: "volume");
         shell.ChangeSettings(shell.Settings with { Volume = next });
     }
 
-    void ShowHud(string text, int durationMs = 1200)
+    void ShowHud(string text, int durationMs = 1200, string? icon = null)
     {
-        hud = text;
+        (hud, hudIcon) = (text, icon);
         hudTimer.Stop();
         hudTimer.Interval = TimeSpan.FromMilliseconds(durationMs);
         hudTimer.Start();
@@ -1765,9 +1736,9 @@ public sealed partial class PlayerView : UserControl, IDisposable, IPartyPlayer
         if (!on) Bump();
     }
 
-    void CycleScale()
+    void SetScale(int to)
     {
-        scaleIdx = (scaleIdx + 1) % Scales.Length;
+        scaleIdx = to;
         ApplyScale();
         shell.ChangeSettings(shell.Settings with { PlayerScale = Scales[scaleIdx].Label });
         ShowHud(Scales[scaleIdx].Label);
@@ -1826,7 +1797,7 @@ public sealed partial class PlayerView : UserControl, IDisposable, IPartyPlayer
             }
             if (withGraph)
             {
-                var graphHeading = WText("DOWNLOAD VS VIDEO BITRATE · LAST 2 MIN", 10, White(0x80), FontWeight.SemiBold);
+                var graphHeading = WText("DOWNLOAD VS VIDEO BITRATE · LAST 2 MIN", 11, Faint, FontWeight.Bold);
                 graphHeading.Margin = new Thickness(0, 0, 0, 4);
                 Row(graphHeading);
                 graph.Margin = new Thickness(0, 0, 0, 2);
@@ -1835,14 +1806,14 @@ public sealed partial class PlayerView : UserControl, IDisposable, IPartyPlayer
             foreach (var index in sections)
             {
                 var (section, rows) = InfoLayout[index];
-                var heading = WText(section, 10, White(0x80), FontWeight.SemiBold);
+                var heading = WText(section, 11, Faint, FontWeight.Bold);
                 heading.Margin = new Thickness(0, grid.RowDefinitions.Count == 0 ? 0 : 10, 0, 4);
                 Row(heading);
                 foreach (var name in rows)
                 {
-                    var label = WText(name, 11, White(0x90));
+                    var label = WText(name, 12, Faint);
                     label.Margin = new Thickness(0, 1, 16, 1);
-                    var value = WText("—", 11, null, FontWeight.Medium);
+                    var value = WText("—", 12, null, FontWeight.Medium);
                     value.Margin = new Thickness(0, 1, 0, 1);
                     value.TextAlignment = TextAlignment.Right;
                     infoValues[name] = value;
@@ -1858,16 +1829,15 @@ public sealed partial class PlayerView : UserControl, IDisposable, IPartyPlayer
         {
             Stretch = Stretch.Uniform,
             StretchDirection = StretchDirection.DownOnly,
-            HorizontalAlignment = HorizontalAlignment.Right,
+            // At the left, as on the phone and the TV; its margins are Draw's.
+            HorizontalAlignment = HorizontalAlignment.Left,
             VerticalAlignment = VerticalAlignment.Top,
-            // Below the top bar, above the seek bar and actions.
-            Margin = new Thickness(16, 64, 16, 150),
             IsHitTestVisible = false,
             Child = new Border
             {
-                CornerRadius = new CornerRadius(12),
-                Background = Black(0xcc),
-                Padding = new Thickness(14, 12, 14, 12),
+                CornerRadius = new CornerRadius(10),
+                Background = Black(0xc7),
+                Padding = new Thickness(14, 10, 14, 10),
                 Child = new StackPanel
                 {
                     Orientation = Orientation.Horizontal,
@@ -1908,10 +1878,9 @@ public sealed partial class PlayerView : UserControl, IDisposable, IPartyPlayer
             SetInfo("Download", Format.Speed(p.Speed));
             SetInfo("Upload", Format.Speed(p.UploadSpeed));
             SetInfo("File", $"{p.Percent:0.0}% of {Format.Bytes(file.Length)}");
-            // On disk straight on from the playhead, in running time: what would play with nothing more from
-            // peers. The file's spans are by bytes, the playhead by time — near enough for a file's average.
+            // On disk straight on from the playhead, in running time: what would play with nothing more from peers.
             var pos = duration > 0 ? (double)current / duration : 0;
-            var run = s.Downloaded().FirstOrDefault(d => d.From <= pos && pos < d.To);
+            var run = OnBar(s).FirstOrDefault(d => d.From <= pos && pos < d.To);
             SetInfo("Ahead", duration > 0 ? $"{Span((run.To - pos) * duration / 1000.0)} downloaded" : "—");
             SetInfo("Pieces", $"{have} / {total} · {Format.Bytes(m.Torrent?.PieceLength ?? 0)}");
             SetInfo("Fetching", s.Borrowed ? "Whole file (download)" : s.WholeFile ? "Whole file" : "Next 5 minutes");
@@ -2183,30 +2152,7 @@ public sealed partial class PlayerView : UserControl, IDisposable, IPartyPlayer
         }
     }
 
-    // ── Render ──────────────────────────────────────────────────────────────
-
-    static IBrush White(byte alpha = 255) => new SolidColorBrush(Color.FromArgb(alpha, 255, 255, 255));
-    static IBrush Black(byte alpha) => new SolidColorBrush(Color.FromArgb(alpha, 0, 0, 0));
-    // Immutable: a shared brush then belongs to no thread.
-    // The phone's and the TV's red: the played part, what is on, what is selected.
-    static readonly IBrush Red = new ImmutableSolidColorBrush(Color.FromRgb(0xe5, 0x09, 0x14));
-    static readonly IBrush RedLight = new ImmutableSolidColorBrush(Color.FromRgb(0xff, 0x5a, 0x63));
-    static readonly IBrush Imdb = new ImmutableSolidColorBrush(Color.FromRgb(0xf5, 0xc5, 0x18));
-    static readonly IBrush Green = new ImmutableSolidColorBrush(Color.FromRgb(0x46, 0xd3, 0x69));
-    static readonly IBrush Sheet = new ImmutableSolidColorBrush(Color.FromArgb(0xf2, 0x14, 0x14, 0x14));
-
-    /// <summary>Dark at the top and bottom where the controls are, the picture left clear in the middle.</summary>
-    static readonly IBrush Scrim = Gradient(new RelativePoint(0, 0, RelativeUnit.Relative), new RelativePoint(0, 1, RelativeUnit.Relative), (0xbf, 0), (0x26, 0.3), (0x26, 0.6), (0xd9, 1));
-    /// <summary>Under the loading screen's and the pause card's text: dark on the left, the picture showing on the right.</summary>
-    static readonly IBrush Veil = Gradient(new RelativePoint(0, 0, RelativeUnit.Relative), new RelativePoint(1, 0, RelativeUnit.Relative), (0xeb, 0), (0x99, 0.7), (0x73, 1));
-    static readonly IBrush PauseVeil = Gradient(new RelativePoint(0, 0, RelativeUnit.Relative), new RelativePoint(1, 0, RelativeUnit.Relative), (0xe0, 0), (0x8c, 0.6), (0x4d, 1));
-
-    static IBrush Gradient(RelativePoint from, RelativePoint to, params (byte Alpha, double At)[] stops)
-    {
-        var b = new LinearGradientBrush { StartPoint = from, EndPoint = to };
-        foreach (var (alpha, at) in stops) b.GradientStops.Add(new GradientStop(Color.FromArgb(alpha, 0, 0, 0), at));
-        return b.ToImmutable();
-    }
+    // ── What is playing, in words (what is drawn: PlayerView.Chrome.cs) ────
 
     /// <summary>The title's own name, the release file name only when nothing better is known.</summary>
     string ShownTitle
@@ -2270,918 +2216,6 @@ public sealed partial class PlayerView : UserControl, IDisposable, IPartyPlayer
         return t >= 3600 ? $"{t / 3600}h {t % 3600 / 60}m" : t >= 60 ? $"{t / 60}m {t % 60}s" : $"{t} s";
     }
 
-    static Icon WIcon(string kind, double size, IBrush? brush = null) => new() { Kind = kind, Size = size, Foreground = brush ?? Brushes.White };
-
-    static TextBlock WText(string text, double size, IBrush? brush = null, FontWeight? weight = null) => new()
-    {
-        Text = text,
-        FontSize = size,
-        Foreground = brush ?? Brushes.White,
-        FontWeight = weight ?? FontWeight.Normal,
-        TextTrimming = TextTrimming.CharacterEllipsis,
-    };
-
-    /// <summary>
-    /// windows' "Bare" button: no chrome, never takes the keyboard (Space is the player's), its content stretched
-    /// to fill it. Linux's Ui.Button centres content by default, so the stretch is set here.
-    /// </summary>
-    static Button Bare(object content, Action onClick, string? tooltip = null)
-    {
-        var b = Controls.Ui.Button(content, onClick, "Bare", tooltip);
-        b.Focusable = false;
-        b.HorizontalContentAlignment = HorizontalAlignment.Stretch;
-        b.VerticalContentAlignment = VerticalAlignment.Stretch;
-        return b;
-    }
-
-    Button Circle(Control content, double size, Action onClick, byte alpha = 0x88, string? tooltip = null)
-    {
-        var b = Bare(content, () => { onClick(); Bump(); }, tooltip);
-        b.Width = b.Height = size;
-        b.CornerRadius = new CornerRadius(size / 2);
-        b.Background = Black(alpha);
-        b.HorizontalContentAlignment = HorizontalAlignment.Center;
-        b.VerticalContentAlignment = VerticalAlignment.Center;
-        return b;
-    }
-
-    void UpdateClock()
-    {
-        clockText.Text = Format.Clock(current / 1000.0);
-        // Time left, as Netflix shows it — the number people actually want.
-        lengthText.Text = duration > 0 ? $"-{Format.Clock(Math.Max(0, duration - current) / 1000.0)}" : "--:--";
-        seek.Value = duration > 0 ? (double)current / duration : 0;
-        seek.Duration = duration;
-    }
-
-    static string StageLabel(Progress? p) => p?.State switch
-    {
-        "Metadata" => "Reading torrent",
-        "Hashing" or "Starting" => "Checking files",
-        "Downloading" => "Buffering",
-        _ => "Finding peers",
-    };
-
-    void Render()
-    {
-        if (disposed) return;
-        lastSignature = Signature();
-        chrome.Children.Clear();
-        foreach (var live in new Control[] { liveSwarm, liveSpeed, livePct, liveMeta, liveStage, liveUpNext, liveVolume, liveNow, liveEnds, livePauseEnds, liveDot, ring, volumeFill }) Detach(live);
-        if (infoPanel.IsValueCreated) Detach(infoPanel.Value);
-        overlay.Cursor = !showUi && started && player.IsPlaying ? noCursor : null;
-        Dispatcher.UIThread.Post(UpdateLive, DispatcherPriority.Render);
-
-        if (Preparing)
-        {
-            // One loading screen, the phone's: the title's own backdrop, its name, and a ring
-            // that fills with libVLC's buffer once it has the stream.
-            overlay.Background = Brushes.Black;
-            if (request.Imdb is { Length: > 0 } imdb)
-            {
-                chrome.Children.Add(new Grid
-                {
-                    ClipToBounds = true,
-                    // Past the edges: a blur fades out at its own border.
-                    Children = { new Border { Margin = new Thickness(-24), Child = Images.View($"https://images.metahub.space/background/medium/{imdb}/img", 1280), Effect = new BlurEffect { Radius = 14 } } },
-                });
-            }
-            chrome.Children.Add(new Border { Background = Veil });
-
-            var body = new StackPanel { VerticalAlignment = VerticalAlignment.Center };
-            var name = WText(ShownTitle, 30, null, FontWeight.Bold);
-            name.TextWrapping = TextWrapping.Wrap;
-            name.MaxHeight = 84;
-            body.Children.Add(name);
-            if (EpisodeLine is { } episode)
-            {
-                var line = WText(episode, 14, null, FontWeight.SemiBold);
-                line.Margin = new Thickness(0, 6, 0, 0);
-                body.Children.Add(line);
-            }
-            var status = new StackPanel { Orientation = Orientation.Horizontal, Margin = new Thickness(0, 18, 0, 0) };
-            status.Children.Add(Pad(liveDot, 0, 8));
-            status.Children.Add(Pad(liveStage, 0, 0));
-            if (stats is not null) status.Children.Add(Pad(liveMeta, 10, 0));
-            body.Children.Add(status);
-
-            var row = new DockPanel { VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(56, 0, 56, 0), MaxWidth = 900, HorizontalAlignment = HorizontalAlignment.Left };
-            // Before libVLC has the stream there is no buffer to count: a spinner, not an empty ring.
-            var gauge = started ? Pad(ring, 32, 0) : Pad(Spin(), 32, 0);
-            DockPanel.SetDock(gauge, Dock.Right);
-            row.Children.Add(gauge);
-            row.Children.Add(body);
-            chrome.Children.Add(row);
-            var back = Circle(WIcon("arrow-left", 20), 40, RequestExit, 0x88, "Back");
-            back.HorizontalAlignment = HorizontalAlignment.Left;
-            back.VerticalAlignment = VerticalAlignment.Top;
-            back.Margin = new Thickness(16);
-            chrome.Children.Add(back);
-            RenderFailure();
-            return;
-        }
-
-        overlay.Background = new SolidColorBrush(Color.FromArgb(1, 0, 0, 0));
-        var waiting = buffering || stalled;
-
-        if (pip)
-        {
-            // Only what a mini window needs, on hover: close, back to full, play/pause.
-            if (waiting && !showUi)
-            {
-                chrome.Children.Add(new StackPanel { HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center, IsHitTestVisible = false, Children = { Spin() } });
-            }
-            if (!showUi) return;
-            chrome.Children.Add(new Border { Background = Black(0x60), Tag = "dim" });
-            var close = Circle(WIcon("x", 16), 32, RequestExit, 0x88, "Close");
-            close.HorizontalAlignment = HorizontalAlignment.Right;
-            close.VerticalAlignment = VerticalAlignment.Top;
-            close.Margin = new Thickness(8);
-            chrome.Children.Add(close);
-            var expand = Circle(WIcon("maximize", 16), 32, TogglePip, 0x88, "Back to the full player (P)");
-            expand.HorizontalAlignment = HorizontalAlignment.Left;
-            expand.VerticalAlignment = VerticalAlignment.Top;
-            expand.Margin = new Thickness(8);
-            chrome.Children.Add(expand);
-            var toggle = Circle(waiting ? Spin() : WIcon(player.IsPlaying ? "pause" : "play", 22), 48, TogglePlay, 0xaa, "Play / pause (Space)");
-            toggle.HorizontalAlignment = HorizontalAlignment.Center;
-            toggle.VerticalAlignment = VerticalAlignment.Center;
-            chrome.Children.Add(toggle);
-            return;
-        }
-
-        if (showUi && locked)
-        {
-            var unlock = Circle(WIcon("lock", 20), 46, () => Lock(false), 0xaa, "Unlock controls");
-            unlock.HorizontalAlignment = HorizontalAlignment.Left;
-            unlock.VerticalAlignment = VerticalAlignment.Center;
-            unlock.Margin = new Thickness(20, 0, 0, 0);
-            chrome.Children.Add(unlock);
-        }
-
-        if (showUi && !locked)
-        {
-            // Dark at the top and bottom where the controls are, not a flat wash over the picture.
-            chrome.Children.Add(new Border { Background = Scrim, Tag = "dim" });
-
-            // Top: back, the title big with the episode under it; on the right the clock, when
-            // the film ends, and how fast it is arriving. The swarm went to More.
-            var top = new DockPanel { VerticalAlignment = VerticalAlignment.Top, Margin = new Thickness(16) };
-            var back = Circle(WIcon("arrow-left", 20), 40, RequestExit, 0x55, "Back (Esc)");
-            DockPanel.SetDock(back, Dock.Left);
-            top.Children.Add(back);
-            var right = new StackPanel { Orientation = Orientation.Horizontal, VerticalAlignment = VerticalAlignment.Center };
-            liveNow.HorizontalAlignment = HorizontalAlignment.Right;
-            liveEnds.HorizontalAlignment = HorizontalAlignment.Right;
-            right.Children.Add(new StackPanel { VerticalAlignment = VerticalAlignment.Center, Children = { liveNow, liveEnds } });
-            if (session is not null && stats is not null)
-            {
-                // Fixed width: it changes every second and must not shove the clock around.
-                liveSpeed.MinWidth = 58;
-                right.Children.Add(new Border
-                {
-                    CornerRadius = new CornerRadius(14),
-                    Background = Black(0x77),
-                    Height = 28,
-                    Padding = new Thickness(10, 0, 10, 0),
-                    Margin = new Thickness(14, 0, 0, 0),
-                    Child = new StackPanel { Orientation = Orientation.Horizontal, Children = { WIcon("download", 12, White(0xb0)), Pad(liveSpeed, 5, 0) } },
-                });
-            }
-            DockPanel.SetDock(right, Dock.Right);
-            top.Children.Add(right);
-            var heading = new StackPanel { VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(12, 0, 12, 0) };
-            heading.Children.Add(WText(ShownTitle, 18, null, FontWeight.Bold));
-            if (EpisodeLine is { } episode)
-            {
-                // "S1:E2 · Like a Boy", as on the phone and the TV.
-                var named = PlayingEp is { } pe ? titleMeta?.Episodes.FirstOrDefault(e => e.Season == pe.Season && e.Number == pe.Episode)?.Name : null;
-                heading.Children.Add(WText(named is { Length: > 0 } ? $"{episode} · {named}" : episode, 12, White(0xb0)));
-            }
-            top.Children.Add(heading);
-            chrome.Children.Add(top);
-
-            // Centre: transport.
-            var center = new StackPanel { Orientation = Orientation.Horizontal, HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center };
-            center.Children.Add(Circle(SkipGlyph("rotate-ccw"), 56, () => Skip(-SkipSeconds), 0x88, "Back 10 seconds (←)"));
-            var playGlyph = waiting ? Spin() : WIcon(player.IsPlaying ? "pause" : "play", 28);
-            var play = Circle(playGlyph, 68, TogglePlay, 0xaa, "Play / pause (Space)");
-            play.Margin = new Thickness(28, 0, 28, 0);
-            center.Children.Add(play);
-            center.Children.Add(Circle(SkipGlyph("rotate-cw"), 56, () => Skip(SkipSeconds), 0x88, "Forward 10 seconds (→)"));
-            chrome.Children.Add(center);
-
-            // Left edge: volume, the phone's brightness pill — a step at a time, or click the meter.
-            var meter = new Border
-            {
-                Width = 6,
-                Height = VolumeTrack,
-                CornerRadius = new CornerRadius(3),
-                Background = White(0x33),
-                Margin = new Thickness(0, 4, 0, 4),
-                HorizontalAlignment = HorizontalAlignment.Center,
-                Cursor = new Cursor(StandardCursorType.Hand),
-                Child = volumeFill,
-            };
-            ToolTip.SetTip(meter, "Volume");
-            meter.PointerPressed += (_, e) =>
-            {
-                SetVolume((int)Math.Round((1 - e.GetPosition(meter).Y / VolumeTrack) * 150));
-                Bump();
-                e.Handled = true;
-            };
-            var speaker = WIcon(userMuted ? "volume-x" : "volume", 14);
-            speaker.HorizontalAlignment = HorizontalAlignment.Center;
-            var rail = new Border
-            {
-                Width = 48,
-                CornerRadius = new CornerRadius(24),
-                Background = new SolidColorBrush(Color.FromArgb(0xb3, 0x0b, 0x0e, 0x14)),
-                BorderBrush = White(0x2e),
-                BorderThickness = new Thickness(1),
-                Padding = new Thickness(0, 4, 0, 4),
-                HorizontalAlignment = HorizontalAlignment.Left,
-                VerticalAlignment = VerticalAlignment.Center,
-                Margin = new Thickness(20, 0, 0, 0),
-                Child = new StackPanel
-                {
-                    Children =
-                    {
-                        RailButton("plus", () => StepVolume(5), "Louder (↑)"),
-                        meter,
-                        new StackPanel { Margin = new Thickness(0, 8, 0, 2), Children = { speaker, Centered(liveVolume) } },
-                        RailButton("minus", () => StepVolume(-5), "Quieter (↓)"),
-                    },
-                },
-            };
-            chrome.Children.Add(rail);
-
-            // Bottom: the time so far, the red bar and the time left; under it the short Netflix row.
-            var bottom = new StackPanel { VerticalAlignment = VerticalAlignment.Bottom, Margin = new Thickness(16, 0, 16, 10) };
-            var seekRow = new DockPanel();
-            DockPanel.SetDock(clockText, Dock.Left);
-            DockPanel.SetDock(lengthText, Dock.Right);
-            Detach(clockText);
-            Detach(lengthText);
-            Detach(seek);
-            seekRow.Children.Add(clockText);
-            seekRow.Children.Add(lengthText);
-            seek.Margin = new Thickness(10, 0, 10, 0);
-            seekRow.Children.Add(seek);
-            bottom.Children.Add(seekRow);
-            UpdateClock();
-
-            // What you reach for while watching, and nothing else; the rest waits in More.
-            var actions = new StackPanel { Orientation = Orientation.Horizontal, HorizontalAlignment = HorizontalAlignment.Center, Margin = new Thickness(0, 4, 0, 0) };
-            actions.Children.Add(Action("fast-forward", $"Speed ({rate}x)", rate != 1 || speedOpen, () =>
-            {
-                if (!party.CanPickSpeed) { ShowHud("The leader sets the speed in a watch party", 2200); return; }
-                var open = !speedOpen;
-                CloseSheets();
-                speedOpen = open;
-                Render();
-            }));
-            actions.Children.Add(Action("lock", "Lock", false, () => Lock(true)));
-            actions.Children.Add(Action("subtitles", "Audio & Subtitles", player.Spu >= 0 || picking, () =>
-            {
-                var open = !picking;
-                CloseSheets();
-                picking = open;
-                Render();
-            }));
-            if (series is not null) actions.Children.Add(Action("list", "Episodes", episodesOpen, () =>
-            {
-                var open = !episodesOpen;
-                CloseSheets();
-                episodesOpen = open;
-                seriesSeason = null;
-                Render();
-            }));
-            if (request.Next is not null) actions.Children.Add(Action("skip-forward", "Next Episode", false, PlayNext));
-            if (Party.Enabled && shell.Settings.PartyOn && !KidsMode.On) actions.Children.Add(Action("users", PartyLabel, partyOpen || Party.Room is not null, OpenParty));
-            // Another release of what is playing, from where it is — as on the phone; not a guest's, who follows the leader.
-            if (request.ChangeStream is not null && !party.Guest) actions.Children.Add(Action("layers", "Change stream", sourcesOpen, OpenSources));
-            actions.Children.Add(Action("more-horizontal", "More", more, () =>
-            {
-                var open = !more;
-                CloseSheets();
-                more = open;
-                Render();
-            }));
-            actions.Children.Add(Action(fullscreen ? "minimize" : "maximize", fullscreen ? "Exit full screen" : "Full screen", false, ToggleFullscreen));
-            bottom.Children.Add(actions);
-            chrome.Children.Add(bottom);
-        }
-
-        // Stays up with the controls hidden, like VLC's statistics window; clicks go through it.
-        if (showInfo) chrome.Children.Add(infoPanel.Value);
-
-        if (picking) chrome.Children.Add(TrackSheet());
-        if (more) chrome.Children.Add(MoreSheet());
-        if (speedOpen) chrome.Children.Add(SpeedSheet());
-        if (episodesOpen && series is not null) chrome.Children.Add(EpisodeSheet());
-        if (sourcesOpen) chrome.Children.Add(SourceSheet());
-        if (searchingSubs) chrome.Children.Add(SearchSheet());
-        // The party's sheet; with no party, the one offering to start one — unless the party was just left, then it shuts.
-        if (partyOpen && Party.Room is not null) { partyWasRoom = true; chrome.Children.Add(PartySheet()); }
-        else if (partyOpen && !partyWasRoom) chrome.Children.Add(StartPartySheet());
-        else { partyOpen = false; partyWasRoom = false; }
-        if (PauseCard)
-        {
-            pauseCardAt ??= DateTime.UtcNow;
-            chrome.Children.Add(PauseCardView());
-        }
-        else pauseCardAt = null;
-
-        if (waiting && !showUi)
-        {
-            var box = new StackPanel { HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center, IsHitTestVisible = false };
-            box.Children.Add(Spin());
-            var label = WText("Buffering", 12, White(0xd0));
-            label.HorizontalAlignment = HorizontalAlignment.Center;
-            label.Margin = new Thickness(0, 8, 0, 0);
-            box.Children.Add(label);
-            if (stats is not null)
-            {
-                liveMeta.HorizontalAlignment = HorizontalAlignment.Center;
-                liveMeta.Margin = new Thickness(0);
-                box.Children.Add(liveMeta);
-            }
-            chrome.Children.Add(box);
-        }
-
-        if (hud is not null)
-        {
-            chrome.Children.Add(new Border
-            {
-                CornerRadius = new CornerRadius(18),
-                Background = Black(0xcc),
-                Padding = new Thickness(16, 9, 16, 9),
-                HorizontalAlignment = HorizontalAlignment.Center,
-                VerticalAlignment = VerticalAlignment.Top,
-                Margin = new Thickness(0, 76, 0, 0),
-                IsHitTestVisible = false,
-                Child = WText(hud, 14, null, FontWeight.Medium),
-            });
-        }
-
-        if (SkipIntroVisible) chrome.Children.Add(SkipIntroButton());
-        if (UpNextVisible) chrome.Children.Add(UpNextCard());
-        PartyCards();
-        RenderFailure();
-    }
-
-    void RenderFailure()
-    {
-        if (failure is null) return;
-        var banner = new Border
-        {
-            CornerRadius = new CornerRadius(17),
-            Background = failureFatal ? new SolidColorBrush(Color.FromRgb(0xd0, 0x48, 0x3c)) : Black(0xcc),
-            Padding = new Thickness(16, 8, 16, 8),
-            HorizontalAlignment = HorizontalAlignment.Center,
-            VerticalAlignment = VerticalAlignment.Top,
-            Margin = new Thickness(0, 24, 0, 0),
-            Child = WText(failure, 12),
-        };
-        chrome.Children.Add(banner);
-    }
-
-    static Control Pad(Control e, double left, double right)
-    {
-        Detach(e);
-        e.Margin = new Thickness(left, 0, right, 0);
-        e.VerticalAlignment = VerticalAlignment.Center;
-        return e;
-    }
-
-    static Control Centered(Control e)
-    {
-        Detach(e);
-        e.HorizontalAlignment = HorizontalAlignment.Center;
-        return e;
-    }
-
-    static void Detach(Control? e)
-    {
-        if (e is null) return;
-        if (e.Parent is Panel p) p.Children.Remove(e);
-        else if (e.Parent is Decorator d) d.Child = null;
-        else if (e.Parent is ContentControl cc) cc.Content = null;
-    }
-
-    static Control Spin()
-    {
-        var s = Controls.Ui.Spinner(24);
-        if (s is Avalonia.Controls.Shapes.Shape shape) shape.Stroke = Brushes.White;
-        return s;
-    }
-
-    static Control SkipGlyph(string kind) => new Grid
-    {
-        Children =
-        {
-            WIcon(kind, 24),
-            new TextBlock { Text = SkipSeconds.ToString(), Foreground = Brushes.White, FontSize = 8, FontWeight = FontWeight.SemiBold, HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(0, 1, 0, 0) },
-        },
-    };
-
-    Button RailButton(string icon, Action onClick, string tooltip)
-    {
-        var b = Bare(WIcon(icon, 18), () => { onClick(); Bump(); }, tooltip);
-        b.Width = 44;
-        b.Height = 44;
-        b.HorizontalContentAlignment = HorizontalAlignment.Center;
-        b.VerticalContentAlignment = VerticalAlignment.Center;
-        return b;
-    }
-
-    /// <summary>One button of the bottom row: icon beside its label, as Netflix lays it out.</summary>
-    Button Action(string icon, string label, bool on, Action onClick)
-    {
-        // Icons only, as on the phone: the name is the tooltip.
-        var glyph = WIcon(icon, 22, on ? RedLight : Brushes.White);
-        glyph.VerticalAlignment = VerticalAlignment.Center;
-        var b = Bare(glyph, () => { onClick(); Bump(); }, label);
-        b.Padding = new Thickness(12);
-        b.Margin = new Thickness(6, 0, 6, 0);
-        b.CornerRadius = new CornerRadius(8);
-        return b;
-    }
-
-    /// <summary>One line of the More sheet: glyph, name, and the current setting on the right.</summary>
-    Button MoreRow(string icon, string label, string? value, bool on, Action onClick)
-    {
-        var dock = new DockPanel();
-        var glyph = WIcon(icon, 18, on ? RedLight : Brushes.White);
-        glyph.Margin = new Thickness(0, 0, 14, 0);
-        glyph.VerticalAlignment = VerticalAlignment.Center;
-        DockPanel.SetDock(glyph, Dock.Left);
-        dock.Children.Add(glyph);
-        if (value is not null)
-        {
-            var shown = WText(value, 12, on ? RedLight : White(0x90));
-            shown.VerticalAlignment = VerticalAlignment.Center;
-            shown.Margin = new Thickness(12, 0, 0, 0);
-            DockPanel.SetDock(shown, Dock.Right);
-            dock.Children.Add(shown);
-        }
-        var name = WText(label, 13);
-        name.VerticalAlignment = VerticalAlignment.Center;
-        dock.Children.Add(name);
-        var b = Bare(dock, () => { onClick(); Bump(); }, label);
-        b.Padding = new Thickness(16, 11, 16, 11);
-        b.CornerRadius = new CornerRadius(8);
-        return b;
-    }
-
-    /// <summary>Above the bottom row, at the right — where the phone's sheets and Netflix's panels sit.</summary>
-    static Border SheetBox(Control content) => new()
-    {
-        CornerRadius = new CornerRadius(14),
-        Background = Sheet,
-        Padding = new Thickness(6),
-        HorizontalAlignment = HorizontalAlignment.Right,
-        VerticalAlignment = VerticalAlignment.Bottom,
-        Margin = new Thickness(0, 68, 16, 96),
-        Child = content,
-    };
-
-    Control MoreSheet()
-    {
-        var list = new StackPanel { Width = 300 };
-        // The swarm, which used to crowd the top bar.
-        if (session is not null && stats is not null)
-        {
-            liveMeta.HorizontalAlignment = HorizontalAlignment.Left;
-            liveMeta.Margin = new Thickness(16, 8, 16, 6);
-            list.Children.Add(liveMeta);
-        }
-        list.Children.Add(MoreRow("maximize", "Picture", Scales[scaleIdx].Label, scaleIdx != 0, CycleScale));
-        list.Children.Add(MoreRow("search", "Find subtitles", null, false, () =>
-        {
-            CloseSheets();
-            searchingSubs = true;
-            subQuery = request.MetaTitle ?? TitleText.SearchableName(request.Title);
-            subResults = new();
-            SearchSubs(subQuery);
-            Render();
-        }));
-        if (session is not null && !session.Borrowed)
-            list.Children.Add(MoreRow(session.WholeFile ? "hard-drive" : "clock", "Download", session.WholeFile ? "Whole file" : "Next 5 min", session.WholeFile, ToggleWholeFile));
-        if (session is not null) list.Children.Add(MoreRow("download", "Save a copy", null, false, SaveCopy));
-        list.Children.Add(MoreRow("pip", "Mini player", null, false, () => { more = false; TogglePip(); }));
-        list.Children.Add(MoreRow("info", "Stats for nerds", showInfo ? "On" : "Off", showInfo, ToggleInfo));
-        list.Children.Add(MoreRow("clock", "Sleep timer", SleepLabel, sleepIdx != 0, CycleSleep));
-        list.Children.Add(MoreRow("type", "Keyboard shortcuts", "H", false, ShowShortcutsHelp));
-        return SheetBox(new ScrollViewer { MaxHeight = Math.Max(160, Bounds.Height / ControlsScale - 200), VerticalScrollBarVisibility = ScrollBarVisibility.Auto, Content = list });
-    }
-
-    /// <summary>
-    /// Paused with the controls away: what you are watching, where you are in it and how much
-    /// is left — the reason to glance at a paused screen. Clicks go through to the picture.
-    /// </summary>
-    Control PauseCardView()
-    {
-        var body = new StackPanel { VerticalAlignment = VerticalAlignment.Center, HorizontalAlignment = HorizontalAlignment.Left, Margin = new Thickness(64, 0, 64, 0), MaxWidth = 640 };
-        body.Children.Add(WText("You're watching", 14, White(0xa0)));
-        if (logo is not null)
-        {
-            // The title's own logo, as the TV draws it; its name only when there is none.
-            body.Children.Add(new Image { Source = logo, MaxHeight = 90, MaxWidth = 460, Stretch = Stretch.Uniform, HorizontalAlignment = HorizontalAlignment.Left, Margin = new Thickness(0, 10, 0, 0) });
-        }
-        else
-        {
-            var name = WText(ShownTitle, 34, null, FontWeight.Bold);
-            name.TextWrapping = TextWrapping.Wrap;
-            name.Margin = new Thickness(0, 6, 0, 0);
-            body.Children.Add(name);
-        }
-        var at = PlayingEp;
-        var ep = at is { } a ? titleMeta?.Episodes.FirstOrDefault(e => e.Season == a.Season && e.Number == a.Episode) : null;
-        if (EpisodeLine is { } episode)
-        {
-            var line = WText(ep is { Name.Length: > 0 } ? $"{episode}  “{ep.Name}”" : episode, 15, null, FontWeight.SemiBold);
-            line.Margin = new Thickness(0, 6, 0, 0);
-            body.Children.Add(line);
-        }
-        if (titleMeta is { } t)
-        {
-            // The TV's facts row: the IMDb badge, then year • runtime • genres.
-            var facts = new StackPanel { Orientation = Orientation.Horizontal, Margin = new Thickness(0, 10, 0, 0) };
-            if (t.Rating is { Length: > 0 } rating)
-            {
-                facts.Children.Add(new Border
-                {
-                    CornerRadius = new CornerRadius(3),
-                    Background = Imdb,
-                    Padding = new Thickness(5, 0, 5, 1),
-                    VerticalAlignment = VerticalAlignment.Center,
-                    Child = WText("IMDb", 11, Brushes.Black, FontWeight.Black),
-                });
-                facts.Children.Add(Pad(WText(rating, 13, null, FontWeight.SemiBold), 6, 14));
-            }
-            var rest = new[] { t.Year is { Length: > 9 } y ? y[..9] : t.Year, t.Runtime }.Concat(t.Genres.Take(3)).Where(s => !string.IsNullOrEmpty(s));
-            facts.Children.Add(WText(string.Join("  •  ", rest), 13, White(0xd8)));
-            body.Children.Add(facts);
-        }
-        if ((ep?.Overview ?? titleMeta?.Plot) is { Length: > 0 } plot)
-        {
-            var text = WText(plot, 14, White(0xcc));
-            text.TextWrapping = TextWrapping.Wrap;
-            text.MaxWidth = 560;
-            text.MaxHeight = 14 * 1.4 * 4;
-            text.HorizontalAlignment = HorizontalAlignment.Left;
-            text.Margin = new Thickness(0, 10, 0, 0);
-            body.Children.Add(text);
-        }
-        if (duration > 0)
-        {
-            const double width = 360;
-            var ratio = Math.Clamp((double)current / duration, 0, 1);
-            body.Children.Add(new Grid
-            {
-                Width = width,
-                Height = 4,
-                HorizontalAlignment = HorizontalAlignment.Left,
-                Margin = new Thickness(0, 22, 0, 0),
-                Children =
-                {
-                    new Border { CornerRadius = new CornerRadius(2), Background = White(0x40) },
-                    new Border { CornerRadius = new CornerRadius(2), Background = Red, Width = width * ratio, HorizontalAlignment = HorizontalAlignment.Left },
-                },
-            });
-            var times = new DockPanel { Width = width, HorizontalAlignment = HorizontalAlignment.Left, Margin = new Thickness(0, 8, 0, 0) };
-            var left = WText(TimeLeft(duration - current), 13, White(0xa0));
-            DockPanel.SetDock(left, Dock.Right);
-            times.Children.Add(left);
-            times.Children.Add(WText($"{Format.Clock(current / 1000.0)} of {Format.Clock(duration / 1000.0)}", 13, null, FontWeight.SemiBold));
-            body.Children.Add(times);
-            livePauseEnds.HorizontalAlignment = HorizontalAlignment.Left;
-            livePauseEnds.Margin = new Thickness(0, 2, 0, 0);
-            body.Children.Add(livePauseEnds);
-        }
-        var paused = WText("PAUSED", 12, White(0x90), FontWeight.SemiBold);
-        paused.Margin = new Thickness(0, 22, 0, 0);
-        body.Children.Add(paused);
-        var card = new Grid { Background = PauseVeil, IsHitTestVisible = false, Children = { body } };
-        // Fades up over 700ms, as the TV's does; Render() rebuilds the card, so pick up where the fade is.
-        var shown = (DateTime.UtcNow - (pauseCardAt ?? DateTime.UtcNow)).TotalMilliseconds;
-        if (shown < 700) Animate(card, OpacityProperty, shown / 700, 1, 700 - shown);
-        return card;
-    }
-
-    /// <summary>A double property from one value to another, linear unless eased; <paramref name="done"/> after.</summary>
-    static void Animate(Animatable target, AvaloniaProperty property, double from, double to, double ms, Easing? easing = null, Action? done = null)
-    {
-        var a = new Avalonia.Animation.Animation
-        {
-            Duration = TimeSpan.FromMilliseconds(ms),
-            Easing = easing ?? new LinearEasing(),
-            FillMode = FillMode.Forward,
-            Children =
-            {
-                new KeyFrame { Cue = new Cue(0), Setters = { new Setter(property, from) } },
-                new KeyFrame { Cue = new Cue(1), Setters = { new Setter(property, to) } },
-            },
-        };
-        a.RunAsync(target).ContinueWith(_ => { if (done is not null) Dispatcher.UIThread.Post(done); });
-    }
-
-    /// <summary>Coarse "how much is left" — "1h 07m left", "23m left".</summary>
-    static string TimeLeft(long ms)
-    {
-        var m = Math.Max(0, (int)Math.Round(ms / 60000.0));
-        return m >= 60 ? $"{m / 60}h {m % 60:00}m left" : $"{m}m left";
-    }
-
-    Control Option(string label, bool active, Action onClick, string? note = null)
-    {
-        var text = new StackPanel { VerticalAlignment = VerticalAlignment.Center, Children = { WText(label, 12) } };
-        if (note is not null) text.Children.Add(WText(note, 10, White(0x90)));
-        var dock = new DockPanel();
-        if (active)
-        {
-            var check = WIcon("check", 16);
-            DockPanel.SetDock(check, Dock.Right);
-            dock.Children.Add(check);
-        }
-        dock.Children.Add(text);
-        var b = Bare(dock, () => { onClick(); Bump(); }, label);
-        b.Padding = new Thickness(10, 9, 10, 9);
-        b.CornerRadius = new CornerRadius(8);
-        b.Background = active ? Red : Brushes.Transparent;
-        return b;
-    }
-
-    /// <summary>Audio on the left, subtitles on the right, in one panel — Netflix's Audio &amp; Subtitles.</summary>
-    Control TrackSheet() => SheetBox(new StackPanel
-    {
-        Orientation = Orientation.Horizontal,
-        Children =
-        {
-            new ScrollViewer { MaxHeight = Math.Max(160, Bounds.Height / ControlsScale - 200), VerticalScrollBarVisibility = ScrollBarVisibility.Auto, Content = AudioList() },
-            new Border { Width = 1, Background = White(0x1a), Margin = new Thickness(6, 8, 6, 8) },
-            new ScrollViewer { MaxHeight = Math.Max(160, Bounds.Height / ControlsScale - 200), VerticalScrollBarVisibility = ScrollBarVisibility.Auto, Content = SubtitleList() },
-        },
-    });
-
-    StackPanel AudioList()
-    {
-        var panel = new StackPanel { Width = 240 };
-        panel.Children.Add(SheetTitle("AUDIO"));
-        var audio = player.AudioTrackDescription.Where(t => t.Id >= 0).ToList();
-        if (audio.Count == 0)
-        {
-            var none = WText("No audio tracks detected", 12, White(0x70));
-            none.Margin = new Thickness(10, 8, 10, 8);
-            panel.Children.Add(none);
-        }
-        else
-        {
-            foreach (var t in audio)
-            {
-                var id = t.Id;
-                var label = string.IsNullOrWhiteSpace(t.Name) ? $"Audio Track {id}" : t.Name;
-                panel.Children.Add(Option(label, player.AudioTrack == id, () =>
-                {
-                    // Stays open: the subtitles beside it are often the next thing changed.
-                    player.SetAudioTrack(id);
-                    ShowHud($"Audio: {label}");
-                    Render();
-                }));
-            }
-        }
-        return panel;
-    }
-
-    StackPanel SubtitleList()
-    {
-        var subs = new StackPanel { Width = 280 };
-        subs.Children.Add(SheetTitle("SUBTITLES"));
-        subs.Children.Add(Option("Off", player.Spu < 0, () => { SetSub(-1); picking = false; ShowHud("Subtitles: Off"); Render(); }));
-        var tracks = player.SpuDescription.Where(t => t.Id >= 0).ToList();
-        foreach (var t in tracks)
-        {
-            var id = t.Id;
-            var label = FriendlySub(t.Name, id);
-            subs.Children.Add(Option(label, player.Spu == id, () => { SetSub(id); picking = false; ShowHud($"Subtitles: {label}"); Render(); }));
-        }
-        if (tracks.Count == 0)
-        {
-            var none = WText("No subtitles found. Use More → Find subtitles to search online.", 12, White(0x70));
-            none.TextWrapping = TextWrapping.Wrap;
-            none.Margin = new Thickness(10, 8, 10, 8);
-            subs.Children.Add(none);
-        }
-        subs.Children.Add(SizeRow());
-        subs.Children.Add(TimingRows());
-        return subs;
-    }
-
-    /// <summary>Text size, as the phone's and the TV's Audio &amp; Subtitles panel has it: smaller, the size, bigger.</summary>
-    Control SizeRow()
-    {
-        var size = shell.Settings.SubSize;
-        Control Step(string glyph, int step, string tip)
-        {
-            var at = Array.FindIndex(AppSettings.SubSizes, s => s.Key == size) + step;
-            var b = Bare(WIcon(glyph, 16), () => { ResizeSubs(step); Bump(); }, tip);
-            b.Padding = new Thickness(8);
-            b.CornerRadius = new CornerRadius(8);
-            b.Opacity = at >= 0 && at < AppSettings.SubSizes.Length ? 1 : 0.35;
-            return b;
-        }
-        var row = new DockPanel { Margin = new Thickness(10, 10, 4, 4) };
-        var name = WText(SizeName(size), 12);
-        name.Width = 56;
-        name.TextAlignment = TextAlignment.Center;
-        name.VerticalAlignment = VerticalAlignment.Center;
-        var steps = new StackPanel { Orientation = Orientation.Horizontal, Children = { Step("minus", -1, "Smaller subtitles"), name, Step("plus", 1, "Bigger subtitles") } };
-        DockPanel.SetDock(steps, Dock.Right);
-        row.Children.Add(steps);
-        var label = WText("Size", 12, White(0x90));
-        label.VerticalAlignment = VerticalAlignment.Center;
-        row.Children.Add(label);
-        return new StackPanel { Children = { new Border { Height = 1, Background = White(0x1a), Margin = new Thickness(6, 8, 6, 0) }, row } };
-    }
-
-    string FriendlySub(string? raw, int id)
-    {
-        if (slaveTrackLabels.TryGetValue(id, out var custom) && !string.IsNullOrWhiteSpace(custom))
-            return custom;
-        var name = (raw ?? "").Trim();
-        var external = externalSubs.FirstOrDefault(s => name.Contains(Path.GetFileNameWithoutExtension(s.Path), StringComparison.OrdinalIgnoreCase));
-        if (external is not null) return external.Label;
-        return name.Length == 0 || (name.StartsWith("Track", StringComparison.OrdinalIgnoreCase) && name.Length < 9) ? $"Subtitle {id}" : name;
-    }
-
-    static TextBlock SheetTitle(string text) => new()
-    {
-        Text = text,
-        FontSize = 11,
-        FontWeight = FontWeight.Medium,
-        Foreground = White(0x70),
-        Margin = new Thickness(10, 6, 10, 4),
-    };
-
-    TextBox? subBox;
-
-    Control SearchSheet()
-    {
-        var panel = new StackPanel { Width = 420 };
-        panel.Children.Add(SheetTitle("FIND SUBTITLES"));
-
-        Detach(subBox);
-        if (subBox is null)
-        {
-            subBox = new TextBox
-            {
-                Foreground = Brushes.White,
-                CaretBrush = Brushes.White,
-                Watermark = "Search by title…",
-                FontSize = 13,
-            };
-            subBox.Classes.Add("Field");
-            subBox.AddHandler(KeyDownEvent, OnSubKey, RoutingStrategies.Tunnel);
-        }
-        subBox.Text = subQuery;
-        var field = new Border { Background = White(0x14), CornerRadius = new CornerRadius(8), Padding = new Thickness(10, 0, 10, 0), Height = 36, Child = subBox };
-        var go = Bare(subLoading ? Spin() : WIcon("search", 16), () => { subQuery = subBox.Text ?? ""; SearchSubs(subBox.Text); }, "Search");
-        go.Width = go.Height = 36;
-        go.CornerRadius = new CornerRadius(8);
-        go.Background = Red;
-        go.HorizontalContentAlignment = HorizontalAlignment.Center;
-        go.VerticalContentAlignment = VerticalAlignment.Center;
-        go.Margin = new Thickness(8, 0, 0, 0);
-        var row = new DockPanel { Margin = new Thickness(4, 4, 4, 6) };
-        DockPanel.SetDock(go, Dock.Right);
-        row.Children.Add(go);
-        row.Children.Add(field);
-        panel.Children.Add(row);
-
-        // The language to look in: kept for the next film, and a new pick looks again.
-        var langMenu = new ContextMenu();
-        foreach (var l in Lang.All)
-        {
-            var item = new MenuItem { Header = l.Name, ToggleType = MenuItemToggleType.CheckBox, IsChecked = l.Code == shell.Settings.SubLang };
-            var code = l.Code;
-            item.Click += (_, _) =>
-            {
-                shell.ChangeSettings(shell.Settings with { SubLang = code });
-                SearchSubs(subBox?.Text);
-            };
-            langMenu.Items.Add(item);
-        }
-        Button langButton = null!;
-        langButton = Bare(
-            new StackPanel { Orientation = Orientation.Horizontal, Children = { WIcon("languages", 14, White(0xb0)), new TextBlock { Text = "Language: " + (Lang.All.FirstOrDefault(l => l.Code == shell.Settings.SubLang)?.Name ?? shell.Settings.SubLang), Foreground = White(0xb0), FontSize = 12, Margin = new Thickness(8, 0, 0, 0) } } },
-            () => langMenu.Open(langButton), "Subtitle language");
-        langButton.Padding = new Thickness(10, 7, 10, 7);
-        langButton.CornerRadius = new CornerRadius(8);
-        langButton.Margin = new Thickness(0, 0, 0, 4);
-        langButton.HorizontalAlignment = HorizontalAlignment.Left;
-        langButton.ContextMenu = langMenu;
-        panel.Children.Add(langButton);
-
-        if (subResults.Count > 0)
-        {
-            var list = new StackPanel();
-            foreach (var r in subResults)
-            {
-                var captured = r;
-                var meta = string.Join(" · ", new[] { r.Language.Length > 0 ? r.Language : "EN", "SRT", r.Season is null ? null : $"S{r.Season}", r.Episode is null ? null : $"E{r.Episode}" }.Where(s => s is not null));
-                var dock = new DockPanel();
-                var dl = WIcon("download", 14, White(0x80));
-                DockPanel.SetDock(dl, Dock.Right);
-                dock.Children.Add(dl);
-                dock.Children.Add(new StackPanel { Children = { WText(r.DisplayName, 12), WText(meta, 10, White(0x60)) } });
-                var b = Bare(dock, () => ApplySub(captured), r.DisplayName);
-                b.Padding = new Thickness(10, 9, 10, 9);
-                b.CornerRadius = new CornerRadius(8);
-                list.Children.Add(b);
-            }
-            panel.Children.Add(new ScrollViewer { MaxHeight = Math.Max(120, Bounds.Height - 260), VerticalScrollBarVisibility = ScrollBarVisibility.Auto, Content = list });
-        }
-        else
-        {
-            var empty = subLoading ? Centered(Spin()) : Centered(WText(subQuery.Length > 0 || request.Imdb is not null ? "No subtitles found" : "Enter a search term and press Search", 12, White(0x60)));
-            empty.Margin = new Thickness(0, 20, 0, 20);
-            panel.Children.Add(empty);
-        }
-
-        return new Border
-        {
-            CornerRadius = new CornerRadius(12),
-            Background = Black(0xdd),
-            Padding = new Thickness(6),
-            HorizontalAlignment = HorizontalAlignment.Right,
-            VerticalAlignment = VerticalAlignment.Top,
-            Margin = new Thickness(0, 68, 16, 0),
-            Child = panel,
-        };
-    }
-
-    void OnSubKey(object? sender, KeyEventArgs e)
-    {
-        if (e.Key != Key.Enter || subBox is null) return;
-        subQuery = subBox.Text ?? "";
-        SearchSubs(subBox.Text);
-        e.Handled = true;
-    }
-
-    /// <summary>Skip intro, bottom-right, where Up next sits later.</summary>
-    Control SkipIntroButton()
-    {
-        var ink = new SolidColorBrush(Color.FromRgb(0x0b, 0x0e, 0x14));
-        var skip = Bare(new StackPanel
-        {
-            Orientation = Orientation.Horizontal,
-            Children = { WIcon("chevrons-right", 16, ink), Pad(WText("Skip intro", 14, ink, FontWeight.Bold), 8, 0) },
-        }, SkipIntro);
-        skip.Background = Brushes.White;
-        skip.CornerRadius = new CornerRadius(8);
-        skip.Padding = new Thickness(18, 10, 18, 10);
-        skip.HorizontalAlignment = HorizontalAlignment.Right;
-        skip.VerticalAlignment = VerticalAlignment.Bottom;
-        skip.Margin = new Thickness(0, 0, 16, showUi ? 110 : 24);
-        return skip;
-    }
-
-    void SkipIntro()
-    {
-        if (intro is not { } i) return;
-        SeekTo((long)(i.End * 1000));
-        Render();
-    }
-
-    Control UpNextCard()
-    {
-        var next = request.Next!.Value;
-        var ink = new SolidColorBrush(Color.FromRgb(0x0b, 0x0e, 0x14));
-        var cancel = Bare(WText("Cancel", 12, White(0xa0), FontWeight.Medium), () => { dismissedNext = true; Render(); });
-        cancel.Padding = new Thickness(8);
-        var play = Bare(new StackPanel
-        {
-            Orientation = Orientation.Horizontal,
-            Children = { WIcon("play", 14, ink), Pad(WText("Play", 13, ink, FontWeight.SemiBold), 6, 0) },
-        }, PlayNext);
-        play.Background = Brushes.White;
-        play.CornerRadius = new CornerRadius(999);
-        play.Padding = new Thickness(14, 8, 14, 8);
-        var text = new StackPanel { VerticalAlignment = VerticalAlignment.Center, MaxWidth = 280, Children = { liveUpNext, WText(next.Name, 13, null, FontWeight.Medium) } };
-        return new Border
-        {
-            CornerRadius = new CornerRadius(12),
-            Background = new SolidColorBrush(Color.FromArgb(0xe6, 0x0b, 0x0e, 0x14)),
-            Padding = new Thickness(14, 8, 8, 8),
-            HorizontalAlignment = HorizontalAlignment.Right,
-            VerticalAlignment = VerticalAlignment.Bottom,
-            Margin = new Thickness(0, 0, 16, showUi ? 110 : 24),
-            Child = new StackPanel { Orientation = Orientation.Horizontal, Children = { text, Pad(cancel, 12, 4), play } },
-        };
-    }
-
     // ── Leaving ─────────────────────────────────────────────────────────────
 
     /// <summary>
@@ -3199,6 +2233,8 @@ public sealed partial class PlayerView : UserControl, IDisposable, IPartyPlayer
     }
 
     Task? closing;
+    /// <summary>libVLC stopped, and the torrent on its way out: the next one can start, and waits by itself if it is the same torrent.</summary>
+    readonly TaskCompletionSource pictureOff = new(TaskCreationOptions.RunContinuationsAsynchronously);
 
     /// <summary>Finishes when libVLC and the stream are fully shut down — the host keeps the video window until then.</summary>
     public Task Closed => closing ?? Task.CompletedTask;
@@ -3230,7 +2266,11 @@ public sealed partial class PlayerView : UserControl, IDisposable, IPartyPlayer
         // overlay window hands focus to whatever app is behind, and Watchly dropped out of sight between episodes.
         shell.Activate();
         (video as IDisposable)?.Dispose();
-        if (s is not null) await Task.Run(async () => await s.DisposeAsync());
+        var goodbye = Task.CompletedTask;
+        // Back from the first step only once the engine knows this torrent is leaving (TorrentEngine.Settled).
+        if (s is not null) await Task.Run(() => { goodbye = s.DisposeAsync().AsTask(); });
+        pictureOff.TrySetResult();
+        await goodbye;
     }
 
     public Task Shutdown() => Close();
@@ -3342,224 +2382,5 @@ public sealed class SpeedGraph : Control
         var x = 14 + first.Width + 16;
         dc.DrawRectangle(WhiteInk, null, new Rect(x, legend + 5, 10, 3));
         dc.DrawText(Text($"Video {rate:0.0} Mb/s", 10.5, Brushes.White), new Point(x + 14, legend));
-    }
-}
-
-/// <summary>
-/// The loading screen's ring: it fills red with the buffer, the percentage inside it. Until libVLC has
-/// anything to report — the whole wait for a stream's first pieces, when its read is parked on the engine —
-/// it spins with no number: it sat at a still 0% and then the film began.
-/// </summary>
-public sealed class Ring : Control
-{
-    const double Size = 64, Radius = 26;
-    static readonly IPen TrackPen = new ImmutablePen(new ImmutableSolidColorBrush(Color.FromArgb(0x22, 255, 255, 255)), 5);
-    static readonly IPen ArcPen = new ImmutablePen(new ImmutableSolidColorBrush(Color.FromRgb(0xe5, 0x09, 0x14)), 5, lineCap: PenLineCap.Round);
-    static readonly Typeface Face = new(Controls.Ui.Sans, FontStyle.Normal, FontWeight.Bold);
-
-    static readonly Avalonia.Animation.Animation Turn = new()
-    {
-        Duration = TimeSpan.FromSeconds(1),
-        IterationCount = IterationCount.Infinite,
-        Children =
-        {
-            new KeyFrame { Cue = new Cue(0), Setters = { new Setter(RotateTransform.AngleProperty, 0d) } },
-            new KeyFrame { Cue = new Cue(1), Setters = { new Setter(RotateTransform.AngleProperty, 360d) } },
-        },
-    };
-
-    bool spinning = true;
-
-    // Looping animations can't go through RunAsync; a style on the "spin" class runs it while it applies.
-    void Restart() => Classes.Set("spin", spinning);
-
-    void Spin(bool on)
-    {
-        if (on == spinning) return;
-        spinning = on;
-        Restart();
-    }
-
-    double percent;
-
-    public double Percent
-    {
-        get => percent;
-        set
-        {
-            var next = Math.Clamp(value, 0, 100);
-            if (Math.Abs(next - percent) < 0.5) return;
-            percent = next;
-            Spin(percent < 1);
-            InvalidateVisual();
-        }
-    }
-
-    public Ring()
-    {
-        Width = Height = Size;
-        RenderTransform = new RotateTransform();
-        Styles.Add(new Style(x => x.OfType<Ring>().Class("spin")) { Animations = { Turn } });
-        Restart();
-    }
-
-    static Geometry Arc(Point c, Point to, bool large)
-    {
-        var arc = new StreamGeometry();
-        using (var g = arc.Open())
-        {
-            g.BeginFigure(new Point(c.X, c.Y - Radius), false);
-            g.ArcTo(to, new Size(Radius, Radius), 0, large, SweepDirection.Clockwise);
-            g.EndFigure(false);
-        }
-        return arc;
-    }
-
-    public override void Render(DrawingContext dc)
-    {
-        var c = new Point(Size / 2, Size / 2);
-        dc.DrawEllipse(null, TrackPen, c, Radius, Radius);
-        var p = percent / 100;
-        if (percent < 1)
-        {
-            // Waiting, with nothing to count yet: a quarter of the ring, turned by the spin.
-            dc.DrawGeometry(null, ArcPen, Arc(c, new Point(c.X + Radius, c.Y), false));
-            return;
-        }
-        if (p >= 0.999)
-        {
-            dc.DrawEllipse(null, ArcPen, c, Radius, Radius);
-        }
-        else if (p > 0)
-        {
-            // Clockwise from twelve o'clock.
-            var a = p * 2 * Math.PI;
-            dc.DrawGeometry(null, ArcPen, Arc(c, new Point(c.X + Radius * Math.Sin(a), c.Y - Radius * Math.Cos(a)), a > Math.PI));
-        }
-        var text = new FormattedText($"{Math.Round(percent)}%", System.Globalization.CultureInfo.CurrentCulture, FlowDirection.LeftToRight, Face, 13, Brushes.White);
-        dc.DrawText(text, new Point(c.X - text.Width / 2, c.Y - text.Height / 2));
-    }
-}
-
-/// <summary>The thin scrubber: click anywhere on the track, or drag the head.</summary>
-public sealed class SeekBar : Control, ICustomHitTest
-{
-    public event Action<double>? Scrub;
-    public event Action<double>? Commit;
-
-    double value;
-    double? dragging;
-    double? hover;
-
-    /// <summary>In ms, for the time shown over the hovered spot.</summary>
-    public long Duration { get; set; }
-
-    public double Value
-    {
-        get => value;
-        set
-        {
-            this.value = value;
-            if (dragging is null) InvalidateVisual();
-        }
-    }
-
-    /// <summary>Spans of the file already on disk, as 0–1 ratios; drawn behind the played part.</summary>
-    public IReadOnlyList<(double From, double To)> Downloaded
-    {
-        get => downloaded;
-        set
-        {
-            downloaded = value;
-            InvalidateVisual();
-        }
-    }
-    IReadOnlyList<(double From, double To)> downloaded = Array.Empty<(double, double)>();
-
-    static readonly IBrush Track = new ImmutableSolidColorBrush(Color.FromArgb(0x40, 255, 255, 255));
-    static readonly IBrush OnDisk = new ImmutableSolidColorBrush(Color.FromArgb(0x70, 255, 255, 255));
-    static readonly IBrush Ahead = new ImmutableSolidColorBrush(Color.FromArgb(0x60, 255, 255, 255));
-    static readonly IBrush Red = new ImmutableSolidColorBrush(Color.FromRgb(0xe5, 0x09, 0x14));
-    static readonly IBrush Halo = new ImmutableSolidColorBrush(Color.FromArgb(0x55, 0xe5, 0x09, 0x14));
-    static readonly IBrush Shade = new ImmutableSolidColorBrush(Color.FromArgb(0xc0, 0, 0, 0));
-
-    public SeekBar()
-    {
-        Height = 36;
-        Cursor = new Cursor(StandardCursorType.Hand);
-    }
-
-    public override void Render(DrawingContext dc)
-    {
-        var w = Bounds.Width;
-        var y = Bounds.Height / 2;
-        var pct = Math.Clamp(dragging ?? value, 0, 1);
-        // The phone's and the TV's bar: 4px, the played part red, what is on disk lighter.
-        dc.DrawRectangle(Track, null, new Rect(0, y - 2, w, 4), 2, 2);
-        foreach (var (from, to) in downloaded)
-            dc.DrawRectangle(OnDisk, null, new Rect(w * from, y - 2, Math.Max(1, w * (to - from)), 4));
-        var at = dragging ?? (IsPointerOver ? hover : null);
-        // Hovering ahead of the playhead lights the stretch up to the mouse, as YouTube does.
-        if (dragging is null && at is double ahead && ahead > pct)
-            dc.DrawRectangle(Ahead, null, new Rect(w * pct, y - 2, w * (ahead - pct), 4));
-        dc.DrawRectangle(Red, null, new Rect(0, y - 2, w * pct, 4), 2, 2);
-        // The knob swells under the mouse, with a soft red halo while held — the TV's knob.
-        var held = IsPointerOver || dragging is not null;
-        if (held) dc.DrawEllipse(Halo, null, new Point(w * pct, y), 13, 13);
-        dc.DrawEllipse(Red, null, new Point(w * pct, y), held ? 9 : 7, held ? 9 : 7);
-        if (at is double r && Duration > 0) DrawPeek(dc, r, w, y);
-    }
-
-    /// <summary>Above the bar, over the video: the time at that spot.</summary>
-    void DrawPeek(DrawingContext dc, double r, double w, double y)
-    {
-        var time = new FormattedText(Format.Clock(r * Duration / 1000.0), System.Globalization.CultureInfo.CurrentCulture,
-            FlowDirection.LeftToRight, new Typeface(Controls.Ui.Sans), 12, Brushes.White);
-        var x = w * r;
-        var width = time.Width + 12;
-        var pill = new Rect(Math.Clamp(x - width / 2, 0, Math.Max(0, w - width)), y - 12 - time.Height - 4, width, time.Height + 4);
-        dc.DrawRectangle(Shade, null, pill, 4, 4);
-        dc.DrawText(time, new Point(pill.X + 6, pill.Y + 2));
-    }
-
-    // The peek is drawn outside the bar; only the bar itself takes the mouse.
-    public bool HitTest(Point point) => new Rect(Bounds.Size).Contains(point);
-
-    double RatioAt(PointerEventArgs e) => Bounds.Width > 0 ? Math.Clamp(e.GetPosition(this).X / Bounds.Width, 0, 1) : 0;
-
-    protected override void OnPointerPressed(PointerPressedEventArgs e)
-    {
-        if (!e.GetCurrentPoint(this).Properties.IsLeftButtonPressed) return;
-        e.Pointer.Capture(this);
-        dragging = RatioAt(e);
-        Scrub?.Invoke(dragging.Value);
-        InvalidateVisual();
-        e.Handled = true;
-    }
-
-    protected override void OnPointerMoved(PointerEventArgs e)
-    {
-        hover = RatioAt(e);
-        if (dragging is null) { InvalidateVisual(); return; }
-        dragging = hover;
-        Scrub?.Invoke(dragging.Value);
-        InvalidateVisual();
-    }
-
-    protected override void OnPointerReleased(PointerReleasedEventArgs e)
-    {
-        if (dragging is null) return;
-        var at = dragging.Value;
-        dragging = null;
-        e.Pointer.Capture(null);
-        Commit?.Invoke(at);
-        InvalidateVisual();
-        e.Handled = true;
-    }
-
-    protected override void OnPointerExited(PointerEventArgs e)
-    {
-        hover = null;
-        InvalidateVisual();
     }
 }

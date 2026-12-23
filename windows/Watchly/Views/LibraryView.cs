@@ -36,6 +36,9 @@ public sealed class LibraryView : UserControl
             var name => Saved.MyList(Array.Empty<SavedTitle>(), lists.First(a => a.Name == name).Seen),
         };
     }
+    readonly ScrollViewer scroller;
+    /// <summary>Scrolled down, the list is built whole: a short one first would lose the viewer's place.</summary>
+    int AtOnce => scroller.VerticalOffset > 0 ? int.MaxValue : Ui.AtOnce;
     bool searching;
     TextBox? query;
     bool dirty;
@@ -49,7 +52,8 @@ public sealed class LibraryView : UserControl
         DockPanel.SetDock(searchSlot, Dock.Top);
         dock.Children.Add(tabs);
         dock.Children.Add(searchSlot);
-        dock.Children.Add(new ScrollViewer { VerticalScrollBarVisibility = ScrollBarVisibility.Auto, Content = list, Padding = new Thickness(24, 12, 24, 32) });
+        scroller = new ScrollViewer { VerticalScrollBarVisibility = ScrollBarVisibility.Auto, Content = list, Padding = new Thickness(24, 12, 24, 32) };
+        dock.Children.Add(scroller);
         body.Content = dock;
         Content = root;
 
@@ -93,7 +97,8 @@ public sealed class LibraryView : UserControl
             tabs.Children.Add(chip);
         }
 
-        searchSlot.Content = null;
+        // Taken out and put back, the box lost the keyboard: a sync landing mid-word cut the typing off.
+        if (!(searching && view == "history" && query is not null)) searchSlot.Content = null;
         if (searching && view == "history")
         {
             if (query is null)
@@ -139,7 +144,7 @@ public sealed class LibraryView : UserControl
             };
             var titles = all.Where(t => Keep(t.Kind == "tv")).ToList();
             var body = titles.Count > 0
-                ? Ui.Grid(titles)
+                ? Ui.Grid(titles, atOnce: AtOnce)
                 : view == "watched"
                     ? Ui.Empty("check-circle", "Nothing watched yet", "Films you watch to the end, and series you have watched episodes of, collect here. A finished film leaves My List.")
                     : Ui.Empty(view == "later" ? "bookmark" : "heart",
@@ -197,7 +202,7 @@ public sealed class LibraryView : UserControl
                 : $"{history.Count} {(history.Count == 1 ? "torrent" : "torrents")} · right-click a row to remove it", "Meta");
             count.Margin = new Thickness(0, 0, 0, 12);
             var rows = new ColumnWrap();
-            foreach (var item in shown) rows.Children.Add(Row(item, history));
+            Ui.Fill(rows, shown, item => rows.Children.Add(Row(item, history)), AtOnce);
             page.Children.Add(count);
             page.Children.Add(rows);
         }
@@ -209,7 +214,7 @@ public sealed class LibraryView : UserControl
             hint.Margin = new Thickness(0, 0, 0, 12);
             page.Children.Add(heading);
             page.Children.Add(hint);
-            page.Children.Add(Ui.Grid(fromStremio));
+            page.Children.Add(Ui.Grid(fromStremio, atOnce: AtOnce));
         }
         list.Content = page;
     }

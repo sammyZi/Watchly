@@ -7,11 +7,14 @@ import android.net.Uri
 import android.os.Handler
 import android.os.HandlerThread
 import android.util.Log
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.launch
 import org.libtorrent4j.AddTorrentParams
 import org.libtorrent4j.AlertListener
 import org.libtorrent4j.AnnounceEntry
+import org.libtorrent4j.FileStorage
 import org.libtorrent4j.PeerInfo
 import org.libtorrent4j.Priority
 import org.libtorrent4j.SessionHandle
@@ -40,6 +43,7 @@ import java.io.File
 import java.net.URL
 import java.util.BitSet
 import java.util.concurrent.ConcurrentHashMap
+import java.util.concurrent.atomic.AtomicInteger
 import java.util.zip.ZipInputStream
 
 /*
@@ -57,6 +61,7 @@ private const val BOOTSTRAP =
 /** Same categories qBittorrent asks for, minus the noisy *_log ones. */
 private val ALERT_MASK = alert.error_notification
     .or_(alert.status_notification)
+    .or_(alert.performance_warning)
     .or_(alert.tracker_notification)
     .or_(alert.peer_notification)
     .or_(alert.port_mapping_notification)
@@ -96,6 +101,9 @@ private fun java.io.InputStream.readCapped(limit: Int): ByteArray? {
     }
 }
 
+/** The most peers on a television whose memory ran low mid-film: what it always had, and played fine with. */
+private const val FEW_PEERS = 80
+
 private const val MAX_CACHED_PEERS = 200
 
 /** Container index at the end (Matroska Cues, MP4 moov): ~0.5% of the file, bounded. */
@@ -105,11 +113,18 @@ private fun tailBytesFor(size: Long) = (size / 200).coerceIn(2L * 1024 * 1024, 1
 private const val HEAD_BYTES = 2L * 1024 * 1024
 
 /**
+ * How much of the start the player opens on. It reads where the index is from the first few KB and asks for exactly
+ * that, 130KB in one film where the pre-roll's guess is 1MB, and it holds the picture back itself until it has enough
+ * film ([startBufferMs]). Opening on [HEAD_BYTES] only put that wait after the first: 8s at 0.5MB/s. Calibration knob.
+ */
+private const val OPEN_BYTES = 256L * 1024
+
+/**
  * Hand a reader the blocks of a piece as they are written, not the piece once it is whole and
  * hashed. A 4K remux has 8-16MB pieces: waiting for a whole one before the player saw a byte was
  * most of a slow start, and the player wants a few hundred KB of header first, then the index at
  * the far end. Nuvio's engine serves blocks this way. With it the player also opens on
- * [HEAD_BYTES] of header rather than a whole first piece.
+ * [OPEN_BYTES] of header rather than a whole first piece.
  *
  * The cost: a block is only checked as part of its piece, so a corrupt one can reach the player
  * before the hash fails and it is fetched again — a glitch in the picture where there would have
@@ -224,8 +239,12 @@ private const val STARVE_MS = 2_000L
 private const val NARROW_HOLD_MS = 10_000L
 /** The longest the player is kept waiting for the release's own subtitle files once the film could open. Calibration knob. */
 private const val SUBS_WAIT_MS = 5_000L
+/** Subtitle files up to this go before the film itself: text is ~100KB, and pictures (VobSub) can run to megabytes. */
+private const val SUBS_FIRST_BYTES = 512L * 1024
 
 private const val REMOVE_WAIT_MS = 4_000
+/** Between letting pieces go and freeing them: blocks of them already being read for a peer go out as they were. */
+private const val LET_GO_MS = 300L
 
 /**
  * The deadline of the file's index before the player opens, just behind the head's. A Matroska
@@ -256,6 +275,27 @@ private const val SNIFF_BYTES = 64 * 1024
  * every piece re-asked before it. libtorrent only compares deadlines, so one in the past is fine.
  */
 private const val KICK_AHEAD_MS = 60_000L
+
+/**
+ * Taken off the deadline of a piece the player can't go on without. Past 30s late, our libtorrent (player_waits, see
+ * libtorrent/build.sh) looks for late blocks to ask a faster peer for every 20ms, not 100. Less than
+ * [KICK_AHEAD_MS]: a stuck piece still goes first.
+ */
+private const val WAITED_ON_MS = 40_000
+
+/** How long [TorrentStream.warm] waits for a magnet's file list before it leaves it to the play. */
+private const val WARM_WAIT_MS = 30_000L
+
+/**
+ * A peer that dropped us or didn't answer is dialled again this many seconds later, times its failures. libtorrent
+ * waits 60: with most of a tracker's list dead or full, the live ones missed in the first round were not tried
+ * again until the film was a minute in. Peers dropped for holding up a piece stay out anyway ([DROP_MS]).
+ * Calibration knob.
+ */
+private const val REDIAL_SECONDS = 10
+
+/** libtorrent's error for a file, or its part file, ending before what was to be read of it. */
+private const val TOO_SHORT = 23
 
 /** How often to look for a torrent's metadata or handle while waiting on it. */
 private const val AWAIT_STEP_MS = 50L
@@ -294,6 +334,8 @@ data class Progress(
     val peers: Int,
     val dhtNodes: Int,
     val state: String,
+    /** How much of the wait for the picture is over, of 100, once [buffer] is full and the player opens. */
+    val opens: Int = 50,
 )
 
 /** A film's kept start ([StartKits]), as Settings lists it. [playing]: in the session now, so it can't be cleared. */
@@ -409,7 +451,18 @@ class TorrentStream(
     private var windowPieces = 4
     private var prepareBytes = 3L * 1024 * 1024
     private var readaheadBytes = READAHEAD_BYTES
+    /** Past the read-ahead at LOW ([spareBytes]): nothing near the playhead gives way for it. */
+    private var spareAhead = READAHEAD_BYTES / 2
     private var announcedReady = false
+    /** The picture is up: until then nothing far ahead is fetched. */
+    @Volatile private var pictureUp = false
+    /**
+     * The player has run out of film, or nearly: the screen keeps this up to date. Only then does one late piece
+     * get the whole swarm and slow peers get dropped. While the film runs every peer that sends is worth having.
+     */
+    @Volatile var playerShort = false
+    /** What the viewer asked to have buffered first; 0 at the least there is, which is to start at once. */
+    private var waitBytes = 0L
     private var peerSaveTick = 0
     private val deadlined = mutableSetOf<Int>()
     /**
@@ -422,6 +475,8 @@ class TorrentStream(
     private var subtitleFiles = emptyList<String>()
     /** The pieces holding [subtitleFiles]: always wanted. */
     private var subPieces = emptySet<Int>()
+    /** [subtitleFiles] by their place in the torrent. */
+    private var subIndexes = emptyList<Int>()
     /** When the player could have opened but for the subtitle files; see [SUBS_WAIT_MS]. */
     private var subsWaitFrom = 0L
     /** Video + matching sidecar subs — the only files whose pieces are wanted. */
@@ -432,6 +487,13 @@ class TorrentStream(
 
     /** Byte offset each live HTTP reader is at, keyed by connection id. */
     private val readers = ConcurrentHashMap<Long, Long>()
+
+    /** The bytes last fetched first for each reader: see [aim]. */
+    private val aimed = ConcurrentHashMap<Long, LongRange>()
+    /** What the pre-roll has asked for first, in order. */
+    private var prerollFirst = emptyList<LongRange>()
+    /** Where the index starts, or is guessed to; the file's size when it is up front. */
+    private var indexFrom = 0L
 
     /** Server connections already open when [SEEK_READER] was set; one past these replaces it. */
     @Volatile private var seekAfter = 0L
@@ -534,9 +596,14 @@ class TorrentStream(
 
     /** Resolve metadata and list the files inside. Slow for cold magnets. */
     fun inspect(uri: String, timeoutSec: Int = 60): TorrentMeta {
+        warmGen.incrementAndGet()
         val ti = resolve(uri, timeoutSec)
         cachedUri = uri
         cached = ti
+        return metaOf(ti)
+    }
+
+    private fun metaOf(ti: TorrentInfo): TorrentMeta {
         val files = ti.files()
         val entries = (0 until files.numFiles()).map { i ->
             val path = files.filePath(i)
@@ -562,6 +629,7 @@ class TorrentStream(
         seekSetAt = System.currentTimeMillis()
         seedPiece = -1
         readers[SEEK_READER] = offset
+        aim(SEEK_READER, offset)
         log("seek: aiming window at ${(ratio * 100).toInt()}% (byte $offset)")
     }
 
@@ -623,6 +691,150 @@ class TorrentStream(
         runCatching { inspect(uri, 20) }.onFailure { log("warm: $uri — ${it.message}") }
     }
 
+    /** Bumped by every [warm], and by every open, play and stop: a warm-up still under way sees it isn't wanted. */
+    private val warmGen = AtomicInteger()
+    /** Stops under way: they wipe the stream folder, so nothing new may be put in it meanwhile. */
+    private val stopping = AtomicInteger()
+
+    /** Plays asked for: one still waiting for a stop gives way to a later one. */
+    private val playAsked = AtomicInteger()
+
+    /**
+     * The release Play would open, made ready while the viewer is still reading about it: its peers found
+     * and connected, its file list kept, and — off mobile data — the file's header and index fetched, all
+     * a player needs to open. Play then adopts the running torrent instead of starting from nothing.
+     * Does nothing while something plays, or for a film whose start is kept already ([keepStarts]).
+     * Blocking: off the main thread. Returns a token for [cool].
+     *
+     * @param gone the page it was for has closed: stop waiting for the file list.
+     * @param pick the file to be played, of those in the torrent.
+     */
+    fun warm(uri: String, gone: () -> Boolean = { false }, pick: (TorrentMeta) -> Int?): Int {
+        val mine = warmGen.incrementAndGet()
+        while (stopping.get() > 0 && mine == warmGen.get()) Thread.sleep(AWAIT_STEP_MS)
+        runCatching { warmTorrent(uri, pick) { mine == warmGen.get() && !gone() && handle == null && !externalOn && stopping.get() == 0 } }
+            .onFailure { log("warm: ${it.message}") }
+        return mine
+    }
+
+    /** Lets go of what [warm] made ready, unless it was played or replaced since. */
+    fun cool(token: Int) = synchronized(this) { if (token == warmGen.get() && handle == null) dropWarm(null) }
+
+    /**
+     * A magnet wants no file until it is told which: with its file list in, it asked for everything until the next look
+     * at it, and what came of that went to libtorrent's part file. A piece only half there fails to move out of it
+     * ("file too short") once the film is wanted, and the film's own file is then never written.
+     */
+    private fun magnetFlags() = TorrentFlags.SEQUENTIAL_DOWNLOAD.or_(TorrentFlags.DEFAULT_DONT_DOWNLOAD)
+
+    /** Every look at the torrent is under the lock [dropWarm] takes: its metadata is freed with it. */
+    private fun warmTorrent(uri: String, pick: (TorrentMeta) -> Int?, wanted: () -> Boolean) {
+        val clean = normalize(uri)
+        val hex = infoHashOf(clean) ?: return
+        if ((keepStarts && starts.has(hex)) || saveDir.usableSpace < FREE_SPACE_MIN * 2) {
+            // The one before it still goes: without its file list it would fetch everything once that came.
+            synchronized(this) { if (wanted()) dropWarm(null) }
+            return
+        }
+        ensureSession()
+        val known = loadMeta(clean)
+        val hash = known?.infoHash() ?: Sha1Hash.parseHex(hex)
+        val since = System.currentTimeMillis()
+        val h = synchronized(this) {
+            if (!wanted()) return
+            dropWarm(hex)
+            if (session.find(hash) == null) {
+                if (known != null) addKeeping(known, Array(known.files().numFiles()) { Priority.IGNORE }, loadPeers(hex), emptyList())
+                else session.download(clean, saveDir, magnetFlags())
+            }
+            val added = awaitHandle(hash) ?: return
+            warm = added
+            askAround(added, clean)
+            added
+        }
+        var wants: Array<Priority>? = null
+        while (wants == null) {
+            if (System.currentTimeMillis() - since > WARM_WAIT_MS) {
+                // Not left waiting: its file list landing later, with nobody to say which file, it fetches them all.
+                synchronized(this) { if (wanted()) dropWarm(null) }
+                return
+            }
+            Thread.sleep(AWAIT_STEP_MS)
+            synchronized(this) {
+                if (!wanted()) return
+                if (h.status().hasMetadata()) wants = warmPieces(h, hex, pick)
+            }
+        }
+        log("warm: $hex known in ${System.currentTimeMillis() - since}ms, fetching ${wants.count { it != Priority.IGNORE }} piece(s)")
+        // The files' priorities land after the pieces' and want the whole file again (see zoneIgnored): put back while they settle.
+        repeat(10) {
+            Thread.sleep(200)
+            synchronized(this) {
+                if (!wanted()) return
+                val now = h.piecePriorities()
+                if (now.size == wants.size && now.indices.any { now[it] != Priority.IGNORE && wants[it] == Priority.IGNORE }) h.prioritizePieces(wants)
+            }
+        }
+    }
+
+    /** Keeps the file list, and wants the header and index of the file to be played — nothing at all on mobile data. */
+    private fun warmPieces(h: TorrentHandle, hex: String, pick: (TorrentMeta) -> Int?): Array<Priority>? {
+        val ti = h.torrentFile()?.takeIf { it.isValid } ?: return null
+        if (!File(metaDir, "$hex.torrent").exists()) asTorrentFile(ti).takeIf { it.isNotEmpty() }?.let { persistMeta(hex, it) }
+        val files = ti.files()
+        val index = if (metered()) null else pick(metaOf(ti))?.takeIf { it in 0 until files.numFiles() && files.fileSize(it) > 0 }
+        val wants = Array(ti.numPieces()) { Priority.IGNORE }
+        var order = emptyList<Int>()
+        if (index != null) {
+            val size = files.fileSize(index)
+            fun pieceOf(offset: Long) = ti.mapFile(index, offset.coerceIn(0, size - 1), 1).piece()
+            // As much as the next episode gets: an MP4 with its index up front opens on all of that, 7.5MB in one film.
+            order = ((pieceOf(0)..pieceOf(PREFETCH_HEAD_BYTES - 1)) + (pieceOf(size - INDEX_BYTES)..pieceOf(size - 1))).distinct()
+            order.forEach { wants[it] = Priority.DEFAULT }
+        }
+        h.unsetFlags(TorrentFlags.SEQUENTIAL_DOWNLOAD)
+        h.prioritizeFiles(Array(files.numFiles()) { if (it == index) Priority.DEFAULT else Priority.IGNORE })
+        h.prioritizePieces(wants)
+        // In a hurry too, or slow peers sit on them: only a piece with a deadline is asked of a faster peer as well.
+        // Set again by play(), which clears these.
+        if (index != null) {
+            val size = files.fileSize(index)
+            fetchFirst(h, files, index, maxOf(0L, size - INDEX_BYTES / 2) until size)
+            fetchFirst(h, files, index, 0L until HEAD_BYTES)
+        }
+        order.forEachIndexed { i, p -> h.setPieceDeadline(p, i * 300 - WAITED_ON_MS) }
+        return wants
+    }
+
+    /** These bytes of file [index] before anything asked for so far, and before the rest of their pieces. */
+    private fun fetchFirst(h: TorrentHandle, files: FileStorage, index: Int, bytes: LongRange) {
+        val end = minOf(bytes.last + 1, files.fileSize(index))
+        firstBlocks(files.fileOffset(index) + bytes.first, end - bytes.first, files.pieceLength().toLong())
+            .asReversed().forEach { (piece, first) -> h.setPieceDeadline(piece, first) }
+    }
+
+    /** A reader is at [offset]: what it reads next comes first. Once per [HEAD_BYTES] of it, as this is asked on every read. */
+    private fun aim(id: Long, offset: Long) {
+        if (aimed[id]?.contains(offset) == true) return
+        val h = handle ?: return
+        val files = info?.files() ?: return
+        val bytes = offset until offset + HEAD_BYTES
+        aimed[id] = bytes
+        runCatching { fetchFirst(h, files, fileIndex, bytes) }
+    }
+
+    /** Mobile data, or a hotspot: not to be spent on what may never be watched. Unknown counts as metered. */
+    private fun metered(): Boolean =
+        runCatching { context.getSystemService(android.net.ConnectivityManager::class.java).isActiveNetworkMetered }.getOrDefault(true)
+
+    /** Every tracker there is to ask — ours and the magnet's own, which a torrent added from its file list lacks — and the DHT, now. */
+    private fun askAround(h: TorrentHandle, uri: String) {
+        val existing = runCatching { h.trackers().map { it.url() } }.getOrDefault(emptyList())
+        (TRACKERS + trackersOf(uri)).distinct().filterNot { it in existing }.forEach { runCatching { h.addTracker(AnnounceEntry(it)) } }
+        h.forceReannounce()
+        h.forceDHTAnnounce()
+    }
+
     /** The player is blocked on a piece that has not arrived — a seek now would wait on it. */
     fun starved(): Boolean = server?.starved() == true
 
@@ -631,7 +843,35 @@ class TorrentStream(
 
     /** @param resumeFraction how far into the file playback was left, for the start kept of it ([keepStarts]). */
     fun stop(resumeFraction: Double? = null) {
+        stopping.incrementAndGet()
+        try {
+            stopNow(resumeFraction)
+        } finally {
+            stopping.decrementAndGet()
+        }
+    }
+
+    /** [stop], off this thread. Counted from now, so a play asked for next waits for it ([play]). */
+    fun stopLater(resumeFraction: Double? = null) {
+        stopping.incrementAndGet()
+        AppScope.launch(Dispatchers.IO) {
+            try {
+                stopNow(resumeFraction)
+            } finally {
+                stopping.decrementAndGet()
+            }
+        }
+    }
+
+    /** A film's torrent is here, played or being let go of. */
+    val streaming get() = handle != null || externalOn
+
+    /** One at a time: a second one is asked for so that what follows it is not cleared by the first. */
+    private val stopLock = Any()
+
+    private fun stopNow(resumeFraction: Double?) = synchronized(stopLock) {
         playGen++
+        warmGen.incrementAndGet()
         externalOn = false
         runCatching { externalStop?.invoke() }
         val h = handle?.takeIf { it.isValid }
@@ -666,6 +906,7 @@ class TorrentStream(
 
     /** App going away: drop the pieces, keep the DHT table for a warm next launch. */
     fun shutdown() {
+        warmGen.incrementAndGet()
         teardown()
         wipeStreamCache()
         persistSession()
@@ -791,17 +1032,25 @@ class TorrentStream(
 
     // Synchronized: a warm-up and a first play may both arrive here at once.
     @Synchronized
+    private fun memory(): ActivityManager.MemoryInfo? = runCatching {
+        ActivityManager.MemoryInfo().also { (context.getSystemService(Context.ACTIVITY_SERVICE) as ActivityManager).getMemoryInfo(it) }
+    }.getOrNull()
+
+    /** On a device short of memory: the peers it may have now, [FEW_PEERS] once it ran low. 0 elsewhere. */
+    private var tightPeers = 0
+
     private fun ensureSession() {
         if (session.isRunning) return
 
         // Peers cost native memory: a 2GB television with 200 connections and a 4K
         // decoder gets killed mid-film. ponytail: two brackets, not a curve.
-        val totalRam = runCatching {
-            val am = context.getSystemService(Context.ACTIVITY_SERVICE) as ActivityManager
-            ActivityManager.MemoryInfo().also { am.getMemoryInfo(it) }.totalMem
-        }.getOrDefault(Long.MAX_VALUE)
+        val totalRam = memory()?.totalMem ?: Long.MAX_VALUE
         val tight = totalRam < 3L * 1024 * 1024 * 1024
-        val peers = if (tight) 80 else 200
+        // Most seeds give 50-100kB/s each, so 100Mbps takes a couple of hundred of them sending; dials in
+        // flight come out of the same number. "6GB" phones report a little over 5.
+        // 80 gave a television 13MB/s at best on a line that gives a phone several times that.
+        val peers = if (tight) 150 else if (totalRam < 5L * 1024 * 1024 * 1024) 200 else 300
+        tightPeers = if (tight) peers else 0
         if (tight) log("device has ${totalRam / 1024 / 1024}MB RAM — limiting to $peers peers")
 
         val settings = SettingsPack()
@@ -813,8 +1062,13 @@ class TorrentStream(
             .setBoolean(settings_pack.bool_types.announce_to_all_trackers.swigValue(), true)
             .setBoolean(settings_pack.bool_types.announce_to_all_tiers.swigValue(), true)
             // Dial everything at once instead of 30 peers a second.
-            .setInteger(settings_pack.int_types.torrent_connect_boost.swigValue(), peers)
+            // One byte in libtorrent: past 255 it wraps round to a small number.
+            .setInteger(settings_pack.int_types.torrent_connect_boost.swigValue(), minOf(peers, 255))
             .setInteger(settings_pack.int_types.connection_speed.swigValue(), peers)
+            .setInteger(settings_pack.int_types.min_reconnect_time.swigValue(), REDIAL_SECONDS)
+            // By default libtorrent holds TCP peers back to leave room for uTP ones, as soon as one uTP peer
+            // dials in. We dial over TCP alone, so nearly all of a film comes that way: never held back.
+            .setInteger(settings_pack.int_types.mixed_mode_algorithm.swigValue(), settings_pack.bandwidth_mixed_algo_t.prefer_tcp.swigValue())
             // Dials in flight count against the connections limit, and most tracker peers
             // are dead: at 10s the phone tried ~200 a cycle and sat at 6-16 peers for 30s
             // with 400 in hand. A live peer answers within 5s even after two lost SYNs, so
@@ -826,6 +1080,10 @@ class TorrentStream(
             // Slow peers must not book a whole piece the player is about to block on; at 0 no
             // peer books one, so every piece is shared among those that have it.
             .setInteger(settings_pack.int_types.whole_pieces_threshold.swigValue(), 0)
+            // Priorities from the first block on. Until 4 pieces are in, libtorrent picks at random among all that
+            // is wanted, spare ones too, and then has every peer finish what it picked: in one start out of four
+            // of our tests the first 4MB piece was not begun until another was done.
+            .setInteger(settings_pack.int_types.initial_picker_threshold.swigValue(), 0)
             // Re-request an unanswered block after 4s, not 60. A ceiling: libtorrent times each
             // peer by its own replies. At 20s the phone sat on 255 of 256 blocks for 20s, twice
             // in one start, at 150kB/s with fifteen seeds idle.
@@ -953,22 +1211,9 @@ class TorrentStream(
     /* ------------------------------------------------------------ metadata */
 
     private fun resolve(uri: String, timeoutSec: Int): TorrentInfo {
-        cached?.takeIf { cachedUri == uri }?.let {
-            // Re-add the magnet so play() reuses it rather than serialising the whole
-            // TorrentInfo through session.download(ti, …), which OOMs on large files.
-            val clean = normalize(uri)
-            if (clean.startsWith("magnet:", true)) {
-                val hex = infoHashOf(clean)
-                val hash = hex?.let { runCatching { Sha1Hash.parseHex(it) }.getOrNull() }
-                // Not over a kept start: play() adds it holding those pieces, which a bare magnet can't.
-                val kept = keepStarts && hex != null && runCatching { starts.has(hex) }.getOrDefault(false)
-                if (hash != null && session.find(hash) == null && !kept) {
-                    ensureSession()
-                    session.download(clean, saveDir, TorrentFlags.SEQUENTIAL_DOWNLOAD)
-                }
-            }
-            return it
-        }
+        // Nothing added to the session here: play() adds it with this file list. A bare magnet used to go in
+        // first, and play() then had to wait for peers to send the very list already in hand.
+        cached?.takeIf { cachedUri == uri }?.let { return it }
 
         val clean = normalize(uri)
         loadMeta(clean)?.let {
@@ -1002,7 +1247,7 @@ class TorrentStream(
         val already = session.find(hash)
         if (already == null || !already.isValid) {
             log("metadata: adding magnet (timeout ${timeoutSec}s)…")
-            session.download(magnet, saveDir, TorrentFlags.SEQUENTIAL_DOWNLOAD)
+            session.download(magnet, saveDir, magnetFlags())
         }
         val started = System.currentTimeMillis()
         repeat((timeoutSec * 1000L / AWAIT_STEP_MS).toInt()) {
@@ -1020,7 +1265,13 @@ class TorrentStream(
             }
             Thread.sleep(AWAIT_STEP_MS)
         }
-        dropWarm(null)
+        // Itself, not whatever is warm by now: left in, it would fetch every file it has once its list came.
+        synchronized(this) {
+            if (hex != infoHashHex) session.find(hash)?.takeIf { it.isValid }?.let { h ->
+                if (warm?.takeIf { it.isValid }?.infoHash()?.toHex() == h.infoHash().toHex()) warm = null
+                runCatching { session.remove(h, SessionHandle.DELETE_FILES) }
+            }
+        }
         throw TorrentException("No peers answered within ${timeoutSec}s. The torrent may be dead, or the network is blocking BitTorrent.")
     }
 
@@ -1033,7 +1284,8 @@ class TorrentStream(
         cachedUri = null
     }
 
-    /** Let go of a warm torrent that is not the one about to be used. */
+    /** Let go of a warm torrent that is not the one about to be used, and of the header it may have fetched. */
+    @Synchronized
     private fun dropWarm(keepHex: String?) {
         val w = warm ?: return
         val hex = runCatching { w.infoHash().toHex() }.getOrNull()
@@ -1043,7 +1295,9 @@ class TorrentStream(
         }
         if (w.isValid && hex != infoHashHex) {
             log("session: dropping warm torrent $hex")
-            runCatching { session.remove(w) }
+            // Not over a kept start, this release's or another's of the same name: those files are its pieces.
+            val name = runCatching { w.torrentFile()?.name() }.getOrNull()
+            runCatching { if ((hex != null && starts.has(hex)) || name in keptNames()) session.remove(w) else session.remove(w, SessionHandle.DELETE_FILES) }
             forgetMeta()
         }
         warm = null
@@ -1159,8 +1413,14 @@ class TorrentStream(
 
     /** Start streaming one file. Returns once the torrent is set up; [ready] follows. */
     fun play(uri: String, index: Int, options: PlayOptions) {
-        val gen = ++playGen
         val startedAt = System.currentTimeMillis()
+        // The film closed just before may still be on its way out, and the end of that clears whatever is
+        // playing by then: this one was removed from under its loading screen.
+        val asked = playAsked.incrementAndGet()
+        while (stopping.get() > 0 && asked == playAsked.get()) Thread.sleep(AWAIT_STEP_MS)
+        if (asked != playAsked.get()) return
+        val gen = ++playGen
+        warmGen.incrementAndGet()
         ready.value = null
         progress.value = null
         ensureSession()
@@ -1210,6 +1470,7 @@ class TorrentStream(
         // Only what the viewer asked for in Settings: the player opens the moment it has a header
         // to read, and buffers as it goes. Contiguous from the start, so two pieces at most.
         prepareBytes = (options.prepareMb.toLong() * 1024 * 1024).coerceAtMost(ti.pieceLength().toLong() * 2)
+        waitBytes = if (options.prepareMb > 1) prepareBytes else 0L
         readaheadBytes = maxOf(READAHEAD_BYTES, minOf(perSecond * READAHEAD_SECONDS, READAHEAD_MAX))
         windowPieces = maxOf(2, (maxOf(WINDOW_BYTES, perSecond * WINDOW_SECONDS) / ti.pieceLength()).toInt())
         log(
@@ -1228,12 +1489,14 @@ class TorrentStream(
         if (cacheCapBytes > 0L && readaheadBytes > cacheCapBytes / 2) {
             readaheadBytes = maxOf(ti.pieceLength().toLong() * 4, cacheCapBytes / 2)
         }
+        spareAhead = spareBytes(readaheadBytes, perSecond, cacheCapBytes, metered())
         lastRollTick = -1000
         prefetchPieces = IntArray(0)
         info = ti
         infoHashHex = ti.infoHash().toHex()
         fileIndex = index
         announcedReady = false
+        pictureUp = false
         resumeReadAt = -1L
         peerSaveTick = 0
         ticks = 0
@@ -1268,6 +1531,7 @@ class TorrentStream(
             val size = files.fileSize(i)
             if (size <= 0) emptyList() else (ti.mapFile(i, 0, 1).piece()..ti.mapFile(i, size - 1, 1).piece()).toList()
         }.toSet()
+        subIndexes = subHits.filter { files.fileSize(it) > 0 }
         subsWaitFrom = 0L
         wantedFiles = (listOf(index) + subHits).toIntArray()
         val priorities = Array(files.numFiles()) { Priority.IGNORE }
@@ -1288,6 +1552,8 @@ class TorrentStream(
             // The blocks went with the files, whether or not a whole piece had.
             if (!onDisk) runCatching { partial.remove(running.swig().id()) }
             if (!onDisk && running.status().totalDone() > 0) runCatching { running.forceRecheck() }
+            // The warm-up's, whose pieces would go before the ones the player waits on.
+            running.clearPieceDeadlines()
             running.prioritizeFiles(priorities)
             running
         } else {
@@ -1295,9 +1561,10 @@ class TorrentStream(
             val kit = if (keepStarts) runCatching { starts.get(infoHashHex!!) }.getOrNull() else null
             cleanOrphans(ti)
             val peers = loadPeers(infoHashHex!!)
+            // Not session.download(ti), which leaves it paused for libtorrent's queue to start in its own time.
+            addKeeping(ti, priorities, peers, kit?.pieces.orEmpty(), kit?.blocks.orEmpty())
             if (kit != null) {
                 log("start: back with ${kit.pieces.size} piece(s) and ${kit.blocks.size} part-done kept from the last play")
-                addKeeping(ti, priorities, peers, kit.pieces, kit.blocks)
                 // The next episode's head it held — outside the file it was kept for and the one playing — held on to
                 // as if prefetched again: a replay of E50 closed before its end kept none, its sweep took E51's file,
                 // and E51 waited 10s on its first piece.
@@ -1307,10 +1574,8 @@ class TorrentStream(
                     val playing = ti.mapFile(index, 0, 1).piece()..ti.mapFile(index, maxOf(0, size - 1), 1).piece()
                     prefetchPieces = kit.pieces.filter { it !in kitFile && it !in playing }.toIntArray()
                 }
-            } else {
-                session.download(ti, saveDir, null, priorities, peers, TorrentFlags.SEQUENTIAL_DOWNLOAD)
             }
-            val added = awaitHandle(ti) ?: throw TorrentException("Torrent could not be added to the session")
+            val added = awaitHandle(ti.infoHash()) ?: throw TorrentException("Torrent could not be added to the session")
             // The server reads a piece still arriving by the blocks it has; these came with the kit, not as alerts.
             kit?.blocks?.takeIf { it.isNotEmpty() }?.let { b ->
                 val mine = partial.getOrPut(added.swig().id()) { ConcurrentHashMap() }
@@ -1323,16 +1588,16 @@ class TorrentStream(
         handle = h
         warm = null
 
-        val existing = runCatching { h.trackers().map { it.url() } }.getOrDefault(emptyList())
-        TRACKERS.filterNot { it in existing }.forEach { runCatching { h.addTracker(AnnounceEntry(it)) } }
-        h.forceReannounce()
-        h.forceDHTAnnounce()
+        askAround(h, uri)
 
         val size = files.fileSize(index)
         firstPiece = ti.mapFile(index, 0, 1).piece()
         lastPiece = ti.mapFile(index, maxOf(0, size - 1), 1).piece()
         tailPiece = maxOf(firstPiece, ti.mapFile(index, maxOf(0, size - tailBytesFor(size)), 1).piece())
         indexPiece = maxOf(tailPiece, ti.mapFile(index, maxOf(0, size - INDEX_BYTES), 1).piece())
+        indexFrom = maxOf(0L, size - INDEX_BYTES / 2)
+        prerollFirst = emptyList()
+        aimed.clear()
         headWant = 0L
         sniffedBytes = 0
         // A resume opens at the keyframe before its spot, some seconds back: with 8MB pieces that was the piece
@@ -1377,9 +1642,9 @@ class TorrentStream(
     private fun sameFiles(h: TorrentHandle, expected: Int): Boolean =
         runCatching { h.torrentFile()?.files()?.numFiles() }.getOrNull() == expected
 
-    private fun awaitHandle(ti: TorrentInfo): TorrentHandle? {
+    private fun awaitHandle(hash: Sha1Hash): TorrentHandle? {
         repeat((10_000L / AWAIT_STEP_MS).toInt()) {
-            val h = session.find(ti.infoHash())
+            val h = session.find(hash)
             if (h != null && h.isValid) return h
             Thread.sleep(AWAIT_STEP_MS)
         }
@@ -1469,6 +1734,20 @@ class TorrentStream(
         val headPieces = if (headWant > 0) pieceAt(headWant - 1) - firstPiece + 1 else 1
         val preroll = prerollTargets(firstPiece, startPiece, prerollPieces, lastPiece, headPieces, index = indexPiece <= lastPiece)
 
+        if (!announcedReady) {
+            val size = ti.files().fileSize(fileIndex)
+            // All of [HEAD_BYTES], though the player opens on less: with only that much first, fast peers filled up on
+            // what comes later and slow ones held the next blocks, 4s to a picture in our tests where this took 2s.
+            val first = listOf(0L until maxOf(HEAD_BYTES, headWant), indexFrom until size, startOffset until startOffset + prepareBytes).filterNot { it.isEmpty() }
+            if (first != prerollFirst) {
+                prerollFirst = first
+                // Last asked goes first: the head, then the index, then the spot, as in prerollTargets.
+                first.asReversed().forEach { fetchFirst(h, ti.files(), fileIndex, it) }
+                // Before even those, being so small: the film was ready to open and waited 3-4s more for its .srt.
+                subIndexes.filter { ti.files().fileSize(it) <= SUBS_FIRST_BYTES }.forEach { fetchFirst(h, ti.files(), it, 0L until ti.files().fileSize(it)) }
+            }
+        }
+
         // A reader parked in the tail is the player reading the container index, not
         // playback. Lingering closed readers only add zones, never lead. The newest
         // connection leads: after a seek it is where the picture is waiting, and ranked by
@@ -1501,11 +1780,21 @@ class TorrentStream(
 
         val status = h.status()
 
+        // Its pieces stuck in the part file (see [magnetFlags]): resumed, the engine says it has them and goes on putting
+        // the rest there, while the player reads the film's own file, holes and all. Looked for every tick, before the
+        // player is sent to it.
+        if (!announcedReady && status.errorCode().value == TOO_SHORT && status.swig().error_file == fileIndex) {
+            log("error: file too short — starting it over")
+            if (startOver(h, ti)) return
+        }
+
         // A file error pauses the torrent for good; it would sit at 0kB/s until the stall timeout.
         if (ticks % 10 == 0) status.errorCode().takeIf { it.isError }?.let {
             log("error: ${it.message} — clearing and resuming")
             runCatching { h.swig().clear_error() }
         }
+
+        val short = !pictureUp || playerShort
 
         // Stuck-piece watchdog. The piece the player waits on is nearly always whole but
         // for a block or two held by one slow peer. It used to pause and resume the torrent
@@ -1543,7 +1832,7 @@ class TorrentStream(
             runCatching { h.setPieceDeadline(blocked, (readyAt - KICK_AHEAD_MS - ++kicks - clock).toInt()) }
             deadlined.add(blocked)
             blockingSince = clock
-            if (clock - blockedFrom > STALLED_AFTER_MS && clock - lastDropAt > STALLED_AFTER_MS) {
+            if (short && clock - blockedFrom > STALLED_AFTER_MS && clock - lastDropAt > STALLED_AFTER_MS) {
                 lastDropAt = clock
                 runCatching { dropStalled(h, blocked, clock) }.onFailure { log("stalled peers: ${it.message}") }
             }
@@ -1567,13 +1856,16 @@ class TorrentStream(
             }
         }
 
-        // The player waiting on a piece's last blocks: for a moment that piece is all there is to do.
+        // The player waiting on a piece's last blocks: for a moment that piece is all there is to do. A last resort:
+        // our libtorrent asks a second peer for late blocks by itself (hedge_late_blocks).
         // A peer only doubles up on a block another holds once it has nothing else to ask for, so
         // with read-ahead on offer nobody ever did: 2MB took 25s after a seek, while the same piece
         // as the only one wanted at the start took 1-2s. The read-ahead is back on the next tick.
         // Never for the seed's piece: nobody is reading it yet, and the focus shut out the header pieces
         // the player was blocked on.
-        val focus = announcedReady && blocked >= 0 && blocked != seed && clock - blockedFrom > LAST_BLOCKS_MS && hung(h, blocked, clock)
+        // Nor while the player has film in hand: each time, peers slow to answer had nothing to do for a while, and a
+        // film of 2.9MB/s that had come at 11 went on at 2 after a skip.
+        val focus = short && announcedReady && blocked >= 0 && blocked != seed && clock - blockedFrom > STALLED_AFTER_MS && hung(h, blocked, clock)
         val aim = if (focus) listOf(blocked) else targets
 
         // `reach` is what the swarm is told to rush; `width` is what it may fetch at all.
@@ -1592,7 +1884,9 @@ class TorrentStream(
         // the whole readahead (32-128 pieces) while nothing could play.
         // Not once every block is out with a peer: narrowing to a few pieces can't speed those up, and
         // an 86GB remux fell from 14MB/s to 2MB/s each time a 16MB piece waited on its last blocks.
-        if (blocked >= 0 && clock - blockedFrom > STARVE_MS && !allRequested(h, blocked)) narrowUntil = clock + NARROW_HOLD_MS
+        // Nor any long read-ahead until the picture is up: opened to 17 pieces between the index and the first
+        // seconds of film, the peers filled up on those, and the piece being read took 19s.
+        if (!pictureUp || short && blocked >= 0 && clock - blockedFrom > STARVE_MS && !allRequested(h, blocked)) narrowUntil = clock + NARROW_HOLD_MS
         val starving = clock < narrowUntil
         val width = when {
             !announcedReady || focus -> 0
@@ -1628,50 +1922,64 @@ class TorrentStream(
                 h.piecePriority(p, Priority.TOP_PRIORITY)
                 // Absolute once set, so set once: the stagger keeps its order. Pre-roll
                 // pieces are one window the player needs whole, so they sit 300ms apart.
-                h.setPieceDeadline(p, if (announcedReady) rank * 3000 + (p - target) * 300 else rank * 300)
+                val due = if (announcedReady) rank * 3000 + (p - target) * 300 else rank * 300
+                h.setPieceDeadline(p, if (!announcedReady || due == 0) due - WAITED_ON_MS else due)
             }
         }
-        // Before the player opens, the index alone, just behind the head (PREROLL_TAIL_MS); after, the
-        // whole tail at a distant deadline.
-        for (p in tailFrom(announcedReady)..lastPiece) {
+        // The index, just behind the head, until the player opens. After that it asks for the part it needs and is a
+        // target like any other. The whole tail used to have a deadline then: 16MB for an index of 37KB, taking
+        // turns with the film while the player waited on it.
+        val subsHere = announcedReady || subsHere(ti)
+        if (!announcedReady) for (p in (indexPiece..lastPiece) + if (subsHere) emptySet() else subPieces) {
             keep.add(p)
-            if (!h.havePiece(p) && deadlined.add(p)) h.setPieceDeadline(p, if (announcedReady) 10_000 + (p - tailPiece) * 300 else PREROLL_TAIL_MS)
+            if (!h.havePiece(p) && deadlined.add(p)) h.setPieceDeadline(p, PREROLL_TAIL_MS)
         }
         deadlined.removeAll { piece -> (piece !in keep).also { if (it) runCatching { h.resetPieceDeadline(piece) } } }
 
-        // Serving blocks, the player can have the header before its piece is whole, and has work of
-        // its own to be getting on with: it blocks on the socket for anything past what is here.
-        val headNeed = maxOf(if (SERVE_BLOCKS) minOf(pieceLen, HEAD_BYTES) else pieceLen, headWant)
-        val headHave = contiguousBytes(h, ti, firstPiece, ti.mapFile(fileIndex, 0, 1).start())
-        val startHave = if (startPiece == firstPiece) headHave else contiguousBytes(h, ti, startPiece, ti.mapFile(fileIndex, startOffset, 1).start())
-        // Resuming the closing minutes leaves fewer pieces than the prepare window asks for.
-        val startAvailable = maxOf(1, lastPiece - startPiece + 1).toLong() * pieceLen
-        val startNeed = minOf(if (startPiece == firstPiece) maxOf(prepareBytes, headNeed) else prepareBytes, startAvailable)
-        val buffered = minOf(startHave, headHave)
-        val resuming = startPiece != firstPiece
-        val isReady = readyToOpen(headHave, headNeed, startHave, startNeed, resuming)
-
         session.postSessionStats()
-        if (ticks % 2 == 0) reportProgress(h, ((buffered * 100 / maxOf(1L, startNeed)).coerceAtMost(100L)).toInt())
-
         // Often: every ~6s, an app closed mid-film lost the header that had landed in the last few seconds.
         if (ticks % START_CHECK_TICKS == 0) runCatching { checkpointStart(h, ti) }
         if (status.numPeers() > 0 && ++peerSaveTick % 30 == 0) {
             persistPeers()
             // How many are actually sending: a swarm of seeds can be nearly all choking us.
             val sending = runCatching { peer_info_vector().also { h.swig().get_peer_info(it) }.let { v -> (0 until v.size).count { v.get(it).getPayload_down_speed() > 1024 } } }.getOrDefault(-1)
+            val mem = if (tightPeers > 0) memory() else null
+            if (mem?.lowMemory == true && tightPeers > FEW_PEERS) {
+                tightPeers = FEW_PEERS
+                runCatching { session.applySettings(SettingsPack().connectionsLimit(FEW_PEERS)) }
+                log("memory is low (${mem.availMem / 1024 / 1024}MB free): $FEW_PEERS peers from here on")
+            }
             log(
                 "rate ${status.downloadRate() / 1024}kB/s, ${status.numPeers()} peers (${status.numSeeds()} seeds, $sending sending), " +
-                    "readers ${targets.joinToString("/")}, reach $reach, ${deadlined.size} deadlined",
+                    "readers ${targets.joinToString("/")}, reach $reach, ${deadlined.size} deadlined" + (mem?.let { ", ${it.availMem / 1024 / 1024}MB free" } ?: ""),
             )
         }
+        // The rest is about opening the player. Counted every tick through the whole film, the pieces
+        // from its start were thousands of questions a second to libtorrent's network thread by the end.
+        if (announcedReady) {
+            if (ticks % 2 == 0) reportProgress(h, 100)
+            return
+        }
+
+        // Serving blocks, the player can have the header before its piece is whole, and has work of
+        // its own to be getting on with: it blocks on the socket for anything past what is here.
+        val headNeed = maxOf(if (SERVE_BLOCKS) minOf(pieceLen, OPEN_BYTES) else pieceLen, headWant)
+        val headHave = contiguousBytes(h, ti, firstPiece, ti.mapFile(fileIndex, 0, 1).start())
+        val startHave = if (startPiece == firstPiece) headHave else contiguousBytes(h, ti, startPiece, ti.mapFile(fileIndex, startOffset, 1).start())
+        // Resuming the closing minutes leaves fewer pieces than the prepare window asks for.
+        val startAvailable = maxOf(1, lastPiece - startPiece + 1).toLong() * pieceLen
+        val startNeed = minOf(if (startPiece == firstPiece) maxOf(waitBytes, headNeed) else prepareBytes, startAvailable)
+        val buffered = minOf(startHave, headHave)
+        val resuming = startPiece != firstPiece
+        val isReady = readyToOpen(headHave, headNeed, startHave, startNeed, resuming)
+
+        if (ticks % 2 == 0) reportProgress(h, ((buffered * 100 / maxOf(1L, startNeed)).coerceAtMost(100L)).toInt())
 
         // The release's own subtitle files are handed over as files, read once when the player opens: wait for
         // them, but only so long — a slow swarm shouldn't hold the film for its subtitles.
         if (isReady && subsWaitFrom == 0L) subsWaitFrom = clock
-        val subsIn = subPieces.all { runCatching { h.havePiece(it) }.getOrDefault(true) } || clock - subsWaitFrom > SUBS_WAIT_MS
-        if (!announcedReady && isReady && subsIn) {
-            if (subPieces.isNotEmpty()) log("subtitles: ${if (subPieces.all { runCatching { h.havePiece(it) }.getOrDefault(true) }) "in" else "not in yet — the player opens without them"}")
+        if (isReady && (subsHere || clock - subsWaitFrom > SUBS_WAIT_MS)) {
+            if (subPieces.isNotEmpty()) log("subtitles: ${if (subsHere) "in" else "not in yet — the player opens without them"}")
             announcedReady = true
             val path = File(saveDir, ti.files().filePath(fileIndex))
             val size = ti.files().fileSize(fileIndex)
@@ -1685,10 +1993,11 @@ class TorrentStream(
                 },
                 request = { id, offset ->
                     readers[id] = offset
+                    aim(id, offset)
                     lastReaderAt = offset
                     if (resuming && resumeReadAt < 0 && offset >= ROLL_HEAD_KEEP && pieceAt(offset) < tailPiece) resumeReadAt = offset
                 },
-                release = { id -> readers.remove(id)?.let { at -> lately[id] = at to System.currentTimeMillis() } },
+                release = { id -> aimed.remove(id); readers.remove(id)?.let { at -> lately[id] = at to System.currentTimeMillis() } },
                 lan = lan,
                 // Zero is "not here yet": the reader parks and asks again, where a throw would end its connection.
                 readable = { offset, want -> runCatching { readableRun(offset, want) }.getOrDefault(0) },
@@ -1708,13 +2017,13 @@ class TorrentStream(
     }
 
     /**
-     * Free the disk by dropping what has been watched: remove the torrent, punch the file
-     * out bar a little behind the viewer, the readahead and the tail (libholes, [rollCuts]),
-     * and add it again holding every piece
-     * it still has — the readahead under the playhead included, so playback carries on while
-     * peers reconnect. Re-adding is also what tells peers those pieces are gone; left alone,
-     * the torrent would serve zeros from the holes. Where a hole cannot be punched it falls
-     * back to deleting the file and starting over, one rebuffer per roll.
+     * Free the disk by dropping what has been watched, bar the last of it ([rewindBytes]), what lies
+     * ahead and the tail ([rollCuts]): see [letGo], which nothing being downloaded notices.
+     *
+     * Where that can't be done, as it was before our own libtorrent: remove the torrent, punch the
+     * file out (libholes) and add it again holding every piece it still has, so playback carries on
+     * while peers reconnect. Where a hole cannot be punched either it falls back to deleting the
+     * file and starting over, one rebuffer per roll.
      *
      * @return true when the handle was replaced.
      */
@@ -1723,19 +2032,24 @@ class TorrentStream(
         if (ticks - lastRollTick < 60) return false
         val status = runCatching { h.status() }.getOrNull() ?: return false
         val onDisk = status.totalDone()
-        val low = saveDir.usableSpace < FREE_SPACE_MIN * 3
+        // Under what Auto leaves free (three of them): there, filling the cap would be running out each time.
+        val low = saveDir.usableSpace < FREE_SPACE_MIN * 2
         if (!low && (wholeFile || cacheCapBytes <= 0L || onDisk < cacheCapBytes)) return false
 
         val at = readers.values.minOrNull() ?: lastReaderAt.takeIf { it > 0 } ?: return false
-        // Peers take a good 15s to come back, so go with half the read-ahead to play from. Short
-        // of it the cap can wait, the disk can't: `low` goes regardless.
-        if (!low && contiguousFrom(h, ti, pieceAt(at)) < readaheadBytes / 2) return false
         lastRollTick = ticks
 
-        // `ti` may die with the torrent: take a copy that owns itself first.
-        val own = runCatching { TorrentInfo.bdecode(asTorrentFile(ti)) }.getOrNull()
-            ?: infoHashHex?.let { hex -> runCatching { TorrentInfo(File(metaDir, "$hex.torrent")) }.getOrNull() }
-        if (own == null || !own.isValid) {
+        val pieceLen = ti.pieceLength().toLong()
+        val far = readers.values.filter { pieceAt(it) < tailPiece }.maxOrNull() ?: at
+        // From the picture, which is up to the player's whole buffer behind where it reads.
+        val seen = playheadRatio.takeIf { it >= 0 }?.let { minOf(at, (ti.files().fileSize(fileIndex) * it).toLong()) } ?: at
+        // No less than the pieces the zone wants behind the reader, or they would be fetched again.
+        val behind = maxOf(if (low) REWIND_BYTES else rewindBytes(sourceRate, cacheCapBytes), 8 * pieceLen)
+        val cuts = rollCuts(ti.files().fileOffset(fileIndex), ti.files().fileSize(fileIndex), seen - behind, maxOf(at, far) + readaheadBytes + (if (low) 0L else spareAhead), tailPiece, pieceLen)
+        if (letGo(h, ti, cuts)) return false
+
+        val own = ownCopy(ti)
+        if (own == null) {
             log("roll: no standalone copy of the metadata — not rolling")
             return false
         }
@@ -1759,18 +2073,11 @@ class TorrentStream(
             partial.clear()
             runCatching { session.remove(h) }
             forgetMeta()
-            var waited = 0
-            while (session.find(hash) != null && waited < REMOVE_WAIT_MS) {
-                Thread.sleep(50)
-                waited += 50
-            }
-            if (session.find(hash) != null) {
-                log("roll: torrent would not release after ${waited}ms — left alone")
+            if (!awaitGone(hash)) {
+                log("roll: torrent would not release after ${REMOVE_WAIT_MS}ms — left alone")
                 return false
             }
             val files = own.files()
-            val far = readers.values.filter { pieceAt(it) < tailPiece }.maxOrNull() ?: at
-            val cuts = rollCuts(files.fileOffset(fileIndex), files.fileSize(fileIndex), at - REWIND_BYTES, maxOf(at, far) + readaheadBytes, tailPiece, own.pieceLength().toLong())
             val file = File(saveDir, files.filePath(fileIndex))
             // Off the list before the holes appear, or a reader gets zeros.
             rollHave = had.filterNot { p -> cuts.any { p in it.pieces } }.toSet()
@@ -1791,24 +2098,7 @@ class TorrentStream(
             }
             log("roll: freed ${(free - freeBefore) / 1024 / 1024}MB, kept ${kept.size} piece(s)")
 
-            val priorities = Array(files.numFiles()) { Priority.IGNORE }
-            wantedFiles.forEach { if (it in priorities.indices) priorities[it] = Priority.DEFAULT }
-            // Again, for a block the outgoing torrent reported after the first clear.
-            partial.clear()
-            addKeeping(own, priorities, peers, kept)
-            val next = awaitHandle(own) ?: throw IllegalStateException("torrent did not come back after re-adding")
-            next.unsetFlags(TorrentFlags.SEQUENTIAL_DOWNLOAD)
-            val existing = runCatching { next.trackers().map { it.url() } }.getOrDefault(emptyList())
-            TRACKERS.filterNot { it in existing }.forEach { runCatching { next.addTracker(AnnounceEntry(it)) } }
-            runCatching { next.forceReannounce() }
-            runCatching { next.forceDHTAnnounce() }
-
-            handle = next
-            zoneStarts = emptyList()
-            zoneIgnored = -1
-            zoneWidth = -1
-            zoneRushedTail = false
-            zoneWhole = false
+            addAgain(own, peers, kept)
             if (readers.isEmpty()) {
                 seekAfter = server?.connections() ?: 0L
                 seekSetAt = System.currentTimeMillis()
@@ -1824,6 +2114,105 @@ class TorrentStream(
         } finally {
             rollHave = null
         }
+    }
+
+    /** A torrent's metadata may die with it: a copy that owns itself, to go on with after the torrent is removed. */
+    private fun ownCopy(ti: TorrentInfo): TorrentInfo? =
+        (runCatching { TorrentInfo.bdecode(asTorrentFile(ti)) }.getOrNull()
+            ?: infoHashHex?.let { hex -> runCatching { TorrentInfo(File(metaDir, "$hex.torrent")) }.getOrNull() })?.takeIf { it.isValid }
+
+    private fun awaitGone(hash: Sha1Hash): Boolean {
+        var waited = 0
+        while (session.find(hash) != null && waited < REMOVE_WAIT_MS) {
+            Thread.sleep(50)
+            waited += 50
+        }
+        return session.find(hash) == null
+    }
+
+    /** The playing torrent put back after its removal, holding the pieces [kept]. */
+    private fun addAgain(own: TorrentInfo, peers: List<TcpEndpoint>, kept: List<Int>) {
+        val priorities = Array(own.files().numFiles()) { Priority.IGNORE }
+        wantedFiles.forEach { if (it in priorities.indices) priorities[it] = Priority.DEFAULT }
+        // Again, for a block the outgoing torrent reported after the first clear.
+        partial.clear()
+        addKeeping(own, priorities, peers, kept)
+        val next = awaitHandle(own.infoHash()) ?: throw IllegalStateException("torrent did not come back after re-adding")
+        next.unsetFlags(TorrentFlags.SEQUENTIAL_DOWNLOAD)
+        val existing = runCatching { next.trackers().map { it.url() } }.getOrDefault(emptyList())
+        TRACKERS.filterNot { it in existing }.forEach { runCatching { next.addTracker(AnnounceEntry(it)) } }
+        runCatching { next.forceReannounce() }
+        runCatching { next.forceDHTAnnounce() }
+
+        handle = next
+        zoneStarts = emptyList()
+        zoneIgnored = -1
+        zoneWidth = -1
+        zoneRushedTail = false
+        zoneWhole = false
+    }
+
+    /**
+     * Before the player opens: the torrent and what it wrote thrown away, and added afresh with the peers it knew.
+     *
+     * @return false when nothing was changed: no copy of the metadata to go on with.
+     */
+    private fun startOver(h: TorrentHandle, ti: TorrentInfo): Boolean {
+        val own = ownCopy(ti) ?: return false
+        persistPeers()
+        val hex = infoHashHex ?: own.infoHash().toHex()
+        val peers = loadPeers(hex)
+        // A kept start lists pieces that go with the files.
+        runCatching { starts.forget(hex) }
+        deadlined.clear()
+        info = own
+        partial.clear()
+        runCatching { session.remove(h, SessionHandle.DELETE_FILES) }
+        forgetMeta()
+        try {
+            check(awaitGone(own.infoHash())) { "torrent would not release" }
+            addAgain(own, peers, emptyList())
+            // The header looked at and the blocks asked for first were the old one's.
+            prerollFirst = emptyList()
+            sniffedBytes = 0
+        } catch (e: Exception) {
+            Log.w(TAG, "start over failed", e)
+            failStream("The stream could not be started. Please try again.")
+        }
+        return true
+    }
+
+    /**
+     * The held pieces in [cuts], given up while the torrent runs on: it says so to the peers and forgets them, then
+     * their space is freed. Pieces still coming in stay: they are few, and the torrent counts on their blocks.
+     *
+     * @return false when the torrent kept them, or the space could not be freed.
+     */
+    private fun letGo(h: TorrentHandle, ti: TorrentInfo, cuts: List<Cut>): Boolean {
+        fun have() = h.status(TorrentHandle.QUERY_PIECES).pieces().let { bits -> { p: Int -> p < bits.size() && bits.getBit(p) } }
+        val held = have().let { has -> cuts.flatMap { it.pieces }.filter(has) }
+        if (held.isEmpty()) return true
+        val freeBefore = saveDir.usableSpace
+        // The kept start may list some of them; the next checkpoint or stop writes it again.
+        infoHashHex?.let { hex -> runCatching { starts.forget(hex) } }
+        checkpointed = emptyList()
+        // Or blocks remembered from when they came in would pass for blocks on disk.
+        partial[h.swig().id()]?.let { blocks -> held.forEach(blocks::remove) }
+        held.forEach { h.setPieceDeadline(it, FORGET_PIECE) }
+        // Answered once all of those have been acted on.
+        val gone = have().let { has -> held.filterNot(has) }.toSet()
+        if (gone.isEmpty()) return false
+        deadlined.removeAll(gone)
+        Thread.sleep(LET_GO_MS)
+        val file = File(saveDir, ti.files().filePath(fileIndex))
+        val err = heldCuts(cuts, gone, ti.files().fileOffset(fileIndex), ti.pieceLength().toLong())
+            .firstNotNullOfOrNull { c -> Holes.punch(file, c.from, c.to - c.from).takeIf { it != 0 } } ?: 0
+        if (err != 0) {
+            log("roll: could not free in place (error $err)")
+            return false
+        }
+        log("roll: let go of ${gone.size} piece(s), ${(saveDir.usableSpace - freeBefore) / 1024 / 1024}MB freed, still connected to ${h.status().numPeers()} peers")
+        return true
     }
 
     /**
@@ -1872,12 +2261,16 @@ class TorrentStream(
         val behind = targets.mapNotNull { if (it > firstPiece && it != seed) maxOf(firstPiece, it - back)..(it - 1) else null }
         // Spare work keeps the wanted set from ever completing — a "finished" torrent drops its seeds.
         // At least one piece, so pre-roll's one-piece zones keep it too.
-        val spare = targets.mapIndexed { i, t -> (t + widths[i] + 1)..minOf(t + widths[i] + maxOf(1, widths[i] / 2), lastPiece) }
+        // Narrowed, half the zone: the full stretch is for when the player has film in hand.
+        val pieceBytes = info?.pieceLength()?.toLong()?.coerceAtLeast(1L) ?: return
+        val full = (readaheadBytes / pieceBytes).toInt()
+        val spare = targets.mapIndexed { i, t -> (t + widths[i] + 1)..minOf(t + widths[i] + maxOf(1, if (widths[i] >= full) (spareAhead / pieceBytes).toInt() else widths[i] / 2), lastPiece) }
         val tail = tailFrom(rushTail)
         for (p in firstPiece..lastPiece) {
             if (p >= prios.size) break
             prios[p] = when {
-                p in subPieces || p >= tail || zones.any { p in it } -> Priority.DEFAULT
+                p in subPieces || p >= tail && !rushTail || zones.any { p in it } -> Priority.DEFAULT
+                p >= tail -> Priority.LOW
                 spare.any { p in it } || behind.any { p in it } -> Priority.LOW
                 whole -> Priority.LOW
                 else -> Priority.IGNORE
@@ -1927,9 +2320,11 @@ class TorrentStream(
         if (moov.first == 0L) {
             headWant = minOf(moov.last + 1, MOOV_MAX)
             indexPiece = lastPiece + 1
+            indexFrom = size
             log("index: up front, ${(moov.last + 1) / 1024}KB — fetched with the header")
         } else {
             indexPiece = maxOf(tailPiece, pieceAt(moov.first))
+            indexFrom = moov.first
             log("index: at the end, from piece $indexPiece of $lastPiece")
         }
         // The pieces wanted have changed: the next applyZone puts that into the priorities.
@@ -1939,7 +2334,9 @@ class TorrentStream(
     private fun contiguousFrom(h: TorrentHandle, ti: TorrentInfo, from: Int): Long {
         var have = 0L
         var p = from
-        while (p <= lastPiece && h.havePiece(p)) {
+        // All of them in one question: havePiece waits on the network thread once per piece.
+        val got = h.status(TorrentHandle.QUERY_PIECES).pieces()
+        while (p <= lastPiece && p < got.size() && got.getBit(p)) {
             have += ti.pieceLength()
             p++
         }
@@ -1971,6 +2368,12 @@ class TorrentStream(
         synchronized(done) { done.set(block) }
     }
 
+    /** The release's subtitle files can be read whole. Not once their pieces are: one of 100KB waited for 4MB. */
+    private fun subsHere(ti: TorrentInfo) = subIndexes.all { i ->
+        val size = ti.files().fileSize(i).toInt()
+        runCatching { readableRun(0L, size, i) >= size }.getOrDefault(true)
+    }
+
     /** The blocks of [piece] on disk, or null: none of it has landed, or it is whole and forgotten. */
     private fun blocksOf(h: TorrentHandle, piece: Int): BitSet? = partial[h.swig().id()]?.get(piece)
 
@@ -1979,16 +2382,16 @@ class TorrentStream(
      * pieces, and with [SERVE_BLOCKS] the finished blocks of the piece still arriving. The file is
      * sparse, so a read past this is zeros. Called by the server's threads, once per read.
      */
-    private fun readableRun(offset: Long, want: Int): Int {
+    private fun readableRun(offset: Long, want: Int, file: Int = fileIndex): Int {
         val ti = info ?: return 0
-        if (fileIndex < 0 || want <= 0) return 0
+        if (file < 0 || want <= 0) return 0
         // Mid-roll the torrent is out of the session: only the pieces the roll kept can be read.
         val roll = rollHave
         val h = handle
         val stop = offset + want
         var at = offset
         while (at < stop) {
-            val spot = ti.mapFile(fileIndex, at, 1)
+            val spot = ti.mapFile(file, at, 1)
             val piece = spot.piece()
             val into = spot.start()
             val size = ti.pieceSize(piece)
@@ -2017,6 +2420,9 @@ class TorrentStream(
             peers = status.numPeers(),
             dhtNodes = session.stats().dhtNodes().toInt(),
             state = status.state().name,
+            // With its index up front the player opens on nearly all it needs: 5-20s to there and 0.3-1s after, in one
+            // day's plays. With the index at the end about as long again. A resume still has its spot to fetch.
+            opens = if (headWant > 0 && startPiece == firstPiece) 95 else 50,
         )
     }
 
@@ -2169,8 +2575,11 @@ class TorrentStream(
         }
 
         deadlined.clear()
-        // A torrent kept for the next play still has its part-pieces, and the blocks in them.
-        if (!keeping) partial.clear()
+        // A torrent kept for the next play, or warmed for it, still has its part-pieces, and the blocks in them.
+        if (!keeping) {
+            val warmed = runCatching { warm?.takeIf { it.isValid }?.swig()?.id() }.getOrNull()
+            partial.keys.removeAll { it != warmed }
+        }
         readers.clear()
         lately.clear()
         blockingPiece = -1
@@ -2181,12 +2590,14 @@ class TorrentStream(
         zoneWhole = false
         subtitleFiles = emptyList()
         subPieces = emptySet()
+        subIndexes = emptyList()
         wantedFiles = intArrayOf()
         handle = null
         info = null
         infoHashHex = null
         fileIndex = -1
         announcedReady = false
+        pictureUp = false
         readyAt = 0L
         lastDataAt = 0L
         lastShakeAt = 0L
@@ -2384,6 +2795,7 @@ class TorrentStream(
 
     /** The picture is up: the whole wait, which "ready in" stops short of when a resume has further to go. */
     fun noteStarted() {
+        pictureUp = true
         if (handle != null || externalOn) log("first picture ${(System.currentTimeMillis() - readyAt) / 1000}s after play${if (externalOn) " (external engine)" else ""}")
     }
 

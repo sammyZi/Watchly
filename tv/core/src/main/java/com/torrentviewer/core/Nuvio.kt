@@ -329,6 +329,8 @@ object Nuvio {
                 pushWatched(finished, owner)
                 left.chunked(PAGE).forEach { rpc("sync_push_watch_progress", JSONObject().put("p_entries", JSONArray(it)), owner) }
                 if (finished.isNotEmpty() || left.isNotEmpty()) Log.i("nuvio", "sent from this device's history: ${finished.size} watched, ${left.size} part-way")
+                // Asked again: the ticks below are the current profile's, and another's would go to this one's account.
+                if (owner != profile) return@runCatching
                 val names = (there.seen + Stremio.library.value.seen).associate { it.imdb to it.title }
                 val ticked = markedBacklog(Marks.library.value, there, { names[it]?.takeIf(String::isNotBlank) ?: it }, System.currentTimeMillis())
                 pushWatched(ticked, owner)

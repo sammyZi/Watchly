@@ -183,6 +183,7 @@ import com.torrentviewer.core.OnHits
 import com.torrentviewer.core.searchableName
 import com.torrentviewer.core.trackForLang
 import com.torrentviewer.core.speed
+import com.torrentviewer.core.startPercent
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
@@ -352,6 +353,8 @@ private fun Player(watch: Watch, sleepState: MutableState<Int>, sleepEndsState: 
     var vlc by remember { mutableStateOf(SettingsStore.value.value.vlcPlayer || file?.let { NeedsVlc.has(it.name, it.size) } == true) }
     var paused by remember { mutableStateOf(false) }
     var at by remember { mutableDoubleStateOf(startAt) }
+    /** Where Media3 gave up and VLC took over, until VLC gets past it. */
+    var gaveUpAt by remember { mutableStateOf<Double?>(null) }
     var duration by remember { mutableDoubleStateOf(0.0) }
     var loaded by remember { mutableStateOf(false) }
     var buffering by remember { mutableStateOf(true) }
@@ -453,6 +456,8 @@ private fun Player(watch: Watch, sleepState: MutableState<Int>, sleepEndsState: 
     fun leave() {
         if (castSession != null) runCatching { cast?.sessionManager?.endCurrentSession(true) }
         Party.leave()
+        // Before exit() lets go of the film: the save on closing finds none, and a seek just before Back was lost.
+        if (at > 0) watch.savePosition(at)
         watch.exit()
     }
 
@@ -849,6 +854,13 @@ private fun Player(watch: Watch, sleepState: MutableState<Int>, sleepEndsState: 
             lockShown = false
         }
     }
+    // The engine goes all out for one piece only while the film is short, and for speed the rest of the time. A TV it is cast to never says.
+    LaunchedEffect(Unit) {
+        while (true) {
+            engine.playerShort = castSession != null || buffering || (stalled && !paused) || view.value?.short == true
+            delay(250)
+        }
+    }
     // Restarted by every new time; only an absence of them fires it.
     LaunchedEffect(ready, paused) {
         stalled = false
@@ -1047,8 +1059,7 @@ private fun Player(watch: Watch, sleepState: MutableState<Int>, sleepEndsState: 
                             // Said, so a slower start isn't a mystery: VLC takes a few seconds more to open a file.
                             // A note, not the HUD: the loading screen is usually still up and hides the HUD.
                             watch.notes.tryEmit("Switching to VLC — the built-in player can't play this video")
-                            // Next time this file opens straight in VLC.
-                            file?.let { NeedsVlc.add(it.name, it.size) }
+                            gaveUpAt = at
                             // Track ids are the backend's own.
                             tracks = null
                             subtitle = null
@@ -1069,9 +1080,17 @@ private fun Player(watch: Watch, sleepState: MutableState<Int>, sleepEndsState: 
                                 if (startAt > 0 && duration > 0 && !watch.startIsMeasured()) scope.launch(Dispatchers.IO) { engine.aimStart(minOf(0.99, startAt / duration)) }
                             }
                         }
-                        v.onTime = { ms ->
+                        v.onTime = time@{ ms ->
+                            // On a TV: its clock is kept in `at`, and this player, paused, still reports its own.
+                            if (castSession != null) return@time
                             watch.aheadSeconds = v.aheadSeconds
                             val t = ms / 1000.0
+                            // VLC plays what Media3 couldn't: next time this file opens straight in it. Not at the switch: when the
+                            // engine gave both a broken start, a film Media3 plays was sent to VLC from then on.
+                            if (gaveUpAt?.let { t > it + 1 } == true) {
+                                gaveUpAt = null
+                                file?.let { NeedsVlc.add(it.name, it.size) }
+                            }
                             val s = seeking.value
                             // Landed once a report is nearer the target than the spot it left.
                             if (s == null || abs(t - s.target) <= abs(t - s.from) || System.currentTimeMillis() - s.since > SEEK_HOLD_MS) {
@@ -1390,7 +1409,7 @@ private fun Player(watch: Watch, sleepState: MutableState<Int>, sleepEndsState: 
         }
 
         AnimatedVisibility(waiting, enter = fadeIn(), exit = fadeOut(tween(500))) {
-            Loading(title, episode, file, ready != null, progressState.value, watch.via, watch.askingTorBox, onBack = ::leave)
+            Loading(title, episode, file, ready != null, !waiting, progressState.value, watch.via, watch.askingTorBox, { view.value?.startFill ?: 0f }, onBack = ::leave)
         }
 
         // On the TV now: this screen becomes its remote.
@@ -2286,8 +2305,8 @@ private fun LoadingArt(title: Title?, episode: Episode?, label: String, blur: an
 
 /** Before the first frame: the title's own backdrop, its logo, and a ring that fills — the TV's loading screen. */
 @Composable
-private fun Loading(title: Title?, episode: Episode?, file: TorrentFile?, starting: Boolean, progress: Progress?, via: String?, asking: Boolean, onBack: () -> Unit) {
-    val percent = if (starting) 100 else progress?.buffer ?: 0
+private fun Loading(title: Title?, episode: Episode?, file: TorrentFile?, starting: Boolean, done: Boolean, progress: Progress?, via: String?, asking: Boolean, startFill: () -> Float, onBack: () -> Unit) {
+    val percent = startPercent(starting, progress.takeIf { via == null }, done, startFill)
     val ring by animateFloatAsState(percent / 100f, Motion.spatial(), label = "ring")
     Box(Modifier.fillMaxSize().background(Color.Black)) {
         LoadingArt(title, episode, title?.title.orEmpty(), 10.dp)

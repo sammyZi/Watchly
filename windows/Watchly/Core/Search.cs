@@ -120,7 +120,7 @@ public static class Search
 
     /// <summary>
     /// The episode number of a release that names no season — how anime is
-    /// released: "[SubsPlease] Jujutsu Kaisen - 29 (1080p)", "One Piece E1071",
+    /// released: "[Group] Jujutsu Kaisen - 29 (1080p)", "One Piece E1071",
     /// "Naruto Shippuden Episode 145". Often counted straight through the show
     /// rather than per season; see <see cref="Meta.AbsoluteNumber"/>.
     /// </summary>
@@ -130,7 +130,7 @@ public static class Search
         var m = Regex.Match(name, @"(?:^|[\s_\]\)])-[\s_]*(\d{1,4})(?:v\d)?(?=[\s_.\[\(]|$)", I);
         if (!m.Success) m = Regex.Match(name, @"\b(?:episode|ep|e)[ ._-]?(\d{1,4})(?:v\d)?\b", I);
         if (!m.Success) m = Regex.Match(name, @"(?:^|[\s_])\[(\d{1,4})(?:v\d)?\]"); // "Jujutsu Kaisen S2 [29]"
-        // "[yibis]_One_Piece_588_[720p]": a bare number right before the tags (not "Season 12 [1080p]").
+        // "[group]_One_Piece_588_[720p]": a bare number right before the tags (not "Season 12 [1080p]").
         if (!m.Success) m = Regex.Match(name, @"(?<!season[\s_]*)[\s_](\d{2,4})(?:v\d)?[\s_]*(?=[\[\(]|$)", I);
         if (!m.Success) return null;
         var n = int.Parse(m.Groups[1].Value);
@@ -523,6 +523,8 @@ public static class Search
     /// </summary>
     static async Task<List<Hit>> FromAddons(string type, string id, CancellationToken ct, Lang? lang, Action<List<Hit>>? progress, Func<List<Hit>, List<Hit>> order)
     {
+        // Off the caller's thread, the window's: ranking a few hundred releases froze it for a moment per addon.
+        await Task.CompletedTask.ConfigureAwait(ConfigureAwaitOptions.ForceYielding);
         var kind = Addons.KindOfType(type);
         var sw = Stopwatch.StartNew();
         // A language is picked by name ("Hindi"), and only streams that say it count.
@@ -584,8 +586,10 @@ public static class Search
     /// included, since a pack streams just as well — only the one file is fetched. Long anime
     /// (<paramref name="title"/> numbered through) also asks for the episodes either side, and keeps
     /// only releases numbered as this one (<see cref="SameEpisode"/>).
+    /// The answer is kept for whoever asks next, so nobody's leaving the page cuts the search short: a cancelled one
+    /// was kept with half its releases. <paramref name="progress"/> as in <see cref="SearchStreams"/>, for the one who began it.
     /// </summary>
-    public static Task<List<Hit>> SearchEpisode(string id, string show, int season, CancellationToken ct = default, Lang? lang = null, string type = "series", Title? title = null)
+    public static Task<List<Hit>> SearchEpisode(string id, string show, int season, Lang? lang = null, string type = "series", Title? title = null, Action<List<Hit>>? progress = null)
     {
         var key = $"{id}:{lang?.Code}";
         lock (EpisodeMemo)
@@ -606,9 +610,9 @@ public static class Search
             List<Hit> Order(List<Hit> hits) => RankEpisode(hits, show, season);
             var numbers = title is { NumberedThrough: true } && title.Episodes.Any(e => e.Id == id) ? Meta.AbsoluteNumbers(title.Episodes) : new();
             var at = numbers.FirstOrDefault(n => n.Episode.Id == id);
-            if (at.Episode is null) return await FromAddons(type, id, ct, lang, null, Order);
+            if (at.Episode is null) return await FromAddons(type, id, default, lang, progress, Order);
             var near = numbers.Where(n => n.Number == at.Number - 1 || n.Number == at.Number + 1).Select(n => n.Episode.Id).Where(n => n != id).Distinct().ToList();
-            var asked = await Task.WhenAll(new[] { id }.Concat(near).Select(each => FromAddons(type, each, ct, lang, null, hits => hits)));
+            var asked = await Task.WhenAll(new[] { id }.Concat(near).Select(each => FromAddons(type, each, default, lang, null, hits => hits)));
             return Order(SameEpisode(asked[0], asked.Skip(1).SelectMany(h => h), at.Episode.Season, at.Episode.Number, at.Number));
         }
     }

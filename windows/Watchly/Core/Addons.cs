@@ -130,6 +130,8 @@ public static class Addons
         return resources.Count == 0 && catalogs.Count == 0 ? null : new Addon(url, name, resources, on, o.ToJsonString(), catalogs);
     }
 
+    static bool unreadable;
+
     static List<Addon> Load()
     {
         try
@@ -145,6 +147,9 @@ public static class Addons
         catch (Exception e)
         {
             Log.Warn("addons", $"Could not read the addons: {e.Message}");
+            // The next change would write over them: a copy stays, and the Stremio account keeps its own list.
+            unreadable = true;
+            try { System.IO.File.Copy(File, File + ".unreadable", true); } catch { }
             return new();
         }
     }
@@ -157,8 +162,7 @@ public static class Addons
             try
             {
                 var rows = new JsonArray(next.Select(a => (JsonNode)new JsonObject { ["url"] = a.Url, ["on"] = a.On, ["manifest"] = a.Manifest }).ToArray());
-                Directory.CreateDirectory(Store.Root);
-                System.IO.File.WriteAllBytes(File, Secrets.Protect(Encoding.UTF8.GetBytes(rows.ToJsonString())));
+                Store.WriteBytes(File, Secrets.Protect(Encoding.UTF8.GetBytes(rows.ToJsonString())));
             }
             catch (Exception e)
             {
@@ -167,7 +171,7 @@ public static class Addons
         }
         Changed?.Invoke();
         // Added, removed or moved here: the signed-in Stremio account follows, so other devices get the same list.
-        Stremio.AddonsChanged();
+        if (!unreadable) Stremio.AddonsChanged();
     }
 
     /// <summary>Fetches the manifest and keeps the addon; one already here is refreshed in place. Throws with a message to show.</summary>

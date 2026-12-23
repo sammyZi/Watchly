@@ -42,6 +42,7 @@ import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.focusRestorer
+import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
@@ -221,12 +222,19 @@ fun DetailScreen(initial: Title, watch: Watch, onBack: () -> Unit, onOrder: (Wat
         value = if (settingsNow.artTint) (title.wide ?: title.poster)?.let { artTone(context, it) } else null
     }
     val tones = tone?.let { pageTones(it, Ink.isDark, Ink.pureBlack) }
-    val pageTop by androidx.compose.animation.animateColorAsState(tones?.first ?: Ink.bg, androidx.compose.animation.core.tween(600), label = "pageTop")
-    val pageFoot by androidx.compose.animation.animateColorAsState(tones?.second ?: Ink.bg, androidx.compose.animation.core.tween(600), label = "pageFoot")
-    Box(Modifier.fillMaxSize().then(if (settingsNow.artTint) Modifier.background(androidx.compose.ui.graphics.Brush.verticalGradient(0f to pageTop, 0.82f to pageTop, 1f to pageFoot)) else Modifier)) {
+    // Read only as they are drawn. Read here, the whole page was rebuilt for every frame of the change, just as it opened.
+    val pageTop = androidx.compose.animation.animateColorAsState(tones?.first ?: Ink.bg, androidx.compose.animation.core.tween(600), label = "pageTop")
+    val pageFoot = androidx.compose.animation.animateColorAsState(tones?.second ?: Ink.bg, androidx.compose.animation.core.tween(600), label = "pageFoot")
+    Box(Modifier.fillMaxSize()) {
         // Only while the panel is up: a haze source draws the page into a layer every frame, which lagged this TV.
         Box(Modifier.fillMaxSize().then(if (pickingLang) Modifier.hazeSource(pageHaze) else Modifier)) {
-        Artwork(title.wide, title.title, Modifier.align(Alignment.TopEnd).fillMaxWidth(0.8f).fillMaxHeight(0.82f).heroScrims(pageTop.takeIf { settingsNow.artTint }), fill = false)
+        // The page's colour and the picture over it: one finished picture, once the colour has settled.
+        if (settingsNow.artTint) Box(
+            Modifier.fillMaxSize().baked { pageTop.value == (tones?.first ?: Ink.bg) && pageFoot.value == (tones?.second ?: Ink.bg) }
+                .drawBehind { drawRect(androidx.compose.ui.graphics.Brush.verticalGradient(0f to pageTop.value, 0.82f to pageTop.value, 1f to pageFoot.value)) },
+        ) {
+            Artwork(title.wide, title.title, Modifier.align(Alignment.TopEnd).fillMaxWidth(0.8f).fillMaxHeight(0.82f).heroScrims { pageTop.value }, fill = false)
+        } else Artwork(title.wide, title.title, Modifier.align(Alignment.TopEnd).fillMaxWidth(0.8f).fillMaxHeight(0.82f).baked { true }.heroScrims(), fill = false)
 
         // Scroll only what would be off-screen: the TV default pivots focus to a third of
         // the way down, which pushed the logo off the top when the page opened.

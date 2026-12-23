@@ -37,7 +37,7 @@ function serve(bytes, done) {
 
 serve(Buffer.concat([head, first]), function () {
   var got = server.subsOf('f');
-  assert.deepStrictEqual(got.tracks, [{ number: 1, language: 'eng', name: 'Full Subtitles', type: 'utf8' }]);
+  assert.deepStrictEqual(got.tracks, [{ number: 1, language: 'eng', name: 'Full Subtitles', type: 'utf8', def: true }]);
   assert.deepStrictEqual(got.audio, [{ number: 2, language: 'jpn', name: '' }, { number: 3, language: 'eng', name: 'Dub' }]);
   assert.deepStrictEqual(got.cues[1][1000], [1000, 500, 'Hello there']);
   // A jump: the next range starts partway through a cluster before the one wanted.
@@ -70,7 +70,7 @@ function pgs() {
   s.write(pgsHead);
   setTimeout(function () {
     var got = server.subsOf('g');
-    assert.deepStrictEqual(got.tracks.filter(function (x) { return x.type === 'pgs'; }), [{ number: 4, language: 'eng', name: 'SDH', type: 'pgs' }]);
+    assert.deepStrictEqual(got.tracks.filter(function (x) { return x.type === 'pgs'; }), [{ number: 4, language: 'eng', name: 'SDH', type: 'pgs', def: true }]);
     got.pgs[4].want = true; // the app picked it (GET /subs?track=4)
     s.end(clusterPgs);
     setTimeout(function () {

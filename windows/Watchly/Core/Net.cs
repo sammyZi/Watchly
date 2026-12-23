@@ -70,16 +70,49 @@ public static class Net
             }
             catch (Exception) when (!ct.IsCancellationRequested) { direct.Dispose(); }
         }
-        var socket = new System.Net.Sockets.Socket(System.Net.Sockets.SocketType.Stream, System.Net.Sockets.ProtocolType.Tcp) { NoDelay = true };
+        var all = await Dns.GetHostAddressesAsync(context.DnsEndPoint.Host, ct).ConfigureAwait(false);
+        return new System.Net.Sockets.NetworkStream(await Race(all, context.DnsEndPoint.Port, ct).ConfigureAwait(false), ownsSocket: true);
+    }
+
+    /// <summary>Calibration knobs: IPv6's head start, and how long it is left out after losing it.</summary>
+    const int V6HeadStartMs = 250, V6RestMs = 10 * 60_000;
+    static long v6RestsUntil;
+
+    /// <summary>
+    /// IPv6 first, IPv4 beside it if that hasn't answered in a moment, as browsers do. .NET tries one address after the
+    /// other: on a network whose IPv6 leads nowhere every new connection — a poster, a page — stood 21 s on it first.
+    /// </summary>
+    static async Task<System.Net.Sockets.Socket> Race(IPAddress[] all, int port, CancellationToken ct)
+    {
+        static async Task<System.Net.Sockets.Socket> Open(IPAddress[] to, int port, CancellationToken ct)
+        {
+            var socket = new System.Net.Sockets.Socket(System.Net.Sockets.SocketType.Stream, System.Net.Sockets.ProtocolType.Tcp) { NoDelay = true };
+            try { await socket.ConnectAsync(to, port, ct).ConfigureAwait(false); return socket; }
+            catch { socket.Dispose(); throw; }
+        }
+        var six = all.Where(a => a.AddressFamily == System.Net.Sockets.AddressFamily.InterNetworkV6).ToArray();
+        var four = all.Except(six).ToArray();
+        if (six.Length == 0 || four.Length == 0) return await Open(all, port, ct).ConfigureAwait(false);
+        if (Environment.TickCount64 < Interlocked.Read(ref v6RestsUntil)) return await Open(four, port, ct).ConfigureAwait(false);
+
+        var stop = CancellationTokenSource.CreateLinkedTokenSource(ct);
+        var first = Open(six, port, stop.Token);
+        await Task.WhenAny(first, Task.Delay(V6HeadStartMs, ct)).ConfigureAwait(false);
+        if (first.IsCompletedSuccessfully) { stop.Dispose(); return first.Result; }
+        var second = Open(four, port, stop.Token);
+        var won = await Task.WhenAny(first, second).ConfigureAwait(false);
+        if (!won.IsCompletedSuccessfully) won = won == first ? second : first;
         try
         {
-            await socket.ConnectAsync(context.DnsEndPoint, ct).ConfigureAwait(false);
-            return new System.Net.Sockets.NetworkStream(socket, ownsSocket: true);
+            var socket = await won.ConfigureAwait(false);
+            if (won == second) Interlocked.Exchange(ref v6RestsUntil, Environment.TickCount64 + V6RestMs);
+            return socket;
         }
-        catch
+        finally
         {
-            socket.Dispose();
-            throw;
+            stop.Cancel();
+            var lost = won == first ? second : first;
+            _ = lost.ContinueWith(t => { if (t.IsCompletedSuccessfully) t.Result.Dispose(); else _ = t.Exception; stop.Dispose(); }, TaskScheduler.Default);
         }
     }
 
@@ -126,13 +159,41 @@ public static class Net
         string url, CancellationToken ct = default, bool quiet = false, HttpMethod? method = null)
     {
         var host = new Uri(url).Host;
+        if (!host.Contains("cinemeta")) return await SendAny(url, host, ct, quiet, method).ConfigureAwait(false);
+        await cinemeta.WaitAsync(ct).ConfigureAwait(false);
+        try
+        {
+            if (Environment.TickCount64 < Interlocked.Read(ref cinemetaRestsUntil)) throw new HttpRequestException("Cinemeta asked to wait");
+            var res = await SendAny(url, host, ct, quiet, method).ConfigureAwait(false);
+            if (res.StatusCode == HttpStatusCode.TooManyRequests)
+            {
+                Interlocked.Exchange(ref cinemetaRestsUntil, Environment.TickCount64 + CinemetaRestMs);
+                Log.Warn("meta", $"Cinemeta said too many requests: resting {CinemetaRestMs / 1000} s");
+            }
+            return res;
+        }
+        finally { cinemeta.Release(); }
+    }
+
+    /// <summary>
+    /// Calibration knobs, as the phone's: Cinemeta limits by IP. A few at a time, and once it says too many, none for a
+    /// while. More at once than the phone's four: a home line's address is its own, a carrier's is shared.
+    /// </summary>
+    const int CinemetaAtOnce = 8, CinemetaRestMs = 60_000;
+    static readonly SemaphoreSlim cinemeta = new(CinemetaAtOnce);
+    static long cinemetaRestsUntil;
+
+    static async Task<HttpResponseMessage> SendAny(string url, string host, CancellationToken ct, bool quiet, HttpMethod? method)
+    {
+        // As it was when this one went: of several cut together, the first to look the host up does it for the rest.
+        var elsewhere = viaDoh.ContainsKey(host);
         try
         {
             return await SendOnce(url, ct, quiet, method).ConfigureAwait(false);
         }
-        catch (HttpRequestException e) when ((method ?? HttpMethod.Get) == HttpMethod.Get && Cut(e) && !viaDoh.ContainsKey(host))
+        catch (HttpRequestException e) when ((method ?? HttpMethod.Get) == HttpMethod.Get && Cut(e) && !elsewhere)
         {
-            if (!await LookUpElsewhere(host).ConfigureAwait(false)) throw;
+            if (!viaDoh.ContainsKey(host) && !await LookUpElsewhere(host).ConfigureAwait(false)) throw;
         }
         return await SendOnce(url, ct, quiet, method).ConfigureAwait(false);
     }

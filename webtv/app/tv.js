@@ -93,6 +93,8 @@ var TV = (function () {
     try { navigator.sendBeacon(SERVICE + '/stop'); } catch (e) { /* the service is gone already */ }
   });
 
+  document.addEventListener('visibilitychange', function () { document.body.classList.toggle('away', document.hidden); });
+
   // ---- Players: one interface, AVPlay on Samsung and <video> everywhere else ----
   // on(fn) gets fn('ready'|'buffering'|'playing'|'ended'|'error', detail).
 
@@ -105,7 +107,8 @@ var TV = (function () {
     var lastT = -1;
     v.addEventListener('canplay', function () { emit('buffering', false); });
     v.addEventListener('timeupdate', function () { if (!v.paused && v.currentTime !== lastT) emit('buffering', false); lastT = v.currentTime; });
-    v.addEventListener('loadedmetadata', function () { emit('ready'); });
+    var first = null; // what the file being opened does with its first metadata: the one before it may never have got there
+    v.addEventListener('loadedmetadata', function () { var f = first; first = null; if (f) f(); emit('ready'); });
     v.addEventListener('ended', function () { emit('ended'); });
     v.addEventListener('error', function () {
       if (!v.getAttribute('src')) return;
@@ -114,13 +117,15 @@ var TV = (function () {
     });
     return {
       on: function (fn) { emit = fn; },
-      load: function (url, start) {
+      // hold(go): once the file is open and at its spot, the caller says when to play. Play is asked for at once all the
+      // same — some sets open nothing before it — and paused as the file opens, so nothing shows until then.
+      load: function (url, start, hold) {
+        first = function () {
+          if (start > 0) v.currentTime = start;
+          if (hold) { v.pause(); hold(function () { var q = v.play(); if (q && q.catch) q.catch(function () {}); }); }
+        };
         v.style.display = 'block';
         v.src = url;
-        if (start > 0) {
-          var once = function () { v.removeEventListener('loadedmetadata', once); v.currentTime = start; };
-          v.addEventListener('loadedmetadata', once);
-        }
         var p = v.play();
         if (p && p.catch) p.catch(function () { /* autoplay refused: the viewer presses OK */ });
       },
@@ -130,7 +135,7 @@ var TV = (function () {
       time: function () { return v.currentTime || 0; },
       duration: function () { return isFinite(v.duration) ? v.duration : 0; },
       seek: function (s) { v.currentTime = Math.max(0, s); },
-      stop: function () { v.pause(); v.removeAttribute('src'); v.load(); v.style.display = 'none'; },
+      stop: function () { first = null; v.pause(); v.removeAttribute('src'); v.load(); v.style.display = 'none'; },
       audioTracks: function () {
         var t = v.audioTracks, out = [];
         if (!t) return out;
@@ -152,9 +157,14 @@ var TV = (function () {
       try { if (document.hidden) av.suspend(); else av.restore(); } catch (e) { /* not open */ }
     });
     function state() { try { return av.getState(); } catch (e) { return 'NONE'; } }
+    // A jump asked for and not landed yet: until it lands the TV still tells the old spot, and Back pressed right after
+    // a jump kept that one. Five seconds at the most, should it never say.
+    var sought = null;
+    function landed() { sought = null; }
     return {
       on: function (fn) { emit = fn; },
-      load: function (url, start) {
+      load: function (url, start, hold) {
+        landed();
         try { av.stop(); av.close(); } catch (e) { /* nothing open */ }
         obj.style.display = 'block';
         try {
@@ -173,7 +183,8 @@ var TV = (function () {
           });
           av.prepareAsync(function () {
             var go = function () { av.play(); emit('ready'); emit('playing'); };
-            if (start > 0) av.seekTo(Math.floor(start * 1000), go, go); else go();
+            var open = function () { if (hold) hold(go); else go(); };
+            if (start > 0) av.seekTo(Math.floor(start * 1000), open, open); else open();
           }, function (e) { emit('error', 'This TV cannot play this file (' + e + ')'); });
         } catch (e) {
           emit('error', 'Playback failed (' + (e.name || e) + ')');
@@ -182,9 +193,16 @@ var TV = (function () {
       play: function () { try { av.play(); } catch (e) {} },
       pause: function () { try { av.pause(); } catch (e) {} },
       paused: function () { return state() !== 'PLAYING'; },
-      time: function () { try { return av.getCurrentTime() / 1000; } catch (e) { return 0; } },
+      time: function () {
+        if (sought && Date.now() - sought.at < 5000) return sought.to;
+        try { return av.getCurrentTime() / 1000; } catch (e) { return 0; }
+      },
       duration: function () { try { return av.getDuration() / 1000; } catch (e) { return 0; } },
-      seek: function (s) { try { av.seekTo(Math.max(0, Math.floor(s * 1000))); } catch (e) { /* mid-seek: the next press lands */ } },
+      seek: function (s) {
+        s = Math.max(0, s);
+        sought = { to: s, at: Date.now() };
+        try { av.seekTo(Math.floor(s * 1000), landed, landed); } catch (e) { landed(); /* mid-seek: the next press lands */ }
+      },
       stop: function () { try { av.stop(); av.close(); } catch (e) {} obj.style.display = 'none'; },
       audioTracks: function () {
         var out = [];
@@ -241,11 +259,30 @@ var TV = (function () {
   // ---- Spatial navigation: arrows move to the nearest .f element that way ----
   function visible(el) { return el.getClientRects().length > 0; }
 
+  function firstIn(el) {
+    var f = el.querySelectorAll('.f');
+    for (var i = 0; i < f.length; i++) if (visible(f[i])) return f[i];
+    return null;
+  }
+
+  // Measuring every card on the page was four fifths of a key press. A row of cards (.track) is walked by its order,
+  // and from above or below it counts as one thing: only what isn't in a row is measured by itself.
   function move(root, dir) {
     var cur = document.activeElement;
-    var all = Array.prototype.filter.call(root.querySelectorAll('.f'), visible);
-    if (!all.length) return false;
-    if (!cur || !root.contains(cur) || !cur.classList.contains('f')) { focus(all[0]); return true; }
+    if (!cur || !root.contains(cur) || !cur.classList.contains('f')) { var f0 = firstIn(root); focus(f0); return !!f0; }
+    var mine = cur.closest('.track'), along = dir === 'right' || dir === 'left';
+    if (mine && along) {
+      var cell = cur;
+      while (cell.parentNode.parentNode !== mine) cell = cell.parentNode;
+      while ((cell = dir === 'right' ? cell.nextElementSibling : cell.previousElementSibling)) {
+        var hit = cell.classList.contains('f') ? (visible(cell) ? cell : null) : firstIn(cell);
+        if (hit) { focus(hit); return true; }
+      }
+      return false;
+    }
+    var all = Array.prototype.filter.call(root.querySelectorAll('.f'), function (el) { return along || !el.closest('.track'); });
+    if (!along) all = all.concat(Array.prototype.filter.call(root.querySelectorAll('.track'), function (t) { return t !== mine && t.querySelector('.f'); }));
+    all = all.filter(visible);
     var r = cur.getBoundingClientRect();
     var best = null, bestScore = Infinity;
     all.forEach(function (el) {
@@ -264,7 +301,7 @@ var TV = (function () {
       } else {
         if (dir === 'down' ? b.top < cy || b.bottom <= r.bottom + 1 : b.bottom > cy || b.top >= r.top - 1) return;
         primary = dir === 'down' ? b.top - r.bottom : r.top - b.bottom;
-        off = Math.abs((b.left + b.right) / 2 - cx);
+        off = el.classList.contains('track') ? Math.max(0, b.left - cx, cx - b.right) : Math.abs((b.left + b.right) / 2 - cx);
       }
       var score = Math.max(0, primary) * 2 + off;
       if (score < bestScore) { bestScore = score; best = el; }
@@ -275,16 +312,19 @@ var TV = (function () {
     if (row && !row.contains(cur) && (dir === 'up' || dir === 'down')) {
       best = row._last && row.contains(row._last) && visible(row._last) ? row._last : row.querySelector('.f') || best;
     }
+    if (best.classList.contains('track')) best = firstIn(best) || cur;
     focus(best);
     return true;
   }
 
   // Pages scroll by transforms (see app's reveal), never by the browser: a focus that scrolled an
-  // overflow box itself (Chrome 56 has no preventScroll) is put back.
+  // overflow box itself (Chrome 56 has no preventScroll) is put back. Asking each box lays the page out, so not elsewhere.
+  var keepsStill = false;
+  try { document.createElement('div').focus({ get preventScroll() { keepsStill = true; return true; } }); } catch (e) { /* put back, then */ }
   function focus(el) {
     if (!el) return;
     try { el.focus({ preventScroll: true }); } catch (e) { el.focus(); }
-    for (var p = el.parentElement; p; p = p.parentElement) { if (p.scrollTop) p.scrollTop = 0; if (p.scrollLeft) p.scrollLeft = 0; }
+    if (!keepsStill) for (var p = el.parentElement; p; p = p.parentElement) { if (p.scrollTop) p.scrollTop = 0; if (p.scrollLeft) p.scrollLeft = 0; }
     var row = el.closest('[data-row]');
     if (row) row._last = el;
     if (api.reveal) api.reveal(el);

@@ -32,6 +32,7 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -73,6 +74,7 @@ import coil3.network.NetworkHeaders
 import coil3.network.httpHeaders
 import coil3.request.ImageRequest
 import coil3.request.crossfade
+import kotlinx.coroutines.delay
 import coil3.request.allowHardware
 import com.composables.icons.lucide.R as L
 
@@ -217,6 +219,9 @@ internal fun otherArt(url: String?): String? = when {
     "images.metahub.space/poster/" in url -> url.replace("/poster/", "/background/")
     else -> null
 }
+
+/** Metahub's small copy of a backdrop (~20KB to the full one's ~700KB): on screen first, or all a blur or a tint needs. */
+fun smallArt(url: String): String = url.replace("images.metahub.space/background/medium/", "images.metahub.space/background/small/")
 
 /** What to try for a picture, in order: the one asked for, the caller's [fallback], then [otherArt] of that. */
 internal fun artCandidates(url: String, fallback: String?): List<String> =
@@ -400,9 +405,12 @@ fun ProgressLine(progress: Float, modifier: Modifier = Modifier, height: Dp = 3.
  * picture only, and each fade only across the part where it is not yet transparent.
  * Full-screen scrim layers cost this TV's GPU more than the picture itself.
  */
-fun Modifier.heroScrims(bg: Color? = null): Modifier = drawWithContent {
+fun Modifier.heroScrims(bg: Color? = null): Modifier = heroScrims { bg ?: Ink.bg }
+
+/** The same, its colour read only as it draws: one that is changing redraws the picture, and rebuilds nothing. */
+fun Modifier.heroScrims(color: () -> Color): Modifier = drawWithContent {
     drawContent()
-    val bg = bg ?: Ink.bg
+    val bg = color()
     val left = size.width * 0.55f
     drawRect(
         Brush.horizontalGradient(0f to bg, 0.25f to bg.copy(alpha = 0.85f), 1f to Color.Transparent, endX = left),
@@ -557,7 +565,7 @@ fun pageTones(tone: Int, dark: Boolean, amoled: Boolean = false): Pair<Color, Co
 /** [toneOf] for a picture by its address: a tiny copy of it, from Coil's caches where it is already. */
 suspend fun artTone(context: android.content.Context, url: String): Int? = runCatching {
     val result = coil3.SingletonImageLoader.get(context).execute(
-        ImageRequest.Builder(context).data(url).httpHeaders(ART_HEADERS).size(40)
+        ImageRequest.Builder(context).data(smallArt(url)).httpHeaders(ART_HEADERS).size(40)
             .allowHardware(false).build(),
     )
     val bitmap = (result.image as? coil3.BitmapImage)?.bitmap ?: return@runCatching null
@@ -565,3 +573,27 @@ suspend fun artTone(context: android.content.Context, url: String): Int? = runCa
     bitmap.getPixels(pixels, 0, bitmap.width, 0, 0, bitmap.width, bitmap.height)
     toneOf(pixels)
 }.getOrNull()
+
+/**
+ * The loading ring, 0 to 100, which is when the picture starts: the torrent coming up to what opens the player, up
+ * to [Progress.opens], then the player filling up ([startFill]). A link has only the second. [done] as the picture
+ * comes, while the ring fades.
+ */
+@Composable
+fun startPercent(starting: Boolean, progress: Progress?, done: Boolean, startFill: () -> Float): Int {
+    val now by rememberUpdatedState(progress)
+    var shown by remember { mutableStateOf(0) }
+    LaunchedEffect(starting) {
+        while (true) {
+            // Another film; else never back: what a start takes goes up when the film slows down or its index turns up.
+            if (!starting && now == null) shown = 0
+            shown = maxOf(shown, startShare(starting, now?.buffer ?: 0, now?.opens ?: 0, startFill()))
+            delay(200)
+        }
+    }
+    return if (done) 100 else shown
+}
+
+/** How far along a start is, of 100: [buffer] percent of what opens the player, itself [opens] of the wait, then its [fill]. */
+internal fun startShare(starting: Boolean, buffer: Int, opens: Int, fill: Float): Int =
+    if (starting) opens + ((100 - opens) * fill).toInt() else buffer * opens / 100

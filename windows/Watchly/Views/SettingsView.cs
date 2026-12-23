@@ -28,7 +28,8 @@ public sealed class SettingsView : UserControl
         searchBox = box;
         search = input;
         search.TextChanged += (_, _) => RenderList();
-        shell.SettingsChanged += Render;
+        // Hidden, it is drawn when it is shown: the volume alone, turned in the player, drew it at every step.
+        shell.SettingsChanged += () => { if (IsVisible) Render(); };
         // Not while something is being typed here: a sync landing mid-word drew the page again under the viewer.
         shell.LibraryChanged += () => { if (IsVisible && !Typing) Render(); };
         IsVisibleChanged += (_, _) => { if (IsVisible) Render(); };
@@ -387,7 +388,9 @@ public sealed class SettingsView : UserControl
                 ChoiceRow("Theme", "Match Windows, or lock light or dark",
                     new[] { ("system", "System"), ("light", "Light"), ("dark", "Dark") }, S.ThemeMode, v => Set(S with { ThemeMode = v })),
                 Row("AMOLED black", "Pure black pages in the dark theme, for OLED screens", Toggle(S.Amoled, v => Set(S with { Amoled = v }))),
-                Row("Colours from artwork", "A title's page takes on the colours of its picture", Toggle(S.ArtTint, v => Set(S with { ArtTint = v }))),
+                ChoiceRow("Title page", S.Cinematic ? "A soft, blurred copy of the title's picture behind the page." : S.ArtTint ? "The page takes on the colours of its picture." : "The theme's own background.",
+                    new[] { ("cinematic", "Cinematic"), ("tint", "Colours from artwork"), ("plain", "Plain") }, S.Cinematic ? "cinematic" : S.ArtTint ? "tint" : "plain",
+                    v => Set(v == "cinematic" ? S with { Cinematic = true } : S with { Cinematic = false, ArtTint = v == "tint" })),
                 Divider(),
                 AccentPicker(),
             },

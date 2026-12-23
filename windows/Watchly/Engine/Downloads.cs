@@ -244,7 +244,8 @@ public sealed class Downloads
             if (indices.Count == 0) throw new InvalidOperationException(unsafeFiles.Count > 0 ? "This torrent holds no videos — only programs, archives or other files that aren't downloaded." : "No video in this torrent");
 
             var queue = job.QueueIndices is { Count: > 0 } q ? q.Where(i => i < meta.Files.Count && !Pick.IsUnsafe(meta.Files[i].Path)).ToList() : indices;
-            row.Job = job with { FileIndices = indices, QueueIndices = queue };
+            // Settled now: asked again by season or tag after a restart, it brought back the episodes skipped here.
+            row.Job = job with { FileIndices = indices, QueueIndices = queue, Season = null, Auto = null };
             row.Wanted.Clear();
             foreach (var i in indices) row.Wanted.Add(i);
             if (string.IsNullOrEmpty(job.TitleName))

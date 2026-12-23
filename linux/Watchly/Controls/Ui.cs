@@ -12,6 +12,7 @@ using Avalonia.Media;
 using Avalonia.Media.Transformation;
 using Avalonia.Styling;
 using Avalonia.Threading;
+using Avalonia.VisualTree;
 
 namespace Watchly.Controls;
 
@@ -25,6 +26,29 @@ public static class Res
     }
 
     public static IBrush Brush(string key) => Theme.Brush(key);
+
+    /// <summary>
+    /// WPF's IsVisibleChanged, which follows the ancestors too (a tab switch, a page or the player over this one):
+    /// <paramref name="changed"/> once this is on the page, and as it or anything it sits in is hidden or shown.
+    /// </summary>
+    public static void OnShown(this Control c, Action changed)
+    {
+        var watched = new List<Visual>();
+        void Moved(object? sender, AvaloniaPropertyChangedEventArgs e)
+        {
+            if (e.Property == Visual.IsVisibleProperty) Dispatcher.UIThread.Post(changed);
+        }
+        c.AttachedToVisualTree += (_, _) =>
+        {
+            foreach (var a in c.GetSelfAndVisualAncestors()) { a.PropertyChanged += Moved; watched.Add(a); }
+            Dispatcher.UIThread.Post(changed);
+        };
+        c.DetachedFromVisualTree += (_, _) =>
+        {
+            foreach (var a in watched) a.PropertyChanged -= Moved;
+            watched.Clear();
+        };
+    }
 }
 
 /// <summary>windows/Watchly/Controls/Ui.cs Motion: fades and short settles, opacity and transforms only.</summary>
@@ -301,10 +325,42 @@ public static class Ui
         }, Avalonia.Interactivity.RoutingStrategies.Tunnel);
     }
 
-    /// <summary>A wrapping grid of posters, columns sized to the window.</summary>
-    public static ItemsControl Grid(IEnumerable items, string template = "PosterCard")
+    /// <summary>Calibration knobs: how much of a long list is there at once, about two screens, and how much each time the window is idle.</summary>
+    public const int AtOnce = 48;
+    const int WhenIdle = 12;
+
+    /// <summary>
+    /// A long list put in a piece at a time: hundreds of rows built in one go stopped the window for a second. The rest
+    /// follow while nothing else is waiting, and stop with the page.
+    /// </summary>
+    public static void Fill<T>(Control host, IReadOnlyList<T> items, Action<T> add, int atOnce = AtOnce)
     {
-        var list = Items(items, template, () => new ColumnWrap { MinColumn = 150 });
+        var next = Math.Min(items.Count, atOnce);
+        for (var i = 0; i < next; i++) add(items[i]);
+        void More()
+        {
+            if (next >= items.Count) return;
+            Dispatcher.UIThread.Post(() =>
+            {
+                if (!host.IsLoaded)
+                {
+                    void Back(object? s, Avalonia.Interactivity.RoutedEventArgs e) { host.Loaded -= Back; More(); }
+                    host.Loaded += Back;
+                    return;
+                }
+                for (var end = Math.Min(items.Count, next + WhenIdle); next < end; next++) add(items[next]);
+                More();
+            }, DispatcherPriority.ContextIdle);
+        }
+        More();
+    }
+
+    /// <summary>A wrapping grid of posters, columns sized to the window.</summary>
+    public static ItemsControl Grid(IEnumerable<Core.Title> items, string template = "PosterCard", int atOnce = AtOnce)
+    {
+        var shown = new System.Collections.ObjectModel.ObservableCollection<Core.Title>();
+        var list = Items(shown, template, () => new ColumnWrap { MinColumn = 150 });
+        Fill(list, items as IReadOnlyList<Core.Title> ?? items.ToList(), shown.Add, atOnce);
         return list;
     }
 
@@ -539,12 +595,18 @@ public static class Ui
         return brush;
     }
 
+    static readonly RelativePoint Start = new(0, 0, RelativeUnit.Relative), Right = new(1, 0, RelativeUnit.Relative), Foot = new(0, 1, RelativeUnit.Relative);
+    static readonly IBrush FadeLeft = Mask(Start, Right, (0, 0), (0x40, 0.1), (0xff, 0.35)), FadeFoot = Mask(Start, Foot, (0xff, 0.6), (0, 1));
+    static readonly IBrush SoftLeft = Mask(Start, Right, (0, 0), (0x26, 0.1375), (0xff, 0.55)), SoftFoot = Mask(Start, Foot, (0xff, 0.45), (0, 1));
+
     /// <summary>Hero art fading into the page: gone at the left edge, whole by the middle; gone at the foot.</summary>
-    public static Grid FadedArt(Control picture) => new()
+    /// <param name="soft">Over the cinematic backdrop: melting in from further, as the phone's featherWide.</param>
+    public static Grid FadedArt(Control picture, bool soft = false) => new()
     {
-        OpacityMask = Mask(new RelativePoint(0, 0, RelativeUnit.Relative), new RelativePoint(0, 1, RelativeUnit.Relative), (0xff, 0.6), (0, 1)),
-        Children = { new Grid { OpacityMask = Mask(new RelativePoint(0, 0, RelativeUnit.Relative), new RelativePoint(1, 0, RelativeUnit.Relative), (0, 0), (0x40, 0.1), (0xff, 0.35)), Children = { picture } } },
+        OpacityMask = soft ? SoftFoot : FadeFoot,
+        Children = { new Grid { OpacityMask = soft ? SoftLeft : FadeLeft, Children = { picture } } },
     };
+
 
     /// <summary>core Facts: the IMDb badge, then year • runtime • genres.</summary>
     public static Control Facts(Core.Title title, int genres = 2)

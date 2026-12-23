@@ -412,7 +412,7 @@ private fun Shell(watch: Watch, incoming: MutableState<Uri?>, barHaze: dev.chris
             return@LaunchedEffect
         }
         // A magnet is anything at all: a kids profile plays only what it can browse to.
-        if (Kids.on) return@LaunchedEffect watch.fail("A kids profile can't open torrents or addons from other apps.")
+        if (Kids.on) return@LaunchedEffect watch.note("A kids profile can't open torrents or addons from other apps.")
         val raw = uri.toString()
         if (raw.startsWith("stremio://", ignoreCase = true)) {
             // Asked first, below: any web page can send one of these links.
@@ -420,21 +420,21 @@ private fun Shell(watch: Watch, incoming: MutableState<Uri?>, barHaze: dev.chris
             return@LaunchedEffect
         }
         if (raw.startsWith("watchly://tv-addons", ignoreCase = true)) {
-            sendTo = tvDropUrl(raw) ?: return@LaunchedEffect watch.fail("That isn't a Watchly TV on your home network.")
+            sendTo = tvDropUrl(raw) ?: return@LaunchedEffect watch.note("That isn't a Watchly TV on your home network.")
             sendAll = uri.getQueryParameter("all") == "1"
             sendAniList = uri.getQueryParameter("what") == "anilist"
             return@LaunchedEffect
         }
         if (raw.startsWith("watchly://party", ignoreCase = true)) {
-            if (!Party.available) return@LaunchedEffect watch.fail("This build of Watchly has no watch party.")
-            if (!Party.enabled) return@LaunchedEffect watch.fail("Watch party is turned off — turn it on in Settings → Watch party.")
-            Party.join(raw) ?: return@LaunchedEffect watch.fail("That watch party link is incomplete.")
+            if (!Party.available) return@LaunchedEffect watch.note("This build of Watchly has no watch party.")
+            if (!Party.enabled) return@LaunchedEffect watch.note("Watch party is turned off — turn it on in Settings → Watch party.")
+            Party.join(raw) ?: return@LaunchedEffect watch.note("That watch party link is incomplete.")
             watch.notes.tryEmit("Joining the watch party…")
             return@LaunchedEffect
         }
         if (!isTorrentSource(raw)) return@LaunchedEffect
         val path = runCatching { withContext(Dispatchers.IO) { watch.engine.importSource(raw) } }
-            .getOrElse { return@LaunchedEffect watch.fail(it.message ?: "Couldn't read that file.") }
+            .getOrElse { return@LaunchedEffect watch.note(it.message ?: "Couldn't read that file.") }
         val item = History.put(Item(path, titleOf(raw), System.currentTimeMillis()))
         watch.resume(item)
     }
@@ -672,7 +672,7 @@ private fun Shell(watch: Watch, incoming: MutableState<Uri?>, barHaze: dev.chris
                 selected = null,
                 empty = "This torrent holds no video.",
                 onPick = { watch.pick(item, meta, it) },
-                onDismiss = { watch.choose = null },
+                onDismiss = { watch.dismissChoice() },
             )
         }
 

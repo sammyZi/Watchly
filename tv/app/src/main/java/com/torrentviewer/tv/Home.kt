@@ -456,7 +456,14 @@ private fun Placeholders() {
 private fun Billboard(state: HomeState, fallback: () -> Title?, modifier: Modifier) {
     // Read here, not in the page: a new hero redraws the billboard and nothing else.
     val title = state.hero ?: fallback()
-    Box(modifier) {
+    // Baked once the picture has faded in and the words have risen: the longer of the two is 650ms.
+    val still = remember { mutableStateOf(false) }
+    LaunchedEffect(title) {
+        still.value = false
+        delay(750)
+        still.value = true
+    }
+    Box(modifier.baked { still.value }) {
         // The picture dissolves slowly, one already-loaded backdrop into the next...
         BillboardArt(title, Modifier.align(Alignment.TopEnd).fillMaxHeight().fillMaxWidth(0.78f))
         // ...while the words go quickly and the new ones rise into place a beat later.
@@ -628,11 +635,20 @@ private fun ChartRow(state: HomeState, row: String, titles: List<Title>, onFocus
     }
 }
 
+/**
+ * A backdrop at a card's size. The full one, 1920x1080 and ~780KB, was fetched and decoded for every card —
+ * most of what the TV's processor did while Home scrolled; the small one, 480x270 and ~26KB, still covers a card.
+ */
+@Composable
+fun CardArt(url: String?, name: String, fallback: String? = null) =
+    Artwork(url?.let(::smallArt), name, Modifier.fillMaxSize(), fallback = fallback ?: url)
+
 /** 16:9 art with the name set over a fade, the way Netflix's boxart reads. */
 @Composable
 private fun LandscapeCard(art: String?, name: String, focused: Boolean, stamp: String? = null, progress: Float? = null, rating: String? = null) {
-    Box(Modifier.fillMaxSize()) {
-        Artwork(art, name, Modifier.fillMaxSize())
+    // Not the focused one: it is drawn a little larger than it is, and its name would soften.
+    Box(Modifier.fillMaxSize().baked { !focused }) {
+        CardArt(art, name)
         rating?.takeIf { it.isNotBlank() }?.let { ImdbMark(it, Modifier.align(Alignment.TopStart).padding(6.dp)) }
         // Only over the bottom half, where the name sits: the top of it was transparent and still cost a fill.
         Box(Modifier.align(Alignment.BottomStart).fillMaxWidth().fillMaxHeight(0.6f).background(Brush.verticalGradient(0f to Color.Transparent, 1f to Color.Black.copy(alpha = if (focused) 0.85f else 0.75f))))

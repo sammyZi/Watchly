@@ -42,7 +42,8 @@ object Services {
         // posters come from, is one HTTP/1.1 server, ~0.6 s a picture here and 1-3 s on mobile data, so a
         // screen of posters came in slow waves of five. The same requests, only closer together.
         coil3.SingletonImageLoader.setSafe { ctx ->
-            val client = okhttp3.OkHttpClient.Builder()
+            // From the app's own client, for what it knows of this network's IPv6.
+            val client = com.torrentviewer.core.Net.client.newBuilder()
                 .dispatcher(okhttp3.Dispatcher().apply { maxRequestsPerHost = 8 })
                 .connectionPool(okhttp3.ConnectionPool(8, 5, java.util.concurrent.TimeUnit.MINUTES))
                 .build()

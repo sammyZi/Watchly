@@ -66,7 +66,7 @@ fun addonBase(raw: String): String? {
     var s = raw.trim()
     if (s.startsWith("stremio://", ignoreCase = true)) s = "https://" + s.substring("stremio://".length)
     if (!s.contains("://")) s = "https://$s"
-    if (!Regex("^https?://", RegexOption.IGNORE_CASE).containsMatchIn(s)) return null
+    if (!rx("^https?://", RegexOption.IGNORE_CASE).containsMatchIn(s)) return null
     s = s.substringBefore('#').trimEnd('/').removeSuffix("/manifest.json").trimEnd('/')
     return s.takeIf { runCatching { java.net.URI(it).host }.getOrNull().orEmpty().isNotEmpty() }
 }
@@ -237,7 +237,7 @@ object Addons {
         val host = uri.host ?: return true
         val keys = uri.rawPath.orEmpty().split('/', '=', '|', ',', ';').filter { part ->
             part.length >= 20 && part.any(Char::isDigit) && part.all { it.isLetterOrDigit() || it == '-' || it == '_' } &&
-                !Regex("^[0-9a-fA-F]{40}$").matches(part)
+                !rx("^[0-9a-fA-F]{40}$").matches(part)
         }
         return on.any { a -> runCatching { java.net.URI(a.url).host }.getOrNull() == host && keys.all { a.url.contains(it) } }
     }

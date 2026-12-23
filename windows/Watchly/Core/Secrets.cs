@@ -36,8 +36,7 @@ public static class Secrets
             if (value is null) System.IO.File.Delete(Slot(name));
             else
             {
-                Directory.CreateDirectory(Store.Root);
-                System.IO.File.WriteAllBytes(Slot(name), Protect(Encoding.UTF8.GetBytes(value)));
+                Store.WriteBytes(Slot(name), Protect(Encoding.UTF8.GetBytes(value)));
             }
         }
         catch (Exception e)
@@ -55,8 +54,7 @@ public static class Secrets
             if (k.Length == 0) System.IO.File.Delete(File);
             else
             {
-                Directory.CreateDirectory(Store.Root);
-                System.IO.File.WriteAllBytes(File, Protect(Encoding.UTF8.GetBytes(k)));
+                Store.WriteBytes(File, Protect(Encoding.UTF8.GetBytes(k)));
             }
         }
         catch (Exception e)

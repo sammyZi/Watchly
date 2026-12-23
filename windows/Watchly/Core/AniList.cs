@@ -237,7 +237,7 @@ public static class AniList
     static Dictionary<string, List<Entry>> byImdb = new();
     static Dictionary<int, Entry> byId = new();
     /// <summary>Each part's episode count and start, by id, once asked: to put a season's parts in order.</summary>
-    static readonly Dictionary<int, (int? Episodes, long Start)> parts = new();
+    static readonly System.Collections.Concurrent.ConcurrentDictionary<int, (int? Episodes, long Start)> parts = new();
     static readonly SemaphoreSlim mappingLock = new(1, 1);
 
     /// <summary>Kept a week as lines ("tt… id season type"); the 6MB list only comes again after that. One load at a time.</summary>
@@ -351,6 +351,8 @@ public static class AniList
 
     /* ------------------------------------------------------------------ watched here → there */
 
+    /// <summary>The queue is read, changed and written back: one at a time.</summary>
+    static readonly object queueing = new();
     static List<string> Queued() => Store.LoadOwn(QueueKey, new List<string>());
 
     static void SetQueue(List<string> items)
@@ -380,7 +382,7 @@ public static class AniList
             .Select(w => new JsonObject { ["imdb"] = w.At.Imdb, ["season"] = w.Ep?.Season ?? -1, ["episode"] = w.Ep?.Episode ?? -1 }.ToJsonString())
             .Distinct().ToList();
         if (add.Count == 0) return;
-        SetQueue(Queued().Concat(add).ToList());
+        lock (queueing) SetQueue(Queued().Concat(add).ToList());
         Flush();
     }
 
@@ -412,7 +414,8 @@ public static class AniList
                     }
                     catch (Exception e) when (e is HttpRequestException or TaskCanceledException) { break; }
                     catch (JsonException) { }
-                    SetQueue(Queued().Skip(1).ToList());
+                    // The queue is the profile's on now: only its own watch comes off it.
+                    lock (queueing) if (owner == profile) SetQueue(Queued().Skip(1).ToList());
                 }
             }
             finally
@@ -469,7 +472,7 @@ public static class AniList
         if (sign is null) return;
         Library = Marks.Without(Library, imdb, ep);
         Changed?.Invoke();
-        SetQueue(Queued().Append(new JsonObject { ["imdb"] = imdb, ["season"] = ep?.Season ?? -1, ["episode"] = ep?.Episode ?? -1, ["undo"] = true }.ToJsonString()).ToList());
+        lock (queueing) SetQueue(Queued().Append(new JsonObject { ["imdb"] = imdb, ["season"] = ep?.Season ?? -1, ["episode"] = ep?.Episode ?? -1, ["undo"] = true }.ToJsonString()).ToList());
         Flush();
     }
 

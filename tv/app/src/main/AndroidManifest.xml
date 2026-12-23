@@ -27,6 +27,9 @@
         android:usesCleartextTraffic="true"
         android:theme="@style/Theme.Watchly">
 
+        <!-- Lets a computer on adb see where the release build's time goes, the build that lags. Nothing else can. -->
+        <profileable android:shell="true" />
+
         <provider
             android:name="androidx.core.content.FileProvider"
             android:authorities="${applicationId}.files"

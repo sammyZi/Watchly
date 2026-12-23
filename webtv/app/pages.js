@@ -61,7 +61,8 @@ function homePage() {
   const art = h('div.bbart.heroscrims');
   const words = h('div.bbwords');
   const list = h('div.in');
-  const el = h('div.home', null, [h('div.billboard', null, [art, words]), h('div.homerows', null, list)]);
+  const rowsBox = h('div.homerows', null, list);
+  const el = h('div.home', null, [h('div.billboard', null, [art, words]), rowsBox]);
   let hero = null, heroTimer, heroWant = null;
   function setHero(m, now) {
     if (!m || (hero && hero.id === m.id)) return;
@@ -72,6 +73,8 @@ function homePage() {
       const pic = h('div.pic.fade', { bg: wideOf(m) });
       art.appendChild(pic);
       while (art.children.length > 2) art.removeChild(art.firstChild);
+      // Covered once the new one has faded in: a full picture is 8 MB of a TV's memory.
+      setTimeout(() => { while (pic.previousSibling) art.removeChild(pic.previousSibling); }, 700);
       const paint = w => swap(words, [titleMark(m, 86, 380, 't-hero'), facts(w, '.gap14'), w.description ? h('div.t-body.plot.clamp3', { text: w.description }) : null]);
       paint(m);
       words.classList.remove('rise'); void words.offsetWidth; words.classList.add('rise');
@@ -103,7 +106,8 @@ function homePage() {
     list.forEach(c => into.appendChild(landscapeCard(c.meta, { noRating: true, stamp: tr(upcomingLabel(c.date)) + '  ·  ' + upcomingWhat(c), onFocus: () => setHero(c.meta) })));
   }));
   const listed = myList().concat(syncedList().filter(x => !myList().some(y => y.id === x.id)));
-  if (listed.length && !kids) rail('list', 'My List', 'My List', into => listed.forEach(m => into.appendChild(landscapeCard(m, { onFocus: () => setHero(m) }))));
+  const card = m => landscapeCard(m, { onFocus: () => setHero(m) });
+  if (listed.length && !kids) rail('list', 'My List', 'My List', into => feedRow(into, listed, card));
   // What TMDB suggests for the titles this profile last played or saved: not for kids, whose rows are the family ones.
   const played = latestPerTitle().map(e => [e.id, e.type === 'series' ? 'series' : 'movie']);
   const seeds = played.concat(listed.map(m => [m.id, m.type === 'series' ? 'series' : 'movie'])).filter((s, i, a) => isImdb(s[0]) && a.findIndex(x => x[0] === s[0]) === i);
@@ -151,7 +155,7 @@ function homePage() {
       const target = i ? h('div.in') : into;
       if (!i) row.firstChild.textContent = tr('Because you watched ' + r[0]);
       else { const nr = h('div.trow', { 'data-row': '1' }, [h('div.rowh.t-title.bold', { text: 'Because you watched ' + r[0] }), h('div.track.tall', null, target)]); last.parentNode.insertBefore(nr, last.nextSibling); last = nr; }
-      r[1].forEach(m => target.appendChild(landscapeCard(m, { onFocus: () => setHero(m) })));
+      feedRow(target, r[1], card);
     });
   }));
   // Shelves inferred from what has been watched, when no genres were chosen to lead.
@@ -163,20 +167,20 @@ function homePage() {
       const heading = (i ? 'More ' : 'Because you watched ') + g[0].toLowerCase();
       if (!i) row.firstChild.textContent = tr(heading);
       else { const r = h('div.trow', { 'data-row': '1' }, [h('div.rowh.t-title.bold', { text: heading }), h('div.track.tall', null, target)]); last.parentNode.insertBefore(r, last.nextSibling); last = r; }
-      return catalog(shelfUrl(g[1], g[0])).then(list => { clear(target); claim(list.filter(m => !known[m.id])).slice(0, 40).forEach(m => target.appendChild(landscapeCard(m, { onFocus: () => setHero(m) }))); }, () => {});
+      return catalog(shelfUrl(g[1], g[0])).then(list => { feedRow(target, claim(list.filter(m => !known[m.id])), card); }, () => {});
     }));
   }));
   const shelves = kids ? KIDS_SHELVES.map(x => ({ key: 'shelf:' + x[1] + ':' + x[2], title: x[0], url: shelfUrl(x[1], x[2]) }))
     : s.genres.map(g => ({ key: 'shelf:' + (g === ANIME_GENRE ? 'series' : 'movie') + ':' + g, title: g, url: shelfUrl(g === ANIME_GENRE ? 'series' : 'movie', g) }))
       .concat(addonShelves())
-      .concat(SHELVES.map(x => ({ key: 'shelf:' + x[1] + ':' + (x[2] || ''), title: x[0], url: shelfUrl(x[1], x[2]) })));
+      .concat(SHELVES.map(x => ({ key: 'shelf:' + x[1] + ':' + (x[2] || ''), title: x[0], url: x[0] === 'Trending Movies' ? TRENDING : shelfUrl(x[1], x[2]) })));
   const taken = {};
   shelves.forEach(sh => {
     if (taken[sh.key]) return;
     taken[sh.key] = 1;
     rail(sh.key, sh.title, sh.title, into => {
       const known = peekCatalog(sh.url);
-      const fill = metas => { metas = claim(metas); clear(into); metas.slice(0, 40).forEach(m => into.appendChild(landscapeCard(m, { onFocus: () => setHero(m) }))); if (!heroWant && metas[0]) setHero(metas[0], true); };
+      const fill = metas => { metas = claim(metas); feedRow(into, metas, card); if (!heroWant && metas[0]) setHero(metas[0], true); };
       if (known && known.length) fill(known);
       return catalog(sh.url).then(m => { if (!known || !known.length) fill(m); });
     });
@@ -186,23 +190,46 @@ function homePage() {
   rows.forEach(r => { byKey[r.key] = r; });
   const order = s.homeOrder.filter(k => byKey[k]).concat(rows.map(r => r.key).filter(k => s.homeOrder.indexOf(k) < 0));
   const shown = order.filter(k => s.homeHidden.indexOf(k) < 0);
-  const jobs = [];
+  const jobs = [], rowEls = [];
   shown.forEach(k => {
     const r = byKey[k];
     const into = h('div.in');
     for (let i = 0; i < 5; i++) into.appendChild(h('div.placeholder'));
     const row = h('div.trow', { 'data-row': '1' }, [h('div.rowh.t-title.bold', { text: r.heading }), h('div.track.tall', null, into)]);
     list.appendChild(row);
+    rowEls.push(row);
+    const none = () => { row.style.display = 'none'; reach++; };
     jobs.push(() => {
       if (r.key === 'resume' || r.key === 'list') clear(into);
-      return Promise.resolve(r.fill(into)).then(() => { if (!into.querySelector('.f')) row.style.display = 'none'; refocus(view); }, () => { row.style.display = 'none'; });
+      return Promise.resolve(r.fill(into)).then(() => { if (!into.querySelector('.f')) none(); refocus(view); }, none);
     });
   });
-  list.appendChild(h('div', { style: 'padding: 6rem 0 0 var(--gutter)' }, tvButton('Edit Home', () => editHome(order, byKey), { icon: 'settings-2' })));
-  // Top-down, a few at a time: a 2 GB television and a burst of parallel fetches do not mix.
-  let next = 0;
-  function pump() { if (next >= jobs.length) return; const j = jobs[next++]; Promise.resolve(j()).then(pump, pump); }
-  pump(); pump(); pump();
+  // At the end of the rows, so it waits for them: with some still empty, Down would land on it over their heads.
+  const edit = h('div', { style: 'padding: 6rem 0 0 var(--gutter);display:none' }, tvButton('Edit Home', () => editHome(order, byKey), { icon: 'settings-2' }));
+  list.appendChild(edit);
+  // Top-down, a few at a time — a 2 GB television and a burst of parallel fetches do not mix — and only as far as a few
+  // rows past the one in focus: two dozen rows were fetched and built for the two in sight.
+  const ROWS_AHEAD = 4;
+  let next = 0, running = 0, reach = ROWS_AHEAD;
+  function pump() {
+    while (running < 3 && next < jobs.length && next <= reach) {
+      running++;
+      const done = () => {
+        running--;
+        // A row above that came in late, or came to nothing, moves the one in focus: kept in its place.
+        if (rowsBox.contains(document.activeElement)) TV.reveal(document.activeElement);
+        pump();
+      };
+      Promise.resolve(jobs[next++]()).then(done, done);
+    }
+    if (next >= jobs.length && !running) edit.style.display = '';
+  }
+  pump();
+  rowsBox._reach = row => {
+    while (row && rowEls.indexOf(row) < 0) row = row.previousElementSibling; // one put in under its own ("Because you watched…")
+    const to = row ? rowEls.indexOf(row) + ROWS_AHEAD : jobs.length;
+    if (to > reach) { reach = to; setTimeout(pump, 50); } // the step is drawn before the next rows are built
+  };
   if (!online) el.appendChild(h('div.offline', { text: 'You’re offline — showing what was saved' }));
   // As on the TV, where focus starts on the first Continue Watching card: its title leads, wherever it was left.
   const lead = cw[0] || paused[0] || listed[0];
@@ -252,7 +279,8 @@ function topPage(type, heading) {
       if (n !== asked) return;
       const seen = {};
       const out = [].concat.apply([], lists).filter(m => !seen[m.id] && (seen[m.id] = 1) && Number(m.imdbRating) >= least).sort((a, b) => b.imdbRating - a.imdbRating);
-      swap(grid, out.length ? out.map((m, i) => posterCard(m, { sub: '#' + (i + 1) + '  ·  ' + kindYear(m) })) : h('div.note', { text: 'Nothing that high here.' }));
+      if (out.length) feedGrid(grid, out, (m, i) => posterCard(m, { sub: '#' + (i + 1) + '  ·  ' + kindYear(m) }));
+      else { grid._feed = null; swap(grid, h('div.note', { text: 'Nothing that high here.' })); }
       refocus(view);
     });
   }
@@ -267,15 +295,17 @@ function detailPage(preview) {
   const listIn = h('div.in');
   const foot = h('div.tintfoot');
   // The foot's gradient lies over the picture: one fade across the art and the bare colour beside it, no seam.
-  const el = h('div.page.stop.detail', null, [h('div.bgart', { bg: wideOf(preview) }), foot, vscroll(listIn)]);
+  // The card's small picture, here already, under the full one until that comes in — or if it never does.
+  const wide = wideOf(preview), art = [wide, cardArt(wide)].filter(Boolean).map(x => 'url(' + JSON.stringify(x) + ')').join(',');
+  const el = h('div.page.stop.detail', null, [h('div.bgart', art ? { style: 'background-image:' + art } : null), foot, vscroll(listIn)]);
   listIn.appendChild(h('div.dhead', null, [titleMark(preview, 110, 440), h('div.gap14', null, spinner(40))]));
-  const page = { el, onShow: () => { if (page.repaint) page.repaint(); } };
+  const page = { el, onShow: () => { if (page.repaint) page.repaint(); }, onClose: letCool };
 
   getMeta(type, preview.id).then(m => {
     if (!m.background && preview.background) m.background = preview.background;
     build(m);
     refocus(page);
-    if (settings().artTint) artTone(wideOf(m) || posterOf(m)).then(rgb => {
+    if (settings().artTint) artTone(cardArt(wideOf(m)) || posterOf(m)).then(rgb => {
       if (!rgb) return;
       const t = pageTones(rgb), top = 'rgb(' + t[0] + ')';
       el.style.setProperty('--page', top);
@@ -292,7 +322,7 @@ function detailPage(preview) {
     let lang = '';
     let section = series ? 'episodes' : 'sources';
     let qual = null, addonPick = null, showAll = false;
-    let hits = null, busy = false, forEp = null;
+    let hits = null, busy = false, forEp = null, soon = null, whole = null;
     let season = null;
     const head = h('div.dhead', { 'data-pin': '999' });
     const tabsBlock = h('div.dsec', { 'data-pin': '24' });
@@ -316,17 +346,42 @@ function detailPage(preview) {
         : { meta: m, videoId: m.id };
     }
     function resumeAt(videoId) { const e = spotOf(videoId); return e && inProgress(e) ? e.t : 0; }
+    const bestHit = () => shownHits().filter(x => !x.external)[0] || null;
+    // Resume goes on with the release it was left in, whose pieces may be on this TV still — unless a language was asked
+    // for since. A link may have run out: that one is looked for again.
+    function leftHit(ctx) {
+      const e = ctx.start > 0 && !lang ? spotOf(ctx.videoId) : null;
+      const hit = e && e.stream ? toHits([e.stream], m.type, { name: '' })[0] : null;
+      return hit && !hit.direct && !hit.external ? hit : null;
+    }
     function playBest(v, from) {
       const ctx = ctxFor(v);
       ctx.start = from;
-      const go = list => {
-        const best = list.filter(x => !x.external)[0];
+      const left = leftHit(ctx);
+      if (left) return playHit(ctx, left, forEp === ctx.videoId ? shownHits() : []);
+      if (!hits || forEp !== ctx.videoId) loadSources(v);
+      if (busy) paintHead('Finding sources…');
+      // A second after the first addon answers, not once the slowest has: pressed before any had, it said there were none.
+      soon.then(() => bestHit() || !busy ? null : whole).then(() => {
+        paintHead();
+        if (forEp !== ctx.videoId || topLayer() !== page.layer) return; // gone elsewhere meanwhile
+        const best = bestHit();
         if (!best) return toast('No sources found for this one — add an addon in Settings → Addons.');
-        playHit(ctx, best, list);
-      };
-      if (hits && forEp === ctx.videoId) return go(shownHits());
-      paintHead('Finding sources…');
-      loadSources(v).then(() => { paintHead(); go(shownHits()); });
+        playHit(ctx, best, shownHits());
+      });
+    }
+    // Watch.kt's warm: what Play or Resume would open, made ready while its page is on show. The first sources reorder
+    // as more land, so not each one in turn.
+    let warmT = 0;
+    function warm() {
+      clearTimeout(warmT);
+      warmT = setTimeout(() => {
+        if (playing || topLayer() !== page.layer) return;
+        const ctx = ctxFor(series ? upNext() : null);
+        ctx.start = resumeAt(ctx.videoId);
+        const hit = leftHit(ctx) || (forEp === ctx.videoId ? bestHit() : null);
+        if (hit) keepWarm(ctx, hit);
+      }, 400);
     }
 
     function paintHead(busyLabel) {
@@ -453,37 +508,36 @@ function detailPage(preview) {
       chips.firstChild._last = null;
       const row = h('div.in');
       const sel = forEp;
-      inSeason.forEach((v, i) => {
+      const sn = season, at = inSeason.findIndex(v => v.id === sel);
+      feed(row, inSeason, v => {
         const r = ratioOf(v.id);
         const isSel = v.id === sel;
-        row.appendChild(h('div.epcard', null, [
-          h('button.f.fx.ring.still.art', { bg: cardArt(v.thumbnail || wideOf(m)), onclick: () => { forEp = v.id; loadSources(v).then(() => { const f = srcBlock.querySelector('.source'); if (f) TV.focus(f); }); paintSection(); } }, [
+        return h('div.epcard', null, [
+          h('button.f.fx.ring.still.art', { bg: (stills[sn] || {})[v.episode] || cardArt(v.thumbnail || wideOf(m)), onclick: () => { forEp = v.id; loadSources(v).then(() => { const f = srcBlock.querySelector('.source'); if (f) TV.focus(f); }); paintSection(); } }, [
             busy && isSel ? h('div.busy', null, spinner(30)) : null,
             isSel && !busy ? h('div.bar4.sel') : r >= WATCHED_AT ? h('div.bar4.done') : r > 0.02 ? h('div.bar4', null, h('i', { style: 'width:' + Math.round(r * 100) + '%' })) : null
           ]),
           h('div.line', null, [h('div.num', { text: String(v.episode) }), h('div.epname.one', { text: v.name || v.title || 'Episode ' + v.episode }), r >= WATCHED_AT ? h('div.tick', null, icon('circle-check', 18)) : null]),
           v.overview || v.description ? h('div.t-meta.ov.clamp2', { text: v.overview || v.description }) : null
-        ]));
-      });
+        ]);
+      }, at + 1 + ROW_FIRST, ROW_AHEAD);
       const epsRow = h('div.track.eps.tall', { 'data-row': '1' }, row);
-      const remembered = sel ? Array.prototype.filter.call(row.querySelectorAll('.still'), (b, i) => inSeason[i].id === sel)[0] : null;
+      const remembered = at >= 0 ? row.children[at].querySelector('.still') : null;
       if (remembered) epsRow._last = remembered;
       chips._last = chipsIn.querySelector('.chip.on');
       add(body, [chips, epsRow]);
       // TMDB's stills, where metahub has none (much of anime past season 1): laid on in place, focus kept.
       const lay = map => Array.prototype.forEach.call(row.querySelectorAll('.still'), (b, i) => { const u = map[inSeason[i].episode]; if (u) b.style.backgroundImage = 'url(' + JSON.stringify(u) + ')'; });
-      const sn = season;
-      if (stills[sn]) lay(stills[sn]);
-      else if (sn > 0) tmdbStills(m.id, sn).then(map => { stills[sn] = map; if (body.contains(row)) lay(map); });
+      if (!stills[sn] && sn > 0) tmdbStills(m.id, sn).then(map => { stills[sn] = map; if (body.contains(row)) lay(map); });
     }
 
     function paintCast(body) {
       const people = tm && tm.cast.length ? tm.cast.map(p => ({ id: p.id, name: p.name, character: p.role, photo: p.photo })) : m.cast.map(n => ({ name: n }));
       const row = h('div.in');
-      people.forEach(p => row.appendChild(h('div.person', null, [
+      feedRow(row, people, p => h('div.person', null, [
         h('button.f.fx.ring.face', { bg: p.photo, onclick() { if (p.id) openPage(personPage(p)); } }, p.photo ? null : p.name.split(' ').map(w => w[0]).slice(0, 2).join('')),
         h('div.nm.one', { text: p.name, style: 'max-width:120rem' }), p.character ? h('div.ch.one', { text: p.character, style: 'max-width:120rem' }) : null
-      ])));
+      ]));
       body.appendChild(h('div.track.prow.tall', { 'data-row': '1' }, row));
     }
 
@@ -504,9 +558,12 @@ function detailPage(preview) {
       forEp = vid;
       hits = []; busy = true; qual = null; addonPick = null; showAll = false;
       paintSources();
-      return findSources(m.type, vid, some => { if (forEp === vid) { hits = some; paintSources(); } }).then(r => {
+      const asked = findSources(m.type, vid, some => { if (forEp === vid) { hits = some; paintSources(); warm(); } });
+      soon = asked.soon;
+      return whole = asked.then(r => {
         if (forEp !== vid) return;
         hits = r.hits; busy = false;
+        warm();
         page.addonsFound = r.addons;
         paintSources();
         if (series && section === 'episodes') { const had = document.activeElement; paintSection(); if (had && !document.body.contains(had)) refocus(page); }
@@ -566,7 +623,7 @@ function detailPage(preview) {
     paintTabs();
     if (!series) loadSources(null);
     else { const n = upNext(); forEp = n.id; season = n.season; loadSources(n); }
-    page.repaint = () => { paintHead(); if (section === 'episodes') paintSection(); };
+    page.repaint = () => { paintHead(); if (section === 'episodes') paintSection(); warm(); };
   }
   return page;
 }
@@ -583,8 +640,8 @@ function personPage(p) {
     swap(top.lastChild, [h('div.t-display', { text: o.name }), o.knownFor ? h('div.t-meta.faint', { text: o.knownFor, style: 'margin-top:4rem' }) : null,
       o.about ? h('div.t-body.muted.clamp4', { text: o.about, style: 'margin-top:10rem' }) : null]);
     if (o.photo) top.firstChild.style.backgroundImage = 'url(' + JSON.stringify(o.photo) + ')';
-    swap(grid, o.credits.length ? o.credits.map((c, i) => posterCard({ name: c.name, poster: c.poster, imdbRating: c.rating }, { sub: c.year, first: i === 0, onClick: () => openTmdbCard(c) }))
-      : h('div.note', { text: 'Nothing listed.' }));
+    if (o.credits.length) feedGrid(grid, o.credits, (c, i) => posterCard({ name: c.name, poster: c.poster, imdbRating: c.rating }, { sub: c.year, first: i === 0, onClick: () => openTmdbCard(c) }));
+    else swap(grid, h('div.note', { text: 'Nothing listed.' }));
     refocus(view);
   }, () => swap(grid, h('div.note', { text: 'Couldn’t reach TMDB.' })));
   return view;
@@ -617,7 +674,7 @@ function searchPage() {
       : !streams && results ? (results.length ? 'Top results' : 'Nothing found for “' + t + '”') : '';
     swap(heading, text ? h('div.t-title.bold', { text, style: 'margin:30rem 0 20rem' }) : null);
     if (streams) swap(grid, h('div.sources', null, (hits || []).map(x => sourceRow(x, () => { rememberSearch(q); playHit({ meta: x.meta, videoId: x.meta.id, start: 0 }, x, hits); }))));
-    else swap(grid, h('div.grid', null, (results || []).map(m => posterCard(m, { sub: kindYear(m), onClick: () => { rememberSearch(q); openTitle(m); } }))));
+    else swap(grid, feedGrid(h('div.grid'), results || [], m => posterCard(m, { sub: kindYear(m), onClick: () => { rememberSearch(q); openTitle(m); } })));
     if (f.spin) f.spin.remove();
     if (busy) { f.spin = spinner(22); f.trail.appendChild(f.spin); }
     if (toFirst) { const first = grid.querySelector('.f'); if (first) TV.focus(first); }
@@ -671,7 +728,7 @@ function libraryPage() {
     ]);
   }
   function paint() {
-    const items = latestPerTitle();
+    const items = latestPerTitle(), built = body.querySelectorAll('.libcell').length; // as many again: the one in focus may be far down
     const fromStremio = syncedPaused().filter(p => !items.some(e => e.id === p.id));
     const listed = myList().concat(syncedList().filter(x => !myList().some(y => y.id === x.id))).filter(m => !(m.type === 'movie' && ratioOf(m.id) >= WATCHED_AT));
     const watched = items.filter(e => e.type === 'movie' && e.t / e.d >= WATCHED_AT);
@@ -696,7 +753,7 @@ function libraryPage() {
     if (acct) kids.push(h('div.t-meta.faint', { text: '✓ Signed in to Stremio — your library and where you stopped are below', style: 'margin-bottom:16rem' }));
     const mine = items.filter(e => keep(e.type === 'series'));
     if (!mine.length && !fromStremio.length) kids.push(h('div.note', { text: 'Nothing here yet. Anything you play turns up in this list.', style: 'margin-top:20rem' }));
-    if (mine.length) kids.push(h('div.libgrid', null, mine.map(e => {
+    if (mine.length) kids.push(feedGrid(h('div.libgrid'), mine, e => {
       const remove = chip('Remove', false, () => { dropTitle(e.id); paint(); }, { icon: 'trash-2' });
       remove.style.display = 'none';
       const cell = libCard(e, {
@@ -706,15 +763,15 @@ function libraryPage() {
         onFocus: () => { Array.prototype.forEach.call(body.querySelectorAll('.libcell > .chip'), c => { c.style.display = 'none'; }); remove.style.display = ''; }
       });
       return cell;
-    })));
+    }, built));
     const st = fromStremio.filter(p => keep(p.type === 'series'));
-    if (st.length) kids.push(h('div.t-title.bold', { text: 'From Stremio  ·  ' + st.length, style: 'margin:14rem 0 16rem' }), h('div.libgrid', null, st.map(p => libCard(p, { progress: p.progress / 100, stamp: [p.ep ? epCode(p.ep.season, p.ep.episode) : null, Math.round(p.progress) + '% in', 'on Stremio'].filter(Boolean).join('  ·  ') }))));
+    if (st.length) kids.push(h('div.t-title.bold', { text: 'From Stremio  ·  ' + st.length, style: 'margin:14rem 0 16rem' }), feedGrid(h('div.libgrid'), st, p => libCard(p, { progress: p.progress / 100, stamp: [p.ep ? epCode(p.ep.season, p.ep.episode) : null, Math.round(p.progress) + '% in', 'on Stremio'].filter(Boolean).join('  ·  ') }), built));
     const l = listed.filter(x => keep(x.type === 'series'));
-    if (l.length) kids.push(h('div.t-title.bold', { text: 'My List  ·  ' + l.length, style: 'margin:14rem 0 16rem' }), h('div.libgrid', null, l.map(x => libCard(x, { stamp: [x.type === 'series' ? 'Series' : 'Film', x.year].filter(Boolean).join('  ·  ') }))));
+    if (l.length) kids.push(h('div.t-title.bold', { text: 'My List  ·  ' + l.length, style: 'margin:14rem 0 16rem' }), feedGrid(h('div.libgrid'), l, x => libCard(x, { stamp: [x.type === 'series' ? 'Series' : 'Film', x.year].filter(Boolean).join('  ·  ') }), built));
     // With AniList: what it has as watched, not played here, after the films played here.
     const w = watched.filter(x => keep(false)).map(x => [x, 'Watched']).concat(AniList.lib.seen.filter(x => keep(x.type === 'series') && !items.some(e => e.id === x.id))
       .map(x => [x, ['AniList', x.season != null ? epCode(x.season, x.episode) : null].filter(Boolean).join('  ·  ')]));
-    if (w.length) kids.push(h('div.t-title.bold', { text: 'Watched  ·  ' + w.length, style: 'margin:14rem 0 16rem' }), h('div.libgrid', null, w.map(x => libCard(x[0], { art: x[0].background, stamp: x[1], good: true }))));
+    if (w.length) kids.push(h('div.t-title.bold', { text: 'Watched  ·  ' + w.length, style: 'margin:14rem 0 16rem' }), feedGrid(h('div.libgrid'), w, x => libCard(x[0], { art: x[0].background, stamp: x[1], good: true }), built));
     const had = document.activeElement && body.contains(document.activeElement) ? document.activeElement.textContent : null;
     swap(body, kids);
     if (had != null) { const same = Array.prototype.filter.call(body.querySelectorAll('.f'), x => x.textContent === had)[0]; TV.focus(same || body.querySelector('.f')); }

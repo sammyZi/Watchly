@@ -32,12 +32,12 @@ public sealed class CatalogView : UserControl
 
         var chips = new WrapPanel { Margin = new Thickness(24, 0, 24, 4) };
         var grid = new ContentControl { Focusable = false };
-        // Top rated is the genre's real best, not just its most popular reordered. An addon's list is only itself.
+        // Top rated is the genre's real best, not just its most popular reordered. An addon's list, or the week's trending, is only itself.
         List<Title>? best = null;
         async void Sort(string key)
         {
             sort = key;
-            if (key == "rating" && best is null && shelf.Genre?.StartsWith(Addons.ShelfPrefix) != true)
+            if (key == "rating" && best is null && shelf.Genre != Meta.TrendingShelf && shelf.Genre?.StartsWith(Addons.ShelfPrefix) != true)
                 best = KidsMode.Only(await Meta.LoadTop(shelf.Kind, shelf.Genre));
             Show();
         }

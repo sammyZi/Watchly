@@ -113,6 +113,7 @@ import androidx.compose.ui.graphics.CompositingStrategy
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.layout.ContentScale
+import androidx.lifecycle.repeatOnLifecycle
 import coil3.request.allowHardware
 import dev.chrisbanes.haze.hazeEffect
 import dev.chrisbanes.haze.hazeSource
@@ -318,8 +319,54 @@ fun DetailScreen(initial: Title, watch: Watch, onOrder: (com.torrentviewer.core.
         }
     }
 
+    /** Play's episode has its sources looked for as the page opens, so the button needn't start by searching. */
+    val early = remember(title.imdb) { mutableStateOf<Pair<String, Deferred<List<Hit>>>?>(null) }
+    /** The [ticket] of the request it was taken up for: the rows that land after that are the page's. */
+    var earlyTicket by remember(title.imdb) { mutableIntStateOf(-1) }
+    LaunchedEffect(title.imdb, upNext?.id, lang) {
+        early.value = null
+        if (upNext != null) early.value = upNext.id to scope.quickest({ searchEpisode(title, upNext.season, upNext.episode, it, searchLang()) }) { rows ->
+            if (ticket == earlyTicket && episode?.id == upNext.id) hits = rows
+        }
+    }
+    val last = remember(history, title.imdb) { latestPerTitle(history.filter { it.imdb == title.imdb }).firstOrNull() }
+    /** Part-way through, on this phone: the big button is Resume, on that release. An episode left at its end credits is watched. */
+    val resumable = last?.takeIf { !stremio.finishedSince(it) && it.ratio > 0.02 && it.ratio < (if (title.isSeries) com.torrentviewer.core.WATCHED_AT else 0.95) }
+    // What the big button would open, made ready behind the page: see Watch.warm. Let go with the app off screen.
+    val soon = shown.firstOrNull()
+    val lifecycle = androidx.lifecycle.compose.LocalLifecycleOwner.current.lifecycle
+    LaunchedEffect(resumable?.uri, soon?.uri, early.value) {
+        lifecycle.repeatOnLifecycle(androidx.lifecycle.Lifecycle.State.STARTED) {
+            when {
+                resumable != null -> watch.warm(resumable)
+                soon != null -> watch.warm(soon, title, episode)
+                else -> early.value?.let { (id, asked) -> asked.await().firstOrNull()?.let { watch.warm(it, title, title.episodes.find { e -> e.id == id }) } }
+            }
+        }
+    }
+
     fun playEpisode(ep: Episode) = scope.launch {
-        val ready = if (episode?.id == ep.id && shown.isNotEmpty()) shown else findSources(ep).await()
+        val asked = early.value?.takeIf { it.first == ep.id }?.second
+        val ready = when {
+            episode?.id == ep.id && shown.isNotEmpty() -> shown
+            asked != null -> {
+                // Under way since the page opened, so ahead of a search begun now; the button says so meanwhile.
+                val mine = ++ticket
+                earlyTicket = mine
+                episode = ep
+                episodeId = ep.id
+                hits = null
+                quality = null
+                addon = null
+                busy = true
+                val found = try { asked.await() } finally { if (mine == ticket) busy = false }
+                // Another episode or season was picked while it looked.
+                if (mine != ticket) return@launch
+                if (found.isNotEmpty() && hits.isNullOrEmpty()) hits = found
+                found.ifEmpty { findSources(ep).await() }
+            }
+            else -> findSources(ep).await()
+        }
         ready.firstOrNull()?.let { watch.stream(it, title, episodeTag(ep.season, ep.episode), ep) }
             ?: watch.notes.tryEmit(noneFound(episodeTag(ep.season, ep.episode)))
     }
@@ -346,7 +393,7 @@ fun DetailScreen(initial: Title, watch: Watch, onOrder: (com.torrentviewer.core.
       // The frosted bar blurs all of this, the backdrop too, so it reads as part of the page.
       Box(Modifier.fillMaxSize().hazeSource(haze)) {
         if (cinematic) CinematicBackdrop(backdrop)
-        if (wide) Artwork(title.wide, title.title, Modifier.align(Alignment.TopEnd).fillMaxWidth(0.7f).fillMaxHeight(0.9f).then(if (cinematic) Modifier.featherWide() else Modifier.heroScrims(if (artTint) pageTop else null)), fill = false)
+        if (wide) HeroArt(title, Modifier.align(Alignment.TopEnd).fillMaxWidth(0.7f).fillMaxHeight(0.9f).then(if (cinematic) Modifier.featherWide() else Modifier.heroScrims(if (artTint) pageTop else null)))
 
         LazyColumn(state = list, contentPadding = PaddingValues(bottom = 32.dp + LocalTabBarInset.current), modifier = Modifier.fillMaxSize()) {
             item(key = "head") {
@@ -354,7 +401,7 @@ fun DetailScreen(initial: Title, watch: Watch, onOrder: (com.torrentviewer.core.
                     // Taller than square, poster-like (at 1:1 the art read cut short over the title), and a touch
                     // more than it was, so the picture has room above the logo.
                     Box(Modifier.fillMaxWidth().aspectRatio(0.85f)) {
-                        Artwork(title.wide, title.title, Modifier.fillMaxSize().bottomScrim(0.6f), fill = false)
+                        HeroArt(title, Modifier.fillMaxSize().bottomScrim(0.6f))
                         TitleMark(title, Modifier.align(Alignment.BottomStart).padding(horizontal = EDGE).widthIn(max = 260.dp), maxHeight = 72.dp, style = Type.display)
                     }
                 }
@@ -405,15 +452,13 @@ fun DetailScreen(initial: Title, watch: Watch, onOrder: (com.torrentviewer.core.
                     }
                     Spacer(Modifier.height(16.dp))
                     // Part-way through — whichever release or episode was last played — Resume leads, Start over under it.
-                    val last = remember(history, title.imdb) { latestPerTitle(history.filter { it.imdb == title.imdb }).firstOrNull() }
                     when {
-                        // An episode left at its end credits is watched: Play goes on to the next instead.
-                        last != null && !stremio.finishedSince(last) && last.ratio > 0.02 && last.ratio < (if (title.isSeries) com.torrentviewer.core.WATCHED_AT else 0.95) -> {
+                        resumable != null -> {
                             val resume = @Composable { m: Modifier ->
-                                Button("Resume" + (whereLeft(last)?.let { "  ·  $it" } ?: ""), { watch.resume(last) }, m, icon = L.drawable.lucide_ic_play, primary = true)
+                                Button("Resume" + (whereLeft(resumable)?.let { "  ·  $it" } ?: ""), { watch.resume(resumable) }, m, icon = L.drawable.lucide_ic_play, primary = true)
                             }
                             WithTick(resume)
-                            Button("Start over", { watch.startOver(last) }, Modifier.fillMaxWidth().padding(top = 8.dp), icon = L.drawable.lucide_ic_rotate_ccw)
+                            Button("Start over", { watch.startOver(resumable) }, Modifier.fillMaxWidth().padding(top = 8.dp), icon = L.drawable.lucide_ic_rotate_ccw)
                         }
                         // Left part-way on Stremio, never here: still Resume — the release picked starts at that spot —
                         // and Start over under it, as for one left here.
@@ -1113,12 +1158,21 @@ private fun Modifier.featherWide(): Modifier = graphicsLayer { compositingStrate
     drawRect(Brush.verticalGradient(0f to Color.Black, 1f to Color.Transparent, startY = size.height * 0.45f, endY = size.height), blendMode = BlendMode.DstIn)
 }
 
-/** A tiny copy of the picture (Coil's caches have it already), box-blurred: stretched to the screen it is a soft wash. */
+/** The page's picture: its small copy at once, the full one over it as it lands. */
+@Composable
+private fun HeroArt(title: Title, modifier: Modifier) = Box(modifier) {
+    val full = title.wide
+    val small = com.torrentviewer.core.smallArt(full)
+    if (small != full) coil3.compose.AsyncImage(small, null, Modifier.fillMaxSize(), contentScale = androidx.compose.ui.layout.ContentScale.Crop)
+    Artwork(full, title.title, Modifier.fillMaxSize(), fill = false)
+}
+
+/** A tiny copy of the picture, box-blurred: stretched to the screen it is a soft wash. */
 private suspend fun blurredBackdrop(context: Context, url: String): ImageBitmap? = runCatching {
-    val result = coil3.SingletonImageLoader.get(context).execute(
-        coil3.request.ImageRequest.Builder(context).data(url).size(128).allowHardware(false).build(),
-    )
-    val bitmap = (result.image as? coil3.BitmapImage)?.bitmap ?: return@runCatching null
+    suspend fun load(from: String) = (coil3.SingletonImageLoader.get(context).execute(
+        coil3.request.ImageRequest.Builder(context).data(from).size(128).allowHardware(false).build(),
+    ).image as? coil3.BitmapImage)?.bitmap
+    val bitmap = load(com.torrentviewer.core.smallArt(url)) ?: load(url) ?: return@runCatching null
     kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Default) {
         val w = bitmap.width
         val h = bitmap.height

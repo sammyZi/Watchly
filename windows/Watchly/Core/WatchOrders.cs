@@ -17,6 +17,8 @@ public sealed record WatchOrder(string Id, string Name, List<string> Films, List
 
     public static string Poster(string imdb) => $"https://images.metahub.space/poster/medium/{imdb}/img";
     public string Art => $"https://images.metahub.space/background/medium/{Films[0]}/img";
+    /// <summary>For its card.</summary>
+    public string SmallArt => $"https://images.metahub.space/background/small/{Films[0]}/img";
 
     /// <summary>"spider man", "spiderman" and "Spider-Man" are one name: only letters and digits count.</summary>
     public bool Matches(string query)
@@ -157,10 +159,10 @@ public static class Tmdb
 
     static readonly string Key = typeof(Tmdb).Assembly.GetCustomAttributes<AssemblyMetadataAttribute>().FirstOrDefault(a => a.Key == "TmdbKey")?.Value ?? "";
 
-    static readonly Dictionary<string, TmdbTitle> Titles = new();
-    static readonly Dictionary<int, TmdbPerson> People = new();
+    static readonly System.Collections.Concurrent.ConcurrentDictionary<string, TmdbTitle> Titles = new();
+    static readonly System.Collections.Concurrent.ConcurrentDictionary<int, TmdbPerson> People = new();
 
-    static readonly Dictionary<string, Dictionary<int, string>> StillsCache = new();
+    static readonly System.Collections.Concurrent.ConcurrentDictionary<string, Dictionary<int, string>> StillsCache = new();
 
     /// <summary>
     /// A season's episode stills by episode number — core's Tmdb.stills: where metahub's are 404s
@@ -283,6 +285,21 @@ public static class Tmdb
         catch (Exception e) when (e is HttpRequestException or OperationCanceledException or System.Text.Json.JsonException or InvalidOperationException) { return null; }
     }
 
+    /// <summary>
+    /// What's trending on TMDB this week, most wanted first, by IMDb id (one without is left out); empty with no key
+    /// (core Tmdb.trending). No rating: the cards' badge is IMDb's, and TMDB's score is not that.
+    /// </summary>
+    public static async Task<List<Title>> Trending(string kind)
+    {
+        if (Key.Length == 0) return new();
+        var type = kind == "tv" ? "tv" : "movie";
+        var found = await Task.WhenAll(Rows((await Get($"/trending/{type}/week"))["results"]).Where(o => !Flag(o["adult"])).Select(async o =>
+            CardOf(o, type) is { } card && await ImdbOf(card) is { } imdb
+                ? new Title { Imdb = imdb, Kind = kind, Name = card.Title, Year = card.Year, Poster = card.Poster, Plot = Str(o["overview"]), Backdrop = Image("w1280", Str(o["backdrop_path"])) }
+                : null));
+        return found.OfType<Title>().ToList();
+    }
+
     const int Picks = 20, PerRail = 10, SmallestRail = 4;
     const double SuggestFrom = 6;
     const long KeepForYouMs = 24 * 60 * 60 * 1000;
@@ -326,6 +343,7 @@ public static class Tmdb
     }
 
     sealed record KeptForYou(long At, ForYou Value);
+    static (string Slot, KeptForYou Kept)? suggested;
 
     /// <summary>What to watch next, from TMDB's recommendations for the viewer's own titles. Kept a day, for that set of titles.</summary>
     public static async Task<ForYou> Suggest(List<(string Imdb, string Kind)> seeds)
@@ -333,7 +351,13 @@ public static class Tmdb
         var none = new ForYou(new(), new());
         if (Key.Length == 0 || seeds.Count == 0) return none;
         var slot = "foryou-" + string.Join("-", seeds.Select(s => s.Imdb));
-        if (Store.Load<KeptForYou?>(slot, null) is { } kept && Store.Now - kept.At < KeepForYouMs) return kept.Value;
+        // Home asks at every change to the library: from memory, and the file read and written off the window's thread.
+        if (suggested is { } last && last.Slot == slot && Store.Now - last.Kept.At < KeepForYouMs) return last.Kept.Value;
+        if (await Task.Run(() => Store.Load<KeptForYou?>(slot, null)) is { } kept && Store.Now - kept.At < KeepForYouMs)
+        {
+            suggested = (slot, kept);
+            return kept.Value;
+        }
         try
         {
             var asked = await Task.WhenAll(seeds.Select(async s => ((await Meta.LoadTitle(s.Imdb, s.Kind))?.Name ?? "", (await Title(s.Imdb, s.Kind))?.Similar ?? new())));
@@ -347,14 +371,21 @@ public static class Tmdb
                 {
                     if (await ImdbOf(card) is not { } imdb) return;
                     var title = await Meta.LoadTitle(imdb, card.Kind) ?? new Title { Imdb = imdb, Kind = card.Kind, Name = card.Title, Year = card.Year, Poster = card.Poster };
-                    if (WorthSuggesting(title)) found[card] = title;
+                    // Without its episodes: a card has no use for them, and a page asks for them itself. A few long series made megabytes.
+                    if (WorthSuggesting(title)) found[card] = title with { Episodes = new() };
                 }
                 finally { gate.Release(); }
             }));
             var you = new ForYou(
                 plan.Picks.Where(p => found.ContainsKey(p.Card)).Select(p => new ForYouPick(found[p.Card], p.Because)).ToList(),
                 plan.Rails.Select(r => new ForYouRail(r.Name, r.Cards.Where(found.ContainsKey).Select(c => found[c]).ToList())).ToList());
-            if (you.Picks.Count > 0) Store.Save(slot, new KeptForYou(Store.Now, you));
+            if (you.Picks.Count > 0)
+            {
+                var keep = new KeptForYou(Store.Now, you);
+                suggested = (slot, keep);
+                // One per set of titles, and the set changes with every film watched: the ones before it go.
+                await Task.Run(() => { Store.RemovePrefix("foryou-"); Store.Save(slot, keep); });
+            }
             return you;
         }
         catch (Exception e) when (e is HttpRequestException or OperationCanceledException or System.Text.Json.JsonException or InvalidOperationException or IOException)

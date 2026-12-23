@@ -24,6 +24,8 @@ namespace Watchly.Views;
 public sealed class DetailView : UserControl, IDisposable
 {
     static readonly string[] Qualities = { "4K", "1080p", "720p", "CAM" };
+    /// <summary>Calibration knob, the phone's PLAY_GRACE_MS: the first addon's releases wait this long for better ones.</summary>
+    const int PartialMs = 1000;
     const int EpisodePage = 10;
     /// <summary>Past this the list is noise; the best are at the top.</summary>
     const int MaxSources = 60;
@@ -34,6 +36,11 @@ public sealed class DetailView : UserControl, IDisposable
     readonly ScrollViewer scroll = new() { VerticalScrollBarVisibility = ScrollBarVisibility.Auto, HorizontalScrollBarVisibility = ScrollBarVisibility.Disabled };
     readonly StackPanel content = new() { HorizontalAlignment = HorizontalAlignment.Left, Margin = new Thickness(32, 72, 32, 40) };
     readonly Border backdrop = new();
+    /// <summary>The picture's small copy, there at once, until <see cref="backdrop"/> lands over it.</summary>
+    readonly Border firstArt = new();
+    /// <summary>Cinematic: the page's own background, a blurred copy of the picture, under the rail too.</summary>
+    readonly Border cinema = new() { Opacity = 0, IsHitTestVisible = false };
+    readonly bool cinematic;
     /// <summary>The page's colours from the artwork now (top, middle, foot); empty until a tone is found.</summary>
     Color[] tintNow = Array.Empty<Color>();
     DispatcherTimer? tintFade;
@@ -68,6 +75,7 @@ public sealed class DetailView : UserControl, IDisposable
     public DetailView(Title seed)
     {
         title = seed;
+        cinematic = shell.Settings.Cinematic && (seed.Wide ?? seed.Poster) is not null;
         if (seed.Kind == "tv")
         {
             picked = GuessEpisode(seed.Imdb, shell.EpisodeProgress(title.Episodes, title.Imdb));
@@ -76,7 +84,7 @@ public sealed class DetailView : UserControl, IDisposable
 
         // The backdrop stays put while the page scrolls over it.
         var stage = new Grid { ColumnDefinitions = new ColumnDefinitions("30*,70*"), RowDefinitions = new RowDefinitions("90*,10*") };
-        var art = Ui.FadedArt(backdrop);
+        var art = Ui.FadedArt(new Grid { Children = { firstArt, backdrop } }, soft: cinematic);
         Grid.SetColumn(art, 1);
         stage.Children.Add(art);
 
@@ -91,12 +99,17 @@ public sealed class DetailView : UserControl, IDisposable
         back.VerticalAlignment = VerticalAlignment.Top;
         back.Margin = new Thickness(20, 16, 0, 0);
 
-        Content = new Grid { Children = { stage, scroll, back } };
+        Content = new Grid { Children = { cinema, stage, scroll, back } };
         Watchly.Theme.Changed += PaintTint;
 
         searchDelay.Tick += (_, _) => { searchDelay.Stop(); FindReleases(); };
         shell.LibraryChanged += OnLibrary;
-        shell.OpeningChanged += Render;
+        shell.OpeningChanged += RenderSoon;
+        this.OnShown(() =>
+        {
+            if (IsEffectivelyVisible && dirty) RenderSoon();
+            WarmUp();
+        });
 
         inOrder = WatchOrders.Of(seed.Imdb);
         Render();
@@ -108,22 +121,82 @@ public sealed class DetailView : UserControl, IDisposable
     async void LoadTmdb()
     {
         tmdb = await Tmdb.Title(title.Imdb, title.Kind);
-        if (tmdb is not null) Render();
+        if (tmdb is not null) RenderSoon();
         if (inOrder is null && title.Kind == "movie" && await Tmdb.OrderOf(title.Imdb) is { } order)
         {
             inOrder = order;
-            Render();
+            RenderSoon();
         }
+    }
+
+    bool closed, dirty, rendering;
+
+    /// <summary>
+    /// The page built once for all that arrives together: the full entry, TMDB, stills and releases each built it
+    /// again, half a dozen times per opening. Not at all once closed, and behind the player only when it is back.
+    /// </summary>
+    void RenderSoon()
+    {
+        dirty = true;
+        if (rendering || closed || !IsEffectivelyVisible) return;
+        rendering = true;
+        Dispatcher.UIThread.Post(() =>
+        {
+            rendering = false;
+            if (!closed && IsEffectivelyVisible) Render();
+        }, DispatcherPriority.Loaded);
     }
 
     public void Dispose()
     {
+        closed = true;
         shell.LibraryChanged -= OnLibrary;
-        shell.OpeningChanged -= Render;
+        shell.OpeningChanged -= RenderSoon;
         Watchly.Theme.Changed -= PaintTint;
         searching?.Cancel();
         searchDelay.Stop();
         tintFade?.Stop();
+        WarmUp();
+    }
+
+    /// <summary>What Play opens now, and the magnet connected to for it ([TorrentEngine.WarmUp]).</summary>
+    Hit? playHit;
+    string? warmUri;
+    CancellationTokenSource? warming;
+    /// <summary>Calibration knobs: the first rows of a search reorder as more land, not each one in turn; and a page also goes as Play is pressed.</summary>
+    const int WarmSettleMs = 1000, WarmKeepMs = 5000;
+
+    /// <summary>Connects to the release Play would open while the page is on show, and lets go of the one before. TorBox may have the file: nothing then.</summary>
+    void WarmUp()
+    {
+        var uri = !closed && IsEffectivelyVisible && !TorBox.On && playHit is { IsTorrent: true } hit ? hit.Uri : null;
+        if (uri == warmUri) return;
+        warming?.Cancel();
+        if (warmUri is { } old) _ = LetGo(old, WarmKeepMs);
+        warmUri = uri;
+        if (uri is null) return;
+        warming = new CancellationTokenSource();
+        _ = Connect(uri, warming.Token);
+
+        async Task Connect(string magnet, CancellationToken ct)
+        {
+            try { await Task.Delay(WarmSettleMs, ct); } catch (OperationCanceledException) { return; }
+            if (shell.IsOpening || StreamSession.Current is not null) return;
+            // The trackers Play would ask.
+            var asked = shell.Settings.AddTrackers ? TitleText.WithTrackers(magnet) : magnet;
+            await Task.Run(() => TorrentEngine.Instance.WarmUp(asked, ct));
+        }
+    }
+
+    async Task LetGo(string magnet, int after)
+    {
+        if (after > 0)
+        {
+            // Being opened, it is about to be the stream's; once it is, there is nothing to let go of.
+            do await Task.Delay(after); while (shell.IsOpening);
+            if (warmUri == magnet) return;
+        }
+        if (TorrentEngine.Started) await Task.Run(() => TorrentEngine.Instance.Cool(magnet));
     }
 
     /// <summary>TMDB's stills for the season on show, where metahub's are 404s (Jujutsu Kaisen past season 1).
@@ -139,21 +212,32 @@ public sealed class DetailView : UserControl, IDisposable
         var found = await Tmdb.Stills(imdb, season);
         if (found.Count == 0) return;
         stills[key] = found;
-        Render();
+        RenderSoon();
     }
 
     async void Tint()
     {
         var url = title.Wide ?? title.Poster;
-        if (!shell.Settings.ArtTint || url is null || url == tintUrl) return;
+        if (!(cinematic || shell.Settings.ArtTint) || url is null || url == tintUrl) return;
         tintUrl = url;
-        tone = await ArtTone(url);
+        if (!cinematic) tone = await ArtTone(url);
         PaintTint();
+    }
+
+    async void PaintCinema(string url)
+    {
+        if (await Watchly.Theme.Cinematic(url) is not { } picture || url != tintUrl || closed) return;
+        // Out past the room PushLayer left for the rail.
+        cinema.Margin = new Thickness(-Padding.Left, 0, 0, 0);
+        cinema.Background = new ImageBrush(picture) { Stretch = Stretch.UniformToFill };
+        Motion.Fade(cinema, 1, 320);
     }
 
     /// <summary>Level down the page to half-way, then deepening — the phone's, faded in from the plain page over 600ms.</summary>
     void PaintTint()
     {
+        // The wash is the page's colour: another theme, another copy.
+        if (cinematic) { if (tintUrl is { } url) PaintCinema(url); return; }
         if (tone is not { } t) return;
         var (top, foot) = PageTones(t);
         var to = new[] { top, top, foot };
@@ -237,26 +321,12 @@ public sealed class DetailView : UserControl, IDisposable
     /// <summary>The tone of the picture at <paramref name="url"/>, from a 40px copy; null if it won't load.</summary>
     static async Task<int?> ArtTone(string url)
     {
-        if (await Images.Fetch(url, 40) is not { } bitmap) return null;
-        var size = bitmap.PixelSize;
-        var pixels = new int[size.Width * size.Height];
-        var pin = GCHandle.Alloc(pixels, GCHandleType.Pinned);
-        try { bitmap.CopyPixels(new PixelRect(size), pin.AddrOfPinnedObject(), pixels.Length * 4, size.Width * 4); }
-        catch { return null; }
-        finally { pin.Free(); }
-        // Bgra8888 reads as 0xAARRGGBB already; Rgba8888 has red and blue the other way round.
-        if (bitmap.Format == Avalonia.Platform.PixelFormats.Rgba8888)
-            for (var i = 0; i < pixels.Length; i++)
-            {
-                var p = pixels[i];
-                pixels[i] = (int)(((uint)p & 0xFF00FF00) | ((uint)p >> 16 & 0xFF) | ((uint)p & 0xFF) << 16);
-            }
-        return ToneOf(pixels);
+        return await Images.Pixels(url, 40) is { } picture ? ToneOf(picture.Pixels) : null;
     }
 
     void OnLibrary()
     {
-        if (IsEffectivelyVisible) Render();
+        RenderSoon();
     }
 
     /// <summary>A shelf row carries no episodes or logo, so the full record is always fetched.</summary>
@@ -279,7 +349,7 @@ public sealed class DetailView : UserControl, IDisposable
                 if (!same) FindReleases();
             }
         }
-        Render();
+        RenderSoon();
     }
 
     static Episode GuessEpisode(string imdb, Dictionary<string, double> progress)
@@ -325,25 +395,43 @@ public sealed class DetailView : UserControl, IDisposable
             searchDelay.Start();
             return;
         }
+        if (closed) return;
         searching?.Cancel();
         var cts = new CancellationTokenSource();
         searching = cts;
         var mine = ++searchGen;
         var key = PickKey;
         error = null;
+        // What the quick addons have, a moment after the first answers (for another to beat it), not when the slowest has.
+        List<Hit>? partial = null;
+        var done = false;
+        void Arrived(List<Hit> sofar) => Dispatcher.UIThread.Post(async () =>
+        {
+            var first = partial is null;
+            partial = sofar;
+            if (first) await Task.Delay(PartialMs);
+            else if (sourceKey != key) return;
+            if (mine == searchGen && !done) Show(partial);
+        });
         var job = picked is not null
-            ? Search.SearchEpisode(picked.Id, title.Name, picked.Season, cts.Token, lang, title.StremioType, title)
-            : Search.SearchStreams(title.Name, cts.Token, title.Imdb, lang: lang, type: title.StremioType);
+            ? Search.SearchEpisode(picked.Id, title.Name, picked.Season, lang, title.StremioType, title, Arrived)
+            : Search.SearchStreams(title.Name, cts.Token, title.Imdb, progress: Arrived, lang: lang, type: title.StremioType);
         job.ContinueWith(t => Dispatcher.UIThread.Post(() =>
         {
             if (mine != searchGen) return;
-            sources = t.IsCompletedSuccessfully ? t.Result : new List<Hit>();
+            done = true;
             if (t.IsFaulted) error = t.Exception?.GetBaseException().Message;
+            Show(t.IsCompletedSuccessfully ? t.Result : new List<Hit>());
+        }));
+
+        void Show(List<Hit> hits)
+        {
+            sources = hits;
             sourceKey = key;
             if (wanted is not null && !sources.Any(h => h.Quality == wanted)) wanted = null;
             if (wantedAddon is not null && !sources.Any(h => h.Addon == wantedAddon)) wantedAddon = null;
-            Render();
-        }), TaskScheduler.Default);
+            RenderSoon();
+        }
     }
 
     // ── Render ──────────────────────────────────────────────────────────────
@@ -357,12 +445,19 @@ public sealed class DetailView : UserControl, IDisposable
 
     async void LoadBackdrop(string url)
     {
+        if (Images.SmallArt(url) is { } small && small != url) First();
+        async void First()
+        {
+            if (await Images.Fetch(small, 640) is { } first && url == backdropUrl)
+                firstArt.Background = new ImageBrush(first) { Stretch = Stretch.UniformToFill, AlignmentY = AlignmentY.Top };
+        }
         if (await Images.Fetch(url, 1920) is { } image && url == backdropUrl)
             backdrop.Background = new ImageBrush(image) { Stretch = Stretch.UniformToFill, AlignmentY = AlignmentY.Top };
     }
 
     void Render()
     {
+        dirty = false;
         var offset = scroll.Offset.Y;
         content.Children.Clear();
 
@@ -370,7 +465,8 @@ public sealed class DetailView : UserControl, IDisposable
         if (KidsMode.On && Tmdb.TooOldForKids(tmdb?.Certificate))
         {
             searching?.Cancel();
-            backdrop.Background = null;
+            backdrop.Background = firstArt.Background = null;
+            cinema.IsVisible = false;
             content.Children.Add(Ui.Empty("lock", "Not for this profile", $"{title.Name} is rated {tmdb!.Certificate}. Switch to a grown-up's profile to watch it."));
             return;
         }
@@ -388,6 +484,8 @@ public sealed class DetailView : UserControl, IDisposable
         var fresh = sourceKey == PickKey;
         var shown = sources?.Where(h => (wanted is null || h.Quality == wanted) && (wantedAddon is null || h.Addon == wantedAddon)).ToList();
         var best = fresh ? shown?.FirstOrDefault() : null;
+        playHit = best;
+        WarmUp();
         var bestTorrent = fresh ? shown?.FirstOrDefault(h => h.IsTorrent) : null;
         // A film left part-way on Stremio, never here, still says Resume: the release picked starts at that spot.
         var seen = picked is not null ? progress.GetValueOrDefault(picked.Id)
@@ -882,7 +980,7 @@ public sealed class DetailView : UserControl, IDisposable
 
         var still = new Grid { Width = 132, Height = 74, ClipToBounds = true };
         LoadStills(title.Imdb, ep.Season);
-        var backup = StillOf(ep) ?? title.Wide;
+        var backup = StillOf(ep) ?? Images.SmallArt(title.Wide);
         still.Children.Add(Ui.Art(ep.Thumbnail ?? backup, ep.Name, 132, 74, 6, 264, backup));
         still.Children.Add(new Border { CornerRadius = new CornerRadius(6), Background = new SolidColorBrush(Color.FromArgb((byte)(busy ? 0x80 : 0x33), 0, 0, 0)) });
         if (busy) still.Children.Add(Ui.Spinner(24, "Accent"));
@@ -1146,6 +1244,12 @@ public sealed class DetailView : UserControl, IDisposable
     async void Start(Hit hit, bool startOver)
     {
         var episodeId = picked?.Id;
+        // Another release than the one connected to: that one would only take connections from it.
+        if (warmUri is { } other && other != hit.Uri)
+        {
+            warming?.Cancel();
+            _ = LetGo(other, 0);
+        }
         var local = await shell.StreamHit(hit, new OpenOptions
         {
             Auto = PickedTag ?? "best",

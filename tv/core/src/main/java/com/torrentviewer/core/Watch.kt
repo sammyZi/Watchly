@@ -6,6 +6,9 @@ import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.async
+import kotlinx.coroutines.awaitCancellation
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -26,11 +29,20 @@ const val TORBOX_STALL_NOTE = "TorBox didn't start — trying peers. If this won
 
 /** "136 min" → 8160 s: the only duration a never-played torrent has, and bitrate needs one. */
 fun runtimeSeconds(runtime: String?): Double =
-    Regex("(\\d+)\\s*min", RegexOption.IGNORE_CASE).find(runtime.orEmpty())?.groupValues?.get(1)?.toDouble()?.times(60) ?: 0.0
+    rx("(\\d+)\\s*min", RegexOption.IGNORE_CASE).find(runtime.orEmpty())?.groupValues?.get(1)?.toDouble()?.times(60) ?: 0.0
 
 /** A path to a video on disk — a finished download — rather than a magnet, URL or .torrent. */
 fun isLocalVideo(uri: String) =
     (uri.startsWith("/") || uri.startsWith("file://")) && uri.substringAfterLast('.', "").lowercase() in setOf("mkv", "mp4", "avi", "mov", "m4v", "webm", "ts", "wmv", "flv", "mpg", "mpeg")
+
+/** How long a page's choice of release must hold before it is warmed, or let go: see [Watch.warm]. */
+private const val WARM_SETTLE_MS = 400L
+
+/**
+ * How long what a page made ready is kept once the page has closed. Let go at once, a film's page left and opened
+ * again before Play started from no peers. The next page's choice takes its place sooner. Calibration knob.
+ */
+private const val WARM_KEEP_MS = 30_000L
 
 private fun bitrateOf(bytes: Long, seconds: Double) = if (bytes > 0 && seconds > 0) bytes / seconds else 0.0
 
@@ -95,6 +107,30 @@ class Watch(val engine: TorrentStream) {
         Log.w("watch", message)
         notes.tryEmit(message)
         phase = Phase.IDLE
+        fromTop = false
+        letGo()
+    }
+
+    /** Told to the viewer, and nothing more: a bad link from another app must not close the film that is on. */
+    fun note(message: String) {
+        notes.tryEmit(message)
+    }
+
+    /** Off a film with nothing opened in its place: its torrent went on downloading with no player over it. */
+    private fun letGo() {
+        if (engine.streaming) engine.stopLater()
+    }
+
+    /** "Which file?", asked: nothing plays until it is answered. */
+    private fun ask(target: Item, found: TorrentMeta) {
+        phase = Phase.IDLE
+        choose = target to found
+        letGo()
+    }
+
+    /** "Which file?" closed without an answer. */
+    fun dismissChoice() {
+        choose = null
         fromTop = false
     }
 
@@ -213,8 +249,7 @@ class Watch(val engine: TorrentStream) {
         val index = if (!torboxIndexed) pickEpisodeFile(found.files, pick, episode?.let { Ep(it.season, it.episode) }, hit.fileIdx)
         else pickFile(found.files, pick) ?: hit.fileIdx?.takeIf { i -> found.files.any { it.index == i && it.isVideo } }
         if (index == null) {
-            phase = Phase.IDLE
-            choose = fresh to found
+            ask(fresh, found)
             return@launch
         }
         remember(fresh.uri, found, index)
@@ -265,6 +300,13 @@ class Watch(val engine: TorrentStream) {
         return (History.find(now.uri) ?: now).also { item = it }
     }
 
+    /** Start over, for a file or a link: one file, and no [carried] to clear its spot. */
+    private fun startFromTop(uri: String) {
+        if (!fromTop) return
+        fromTop = false
+        History.setPosition(uri, 0, 0.0)
+    }
+
     /**
      * A finished download: a file on disk and no torrent. It goes into History like any
      * other, so it resumes from Continue Watching too; the player is handed its path as
@@ -273,7 +315,10 @@ class Watch(val engine: TorrentStream) {
     fun playFile(path: String, label: String, from: Title? = null, poster: String? = null) = AppScope.launch {
         val file = java.io.File(path.removePrefix("file://"))
         if (!file.exists()) return@launch fail("That file is gone — it may have been deleted or the card removed.")
-        gen++
+        val ticket = ++gen
+        // As for a link: a film still being let go of would take this one's file off the player.
+        withContext(Dispatchers.IO) { engine.stop() }
+        if (ticket != gen) return@launch
         source = null
         val stored = StoredFile(0, file.name, file.length(), true, false, file.path)
         val target = History.put(
@@ -284,6 +329,7 @@ class Watch(val engine: TorrentStream) {
         )
         title = from
         item = target
+        startFromTop(target.uri)
         // The full entry — logo, episodes — whatever the caller had to hand.
         target.imdb?.let { id -> launch { Meta.title(id, target.kind ?: "movie")?.let { if (item?.uri == target.uri) title = it } } }
         meta = TorrentMeta(label, listOf(TorrentFile(0, file.path, file.name, file.length(), true, false)))
@@ -308,6 +354,7 @@ class Watch(val engine: TorrentStream) {
         if (ticket != gen) return
         source = null
         History.patch(target.uri) { it.copy(torrentName = name, lastFileIndex = 0, files = listOf(StoredFile(0, name, size, true, false, name))) }
+        startFromTop(target.uri)
         item = History.find(target.uri) ?: target
         meta = TorrentMeta(name, listOf(TorrentFile(0, name, name, size, true, false)))
         playingIndex = 0
@@ -355,8 +402,7 @@ class Watch(val engine: TorrentStream) {
         val found = inspect(target) ?: return@launch
         val index = want?.let { n -> found.files.find { it.name == n }?.index } ?: known ?: pickFile(found.files)
         if (index == null) {
-            phase = Phase.IDLE
-            choose = target to found
+            ask(target, found)
             return@launch
         }
         remember(target.uri, found, index)
@@ -384,8 +430,7 @@ class Watch(val engine: TorrentStream) {
         val index = found.files.find { it.isVideo && it.name == name }?.index
             ?: pickFile(found.files, parseEpisode(name)?.let { episodeTag(it.season, it.episode) })
         if (index == null) {
-            phase = Phase.IDLE
-            choose = fresh to found
+            ask(fresh, found)
             return
         }
         remember(fresh.uri, found, index)
@@ -535,11 +580,50 @@ class Watch(val engine: TorrentStream) {
         }
     }
 
+    /**
+     * What Play would open, made ready while its page is on show: see [TorrentStream.warm]. Let go when the page
+     * closes or its choice changes, unless it is what plays. A link needs none of it, TorBox may have the file, and another engine fetches its own.
+     */
+    suspend fun warm(hit: Hit, from: Title, episode: Episode?) {
+        if (hit.direct || hit.external) return
+        val tag = episode?.let { pickTag(it.season, it.episode, absoluteNumber(from.episodes, it.season, it.episode)) }
+        keepWarm(hit.uri) { pickEpisodeFile(it.files, tag, episode?.let { e -> Ep(e.season, e.episode) }, hit.fileIdx) }
+    }
+
+    /** The same for Resume. The file by its name: a list from TorBox is numbered its own way. */
+    suspend fun warm(left: Item) {
+        if (isLocalVideo(left.uri) || isDirectLink(left.uri)) return
+        val name = left.files?.find { it.index == left.lastFileIndex }?.name
+        keepWarm(left.uri) { found -> found.files.find { it.name == name }?.index ?: pickFile(found.files) }
+    }
+
+    private suspend fun keepWarm(uri: String, pick: (TorrentMeta) -> Int?) {
+        // The first rows of a search reorder as more land: not each one in turn.
+        delay(WARM_SETTLE_MS)
+        if (phase != Phase.IDLE || TorBox.on || SettingsStore.value.value.nuvioEngine) return
+        val gone = java.util.concurrent.atomic.AtomicBoolean()
+        val warming = AppScope.async(Dispatchers.IO) { engine.warm(uriOf(uri), gone::get, pick) }
+        try {
+            awaitCancellation()
+        } finally {
+            AppScope.launch(Dispatchers.IO) {
+                // The page also goes when Play is pressed, or the same release is asked for again: time for that to say so.
+                delay(WARM_KEEP_MS)
+                if (phase != Phase.IDLE) return@launch
+                gone.set(true)
+                engine.cool(warming.await())
+            }
+        }
+    }
+
     /** The last spot saved in this play, for crediting what was watched since: see [WatchLog]. */
     private var creditedPlay = -1
     private var creditedAt = 0.0
 
     fun savePosition(seconds: Double) {
+        // The player's save as it closes comes after another release is being opened: [item] is that one by
+        // now, and the next episode opened at the last one's spot, or near its end and marked watched.
+        if (phase != Phase.PLAYING) return
         val at = item ?: return
         // What the picture has moved on since the last save — a pause credits nothing, and a jump
         // (a seek, or the first save of a resume) is not watching, so only a step of up to 30 s counts.
@@ -624,7 +708,8 @@ class Watch(val engine: TorrentStream) {
         source = null
         via = null
         askingTorBox = false
-        AppScope.launch(Dispatchers.IO) { engine.stop(left) }
+        fromTop = false
+        engine.stopLater(left)
     }
 
     /** Back out of "Opening…" before the file list arrives. */

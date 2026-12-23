@@ -24,7 +24,7 @@ object WatchLog {
      * The series, not the episode: an episode's entry in History is named "The Mentalist · S04E09",
      * and the stats listed that as the title watched. Applied as it is read too, for what was logged so.
      */
-    internal fun showName(label: String) = label.replace(Regex("""\s+·\s+S\d+:?E\d+.*$"""), "")
+    internal fun showName(label: String) = label.replace(rx("""\s+·\s+S\d+:?E\d+.*$"""), "")
 
     /** [days]: date (yyyy-MM-dd) → imdb → seconds. */
     data class Log(val base: Double, val days: Map<String, Map<String, Double>>, val titles: Map<String, Seen>)

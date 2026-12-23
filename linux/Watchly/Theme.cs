@@ -1,5 +1,7 @@
+using System.Runtime.InteropServices;
 using Avalonia;
 using Avalonia.Media;
+using Avalonia.Media.Imaging;
 using Avalonia.Styling;
 
 namespace Watchly;
@@ -75,6 +77,105 @@ public static class Theme
             res[k] = fluent;
         res["PageBg"] = res["Bg"];
         res["AccentGlow"] = res["Accent"];
+    }
+
+    /// <summary>
+    /// "Cinematic" (mobile Detail.kt's blurredBackdrop and CinematicBackdrop): a tiny copy of the picture, blurred and
+    /// washed with the page's colour so the words over it read; stretched to the window it is soft. One small bitmap,
+    /// not a live blur, which would be drawn again with every scroll. Null if the picture won't load.
+    /// </summary>
+    public static Task<Bitmap?> Cinematic(string url)
+    {
+        var page = Brush("Bg") is ISolidColorBrush b ? b.Color : Colors.Black;
+        // Light pages keep dark words: a heavier wash than dark pages need.
+        var (top, mid, foot) = IsLight ? (0.55, 0.68, 0.8) : (0.34, 0.48, 0.64);
+        return Task.Run(async () =>
+        {
+            if ((await Controls.Images.Pixels(Controls.Images.SmallArt(url), 128) ?? await Controls.Images.Pixels(url, 128)) is not var (px, w, h)) return null;
+            Blur(px, w, h, Math.Max(Math.Min(w, h) / 12, 2));
+            for (var y = 0; y < h; y++)
+            {
+                var at = (double)y / Math.Max(1, h - 1);
+                var wash = at < 0.55 ? top + (mid - top) * at / 0.55 : mid + (foot - mid) * (at - 0.55) / 0.45;
+                for (var x = y * w; x < (y + 1) * w; x++)
+                {
+                    var by = Math.Max(wash, WashFor(px[x], page));
+                    int Mix(int shift, byte over) => (int)((px[x] >> shift & 255) * (1 - by) + over * by);
+                    px[x] = Mix(16, page.R) << 16 | Mix(8, page.G) << 8 | Mix(0, page.B);
+                }
+            }
+            return Picture(px, w, h);
+        });
+    }
+
+    /// <summary>The player's loading screen: the picture out of focus, a small copy blurred once.</summary>
+    public static Task<Bitmap?> Soft(string url) => Task.Run(async () =>
+    {
+        if (await Controls.Images.Pixels(url, 480) is not var (px, w, h)) return null;
+        Blur(px, w, h, 2);
+        return Picture(px, w, h);
+    });
+
+    static Bitmap? Picture(int[] px, int w, int h)
+    {
+        for (var i = 0; i < px.Length; i++) px[i] |= unchecked((int)0xFF000000);
+        var pin = GCHandle.Alloc(px, GCHandleType.Pinned);
+        try { return new Bitmap(Avalonia.Platform.PixelFormat.Bgra8888, Avalonia.Platform.AlphaFormat.Opaque, pin.AddrOfPinnedObject(), new PixelSize(w, h), new Avalonia.Vector(96, 96), w * 4); }
+        finally { pin.Free(); }
+    }
+
+    /// <summary>
+    /// Calibration knobs: how bright a dark page's backdrop may get, and from where it is eased to that. The grey words
+    /// and the rail (Faint, 122) need it: a white picture washed like any other was a grey they vanished in.
+    /// </summary>
+    const double Brightest = 56, EaseFrom = 32;
+
+    /// <summary>How much of the page's colour a blurred pixel takes to stay under <see cref="Brightest"/>; none on a light page, whose wash is heavy.</summary>
+    static double WashFor(int p, Color page)
+    {
+        static double Luma(int r, int g, int b) => 0.2126 * r + 0.7152 * g + 0.0722 * b;
+        double l = Luma(p >> 16 & 255, p >> 8 & 255, p & 255), under = Luma(page.R, page.G, page.B);
+        if (under > 127 || l <= EaseFrom) return 0;
+        // Eased, not cut: the picture's own light and shade still show in what is brought down.
+        const double room = Brightest - EaseFrom;
+        var to = EaseFrom + room * (1 - Math.Exp(-(l - EaseFrom) / (2 * room)));
+        return (l - to) / (l - under);
+    }
+
+    /// <summary>In place: three box passes each way come out close to a gaussian.</summary>
+    static void Blur(int[] px, int w, int h, int radius)
+    {
+        var scratch = new int[px.Length];
+        for (var i = 0; i < 3; i++)
+        {
+            Blur(px, scratch, w, h, radius, true);
+            Blur(scratch, px, w, h, radius, false);
+        }
+    }
+
+    /// <summary>One running-sum box blur along every row (or column), the edges held.</summary>
+    static void Blur(int[] from, int[] to, int w, int h, int r, bool across)
+    {
+        int length = across ? w : h, step = across ? 1 : w, n = 2 * r + 1;
+        for (var line = 0; line < (across ? h : w); line++)
+        {
+            var start = across ? line * w : line;
+            int red = 0, green = 0, blue = 0;
+            void Add(int i, int sign)
+            {
+                var p = from[start + Math.Clamp(i, 0, length - 1) * step];
+                red += sign * (p >> 16 & 255);
+                green += sign * (p >> 8 & 255);
+                blue += sign * (p & 255);
+            }
+            for (var i = -r; i <= r; i++) Add(i, 1);
+            for (var i = 0; i < length; i++)
+            {
+                to[start + i * step] = red / n << 16 | green / n << 8 | blue / n;
+                Add(i + r + 1, 1);
+                Add(i - r, -1);
+            }
+        }
     }
 
     static Color AccentColor => accent == 0 ? Color.FromRgb(0xb8, 0x1d, 0x24) : Color.FromRgb((byte)(accent >> 16), (byte)(accent >> 8), (byte)accent);

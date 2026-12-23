@@ -8,10 +8,22 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import okhttp3.Call
+import okhttp3.Dns
+import okhttp3.EventListener
+import okhttp3.MediaType.Companion.toMediaType
+import okhttp3.OkHttpClient
+import okhttp3.Protocol
+import okhttp3.Request
+import okhttp3.RequestBody.Companion.toRequestBody
 import java.io.IOException
-import java.net.HttpURLConnection
-import java.net.URL
+import java.net.Inet4Address
+import java.net.Inet6Address
+import java.net.InetAddress
+import java.net.InetSocketAddress
+import java.net.Proxy
 import java.net.URLEncoder
+import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicBoolean
 
 /** Work that outlives a screen. */
@@ -35,10 +47,53 @@ const val WIKI_AGENT = "Watchly/2 (https://github.com/sammyZi/Watchly)"
 fun enc(s: String): String = URLEncoder.encode(s, "UTF-8").replace("+", "%20")
 
 /**
+ * IPv6 where it works, and IPv4 alone for a while once it doesn't. Many networks hand out IPv6 addresses that go
+ * nowhere, or are slow to answer: OkHttp starts on IPv4 too after 250ms (RFC 8305), but learns nothing from it, so
+ * every new connection — eight at once for a page of artwork — paid for it again.
+ */
+internal class Routes(private val system: Dns = Dns.SYSTEM, private val now: () -> Long = System::nanoTime) : EventListener(), Dns {
+    /** When IPv6 last failed; null, not lately. */
+    @Volatile private var failedAt: Long? = null
+
+    override fun lookup(hostname: String): List<InetAddress> {
+        val all = system.lookup(hostname)
+        val failed = failedAt ?: return all
+        if (now() - failed > IPV4_ONLY_NS) {
+            failedAt = null
+            return all
+        }
+        return all.filter { it is Inet4Address }.ifEmpty { all }
+    }
+
+    /** Also how a connection beaten to it by the other kind ends. IPv4 failing too gives IPv6 its chance back: a network of it alone. */
+    override fun connectFailed(call: Call, inetSocketAddress: InetSocketAddress, proxy: Proxy, protocol: Protocol?, ioe: IOException) {
+        // A picture scrolled off before it connected says nothing of the network.
+        if (!call.isCanceled()) failed(inetSocketAddress.address)
+    }
+
+    fun failed(address: InetAddress?) {
+        failedAt = if (address is Inet6Address) now() else null
+    }
+
+    companion object {
+        /** Calibration knob: a new network is given its IPv6 back this long after the old one's failed. */
+        const val IPV4_ONLY_NS = 10L * 60 * 1_000_000_000
+    }
+}
+
+/**
  * HTTP with a timeout and the connectivity bookkeeping. Only a request that never
  * got a status counts as offline — a 404 means the network is fine and the service is not.
  */
 object Net {
+    private val routes = Routes()
+
+    /**
+     * Every request's client, the pictures' too: connections are kept and shared. HttpURLConnection made a new one
+     * each time, and sat out the whole timeout on an IPv6 address that didn't answer before trying the next.
+     */
+    val client: OkHttpClient by lazy { OkHttpClient.Builder().dns(routes).eventListener(routes).build() }
+
     private const val PROBE = "https://v3-cinemeta.strem.io/manifest.json"
     private val _online = MutableStateFlow(true)
     val online: StateFlow<Boolean> = _online
@@ -96,41 +151,35 @@ object Net {
         type: String, headers: Map<String, String>,
     ): String =
         withContext(Dispatchers.IO) {
-            val conn = try {
-                (URL(url).openConnection() as HttpURLConnection).apply {
-                    connectTimeout = timeoutMs
-                    readTimeout = timeoutMs
-                    requestMethod = method
-                    setRequestProperty("User-Agent", USER_AGENT)
-                    setRequestProperty("Accept", "application/json, text/xml, */*")
-                    headers.forEach { (k, v) -> setRequestProperty(k, v) }
-                    if (body != null) {
-                        doOutput = true
-                        setRequestProperty("Content-Type", type)
-                        outputStream.use { it.write(body.toByteArray()) }
-                    }
-                }
+            // A bad link or header is that request's failure, as before, not the app's: OkHttp throws another kind.
+            val request = try {
+                Request.Builder().url(url)
+                    .header("User-Agent", USER_AGENT)
+                    .header("Accept", "application/json, text/xml, */*")
+                    .apply { headers.forEach { (k, v) -> header(k, v) } }
+                    .method(method, body?.toByteArray()?.toRequestBody(type.toMediaType()))
+                    .build()
+            } catch (e: IllegalArgumentException) {
+                throw IOException("Not a link that can be asked", e)
+            }
+            val answer = try {
+                client.newBuilder()
+                    .connectTimeout(timeoutMs.toLong(), TimeUnit.MILLISECONDS)
+                    .readTimeout(timeoutMs.toLong(), TimeUnit.MILLISECONDS)
+                    .build().newCall(request).execute()
             } catch (e: IOException) {
                 if (!quiet) lost()
                 throw e
             }
-            try {
-                val code = try {
-                    conn.responseCode
-                } catch (e: IOException) {
-                    if (!quiet) lost()
-                    throw e
-                }
+            answer.use {
                 _online.value = true
-                if (code !in 200..299) {
-                    val said = runCatching { conn.errorStream?.bufferedReader()?.use { it.readText() } }.getOrNull().orEmpty()
+                if (!it.isSuccessful) {
+                    val said = runCatching { it.body.string() }.getOrDefault("")
                     // Seconds; the other form, a date, is rare enough to take the default wait.
-                    val wait = conn.getHeaderField("Retry-After")?.trim()?.toLongOrNull()?.times(1000) ?: 0L
-                    throw HttpException(code, "${url.substringBefore('?')} returned $code", said, wait)
+                    val wait = it.header("Retry-After")?.trim()?.toLongOrNull()?.times(1000) ?: 0L
+                    throw HttpException(it.code, "${url.substringBefore('?')} returned ${it.code}", said, wait)
                 }
-                conn.inputStream.bufferedReader().use { it.readText() }
-            } finally {
-                conn.disconnect()
+                it.body.string()
             }
         }
 

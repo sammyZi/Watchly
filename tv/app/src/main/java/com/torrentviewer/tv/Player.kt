@@ -225,6 +225,8 @@ private fun Player(watch: Watch, sleepState: MutableState<Int>, sleepEndsState: 
     var vlc by remember { mutableStateOf(SettingsStore.value.value.vlcPlayer || file?.let { NeedsVlc.has(it.name, it.size) } == true) }
     var paused by remember { mutableStateOf(false) }
     var at by remember { mutableDoubleStateOf(startAt) }
+    /** Where Media3 gave up and VLC took over, until VLC gets past it. */
+    var gaveUpAt by remember { mutableStateOf<Double?>(null) }
     var duration by remember { mutableDoubleStateOf(0.0) }
     var loaded by remember { mutableStateOf(false) }
     var buffering by remember { mutableStateOf(true) }
@@ -514,6 +516,13 @@ private fun Player(watch: Watch, sleepState: MutableState<Int>, sleepEndsState: 
             stalled = true
         }
     }
+    // The engine goes all out for one piece only while the film is short, and for speed the rest of the time.
+    LaunchedEffect(Unit) {
+        while (true) {
+            engine.playerShort = buffering || (stalled && !paused) || view.value?.short == true
+            delay(250)
+        }
+    }
     // The party's side of this player, the phone's own code: core/PartyDriver.
     val partyPlayer = remember {
         // The player's own state by other names: inside the object, `paused` or `rate` would be the object's.
@@ -649,6 +658,8 @@ private fun Player(watch: Watch, sleepState: MutableState<Int>, sleepEndsState: 
             // Out of the film is out of the party — ended, for its leader.
             else -> {
                 Party.leave()
+                // Before exit() lets go of the film: the save on closing finds none, and a seek just before Back was lost.
+                if (at > 0) watch.savePosition(at)
                 watch.exit()
             }
         }
@@ -723,8 +734,7 @@ private fun Player(watch: Watch, sleepState: MutableState<Int>, sleepEndsState: 
                         // Said, so a slower start isn't a mystery: VLC takes a few seconds more to open a file.
                         // A note, not the HUD: the loading screen is usually still up and hides the HUD.
                         watch.notes.tryEmit("Switching to VLC — the built-in player can't play this video")
-                        // Next time this file opens straight in VLC.
-                        file?.let { NeedsVlc.add(it.name, it.size) }
+                        gaveUpAt = at
                         // Track ids are the backend's own.
                         tracks = null
                         subtitle = null
@@ -753,6 +763,12 @@ private fun Player(watch: Watch, sleepState: MutableState<Int>, sleepEndsState: 
                         // picture: a 4K resume aimed 48MB (25s) late and waited for the pieces it really wanted.
                         watch.aheadSeconds = v.aheadSeconds
                         val t = ms / 1000.0
+                        // VLC plays what Media3 couldn't: next time this file opens straight in it. Not at the switch: when the
+                        // engine gave both a broken start, a film Media3 plays was sent to VLC from then on.
+                        if (gaveUpAt?.let { t > it + 1 } == true) {
+                            gaveUpAt = null
+                            file?.let { NeedsVlc.add(it.name, it.size) }
+                        }
                         val s = seeking.value
                         // Landed once a report is nearer the target than the spot it left.
                         if (s == null || abs(t - s.target) <= abs(t - s.from) || System.currentTimeMillis() - s.since > SEEK_HOLD_MS) {
@@ -946,7 +962,7 @@ private fun Player(watch: Watch, sleepState: MutableState<Int>, sleepEndsState: 
         }
 
         AnimatedVisibility(waiting, enter = fadeIn(), exit = fadeOut(tween(500))) {
-            Loading(title, episode, file, ready != null, progressState.value, watch.via, watch.askingTorBox)
+            Loading(title, episode, file, ready != null, !waiting, progressState.value, watch.via, watch.askingTorBox) { view.value?.startFill ?: 0f }
         }
 
         /** Online subtitles in the chosen language — again whenever it is changed from the sheet. */
@@ -1670,8 +1686,8 @@ private fun PausedCard(visible: Boolean, title: Title?, episode: Episode?, watch
 
 /** Before the first frame: the title's own backdrop, its logo, and a ring that fills. */
 @Composable
-private fun Loading(title: Title?, episode: Episode?, file: TorrentFile?, starting: Boolean, progress: Progress?, via: String?, asking: Boolean) {
-    val percent = if (starting) 100 else progress?.buffer ?: 0
+private fun Loading(title: Title?, episode: Episode?, file: TorrentFile?, starting: Boolean, done: Boolean, progress: Progress?, via: String?, asking: Boolean, startFill: () -> Float) {
+    val percent = startPercent(starting, progress.takeIf { via == null }, done, startFill)
     val ring by animateFloatAsState(percent / 100f, Motion.spatial(), label = "ring")
     Box(Modifier.fillMaxSize().background(Color.Black)) {
         (episode?.thumbnail ?: title?.art)?.let { art ->

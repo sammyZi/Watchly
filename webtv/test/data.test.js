@@ -39,7 +39,8 @@ assert.strictEqual(sync([10000], 60000, 0, null), null);
 
 // Subtitles: the language asked for, then the most words shared with the release.
 const subs = [{ url: 'a', lang: 'spa', name: 'Film.2020.1080p.WEB' }, { url: 'b', lang: 'eng', name: 'Film 2020 720p' }, { url: 'c', lang: 'eng', name: 'Film.2020.1080p.WEB.x264' }, { url: 'c', lang: 'eng', name: 'dupe' }];
-deep(run('rankSubtitles')(subs, 'eng', 'Film.2020.1080p.WEB.x264-GRP').map(s => s.url), ['c', 'b', 'a']);
+deep(run('rankSubtitles')(subs, 'eng', 'Film.2020.1080p.WEB.x264-GRP').map(s => s.url), ['c', 'b']);
+deep(run('rankSubtitles')(subs, 'fre', 'Film.2020.1080p').map(s => s.url), ['a', 'c', 'b']); // none in it: every language
 assert.strictEqual(run('subdlLang')('eng'), 'EN');
 assert.strictEqual(run('subdlLang')('fre'), 'FR');
 
@@ -91,5 +92,37 @@ assert.strictEqual(s.autoSkipIntro, true);
 assert.strictEqual(run('addons.length'), 1);
 assert.strictEqual(run('addons[0].on'), false);
 assert.throws(() => run('restoreBackup')('{"app":"other"}'), /isn’t a Watchly backup/);
+
+// Trending: by IMDb id, one without is left out, pictures at the sizes a card and a page take.
+const week = run('trendingOf')([{ title: 'One', poster_path: '/p.jpg', backdrop_path: '/b.jpg', overview: 'Plot', release_date: '2026-11-02' }, { title: 'No id', poster_path: '/q.jpg' }, { title: 'No poster' }], ['tt7', null, 'tt8']);
+deep(week, [{ id: 'tt7', type: 'movie', name: 'One', description: 'Plot', releaseInfo: '2026', poster: 'https://image.tmdb.org/t/p/w342/p.jpg', background: 'https://image.tmdb.org/t/p/w1280/b.jpg' }]);
+
+// When a film may start (Store.kt's own cases): fast at the least, half speed at five seconds, and the ring never back at 100.
+const need = run('startBufferMs');
+assert.strictEqual(need(4000, 1000), 3000);
+assert.strictEqual(need(5000, 10000), 5000);
+assert.strictEqual(need(1000, 10000), 9000);
+const ring = run('startShare');
+deep([ring(false, 0, 0), ring(false, 0.5, 0), ring(false, 3, 0), ring(true, 1, 0), ring(true, 1, 0.5), ring(true, 1, 1)], [0, 25, 50, 50, 75, 99]);
+
+// The next episode: from the pack playing, else its quality, else the best that plays here.
+const nx = run('nextHit');
+const rel = (id, quality, external) => ({ id, quality, external: !!external });
+assert.strictEqual(nx([rel('a', '4K'), rel('b', '1080p'), rel('me', '720p')], rel('me', '1080p')).id, 'me');
+assert.strictEqual(nx([rel('a', '4K'), rel('b', '1080p')], rel('me', '1080p')).id, 'b');
+assert.strictEqual(nx([rel('x', '1080p', true), rel('a', '4K')], rel('me', '1080p')).id, 'a');
+assert.strictEqual(nx([rel('x', '1080p', true)], rel('me', '1080p')), null);
+
+// Play's answer a second after the first addon's, the slow one's still to come.
+const slowOne = { url: 'https://slow.example', name: 'Slow', on: true, resources: [{ name: 'stream', types: ['movie'] }], catalogs: [] };
+run('addons').length = 0;
+run('addons').push(Object.assign({}, slowOne, { url: 'https://fast.example', name: 'Fast' }), slowOne);
+ctx.TV.getJSON = u => new Promise(r => setTimeout(r, /fast/.test(u) ? 50 : 2500, { streams: [{ infoHash: (/fast/.test(u) ? 'a' : 'b').repeat(40), title: 'Film 1080p' }] }));
+const t0 = Date.now(), asked = run('findSources')('movie', 'tt1');
+asked.soon.then(r => {
+  assert.ok(Date.now() - t0 < 2000 && Date.now() - t0 > 900, 'a second after the first');
+  assert.strictEqual(r.hits.length, 1);
+  return asked;
+}).then(r => { assert.strictEqual(r.hits.length, 2); console.log('sources ok'); }).catch(e => { console.error(e); process.exit(1); });
 
 console.log('data ok');
