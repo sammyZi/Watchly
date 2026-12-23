@@ -505,9 +505,9 @@ public sealed class HomeView : UserControl
             await using (var stream = await file.OpenWriteAsync())
             await using (var writer = new StreamWriter(stream))
                 await writer.WriteAsync(Upcoming.Ics(upcoming));
-            // Linux: xdg-open hands the file to the desktop's calendar, as the shell does on Windows.
+            // This hands the file to the desktop's calendar, as the shell does on Windows.
             if (file.TryGetLocalPath() is { } path)
-                System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo("xdg-open") { ArgumentList = { path }, UseShellExecute = false });
+                Ui.Launch(path);
         }
         catch (Exception e) when (e is IOException or UnauthorizedAccessException or System.ComponentModel.Win32Exception)
         {

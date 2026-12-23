@@ -17,7 +17,7 @@ public partial class App : Application
     public override void OnFrameworkInitializationCompleted()
     {
         if (ApplicationLifetime is not IClassicDesktopStyleApplicationLifetime desktop) return;
-        Log.Info("app", $"Watchly {typeof(App).Assembly.GetName().Version} for Linux starting up (pid {Environment.ProcessId}, log {Log.FilePath})");
+        Log.Info("app", $"Watchly {typeof(App).Assembly.GetName().Version} for {(OperatingSystem.IsMacOS() ? "Mac" : "Linux")} starting up (pid {Environment.ProcessId}, log {Log.FilePath})");
         var settings = AppSettings.Load();
         Theme.Apply(settings.ThemeMode);
         Theme.SetAmoled(settings.Amoled);
@@ -59,11 +59,22 @@ public partial class App : Application
         desktop.ShutdownMode = Avalonia.Controls.ShutdownMode.OnMainWindowClose;
         desktop.Exit += (_, _) => Log.Close();
         Listen(window);
+        // A Mac hands links and .torrent files over as events, never as arguments.
+        if (TryGetFeature(typeof(IActivatableLifetime)) is IActivatableLifetime activation) activation.Activated += (_, e) =>
+        {
+            var link = e switch
+            {
+                ProtocolActivatedEventArgs p => p.Uri.OriginalString,
+                FileActivatedEventArgs f => f.Files.Select(x => x.Path.LocalPath).FirstOrDefault(),
+                _ => null,
+            };
+            if (link is { Length: < 8192 } && Opens(link)) window.Incoming(link);
+        };
         window.Opened += (_, _) => Views.PlayerView.Warm();
         base.OnFrameworkInitializationCompleted();
     }
 
-    /// <summary>`--shots dir`: every tab and a title page, rendered to PNGs once real data has had time to load.</summary>
+    /// <summary>`--shots dir [film]`: every tab and a title page, rendered to PNGs once real data has had time to load; then the film plays, in a window and fullscreen.</summary>
     static async Task Shots(MainWindow w, string dir, IClassicDesktopStyleApplicationLifetime desktop)
     {
         Directory.CreateDirectory(dir);
@@ -85,6 +96,14 @@ public partial class App : Application
         await Snap("detail");
         w.OpenTitle(new Title { Imdb = "tt0903747", Kind = "tv", Name = "Breaking Bad", Year = "2008" });
         await Snap("detail-series");
+        if (Args.ElementAtOrDefault(Array.IndexOf(Args, "--shots") + 2) is { } film)
+        {
+            // The picture is a native view RenderTargetBitmap can't see: whoever runs this takes the screen itself.
+            w.PlayLocal(film, "Test film");
+            await Task.Delay(15000);
+            w.WindowState = Avalonia.Controls.WindowState.FullScreen;
+            await Task.Delay(15000);
+        }
         desktop.Shutdown();
     }
 

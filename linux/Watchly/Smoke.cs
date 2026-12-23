@@ -53,12 +53,16 @@ static class Smoke
 
     static void Logic()
     {
-        // Linux's StartKits.Zero: fallocate punches the range, the rest of the file untouched.
+        // StartKits.Zero: fallocate (F_PUNCHHOLE on a Mac) punches the range, the rest of the file untouched.
         var kit = Path.Combine(Path.GetTempPath(), "watchly-smoke-kit.bin");
         File.WriteAllBytes(kit, Enumerable.Repeat((byte)0xff, 16384).ToArray());
         Ok(Engine.StartKits.Zero(kit, new() { (4096, 8192) }), "start kit: range zeroed");
         var back = File.ReadAllBytes(kit);
         Ok(back.Length == 16384 && back[4095] == 0xff && back[4096] == 0 && back[8191] == 0 && back[8192] == 0xff, "start kit: only that range, size kept");
+        File.WriteAllBytes(kit, Enumerable.Repeat((byte)0xff, 16384).ToArray());
+        Ok(Engine.StartKits.Zero(kit, new() { (100, 12300), (13000, 13010) }), "start kit: ranges off the blocks zeroed");
+        back = File.ReadAllBytes(kit);
+        Ok(back.Select((b, i) => (b, i)).All(x => x.b == ((x.i >= 100 && x.i < 12300) || (x.i >= 13000 && x.i < 13010) ? 0 : 0xff)), "start kit: only those bytes");
         File.Delete(kit);
         // What libVLC asks the film server for: the start, on from somewhere, the last bytes, past the end.
         Eq(Engine.FilmServer.Range(null, 100), (0L, 99L), "no range is the whole film");

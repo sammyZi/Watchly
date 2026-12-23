@@ -68,11 +68,21 @@ static class VlcLibrary
         if (line is not null) Log.Player(line);
     };
 
+    [System.Runtime.InteropServices.DllImport("libc")]
+    static extern int setenv(string name, string value, int overwrite);
+
     public static readonly Lazy<LibVLC> Instance = new(() =>
     {
         var clock = System.Diagnostics.Stopwatch.StartNew();
         // Linux: no path — libvlc.so.5 from the system's library path (or the AppImage's LD_LIBRARY_PATH).
-        LibVLCSharp.Shared.Core.Initialize();
+        // Mac: from libvlc/ inside the app. libVLC reads its environment with getenv, which .NET's own setter never reaches.
+        if (OperatingSystem.IsMacOS())
+        {
+            var lib = Path.GetFullPath(Path.Combine(AppContext.BaseDirectory, "..", "Resources", "libvlc", "osx-arm64", "lib"));
+            setenv("VLC_PLUGIN_PATH", Path.Combine(lib, "vlc", "plugins"), 1);
+            LibVLCSharp.Shared.Core.Initialize(lib);
+        }
+        else LibVLCSharp.Shared.Core.Initialize();
         var made = new LibVLC(Args);
         Listen(made);
         Log.Player($"libVLC ready in {clock.ElapsedMilliseconds} ms");
@@ -643,10 +653,11 @@ public sealed partial class PlayerView : UserControl, IDisposable, IPartyPlayer
     /// </summary>
     async void PlayInView(MediaPlayer p, Media media)
     {
+        bool NoWindow() => OperatingSystem.IsMacOS() ? p.NsObject == IntPtr.Zero : p.XWindow == 0;
         // ponytail: polls for the handle (VideoView raises nothing when it attaches); 3 s then plays anyway.
-        for (var i = 0; i < 100 && p.XWindow == 0 && !disposed; i++) await Task.Delay(30);
+        for (var i = 0; i < 100 && NoWindow() && !disposed; i++) await Task.Delay(30);
         if (disposed || p != player) return;
-        if (p.XWindow == 0) Log.Warn("player", "no video window yet: libVLC may open its own");
+        if (NoWindow()) Log.Warn("player", "no video window yet: libVLC may open its own");
         p.Play(media);
         p.SetRate((float)rate);
     }

@@ -423,10 +423,7 @@ public sealed class SettingsView : UserControl
         var openFolder = Ui.Button(Ui.Text("Open", "Label", "Muted", 13), () =>
         {
             Directory.CreateDirectory(S.DownloadDir);
-            // Linux: the file manager by xdg-open, in place of explorer.exe.
-            var open = new ProcessStartInfo("xdg-open") { UseShellExecute = false };
-            open.ArgumentList.Add(S.DownloadDir);
-            try { Process.Start(open); } catch (Exception e) { shell.Toast($"Couldn't open the folder: {e.Message}", true); }
+            try { Ui.Launch(S.DownloadDir); } catch (Exception e) { shell.Toast($"Couldn't open the folder: {e.Message}", true); }
         });
         openFolder.Margin = new Thickness(0, 0, 16, 0);
         page.Children.Add(Group("Downloads", new StackPanel

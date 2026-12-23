@@ -674,11 +674,15 @@ public static class Ui
         _ => ("No seeds", "Danger", "DangerSoft"),
     };
 
-    /// <summary>A web page in the browser (xdg-open). Only http(s).</summary>
+    /// <summary>A file, folder or address in whatever the desktop opens it with: xdg-open on Linux, open on a Mac.</summary>
+    public static void Launch(string target) =>
+        System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo(OperatingSystem.IsMacOS() ? "open" : "xdg-open") { UseShellExecute = false, ArgumentList = { target } });
+
+    /// <summary>A web page in the browser. Only http(s).</summary>
     public static void Open(string url)
     {
         if (!Uri.TryCreate(url, UriKind.Absolute, out var uri) || (uri.Scheme != Uri.UriSchemeHttps && uri.Scheme != Uri.UriSchemeHttp)) return;
-        try { System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo("xdg-open", uri.AbsoluteUri) { UseShellExecute = false }); } catch { }
+        try { Launch(uri.AbsoluteUri); } catch { }
     }
 
     /// <summary>A vertical page that scrolls, with the window's padding at the foot.</summary>

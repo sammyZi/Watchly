@@ -173,7 +173,7 @@ public sealed class DownloadsView : UserControl
         Downloads.Instance.Start(new DownloadJob { Uri = source, All = true, Title = TitleText.TitleOf(source) });
     }
 
-    /// <summary>Linux: the file manager opens on the folder (xdg-open); there is no Explorer /select to point at the file.</summary>
+    /// <summary>Linux: the file manager opens on the folder; there is no Explorer /select to point at the file.</summary>
     static void Reveal(string path)
     {
         try
@@ -181,7 +181,7 @@ public sealed class DownloadsView : UserControl
             var dir = path;
             if (File.Exists(path)) dir = Path.GetDirectoryName(path) ?? path;
             else Directory.CreateDirectory(path);
-            Process.Start(new ProcessStartInfo("xdg-open") { UseShellExecute = false, ArgumentList = { dir } });
+            Ui.Launch(dir);
         }
         catch { }
     }

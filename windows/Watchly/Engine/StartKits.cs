@@ -171,6 +171,32 @@ public static class StartKits
     [DllImport("libc", SetLastError = true)]
     static extern int fallocate(int fd, int mode, long offset, long length);
 
+    // fcntl takes its last argument variadically, which Apple Silicon reads from the stack: six fillers use up the registers.
+    [DllImport("libc", SetLastError = true)]
+    static extern int fcntl(int fd, int cmd, long r2, long r3, long r4, long r5, long r6, long r7, ref PunchHole hole);
+
+    [StructLayout(LayoutKind.Sequential)]
+    struct PunchHole { public uint Flags, Reserved; public long Offset, Length; }
+
+    /// <summary>A Mac punches whole 4 KB blocks only: the ends of the range are written as zeros.</summary>
+    static bool PunchMac(FileStream stream, long from, long to)
+    {
+        const long Block = 4096;
+        long first = Math.Min((from + Block - 1) / Block * Block, to), last = Math.Max(to / Block * Block, first);
+        void Blank(long a, long b)
+        {
+            if (b <= a) return;
+            stream.Position = a;
+            stream.Write(new byte[b - a]);
+        }
+        Blank(from, first);
+        Blank(last, to);
+        stream.Flush();
+        if (last == first) return true;
+        var hole = new PunchHole { Offset = first, Length = last - first };
+        return fcntl((int)stream.SafeFileHandle.DangerousGetHandle(), 99 /* F_PUNCHHOLE */, 0, 0, 0, 0, 0, 0, ref hole) == 0;
+    }
+
     [StructLayout(LayoutKind.Sequential)]
     struct ZeroData { public long FileOffset; public long BeyondFinalZero; }
 
@@ -178,6 +204,12 @@ public static class StartKits
     public static bool Zero(string path, List<(long From, long To)> ranges)
     {
         using var stream = new FileStream(path, FileMode.Open, FileAccess.ReadWrite, FileShare.ReadWrite | FileShare.Delete);
+        if (OperatingSystem.IsMacOS())
+        {
+            var all = true;
+            foreach (var (from, to) in ranges) all &= PunchMac(stream, from, to);
+            return all;
+        }
         if (!OperatingSystem.IsWindows())
         {
             // Linux: one fallocate per range zeroes it and frees it from the disk (PUNCH_HOLE | KEEP_SIZE).

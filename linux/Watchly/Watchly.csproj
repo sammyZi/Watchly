@@ -1,7 +1,7 @@
 <Project Sdk="Microsoft.NET.Sdk">
 
   <!--
-    Watchly for Linux: an Avalonia shell over the Windows app's own Core/ and Engine/ (compiled from
+    Watchly for Linux and the Mac: an Avalonia shell over the Windows app's own Core/ and Engine/ (compiled from
     windows/Watchly as they are, never copied), so addons, search, sync, TorBox, SubDL, the party and
     the torrent engine stay one codebase. What here is Linux's own: the UI (Views/), the few Windows-only
     pieces Core leans on (Platform/), and libVLC from the system or the AppImage.
@@ -16,7 +16,7 @@
     <AssemblyName>Watchly</AssemblyName>
     <Version>2.5.0</Version>
     <Product>Watchly</Product>
-    <RuntimeIdentifier>linux-x64</RuntimeIdentifier>
+    <RuntimeIdentifier Condition="'$(RuntimeIdentifier)' == ''">linux-x64</RuntimeIdentifier>
     <SelfContained>true</SelfContained>
     <AvaloniaUseCompiledBindingsByDefault>false</AvaloniaUseCompiledBindingsByDefault>
     <!-- No ICU needed on the machine: the AppImage runs on minimal installs too. -->
@@ -85,6 +85,8 @@
     <PackageReference Include="CommunityToolkit.Mvvm" Version="8.4.2" />
     <PackageReference Include="LibVLCSharp" Version="3.10.2" />
     <PackageReference Include="LibVLCSharp.Avalonia" Version="3.10.2" />
+    <!-- Mac (-r osx-arm64, see macos/): there is no system libVLC, so VideoLAN's own build goes in the app. -->
+    <PackageReference Include="VideoLAN.LibVLC.Mac" Version="3.1.3.2" Condition="$(RuntimeIdentifier.StartsWith('osx'))" />
     <PackageReference Include="MonoTorrent" Version="3.0.2" />
     <PackageReference Include="QRCoder" Version="1.6.0" />
   </ItemGroup>
