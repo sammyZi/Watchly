@@ -14,6 +14,8 @@ are at the links.
 | [libtorrent4j](https://github.com/aldenml/libtorrent4j), which includes [libtorrent](https://libtorrent.org). On ARM both are built from source with [Watchly's patches](tv/core/libtorrent) | [MIT](https://opensource.org/license/mit) · libtorrent: [BSD 3-Clause](https://github.com/arvidn/libtorrent/blob/RC_2_0/LICENSE) |
 | Nuvio Engine 0.1.6 (`lib-nuvio-engine-android`), from [NuvioTV](https://github.com/NuvioMedia/NuvioTV): the phone's optional torrent engine | [GPL 3.0](https://github.com/NuvioMedia/NuvioTV/blob/dev/LICENSE) |
 | [Jetpack Compose](https://developer.android.com/jetpack/compose), AndroidX, [Kotlin](https://kotlinlang.org) | [Apache 2.0](https://www.apache.org/licenses/LICENSE-2.0) |
+| [OpenSSL](https://www.openssl.org), inside libtorrent4j | [Apache 2.0](https://www.openssl.org/source/license.html) |
+| [OkHttp](https://github.com/square/okhttp) | [Apache 2.0](https://www.apache.org/licenses/LICENSE-2.0) |
 | [Coil](https://github.com/coil-kt/coil) | [Apache 2.0](https://www.apache.org/licenses/LICENSE-2.0) |
 | [ZXing](https://github.com/zxing/zxing) | [Apache 2.0](https://www.apache.org/licenses/LICENSE-2.0) |
 | [Lucide icons](https://lucide.dev) via [composables icons-lucide](https://github.com/composablehorizons/compose-icons) | [ISC](https://lucide.dev/license) · wrapper: [MIT](https://opensource.org/license/mit) |
@@ -43,6 +45,28 @@ are at the links.
 | [Poppins](https://github.com/itfoundry/Poppins) font | [SIL Open Font License 1.1](windows/Watchly/Assets/Fonts/OFL.txt) |
 | [Fluent Emoji](https://github.com/microsoft/fluentui-emoji) watch party reactions | [MIT](windows/Watchly/Assets/Reactions/LICENSE) |
 
+## Mac and Linux (`linux/`, `macos/`)
+
+Everything in the Windows list, with these in place of WPF and the Windows build of libVLC:
+
+| Component | License |
+|---|---|
+| [Avalonia](https://github.com/AvaloniaUI/Avalonia), which includes [SkiaSharp](https://github.com/mono/SkiaSharp) and [HarfBuzzSharp](https://github.com/mono/SkiaSharp) | [MIT](https://github.com/AvaloniaUI/Avalonia/blob/master/licence.md) |
+| [VLC / libVLC](https://www.videolan.org/vlc/libvlc.html): `VideoLAN.LibVLC.Mac` on the Mac, Ubuntu 22.04's packages in the AppImage | [LGPL 2.1 or later](https://www.gnu.org/licenses/old-licenses/lgpl-2.1.en.html); some bundled VLC modules are [GPL 2.0 or later](https://www.gnu.org/licenses/old-licenses/gpl-2.0.en.html) |
+
+The AppImage also carries the Ubuntu 22.04 libraries VLC and Avalonia need, each under its own license.
+
+## LG and Samsung (`webtv/`)
+
+| Component | License |
+|---|---|
+| [torrent-stream](https://github.com/mafintosh/torrent-stream), with [Watchly's edits](webtv/service/patch.js), and the npm packages it uses | [MIT](https://github.com/mafintosh/torrent-stream/blob/master/LICENSE) |
+| [matroska-subtitles](https://github.com/mathiasvr/matroska-subtitles), on LG | [MIT](https://opensource.org/license/mit) |
+| [QR Code generator](https://www.nayuki.io/page/qr-code-generator-library) by Project Nayuki, which `qr.js` follows | [MIT](https://opensource.org/license/mit) |
+| [Lucide icons](https://lucide.dev) | [ISC](https://lucide.dev/license) |
+| [Poppins](https://github.com/itfoundry/Poppins) font | [SIL Open Font License 1.1](webtv/app/fonts/Poppins-OFL.txt) |
+| [Open Peeps](https://www.openpeeps.com) by Pablo Stanley, via [DiceBear](https://www.dicebear.com/styles/open-peeps/) | [CC0 1.0](tv/core/src/main/assets/people/LICENSE) |
+
 ## Online services
 
 Titles, artwork and other information shown in the apps come from these services at run time. None
@@ -58,4 +82,10 @@ of their content is part of this repository, and it belongs to its respective ow
 | [OpenSubtitles](https://www.opensubtitles.org) addon (Stremio) | Subtitles, through the addon added by default |
 | [AniList](https://anilist.co) ([API](https://docs.anilist.co)) | Anime scores, studios and airing times on the phone, and watched marks with your own account |
 | [anime-lists](https://github.com/Fribb/anime-lists) by Fribb | Which AniList entry is which IMDb title and season |
-| [Cloudflare Workers](https://workers.cloudflare.com) | The watch party relay, passing messages it can't read |
+| [TMDB](https://www.themoviedb.org) | Suggestions, cast, age ratings and film collections |
+| [Kitsu](https://kitsu.app), through its Stremio addon | Anime catalogues |
+| [Stremio](https://www.stremio.com), [Nuvio](https://nuvio.tv), [Simkl](https://simkl.com), [MDBList](https://mdblist.com) | Your library and watched marks, with your own account |
+| [TorBox](https://torbox.app) | Streams over HTTPS, with your own key |
+| [Cloudflare Workers](https://workers.cloudflare.com) | The watch party relay, passing messages it can't read, and the daily count of devices |
+| [Cloudflare DNS](https://developers.cloudflare.com/1.1.1.1/) | A backup when the desktop apps can't look an address up |
+| [GitHub](https://github.com/sammyZi/Watchly) | Downloads, and whether there is a newer version |

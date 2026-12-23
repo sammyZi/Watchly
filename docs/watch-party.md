@@ -1,16 +1,16 @@
 # Watch party
 
-Watch together on phones, TVs and Windows PCs anywhere: the same film, in step, with chat and
-reactions. There are no accounts and no Watchly server holding anything. Each device streams the
+Watch together on phones, TVs and computers anywhere: the same film, in step, with chat and
+reactions. All seven apps speak the same messages, so any of them can share a party. There are no accounts and no Watchly server holding anything. Each device streams the
 film itself; only small, encrypted messages go between them.
 
 ## Using it
 
-1. Start a film and press the player's **party** button. It opens a room and the invite link goes
-   to any chat app; the party panel also shows it as a QR code. Only a torrent can be watched
-   together, not a local file or a plain link.
-2. Whoever opens the link sees the film's page with **Join the party** where Play would be. Nothing
-   plays until they choose.
+1. Start a film and press the player's **party** button. It opens a room and shows an 8-character
+   code, like `K7Q2-M9XD`, to send in any chat app. Only a torrent can be watched together, not a
+   local file or a plain link.
+2. Whoever types the code in sees the film's page with **Join the party** where Play would be.
+   Nothing plays until they choose. An invite link from an older version still works.
    - **Join the party** streams the leader's own torrent.
    - **Pick my own source** opens the film's page so the guest can choose any release, for example
      a smaller one or one that's faster where they are. That copy stays in step too.
@@ -19,7 +19,7 @@ film itself; only small, encrypted messages go between them.
    leader, or done at once if the leader allows it). The party panel has the chat, reactions and
    who's there, with each person's status.
 4. Back out of the film, or **Leave**, and a **Rejoin** bar brings you back. A leader's **Reopen**
-   reopens the same room, so everyone's link still works.
+   reopens the same room, so everyone's code still works.
 
 On the TV, **Settings → Watch party** also joins by scanning a QR code with the phone.
 
@@ -42,9 +42,13 @@ show on the picture, and smooth catching up.
   in it and answers clock pings. It never reads the messages, stores nothing, and holds at most 20
   people and 16 KB per message. It also serves `/j/<id>`, the invite page that hands the link to
   the app (`watchly://party/<id>`).
-- **Encryption.** Every message is sealed with AES-GCM using a 16-byte key that exists only in the
-  invite link's `#fragment`, which browsers never send to a server. Wire format: hex of
-  `iv (12) + ciphertext + tag (16)`, the same on Kotlin and .NET.
+- **The code.** It is all a guest needs: 8 characters of Crockford's alphabet (no I, L, O or U). Every
+  app hashes `watchly-party:<code>` with SHA-256, then 100,000 times more, and takes two things from
+  the result: the room's id, which the relay sees, and a 16-byte key, which it doesn't. The rounds
+  make it slow to guess codes until one matches a room's id.
+- **Encryption.** Every message is sealed with AES-GCM under that key. Wire format: hex of
+  `iv (12) + ciphertext + tag (16)`, the same in Kotlin, C# and JavaScript. In an older invite link the
+  key sits in the `#fragment`, which browsers never send to a server.
 - **One clock.** Each device pings the relay for its time and keeps the reply with the shortest
   round trip of the last eight (NTP-style, on a monotonic clock). That way a guest knows how old
   the leader's position is, however slow its own connection.
@@ -76,6 +80,8 @@ show on the picture, and smooth catching up.
 | `tv/app/…/Player.kt`, `tv/app/…/Pages.kt` | The TV's party panel and Settings page |
 | `windows/Watchly/Core/Party.cs`, `PartyDriver.cs` | The same, in C# |
 | `windows/Watchly/Views/JoinPartyView.cs`, `PlayerView.Party.cs` | The Windows join screen and party panel |
+| `linux/Watchly/Views/JoinCodeView.cs`, `JoinPartyView.cs`, `PlayerView.Party.cs` | The Mac and Linux ones, over the same `Core/Party.cs` |
+| `webtv/app/party.js` | All of it for LG and Samsung, in JavaScript |
 
 ## Running your own relay
 
@@ -86,7 +92,7 @@ cd party && npx wrangler deploy
 ```
 
 Put the URL it prints in `mobile/.env` as `PARTY_URL=https://…workers.dev`. The phone, TV and
-Windows builds all read it at build time. Without it, the apps say they were built without the
+other builds all read it at build time. Without it, the apps say they were built without the
 watch party.
 
 ## The daily count

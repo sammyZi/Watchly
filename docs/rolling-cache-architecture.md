@@ -4,11 +4,15 @@ Watchly plays a video while its torrent downloads, starts from any point, seeks
 anywhere, and keeps the film's footprint on disk under a cap the viewer picks.
 This describes what the code does today:
 
-- **Phone and TV** share one engine in `tv/core`: `TorrentStream.kt` (libtorrent
+- **Phone and Android TV** share one engine in `tv/core`: `TorrentStream.kt` (libtorrent
   through libtorrent4j) and `LocalFileServer.kt`, played by Media3 (`ExoView.kt`)
   or libVLC (`VlcView.kt`).
-- **Windows** has its own engine on MonoTorrent (`windows/Watchly/Engine/`),
+- **Windows, Mac and Linux** share another on MonoTorrent (`windows/Watchly/Engine/`),
   covered in section 9.
+- **LG and Samsung** share a third on torrent-stream (`webtv/service/`), covered in
+  section 10.
+
+[architecture.md](architecture.md) shows how the apps around it fit together.
 
 The numbers below are the constants in the code; each was measured on a real
 swarm, and the comments beside them say what went wrong before.
@@ -405,48 +409,67 @@ can't be punched (section 4). It is the same partition, so the same free space.
 
 ---
 
-## 9. Windows
+## 9. Windows, Mac and Linux
 
-The Windows app streams with MonoTorrent and libVLC (`windows/Watchly/Engine/`):
+The desktop apps stream with MonoTorrent and libVLC, from one engine (`windows/Watchly/Engine/`) that
+Linux and the Mac compile from the same files. It follows Android's rules, put in place of the parts of
+MonoTorrent that think in whole pieces:
 
-- **`StreamSession`** serves the file over a loopback HTTP server with ranges, as
-  on Android; libVLC reads it as a network stream.
-- **`FastStreamingRequester`** is MonoTorrent's streaming picker with deeper
-  request queues: upstream keeps 2–4 blocks in flight per peer, which pulled
-  ~500 KB/s from a swarm that gave qBittorrent 3.8 MB/s.
-- **`WindowedRequester`** wraps it so only a window is fetched — 5 s behind the
-  playhead to 5 minutes ahead, moved on the player's tick — and nothing else of
-  the film. "Whole file" lifts the window, 64 pieces at a time; so does a download
-  of the same torrent.
-- **The start** follows Android's pre-roll (section 2). Until the player is under
-  way only the first two pieces, the file's last piece (the index) and, on a resume,
-  two pieces at the spot it will seek to are fetched: past the head the read-ahead
-  took every request a peer had, so the last piece was only asked for once the player
-  was waiting on it. A new start opens the read-ahead when its first piece is in; a
-  resume, when the player leaves the head or after 30 s (`StartMs`). The spot is
-  worked out from the length saved the last time the file played, and skipped when
-  there is none. The last piece and the spot stay wanted afterwards, so one
-  part-fetched is finished, not dropped. The log says when the narrow start begins
-  and when it opens.
-- **What it can't match.** MonoTorrent's stream only serves whole pieces, so
-  Android's blocks-as-they-land (section 1) has no counterpart here, and the resume
-  guess never outranks the player's real reader, as there is no seeded reader.
-- There is no cap to roll: the stream's files are deleted when the player closes —
-  but for **kept starts** (`Engine/StartKits.cs`), as on Android (section 6). A film
-  closed part-way keeps its head, index and the stretch about its spot; the rest of
-  the sparse file is zeroed (`FSCTL_SET_ZERO_DATA`, which frees it), and MonoTorrent's
-  fast-resume file is rewritten to own only what is left, so the next play adds the
-  torrent holding those pieces without hashing it. Closing the app closes the player
-  first, so there is no mid-film checkpoint. Kept starts go after 14 days or past
-  1 GB, and a download's folder is never touched.
-- Streams come from the viewer's addons here too (`Core/Addons.cs`). A `url`
-  stream plays straight in libVLC (`PlayLink` in `MainWindow.xaml.cs`), never
-  through the engine; streams that need `proxyHeaders`, and `ytId` /
-  `externalUrl` ones, are skipped on Windows.
+- **`FilmServer`** serves the file over loopback HTTP with ranges, each 16 KB block as it lands, as
+  Android does (section 1). MonoTorrent's own server hands over whole, checked pieces only: with a
+  remux's 16 MB pieces the player got nothing for 37 s. `BlockCache` notes each block in `BlockMap` once
+  it can be read back. A new request, a seek, ends the one before it and takes the download with it.
+- **`BlockRequester`** decides which block to ask of which peer, for films and downloads alike:
+  - In order of need: where the player reads, the file's head (2 MB), its end (1 MB, the index) and the
+    resume spot (2 MB before it, 6 MB after), then on from the reader, then the rest of the window.
+  - While the player waits, a needed block that is 0.5 s late is asked of a faster peer too, up to three
+    copies. While the film plays that is 3 s, for the blocks near the playhead only.
+  - Each peer has about as much asked of it as it sends in a second, up to 500 blocks. One that has sent
+    nothing for 8 s has its blocks given to others.
+- **`MetadataRequester`** asks for a magnet's file list. A part that hasn't come in 1.5 s is asked of
+  whoever else is there; MonoTorrent's own waited on three peers, and a well-seeded film once took 71 s.
+- **The window** (`StreamSession.KeepBuffer`) runs from 5 s behind the playhead to 5 minutes ahead,
+  moved on the player's tick, and nothing else of the film is fetched. "Whole file" lifts it, and so
+  does a download of the same torrent.
+- **Warming.** While a title's page is open, what Play would open is connected to, with none of the film
+  fetched. The next episode's header and index can come in while this one plays.
+- **A network switch** drops every peer at once. Once the new network answers, the peers of the last two
+  minutes are handed back, the router's port is mapped again, and trackers and DHT are asked for more.
+- There is no cap to roll: the stream's files are deleted when the player closes, but for **kept starts**
+  (`Engine/StartKits.cs`), as on Android (section 6). A film closed part-way keeps its head, index and
+  the stretch about its spot. The rest of the file is freed in place, and MonoTorrent's fast-resume file
+  is rewritten to own only what is left, so the next play hashes nothing. They go after 14 days or past
+  1 GB. A film watched past 80% keeps nothing, and a download's folder is never touched.
+- Streams come from the viewer's addons here too (`Core/Addons.cs`). A `url` stream plays straight in
+  libVLC, never through the engine, with the `User-Agent` and `Referer` of any `proxyHeaders`. `ytId` and
+  `externalUrl` ones open in the browser.
 
 ---
 
-## 10. Constants
+## 10. LG and Samsung
+
+A TV's web app can't open peer connections, so the streaming runs beside it, in a Node.js service on the
+TV (`webtv/service/server.js`) that both makes share. The app reads the film from it at
+`http://127.0.0.1:6987`, with HTML5 video on LG and AVPlay on Samsung.
+
+- **The engine** is torrent-stream, with Watchly's edits put in as it is bundled (`patch.js`): blocks are
+  served as they land, a peer is asked for more the faster it sends, and the pieces a film already has
+  are taken as had, not read back.
+- **More peers.** `mse.js` adds encrypted connections, which many peers insist on. `dht6.js` and
+  `announce6.js` add DHT and trackers over IPv6, where a mobile hotspot's IPv4 is hard to reach. The
+  limit is 200 peers, or 80 on a TV with under 2 GB of memory.
+- **The start.** The header, the index and the resume spot are all asked for as the film opens
+  (`prefetch`), and the newest read leads after a jump (`lead`).
+- **Storage.** Each piece is a file of its own (`store.js`), so one can be let go by deleting it. On LG
+  that makes a rolling cache of 600 MB (`WATCHLY_BUDGET_MB`): pieces already played go first, and nothing
+  is fetched more than half the budget ahead. Samsung has no such limit yet. A film's pieces stay when
+  the app closes, so it resumes from them, and go when another film opens.
+- **Old systems.** The service is ES5, as Samsung's 2020 TVs run Node 4, and the app is built for
+  Chrome 56.
+
+---
+
+## 11. Constants
 
 | constant | value | in |
 |---|---|---|
@@ -473,4 +496,7 @@ The Windows app streams with MonoTorrent and libVLC (`windows/Watchly/Engine/`):
 | `TORBOX_STALL_MS` | 45 s without the picture moving: TorBox gives way to the swarm | `Watch.kt` |
 | `AIM_SECONDS` / `SEEK_CHECK_MS` | 30 s / 2.5 s | the players' `Player.kt` |
 | `WindowSeconds` / `BehindSeconds` | 5 min / 5 s | `windows/…/TorrentEngine.cs` |
-| `StartMs` / `SpotPieces` | 30 s a resume may stay narrow / 2 pieces kept at the resume spot | |
+| `HeadBytes` / `TailBytes` / `SpotBefore` and `SpotAfter` | 2 MB / 1 MB / 2 MB and 6 MB | `windows/…/BlockRequester.cs` |
+| `LateMs` / `LatePlayingMs` / `SilentMs` | 0.5 s / 3 s / 8 s | |
+| `MaxDepth` / `Copies` | 500 blocks asked of one peer / 3 copies of one block | |
+| `WATCHLY_BUDGET_MB` | 600 on LG; no limit on Samsung | `webtv/lg/service.js` |

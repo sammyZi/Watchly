@@ -151,7 +151,7 @@ name `src/...` files point there.
   its header, index and the stretch about its spot, the rest of the sparse file
   freed and MonoTorrent's fast-resume rewritten to own just that, so it opens again
   at once. Kept starts go after 14 days unplayed or past 1 GB; see
-  [the architecture doc](../docs/rolling-cache-architecture.md#9-windows).
+  [the architecture doc](../docs/rolling-cache-architecture.md#9-windows-mac-and-linux).
 - *Mini player* (P): a borderless, always-on-top window in a corner of the
   screen, shaped like the video. Drag the picture to move it; hover for
   play/pause, back to the full player, and close.

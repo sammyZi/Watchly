@@ -187,13 +187,16 @@ a release that suits their connection. More in [docs/watch-party.md](docs/watch-
 <a name="the-apps"></a>
 <h2><img src="https://img.shields.io/badge/The_apps-3ECF8E?style=for-the-badge" alt="The apps" height="34"></h2>
 
-Three apps, each with its own README, and the watch party relay:
+Seven apps from three codebases, and the watch party relay. [`docs/architecture.md`](docs/architecture.md)
+shows how they fit together, with diagrams:
 
 | App | Folder | Stack |
 |---|---|---|
 | 📱 Phone (Android) | [`mobile/`](mobile/README.md) | Kotlin + Compose on `tv/core`; Media3 / libVLC |
 | 📺 Television (Android TV) | [`tv/`](tv/README.md) | Kotlin + Compose; Media3 / libVLC |
 | 🪟 Windows desktop | [`windows/`](windows/README.md) | LibVLCSharp (.NET 8, WPF) |
+| 💻 Mac and Linux (beta) | [`linux/`](linux), packed for the Mac by [`macos/`](macos) | Avalonia over the Windows app's core and engine; LibVLCSharp |
+| 📺 LG and Samsung TV (beta) | [`webtv/`](webtv) | JavaScript, with a Node.js streaming service on the TV |
 | 🎉 Watch party relay | [`party/`](docs/watch-party.md#running-your-own-relay) | Cloudflare Worker + Durable Objects |
 | 🌐 Website | [`site/`](site/index.html) | Static HTML and CSS, no build step |
 
@@ -213,6 +216,7 @@ cd mobile && ./gradlew compileDebugKotlin
 cd tv && ./gradlew compileDebugKotlin testDebugUnitTest
 ```
 
+[`docs/architecture.md`](docs/architecture.md) is the place to start: the whole system in diagrams.
 [`docs/rolling-cache-architecture.md`](docs/rolling-cache-architecture.md) describes how streams reach the
 player, and the streaming engine and cache the apps share. [`docs/watch-party.md`](docs/watch-party.md)
 covers the watch party: the relay, encryption, the shared clock and how guests keep in step.
@@ -237,7 +241,7 @@ features are simply left out. The TV and Windows builds read the same file.
 | ⏭️ Intros | [IntroDB](https://introdb.app) · [TheIntroDB](https://theintrodb.org) |
 | 💬 Subtitles | The [OpenSubtitles](https://www.opensubtitles.org) addon, added by default · subtitle addons you add · [SubDL](https://subdl.com) with your own free key |
 | 🎉 Watch party | [Cloudflare Workers](https://workers.cloudflare.com) and Durable Objects relay messages it can't read · [Fluent Emoji](https://github.com/microsoft/fluentui-emoji) reactions on Windows |
-| 🔗 Peer streams | For addons that send them: [libtorrent](https://libtorrent.org) via [libtorrent4j](https://github.com/aldenml/libtorrent4j) on Android · [MonoTorrent](https://github.com/alanmcgovern/monotorrent) on Windows |
+| 🔗 Peer streams | For addons that send them: [libtorrent](https://libtorrent.org) via [libtorrent4j](https://github.com/aldenml/libtorrent4j) on Android · [MonoTorrent](https://github.com/alanmcgovern/monotorrent) on Windows, Mac and Linux · [torrent-stream](https://github.com/mafintosh/torrent-stream) on LG and Samsung |
 
 Watchly is licensed under the [GPL-3.0](LICENSE). Licenses for all of these are listed in
 [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md). This product uses the TMDB API but is not
