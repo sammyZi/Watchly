@@ -1286,3 +1286,5 @@ Serie {1}
 Da Stremio  ·  {1}
 La mia lista  ·  {1}
 Visto  ·  {1}
+Conta questo dispositivo
+Una volta al giorno, Watchly aggiunge uno al totale dei dispositivi in ogni paese. Non viene inviato alcun ID, né nulla su ciò che guardi.

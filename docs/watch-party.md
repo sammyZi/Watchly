@@ -88,3 +88,21 @@ cd party && npx wrangler deploy
 Put the URL it prints in `mobile/.env` as `PARTY_URL=https://…workers.dev`. The phone, TV and
 Windows builds all read it at build time. Without it, the apps say they were built without the
 watch party.
+
+## The daily count
+
+The same Worker counts how many devices use Watchly, apart from the parties (`party/count.js`). Once a
+day each app posts its name, its version, and whether this is the device's first day this month or ever.
+The Worker adds one to a total for that day, app, version and country. No ID, IP address or anything
+about what is watched is stored, and Settings → Privacy policy turns it off. A debug build never counts.
+
+`wrangler deploy` makes the database. Then, once:
+
+```bash
+cd party
+npx wrangler d1 migrations apply watchly-counts --remote
+npx wrangler secret put STATS_KEY
+```
+
+The totals are at `/stats` on the Worker's address: any user name, and `STATS_KEY` as the password.
+`node --test party/count.test.mjs` checks it.

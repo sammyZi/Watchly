@@ -1,0 +1,53 @@
+// node --test party/count.test.mjs
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import { DatabaseSync } from 'node:sqlite';
+import { readFileSync } from 'node:fs';
+import { ping, stats } from './count.js';
+
+/** Just enough of Cloudflare's D1 over Node's own SQLite. */
+function d1() {
+  const db = new DatabaseSync(':memory:');
+  db.exec(readFileSync(new URL('./migrations/0001_counts.sql', import.meta.url), 'utf8'));
+  const prepare = (sql) => ({ bind: (...a) => ({ run: async () => db.prepare(sql).run(...a), all: async () => ({ results: db.prepare(sql).all(...a) }) }) });
+  return { prepare, batch: (all) => Promise.all(all.map((s) => s.all())), rows: () => db.prepare('SELECT * FROM counts').all() };
+}
+const hello = (body, country) => {
+  const text = typeof body === 'string' ? body : JSON.stringify(body);
+  return Object.assign(new Request('https://x/ping', { method: 'POST', body: text, headers: { 'content-length': String(text.length) } }), { cf: { country } });
+};
+const look = (key, query = '') => new Request('https://x/stats' + query, { headers: key ? { authorization: 'Basic ' + btoa('me:' + key) } : {} });
+
+test('pings add up, and nothing else is kept', async () => {
+  const env = { DB: d1() };
+  await ping(hello({ app: 'phone', v: '2.6.0', month: true, first: true }, 'IN'), env);
+  await ping(hello({ app: 'phone', v: '2.6.0', month: false, first: false }, 'IN'), env);
+  await ping(hello({ app: 'tv', v: '2.6.0', month: true, first: false }, undefined), env);
+  const rows = env.DB.rows();
+  assert.deepEqual(rows.map((r) => [r.app, r.country, r.devices, r.month, r.new]), [['phone', 'IN', 2, 1, 1], ['tv', 'XX', 1, 1, 0]]);
+  assert.deepEqual(Object.keys(rows[0]), ['day', 'app', 'version', 'country', 'devices', 'month', 'new']);
+});
+
+test('anything else is refused', async () => {
+  const env = { DB: d1() };
+  for (const bad of ['', 'null', '[]', '{', { app: 'constructor', v: '1.0.0' }, { app: 'phone', v: '<b>' }, { app: 'phone' }, { app: 'phone', v: '1.0.0', x: 'x'.repeat(600) }])
+    assert.equal((await ping(hello(bad, 'IN'), env)).status, 400, JSON.stringify(bad));
+  assert.equal((await ping(new Request('https://x/ping'), env)).status, 400);
+  assert.equal(env.DB.rows().length, 0);
+});
+
+test('the page needs the password, and filters', async () => {
+  const env = { DB: d1() };
+  assert.equal((await stats(look('anything'), env)).status, 503);
+  env.STATS_KEY = 'a:long one';
+  for (const wrong of [undefined, 'no', 'a']) assert.equal((await stats(look(wrong), env)).status, 401);
+  assert.match(await (await stats(look('a:long one'), env)).text(), /Nothing yet/);
+  await ping(hello({ app: 'phone', v: '2.6.0', month: true, first: true }, 'IN'), env);
+  await ping(hello({ app: 'windows', v: '2.6.0', month: true, first: true }, 'DE'), env);
+  const all = await (await stats(look('a:long one'), env)).text();
+  assert.match(all, /India/); assert.match(all, /Germany/); assert.match(all, /<b>2<\/b>this month/);
+  const one = await (await stats(look('a:long one', '?country=IN'), env)).text();
+  assert.match(one, /<b>1<\/b>this month/); assert.doesNotMatch(one, /Germany/);
+  const odd = await (await stats(look('a:long one', '?version=' + encodeURIComponent('"><script>')), env)).text();
+  assert.doesNotMatch(odd, /<script>/);
+});

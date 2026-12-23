@@ -242,6 +242,7 @@ public sealed class MainWindow : Window
         AniList.Changed += () => Dispatcher.UIThread.Post(() => LibraryChanged?.Invoke());
         Marks.Changed += () => Dispatcher.UIThread.Post(() => LibraryChanged?.Invoke());
         Activated += (_, _) => Trackers.Refresh();
+        Activated += (_, _) => { if (agreement is null) DailyCount.Send(); };
         if (!agreed)
         {
             agreement = new AgreementView(() =>
@@ -249,6 +250,7 @@ public sealed class MainWindow : Window
                 Root.Children.Remove(agreement!);
                 agreement = null;
                 Begin();
+                DailyCount.Send();
             });
             agreement.ZIndex = 400;
             Root.Children.Add(agreement);

@@ -1286,3 +1286,5 @@ Stremio、Nuvio、AniList、Simkl、MDBListにも反映
 Stremioから  ·  {1}
 マイリスト  ·  {1}
 視聴済み  ·  {1}
+このデバイスを数える
+Watchlyは1日1回、国ごとのデバイス合計に1を加えます。IDも、視聴内容に関する情報も送信されません。

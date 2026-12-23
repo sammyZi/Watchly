@@ -1,12 +1,18 @@
 // Watch party relay. One Durable Object per room passes every message to everyone else in the room.
 // It never reads them: the apps encrypt with a key that lives only in the invite link's #fragment,
-// which browsers never send to a server. No accounts, nothing stored.
+// which browsers never send to a server. No accounts, and nothing about a party is stored.
 //
 //   /room/<id>  WebSocket into a room
 //   /j/<id>     the invite link: a page that hands the link on to the app
+//   /ping, /stats  how many devices use Watchly: count.js, apart from the parties
+
+import { ping, stats } from './count.js';
 
 export default {
   async fetch(req, env) {
+    const { pathname } = new URL(req.url);
+    if (pathname === '/ping') return ping(req, env);
+    if (pathname === '/stats') return stats(req, env);
     const [, kind, id] = new URL(req.url).pathname.match(/^\/(room|j)\/([0-9a-f]{32})$/) || [];
     if (kind === 'j') return new Response(join(new URL(req.url)), { headers: { 'content-type': 'text/html; charset=utf-8' } });
     if (kind !== 'room') return new Response('Watchly watch party', { status: 404 });

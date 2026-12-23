@@ -477,6 +477,7 @@ private fun Shell(watch: Watch, incoming: MutableState<Uri?>, barHaze: dev.chris
     var accepted by remember { mutableStateOf(Kv.global(AGREED)) }
     if (accepted != com.torrentviewer.core.Legal.UPDATED) {
         Agreement(changed = accepted != null) {
+            if (accepted != null) com.torrentviewer.core.DailyCount.notNew()
             Kv.setGlobal(AGREED, com.torrentviewer.core.Legal.UPDATED)
             accepted = com.torrentviewer.core.Legal.UPDATED
         }
@@ -486,6 +487,10 @@ private fun Shell(watch: Watch, incoming: MutableState<Uri?>, barHaze: dev.chris
     // After the terms: nothing is asked of GitHub until they are accepted.
     val appContext = androidx.compose.ui.platform.LocalContext.current.applicationContext
     LaunchedEffect(Unit) { com.torrentviewer.core.Updates.check(appContext, BuildConfig.VERSION_NAME, "Watchly-phone-", BuildConfig.DEBUG) }
+    androidx.lifecycle.compose.LifecycleResumeEffect(Unit) {
+        com.torrentviewer.core.DailyCount.send("phone", BuildConfig.VERSION_NAME, BuildConfig.DEBUG)
+        onPauseOrDispose {}
+    }
     // A new version, kept in the notification center too: the card at the top can be put off.
     val release by com.torrentviewer.core.Updates.release.collectAsState()
     LaunchedEffect(release, who) {

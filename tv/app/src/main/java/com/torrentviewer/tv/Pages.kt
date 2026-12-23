@@ -611,7 +611,13 @@ fun SettingsScreen(who: Profile, onSwitchProfile: () -> Unit) {
 
         if (page == "Your stats") StatsPage()
         if (page == "Legal notice") LegalText(com.torrentviewer.core.Legal.NOTICE)
-        if (page == "Privacy policy") LegalText(com.torrentviewer.core.Legal.PRIVACY)
+        if (page == "Privacy policy") {
+            var counted by remember { mutableStateOf(com.torrentviewer.core.DailyCount.on) }
+            Section("Count this device", "Once a day, Watchly adds one to a total of devices in each country. No ID is sent, and nothing about what you watch.") {
+                Options(listOf(true, false), counted, { if (it) "On" else "Off" }) { com.torrentviewer.core.DailyCount.on = it; counted = it }
+            }
+            LegalText(com.torrentviewer.core.Legal.PRIVACY)
+        }
         if (page == "Terms and conditions") LegalText(com.torrentviewer.core.Legal.TERMS)
 
         if (page == "Integrations") {

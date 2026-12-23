@@ -170,6 +170,7 @@ private fun Shell(watch: Watch, incoming: MutableState<Uri?>) {
     var accepted by remember { mutableStateOf(Kv.global(AGREED)) }
     if (accepted != Legal.UPDATED) {
         Agreement(changed = accepted != null) {
+            if (accepted != null) com.torrentviewer.core.DailyCount.notNew()
             Kv.setGlobal(AGREED, Legal.UPDATED)
             accepted = Legal.UPDATED
         }
@@ -179,6 +180,10 @@ private fun Shell(watch: Watch, incoming: MutableState<Uri?>) {
     // After the terms: nothing is asked of GitHub until they are accepted.
     val appContext = androidx.compose.ui.platform.LocalContext.current.applicationContext
     LaunchedEffect(Unit) { Updates.check(appContext, BuildConfig.VERSION_NAME, "Watchly-tv-", BuildConfig.DEBUG) }
+    androidx.lifecycle.compose.LifecycleResumeEffect(Unit) {
+        com.torrentviewer.core.DailyCount.send("tv", BuildConfig.VERSION_NAME, BuildConfig.DEBUG)
+        onPauseOrDispose {}
+    }
     // Subtitles from OpenSubtitles out of the box, through Stremio's addon.
     LaunchedEffect(Unit) { Addons.seedSubtitles() }
 

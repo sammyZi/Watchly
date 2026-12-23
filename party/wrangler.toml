@@ -7,6 +7,11 @@ compatibility_date = "2025-06-01"
 [observability]
 enabled = false
 
+# The daily count of devices (count.js). Wrangler makes the database on the first deploy.
+[[d1_databases]]
+binding = "DB"
+database_name = "watchly-counts"
+
 [[durable_objects.bindings]]
 name = "ROOMS"
 class_name = "Room"

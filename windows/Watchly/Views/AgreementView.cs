@@ -79,6 +79,7 @@ public sealed class AgreementView : UserControl
 
     void Accept()
     {
+        if (changed) DailyCount.NotNew();
         Store.Save(Key, Legal.Updated);
         onDone();
     }

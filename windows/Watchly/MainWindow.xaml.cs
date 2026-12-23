@@ -165,6 +165,7 @@ public partial class MainWindow : Window
         AniList.Changed += () => Dispatcher.BeginInvoke(() => LibraryChanged?.Invoke());
         Marks.Changed += () => Dispatcher.BeginInvoke(() => LibraryChanged?.Invoke());
         Activated += (_, _) => Trackers.Refresh();
+        Activated += (_, _) => { if (agreement is null) DailyCount.Send(); };
         Updates.Changed += () => Dispatcher.BeginInvoke(ShowUpdate);
         if (agreed) Updates.Check();
         Root.Children.Add(update);
@@ -177,6 +178,7 @@ public partial class MainWindow : Window
                 agreement = null;
                 Begin();
                 Updates.Check();
+                DailyCount.Send();
             });
             Grid.SetColumnSpan(agreement, 2);
             Root.Children.Add(agreement);
