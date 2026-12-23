@@ -201,7 +201,7 @@ legend{padding:0;font-weight:600;font-size:14px;margin-bottom:10px}
 .bring .pair{border-radius:clamp(20px,2.4vw,36px);background:var(--bg);max-width:none;padding-block:clamp(40px,5.500vw,84px);padding-inline:max(var(--gut),50vw - 680px + var(--gut))}
 .bring .ph{width:min(206px,42%)}
 .bring strong{color:#fff;font-weight:600}
-.get .fine a,.faq p a{color:#fff}
+.get .fine a,.how li a,.faq p a{color:#fff}
 
 /* Downloads */
 .top p{margin-top:12px}
@@ -230,7 +230,8 @@ summary::after{content:"+";font-weight:400;font-size:25px;line-height:1;color:va
 summary:hover{padding-left:8px}
 [open]>summary::after{rotate:45deg}
 details>:not(summary){color:var(--muted);max-width:46em;padding-bottom:18px;font-size:15px}
-details ol{margin:0;padding-left:1.3em}
+details ol,details ul{margin:0;padding-left:1.3em}
+details ul{list-style:disc}
 details li{margin-bottom:6px}
 .faq{background:#121212}
 .faq .wrap{display:grid;grid-template-columns:1fr 1.700fr;gap:24px 6vw}
