@@ -102,7 +102,11 @@ public sealed class DetailView : UserControl, IDisposable
         searchDelay.Tick += (_, _) => { searchDelay.Stop(); FindReleases(); };
         shell.LibraryChanged += OnLibrary;
         shell.OpeningChanged += RenderSoon;
-        IsVisibleChanged += (_, _) => { if (IsVisible && dirty) RenderSoon(); };
+        IsVisibleChanged += (_, _) =>
+        {
+            if (IsVisible && dirty) RenderSoon();
+            WarmUp();
+        };
 
         inOrder = WatchOrders.Of(seed.Imdb);
         Render();
@@ -148,6 +152,47 @@ public sealed class DetailView : UserControl, IDisposable
         Theme.Changed -= PaintTint;
         searching?.Cancel();
         searchDelay.Stop();
+        WarmUp();
+    }
+
+    /// <summary>What Play opens now, and the magnet connected to for it ([TorrentEngine.WarmUp]).</summary>
+    Hit? playHit;
+    string? warmUri;
+    CancellationTokenSource? warming;
+    /// <summary>Calibration knobs: the first rows of a search reorder as more land, not each one in turn; and a page also goes as Play is pressed.</summary>
+    const int WarmSettleMs = 1000, WarmKeepMs = 5000;
+
+    /// <summary>Connects to the release Play would open while the page is on show, and lets go of the one before. TorBox may have the file: nothing then.</summary>
+    void WarmUp()
+    {
+        var uri = !closed && IsVisible && !TorBox.On && playHit is { IsTorrent: true } hit ? hit.Uri : null;
+        if (uri == warmUri) return;
+        warming?.Cancel();
+        if (warmUri is { } old) _ = LetGo(old, WarmKeepMs);
+        warmUri = uri;
+        if (uri is null) return;
+        warming = new CancellationTokenSource();
+        _ = Connect(uri, warming.Token);
+
+        async Task Connect(string magnet, CancellationToken ct)
+        {
+            try { await Task.Delay(WarmSettleMs, ct); } catch (OperationCanceledException) { return; }
+            if (shell.IsOpening || StreamSession.Current is not null) return;
+            // The trackers Play would ask.
+            var asked = shell.Settings.AddTrackers ? TitleText.WithTrackers(magnet) : magnet;
+            await Task.Run(() => TorrentEngine.Instance.WarmUp(asked, ct));
+        }
+    }
+
+    async Task LetGo(string magnet, int after)
+    {
+        if (after > 0)
+        {
+            // Being opened, it is about to be the stream's; once it is, there is nothing to let go of.
+            do await Task.Delay(after); while (shell.IsOpening);
+            if (warmUri == magnet) return;
+        }
+        if (TorrentEngine.Started) await Task.Run(() => TorrentEngine.Instance.Cool(magnet));
     }
 
     /// <summary>TMDB's stills for the season on show, where metahub's are 404s (Jujutsu Kaisen past season 1).</summary>
@@ -355,6 +400,8 @@ public sealed class DetailView : UserControl, IDisposable
         var fresh = sourceKey == PickKey;
         var shown = sources?.Where(h => (wanted is null || h.Quality == wanted) && (wantedAddon is null || h.Addon == wantedAddon)).ToList();
         var best = fresh ? shown?.FirstOrDefault() : null;
+        playHit = best;
+        WarmUp();
         var bestTorrent = fresh ? shown?.FirstOrDefault(h => h.IsTorrent) : null;
         // A film left part-way on Stremio, never here, still says Resume: the release picked starts at that spot.
         var seen = picked is not null ? progress.GetValueOrDefault(picked.Id)
@@ -1105,6 +1152,12 @@ public sealed class DetailView : UserControl, IDisposable
     async void Start(Hit hit, bool startOver)
     {
         var episodeId = picked?.Id;
+        // Another release than the one connected to: that one would only take connections from it.
+        if (warmUri is { } other && other != hit.Uri)
+        {
+            warming?.Cancel();
+            _ = LetGo(other, 0);
+        }
         var local = await shell.StreamHit(hit, new OpenOptions
         {
             Auto = PickedTag ?? "best",

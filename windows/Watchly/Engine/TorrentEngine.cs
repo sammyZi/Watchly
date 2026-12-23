@@ -117,8 +117,9 @@ public sealed class TorrentEngine
             DiskCacheBytes = 128 * 1024 * 1024,
             UsePartialFiles = true,
             MaximumConnections = 600,
-            MaximumHalfOpenConnections = 120,
-            ConnectionTimeout = TimeSpan.FromSeconds(6),
+            MaximumHalfOpenConnections = Dials,
+            // Two tries of a dial. Most addresses a tracker gives never answer, and each held its place for 6 s.
+            ConnectionTimeout = TimeSpan.FromSeconds(4),
         };
         // One known port, so a router rule can forward it (random each launch otherwise).
         var port = PeerPort();
@@ -141,7 +142,41 @@ public sealed class TorrentEngine
         _ = Task.Run(StartKits.Prune);
         HookDht();
         WatchNetwork();
-        Log.Info("engine", $"ClientEngine initialized (DiskCache: 128MB, MaxConn: 600, HalfOpen: 120)");
+        Log.Info("engine", $"ClientEngine initialized (DiskCache: 128MB, MaxConn: 600, HalfOpen: {Dials})");
+    }
+
+    /// <summary>Calibration knobs: peers dialled at once, and that many more for the ones a file list's arrival dropped.</summary>
+    const int Dials = 200, DialsAgain = 100;
+
+    /// <summary>
+    /// MonoTorrent closes every connection of a magnet when its file list is in, and puts those peers first in line to
+    /// be dialled again — behind the dials already out, most to addresses that never answer: the film's first bytes
+    /// came 6-12 s later. Room for them at once, until the old dials are over.
+    /// </summary>
+    async Task DialAgain()
+    {
+        try
+        {
+            await Change(s => s.MaximumHalfOpenConnections = Dials + DialsAgain);
+            await Task.Delay(engine.Settings.ConnectionTimeout);
+            await Change(s => s.MaximumHalfOpenConnections = Dials);
+        }
+        catch (Exception e) { Log.Warn("engine", $"dials: {e.Message}"); }
+    }
+
+    readonly SemaphoreSlim changing = new(1, 1);
+
+    /// <summary>One setting changed, the rest as they are: two changes at once would each put back what the other changed.</summary>
+    async Task Change(Action<EngineSettingsBuilder> to)
+    {
+        await changing.WaitAsync();
+        try
+        {
+            var next = new EngineSettingsBuilder(engine.Settings);
+            to(next);
+            await engine.UpdateSettingsAsync(next.ToSettings());
+        }
+        finally { changing.Release(); }
     }
 
     /* ------------------------------------------------------------ network switches */
@@ -225,8 +260,8 @@ public sealed class TorrentEngine
         {
             if (engine.Settings.AllowPortForwarding)
             {
-                await engine.UpdateSettingsAsync(new EngineSettingsBuilder(engine.Settings) { AllowPortForwarding = false }.ToSettings());
-                await engine.UpdateSettingsAsync(new EngineSettingsBuilder(engine.Settings) { AllowPortForwarding = true }.ToSettings());
+                await Change(s => s.AllowPortForwarding = false);
+                await Change(s => s.AllowPortForwarding = true);
             }
         }
         catch (Exception e) { Log.Warn("torrent", $"port mapping after a switch failed: {e.Message}"); }
@@ -306,8 +341,8 @@ public sealed class TorrentEngine
                     // Off and on again: MonoTorrent builds a new listener and engine only when the endpoint changes.
                     var endpoint = engine.Settings.DhtEndPoint;
                     if (endpoint is null) return;
-                    await engine.UpdateSettingsAsync(new EngineSettingsBuilder(engine.Settings) { DhtEndPoint = null }.ToSettings());
-                    await engine.UpdateSettingsAsync(new EngineSettingsBuilder(engine.Settings) { DhtEndPoint = endpoint }.ToSettings());
+                    await Change(s => s.DhtEndPoint = null);
+                    await Change(s => s.DhtEndPoint = endpoint);
                     HookDht();
                 }
                 catch (Exception e)
@@ -417,12 +452,7 @@ public sealed class TorrentEngine
 
     public async Task ApplyLimits(AppSettings app)
     {
-        var builder = new EngineSettingsBuilder(engine.Settings)
-        {
-            MaximumDownloadRate = app.MaxDownloadKbps * 1024,
-            MaximumUploadRate = app.MaxUploadKbps * 1024,
-        };
-        await engine.UpdateSettingsAsync(builder.ToSettings());
+        await Change(s => (s.MaximumDownloadRate, s.MaximumUploadRate) = (app.MaxDownloadKbps * 1024, app.MaxUploadKbps * 1024));
     }
 
     static string Hex(InfoHashes hashes) => hashes.V1OrV2.ToHex().ToLowerInvariant();
@@ -541,7 +571,8 @@ public sealed class TorrentEngine
     static TorrentSettings StreamSettings() => new TorrentSettingsBuilder
     {
         CreateContainingDirectory = false,
-        MaximumConnections = 250,
+        // The dials out count towards it.
+        MaximumConnections = 350,
         AllowDht = true,
         // Peers tell each other about peers. It crashed the app once: see BlockRequester.StopPexQueues.
         AllowPeerExchange = true,
@@ -618,6 +649,7 @@ public sealed class TorrentEngine
                 await Task.Delay(100);
             }
             Log.Torrent($"file list for '{manager.Torrent!.Name}' in {clock.ElapsedMilliseconds} ms from {manager.OpenConnections} peers");
+            _ = DialAgain();
 
             if (IsProbe(hex))
             {
@@ -637,7 +669,67 @@ public sealed class TorrentEngine
     async Task DropIfUnclaimed(string hex, TorrentManager manager)
     {
         await Task.Delay(TimeSpan.FromMinutes(3));
-        if (Claim(hex)) await Remove(manager, false);
+        // Let go of and fetched again since, the hash is another's by now.
+        if (Find(hex) == manager && Claim(hex)) await Remove(manager, false);
+    }
+
+    /// <summary>
+    /// What Play would open, connected to while its title's page is on show (mobile TorrentStream.warm): its file list
+    /// and its peers took 4-14 s after Play. None of the film is fetched. Let go with [Cool] unless it was played.
+    /// </summary>
+    public async Task WarmUp(string uri, CancellationToken ct)
+    {
+        // A start kept from the last play opens from disk.
+        if (TitleText.HashOf(uri)?.ToLowerInvariant() is not { } hex || StartKits.Hashes().Contains(hex)) return;
+        try
+        {
+            var (torrent, _) = await Inspect(uri, TimeSpan.FromSeconds(60), ct);
+            if (!ct.IsCancellationRequested && Hex(torrent.InfoHashes) == hex) await Probe(torrent, hex, uri);
+            if (Find(hex) is { } ready) Log.Torrent($"warm: {hex} ready, {ready.OpenConnections} peers so far");
+        }
+        catch (Exception e) when (e is TimeoutException or OperationCanceledException) { }
+        catch (Exception e) { Log.Warn("torrent", $"warm: {e.Message}"); }
+    }
+
+    /// <summary>Lets go of what [WarmUp] made ready, unless a stream or a download took it.</summary>
+    public async Task Cool(string uri)
+    {
+        // Its file list still on the way, a download may be waiting for it too: that fetch ends by itself.
+        if (TitleText.HashOf(uri)?.ToLowerInvariant() is { } hex && Find(hex) is { HasMetadata: true } manager && Claim(hex)) await Remove(manager, false);
+    }
+
+    /// <summary>A torrent whose file list was on disk already, running and wanting nothing, as a magnet just fetched is.</summary>
+    async Task Probe(Torrent torrent, string hex, string sourceUri)
+    {
+        TorrentManager manager;
+        await DhtReady();
+        await registering.WaitAsync();
+        try
+        {
+            if (leaving.ContainsKey(hex) || Find(hex) is not null) return;
+            var dir = Path.Combine(Paths.StreamCache, hex);
+            Directory.CreateDirectory(dir);
+            // Ours to take before it can be found: found and not, a stream would think it a download's.
+            lock (probes) probes.Add(hex);
+            try
+            {
+                manager = await engine.AddStreamingAsync(torrent, dir, StreamSettings());
+                await AttachWindow(manager);
+                foreach (var file in manager.Files) await manager.SetFilePriorityAsync(file, Priority.DoNotDownload);
+                await manager.StartAsync();
+            }
+            catch
+            {
+                Claim(hex);
+                throw;
+            }
+        }
+        finally
+        {
+            registering.Release();
+        }
+        await AddTrackersAsync(manager, sourceUri);
+        _ = DropIfUnclaimed(hex, manager);
     }
 
     /// <summary>One registration at a time: two callers could otherwise both find no manager and both add one.</summary>
@@ -1113,6 +1205,12 @@ public sealed class StreamSession : IAsyncDisposable
 
     /// <summary>Bytes of film here past the point the player has read to, without a gap; looked at up to 256 MB on.</summary>
     public long InHand => server.InHand(window?.Reader ?? 0, 256L * 1024 * 1024);
+
+    /// <summary>Where in the file the player has read to, in bytes.</summary>
+    public long ReadTo => window?.Reader ?? 0;
+
+    /// <summary>[InHand] and what the player has read since it was at <paramref name="from"/>: paused, it goes on taking in all that comes.</summary>
+    public long InHandFrom(long from) => InHand + (ReadTo is var to && to > from && to - from < 256L * 1024 * 1024 ? to - from : 0);
 
     /// <summary>
     /// <see cref="Downloaded"/>'s spans, by bytes, put on the running-time bar: bytes before where the player reads

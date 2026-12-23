@@ -407,11 +407,11 @@ public sealed partial class PlayerView : UserControl, IDisposable, IPartyPlayer
             // Too little film in hand: held on the loading screen, not begun and stopped a second later (OnTick lets it go).
             if (firstPlay && !letGo && FilmInHand() < 1)
             {
-                heldSince ??= DateTime.UtcNow;
+                if (heldSince is null) (heldSince, heldAt) = (DateTime.UtcNow, session?.ReadTo);
                 player.SetPause(true);
                 return;
             }
-            (letGo, heldSince) = (true, null);
+            (letGo, heldSince, heldAt) = (true, null, null);
             OnPlaying();
             Bump();
             Render();
@@ -631,7 +631,7 @@ public sealed partial class PlayerView : UserControl, IDisposable, IPartyPlayer
         bufferPct = 0;
         started = true;
         buffering = true;
-        (letGo, heldSince) = (false, null);
+        (letGo, heldSince, heldAt) = (false, null, null);
         current = (long)(startSeconds * 1000);
         if (old is not null)
         {
@@ -670,10 +670,31 @@ public sealed partial class PlayerView : UserControl, IDisposable, IPartyPlayer
     bool letGo;
     DateTime? heldSince;
     /// <summary>
+    /// Where the player had read to as it was held: it reads on while held, and what it took in since is in hand too.
+    /// </summary>
+    long? heldAt;
+    /// <summary>While held: when, and all that had come by then. See <see cref="SpeedNow"/>.</summary>
+    readonly List<(DateTime At, long Bytes)> came = new();
+    /// <summary>Calibration knob: how far back the speed is judged over while held.</summary>
+    const double SpeedSeconds = 1.5;
+
+    /// <summary>
+    /// What came in over the last moments, by the second. MonoTorrent's own figure is an average that starts from
+    /// nothing: for seconds it called a fast line slow, so eight seconds of film were waited for where two would do.
+    /// </summary>
+    double SpeedNow()
+    {
+        if (came.Count < 3) return 0;
+        var (at, bytes) = came[^1];
+        var back = came.FindLast(c => (at - c.At).TotalSeconds >= SpeedSeconds) is { Bytes: > 0 } old ? old : came[0];
+        return (bytes - back.Bytes) / Math.Max(0.1, (at - back.At).TotalSeconds);
+    }
+
+    /// <summary>
     /// Calibration knobs: seconds of film in hand before the picture, when it arrives well faster than it plays, about
     /// as fast, and slower; and the longest it is held for them.
     /// </summary>
-    const double HandFast = 1, HandEven = 3, HandSlow = 8, HoldSeconds = 10;
+    const double HandFast = 2, HandEven = 3, HandSlow = 8, HoldSeconds = 10;
 
     /// <summary>How much of the film in hand that a smooth start wants is here, 0–1. A link, a file here, a download: 1.</summary>
     double FilmInHand()
@@ -682,10 +703,11 @@ public sealed partial class PlayerView : UserControl, IDisposable, IPartyPlayer
         var size = s.Meta.Files[request.FileIndex].Size;
         var perSecond = size / (duration / 1000.0);
         if (perSecond <= 0) return 1;
-        var want = perSecond * (now.Speed > perSecond * 1.5 ? HandFast : now.Speed > perSecond ? HandEven : HandSlow);
+        var speed = Math.Max(now.Speed, SpeedNow());
+        var want = perSecond * (speed > perSecond * 1.5 ? HandFast : speed > perSecond ? HandEven : HandSlow);
         // No more than what is left of it.
         want = Math.Min(want, size * (1 - current / (double)duration) * 0.8);
-        return want <= 0 ? 1 : Math.Min(1, s.InHand / want);
+        return want <= 0 ? 1 : Math.Min(1, (heldAt is long from ? s.InHandFrom(from) : s.InHand) / want);
     }
 
     void OnPlaying()
@@ -931,10 +953,12 @@ public sealed partial class PlayerView : UserControl, IDisposable, IPartyPlayer
             if (request.Next is not null && duration > 0 && (current >= duration * 0.7 || duration - current <= 600_000)) _ = session.WarmNext();
         }
         if (showInfo) UpdateInfo();
+        if (heldSince is null) came.Clear();
+        else if (session is { } from) came.Add((DateTime.UtcNow, from.Manager.Monitor.DataBytesReceived));
         if (heldSince is { } since && ((DateTime.UtcNow - since).TotalSeconds > HoldSeconds || FilmInHand() >= 1))
         {
-            Log.Player($"film in hand after {(DateTime.UtcNow - since).TotalMilliseconds:0} ms: {(session is { } s ? Format.Bytes(s.InHand) : "")}");
-            (letGo, heldSince) = (true, null);
+            Log.Player($"film in hand after {(DateTime.UtcNow - since).TotalMilliseconds:0} ms: {(session is { } s ? Format.Bytes(s.InHandFrom(heldAt ?? 0)) : "")}");
+            (letGo, heldSince, heldAt) = (true, null, null);
             player.SetPause(false);
         }
 
