@@ -75,7 +75,7 @@ titles, IDs or IP addresses.
 Watchly ships no sources, so a film starts with a question to the addons the viewer added.
 
 ```mermaid
-flowchart LR
+flowchart TB
   play[Play] --> ask["Addons asked at once<br/>Stremio addon protocol"]
   ask --> sort["Streams sorted; ones the device<br/>can't play smoothly are marked"]
   sort --> kind{What kind?}

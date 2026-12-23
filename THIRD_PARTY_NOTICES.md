@@ -38,7 +38,7 @@ are at the links.
 |---|---|
 | [LibVLCSharp](https://github.com/videolan/libvlcsharp) | [LGPL 2.1](https://www.gnu.org/licenses/old-licenses/lgpl-2.1.en.html) |
 | [VLC / libVLC](https://www.videolan.org/vlc/libvlc.html) (`VideoLAN.LibVLC.Windows`) | [LGPL 2.1 or later](https://www.gnu.org/licenses/old-licenses/lgpl-2.1.en.html); some bundled VLC modules are [GPL 2.0 or later](https://www.gnu.org/licenses/old-licenses/gpl-2.0.en.html) |
-| [MonoTorrent](https://github.com/alanmcgovern/monotorrent) | [MIT](https://github.com/alanmcgovern/monotorrent/blob/master/LICENSE.md) |
+| [MonoTorrent](https://github.com/alanmcgovern/monotorrent) | [MIT](https://github.com/alanmcgovern/monotorrent/blob/master/LICENSE) |
 | [QRCoder](https://github.com/codebude/QRCoder) | [MIT](https://github.com/codebude/QRCoder/blob/master/LICENSE.txt) |
 | [CommunityToolkit.Mvvm](https://github.com/CommunityToolkit/dotnet) | [MIT](https://github.com/CommunityToolkit/dotnet/blob/main/License.md) |
 | [.NET](https://github.com/dotnet/runtime) | [MIT](https://github.com/dotnet/runtime/blob/main/LICENSE.TXT) |
