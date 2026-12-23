@@ -80,23 +80,27 @@ function nuvioSignOut() {
   nuvioSave(null);
   if (s) nuvioFetch('/auth/v1/logout', s, {}).catch(() => {});
 }
+// The profile was switched while its sign-in was being renewed: kept for the one that asked, whose old refresh token is
+// spent, and never put in the new one's place. Null: whoever asked for it has gone.
+function keepFor(owner, key, s) { if (owner && !owner.guest) store.set('p.' + owner.id + '.' + key, s); return null; }
 // A refused refresh means the session was ended there: signed out here too.
 function nuvioRefreshed() {
-  const old = nuvioSession();
+  const old = nuvioSession(), owner = pstore.who;
   if (!old) return Promise.resolve(null);
   return nuvioFetch('/auth/v1/token?grant_type=refresh_token', null, { refresh_token: old.refresh }).then(j => {
     const n = nuvioParse(j, old.email);
     const s = Object.assign({}, old, { access: n.access, refresh: n.refresh, expires: n.expires });
+    if (owner !== pstore.who) return keepFor(owner, 'nuvio', s);
     nuvioSave(s);
     return s;
-  }, e => { if (e.code === 400 || e.code === 401) nuvioSave(null); return null; });
+  }, e => { if ((e.code === 400 || e.code === 401) && owner === pstore.who) nuvioSave(null); return null; });
 }
 function nuvioAuthed(call) {
-  const now = nuvioSession();
+  const now = nuvioSession(), owner = pstore.who;
   if (!now) return Promise.resolve(null);
   return (now.expires - Date.now() < 60000 ? nuvioRefreshed() : Promise.resolve(now)).then(s => {
     if (!s) return null;
-    return call(s).catch(e => { if (e.code !== 401) throw e; return nuvioRefreshed().then(again => again ? call(again) : null); });
+    return call(s).catch(e => { if (e.code !== 401 || owner !== pstore.who) throw e; return nuvioRefreshed().then(again => again ? call(again) : null); });
   });
 }
 function nuvioRpc(name, body, profiled) {
@@ -109,11 +113,13 @@ function nuvioPages(get) {
 }
 function nuvioLoad() {
   if (!nuvioSession()) return Promise.resolve();
+  const owner = pstore.who;
   return Promise.all([
     nuvioRpc('sync_pull_watch_progress', { p_limit: 200 }),
     nuvioPages(i => nuvioRpc('sync_pull_watched_items', { p_page: i + 1, p_page_size: NPAGE })),
     nuvioPages(i => nuvioRpc('sync_pull_library', { p_limit: NPAGE, p_offset: i * NPAGE }))
   ]).then(r => {
+    if (owner !== pstore.who) return;
     const tt = x => String(x.content_id || '').indexOf('tt') === 0;
     const lib = (r[2] || []).filter(tt), names = {}, finished = {};
     lib.forEach(x => { names[x.content_id] = x.name; });
@@ -136,12 +142,12 @@ function nuvioLoad() {
     nuvioLib.list = lib.map(x => ({ id: x.content_id, type: x.content_type === 'movie' ? 'movie' : 'series', name: x.name, poster: x.poster, year: x.release_info || '', at: x.added_at || 0 })).sort((a, b) => b.at - a.at);
     // Names Nuvio's progress rows lack, from the catalogue.
     return Promise.all(nuvioLib.paused.filter(p => !p.name).slice(0, 20).map(p => getMeta(p.type, p.id).then(m => { p.name = m.name; p.background = m.background; }, () => {})))
-      .then(() => nuvioBacklog());
+      .then(() => owner === pstore.who ? nuvioBacklog() : null);
   }).catch(() => {});
 }
 // What this TV played or ticked that the Nuvio profile hasn't got: sent on every open (nuvioBacklog, markedBacklog).
 function nuvioBacklog() {
-  const watched = [], progress = [];
+  const watched = [], progress = [], owner = pstore.who;
   latestPerTitle().forEach(e => {
     if (!isImdb(e.id) || !e.d) return;
     const r = e.t / e.d, ep = e.season != null ? { season: e.season, episode: e.episode } : null;
@@ -163,15 +169,16 @@ function nuvioBacklog() {
     if (x.ep) { row.season = x.ep.season; row.episode = x.ep.episode; }
     watched.push(row);
   });
-  return nuvioPushWatched(watched).then(() => progress.length ? nuvioRpc('sync_push_watch_progress', { p_entries: progress }) : null).catch(() => {});
+  return nuvioPushWatched(watched).then(() => progress.length && owner === pstore.who ? nuvioRpc('sync_push_watch_progress', { p_entries: progress }) : null).catch(() => {});
 }
 function nuvioKey(r) { return r.season != null ? r.content_id + '_s' + r.season + 'e' + r.episode : r.content_id; }
 // Watched rows, 500 to a call as Nuvio's own clients send them, and each no longer part-way there either.
 function nuvioPushWatched(rows) {
   let p = Promise.resolve();
+  const owner = pstore.who, mine = f => owner === pstore.who ? f() : null; // not to the account of a profile switched to
   for (let i = 0; i < rows.length; i += NPAGE) {
     const some = rows.slice(i, i + NPAGE);
-    p = p.then(() => nuvioRpc('sync_push_watched_items', { p_items: some })).then(() => nuvioRpc('sync_delete_watch_progress', { p_keys: some.map(nuvioKey) }));
+    p = p.then(() => mine(() => nuvioRpc('sync_push_watched_items', { p_items: some }))).then(() => mine(() => nuvioRpc('sync_delete_watch_progress', { p_keys: some.map(nuvioKey) })));
   }
   return p;
 }
@@ -271,23 +278,25 @@ function makeTracker(c) {
   };
   // A refused refresh means the app was taken away there: signed out here too.
   function refreshed() {
-    const old = tokens();
+    const old = tokens(), owner = pstore.who;
     if (!old) return Promise.resolve(null);
     if (!old.refresh) { save(null); return Promise.resolve(null); }
     return post(c.token, { grant_type: 'refresh_token', client_id: t.clientId, refresh_token: old.refresh }).then(r => {
       const tk = r.ok && parseTokens(r.json);
-      if (!tk) { if (r.status === 400 || r.status === 401) save(null); return null; }
+      if (!tk) { if ((r.status === 400 || r.status === 401) && owner === pstore.who) save(null); return null; }
       if (!tk.refresh) tk.refresh = old.refresh;
+      if (owner !== pstore.who) return keepFor(owner, key, tk);
       save(tk);
       return tk;
     });
   }
   function authed(call) {
-    const now = tokens();
+    const now = tokens(), owner = pstore.who;
     if (!now) return Promise.resolve(null);
     return (now.expires - Date.now() < 86400000 ? refreshed() : Promise.resolve(now)).then(tk => {
       if (!tk) return null;
-      return call(tk).then(r => r.status === 401 ? refreshed().then(again => again ? call(again) : null) : r);
+      // Refused after a switch: the tokens held now are another profile's.
+      return call(tk).then(r => r.status === 401 ? owner !== pstore.who ? null : refreshed().then(again => again ? call(again) : null) : r);
     });
   }
   const send = (tk, path, body) => trackFetch(url(path), { method: body === undefined ? 'GET' : 'POST', ms: 60000, headers: { Authorization: 'Bearer ' + tk.access, 'Content-Type': 'application/json' }, body: body === undefined ? undefined : body });
@@ -296,30 +305,38 @@ function makeTracker(c) {
   function flush() {
     if (flushing || !tokens()) return;
     flushing = true;
+    const owner = pstore.who;
+    // The queue is the current profile's: after a switch its first watch, never sent, would go. The one just sent stays
+    // in its own and is sent twice, which these services take as one. The new profile's was turned away meanwhile.
+    const switched = () => { if (owner === pstore.who) return false; flushing = false; flush(); return true; };
     const next = () => {
+      if (switched()) return;
       const body = queued()[0];
       if (!body) { flushing = false; return; }
       const path = body.charAt(0) === '-' ? c.history + '/remove' : c.history;
       authed(tk => send(tk, path, body.replace(/^-/, ''))).then(r => {
+        if (switched()) return;
         if (!r) { flushing = false; return; }
         if (r.status === 429) { setTimeout(next, RATE_LIMIT_WAIT_MS); return; }
         if (r.status >= 500) { flushing = false; return; }
         pstore.set(key + '-queue', queued().slice(1)); // sent, or refused for good
         next();
-      }, () => { flushing = false; });
+      }, () => { if (!switched()) flushing = false; });
     };
     next();
   }
   // What is watched there: asked only when its activities moved, as both services require.
   t.pull = () => {
     if (!tokens()) return;
+    const owner = pstore.who;
     const get = path => authed(tk => send(tk, path)).then(r => { if (!r || !r.ok) throw new Error(c.name + ' answered ' + (r ? r.status : 'signed out')); return r.json; });
     get(c.activities).then(act => {
       const a = JSON.stringify(act);
+      if (owner !== pstore.who) return;
       if (a === pstore.get(key + '-activities', null)) return;
       const lib = { films: {}, episodes: {} };
       return c.read(get, lib).then(() => {
-        if (!tokens()) return;
+        if (!tokens() || owner !== pstore.who) return;
         t.lib = lib;
         pstore.set(key + '-library', lib);
         pstore.set(key + '-activities', a);
@@ -514,9 +531,10 @@ function aniCatchUp() {
 }
 // The queue down to what still needs sending; not with an unticking in it, which goes in order.
 function aniCompact() {
-  const q = aniQueue();
+  const q = aniQueue(), owner = pstore.who;
   if (q.length < 2 || q.some(x => x.undo)) return Promise.resolve();
   return Promise.all(q.map(x => x.episode >= 0 ? aniTarget(x.imdb, x.season, x.episode).catch(() => null) : Promise.resolve(null))).then(targets => {
+    if (owner !== pstore.who) return;
     const keep = aniFurthestOnly(targets);
     pstore.set('anilist-queue', q.filter((x, i) => keep[i]).concat(aniQueue().slice(q.length)));
   });
@@ -551,14 +569,16 @@ function aniFlush() {
   AniList.flushing = true;
   const owner = pstore.who;
   let compacted = -1;
-  const done = () => { AniList.flushing = false; };
+  // The profile switched to was turned away while this one's went out.
+  const done = () => { AniList.flushing = false; if (owner !== pstore.who) aniFlush(); };
   const next = () => {
     if (owner !== pstore.who || !aniTokens()) return done();
     const again = aniQueue().length !== compacted ? aniCompact().then(() => { compacted = aniQueue().length; }) : Promise.resolve();
     again.then(() => {
       const x = aniQueue()[0];
-      if (!x) return done();
-      return (x.undo ? aniUnsend(x) : aniSend(x)).then(() => { pstore.set('anilist-queue', aniQueue().slice(1)); next(); }, e => {
+      if (!x || owner !== pstore.who) return done();
+      return (x.undo ? aniUnsend(x) : aniSend(x)).then(() => { if (owner !== pstore.who) return done(); pstore.set('anilist-queue', aniQueue().slice(1)); next(); }, e => {
+        if (owner !== pstore.who) return done();
         if (e.code === 429) return setTimeout(next, ANILIST_WAIT_MS); // rate-limited: wait out the minute and go on
         if (!e.code || e.code >= 500) return done(); // offline or AniList down: the rest next time
         pstore.set('anilist-queue', aniQueue().slice(1)); // refused for good

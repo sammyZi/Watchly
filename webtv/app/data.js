@@ -9,6 +9,8 @@ const IMG = 'https://images.metahub.space';
 const SUBTITLES_DEFAULT = 'https://opensubtitles-v3.strem.io';
 const STREMIO_API = 'https://api.strem.io/api/';
 const ANIME_GENRE = 'Anime';
+// Home's first shelf: TMDB's trending this week, not Cinemeta's all-time popular (Meta.kt's TRENDING_SHELF).
+const TRENDING = 'tmdb:trending';
 const GENRES = [ANIME_GENRE, 'Action', 'Adventure', 'Animation', 'Comedy', 'Crime', 'Documentary', 'Drama', 'Family', 'Fantasy',
   'History', 'Horror', 'Mystery', 'Romance', 'Sci-Fi', 'Sport', 'Thriller', 'War', 'Western'];
 const SHELVES = [
@@ -127,8 +129,16 @@ function byImdb(url, metas) {
   return metas.map(m => m.imdb_id && m.imdb_id !== m.id ? Object.assign({}, m, { id: m.imdb_id }) : m)
     .filter(m => isImdb(m.id) && m.poster && !seen[m.id] && (seen[m.id] = 1));
 }
-function catalog(url) { return cached(url).then(r => kidsOnly(byImdb(url, metasOf(r)))); }
-function peekCatalog(url) { const r = peek(url); return r ? kidsOnly(byImdb(url, metasOf(r))) : null; }
+function catalog(url) {
+  // No key, no answer: Cinemeta's popular list stands in, as on Android.
+  if (url === TRENDING) return tmdbTrending().catch(() => (store.get('k.trending', null) || { v: [] }).v).then(l => l.length ? kidsOnly(l) : catalog(shelfUrl('movie')));
+  return cached(url).then(r => kidsOnly(byImdb(url, metasOf(r))));
+}
+function peekCatalog(url) {
+  if (url === TRENDING) { const o = store.get('k.trending', null); return o ? kidsOnly(o.v) : null; }
+  const r = peek(url);
+  return r ? kidsOnly(byImdb(url, metasOf(r))) : null;
+}
 // IMDb's best: read well down the popular list and rank that, as the TV app does.
 function topRated(type, genre, all) {
   const pages = genre === ANIME_GENRE && type === 'series' ? [0, 1, 2, 3, 4].map(i => ANIME_TOP + '/skip=' + i * 20 + '.json')
@@ -226,13 +236,27 @@ const QRANK = { '1080p': 0, '4K': 1, '720p': 2, null: 3, CAM: 4 };
 function rankHits(hits) {
   return hits.slice().sort((a, b) => (a.external - b.external) || (QRANK[a.quality] - QRANK[b.quality]) || (b.direct - a.direct) || (b.seeders - a.seeders));
 }
+// How long Play waits for the slower addons once one has answered (Search.kt). Calibration knob.
+const PLAY_GRACE_MS = 1000;
+// Its answer once every addon has; .soon is the same as soon as it is good enough to play from (Search.kt's quickest).
 function findSources(type, videoId, onSome) {
   const from = serving('stream', type, videoId);
-  let all = [];
-  return Promise.all(from.map(a => TV.getJSON(a.url + '/stream/' + type + '/' + enc(videoId) + '.json', 30000).then(r => {
+  let all = [], enough, timer = 0;
+  const answer = () => ({ hits: rankHits(all), addons: from.length });
+  const soon = new Promise(r => { enough = r; });
+  const whole = Promise.all(from.map(a => TV.getJSON(a.url + '/stream/' + type + '/' + enc(videoId) + '.json', 30000).then(r => {
     all = all.concat(toHits(r.streams, type, a));
     if (onSome) onSome(rankHits(all));
-  }, () => {}))).then(() => ({ hits: rankHits(all), addons: from.length }));
+    if (!timer && all.some(x => !x.external)) timer = setTimeout(enough, PLAY_GRACE_MS);
+  }, () => {}))).then(() => { clearTimeout(timer); enough(); return answer(); });
+  whole.soon = soon.then(answer);
+  return whole;
+}
+// The next episode's release: from the torrent playing if it holds it (its peers are here already, as Android's
+// playSibling), else the same quality, else the best.
+function nextHit(hits, now) {
+  const can = hits.filter(x => !x.external);
+  return can.filter(x => x.id === now.id)[0] || (now.quality && can.filter(x => x.quality === now.quality)[0]) || can[0] || null;
 }
 function langMatch(hit, code) {
   if (!code) return true;
@@ -246,7 +270,7 @@ function profiles() { return store.get('profiles', []); }
 function saveProfiles(list) { store.set('profiles', list); }
 const DEFAULT_SETTINGS = {
   genres: [], accent: '', audioLang: '', subLang: '', subtitles: { size: 'normal', yellow: false, box: false },
-  homeOrder: [], homeHidden: [], episodeAlerts: true, prepareMb: 4, addTrackers: true, cacheCapMb: 0,
+  homeOrder: [], homeHidden: [], episodeAlerts: true, prepareMb: 1, addTrackers: true, cacheCapMb: 0,
   playerScale: 'fit', artTint: true, autoSkipIntro: false,
   partyOn: true, partyName: '', partyAsks: 'ask', partyWaitSec: 0, partyShowChat: true, partyShowReactions: true, partySmooth: true
 };
@@ -299,6 +323,17 @@ function tmdbSimilar(imdb, type) {
     if (!hit) return [];
     return tmdb('/' + (tv ? 'tv/' : 'movie/') + hit.id + '/recommendations').then(r => (r.results || []).map(c => ({ id: c.id, kind: tv ? 'tv' : 'movie', title: c.title || c.name })));
   }));
+}
+// TMDB's week, as titles by their IMDb id: ids[i] is results[i]'s, and one without is left out. No rating: TMDB's isn't IMDb's.
+function trendingOf(results, ids) {
+  return results.map((r, i) => ids[i] && r.poster_path ? { id: ids[i], type: 'movie', name: r.title || r.name, description: r.overview || '',
+    releaseInfo: String(r.release_date || '').slice(0, 4), poster: tmdbImage('w342', r.poster_path), background: tmdbImage('w1280', r.backdrop_path) } : null).filter(m => m && m.name);
+}
+function tmdbTrending() {
+  return kept('trending', 864e5, () => tmdb('/trending/movie/week').then(j => {
+    const all = (j.results || []).filter(r => !r.adult);
+    return Promise.all(all.map(r => tmdbImdb({ kind: 'movie', id: r.id }).catch(() => null))).then(ids => trendingOf(all, ids));
+  }).then(l => { if (!l.length) throw new Error('No trending'); return l; }));
 }
 function tmdbImdb(card) { return kept('imdbof:' + card.kind + card.id, 30 * 864e5, () => tmdb('/' + card.kind + '/' + card.id + '/external_ids').then(r => r.imdb_id || null)); }
 
@@ -414,6 +449,15 @@ function artTone(url) {
     img.src = url;
   });
 }
+
+/* ---------- When a film may start, and the ring while it doesn't (Store.kt's startBufferMs, Theme.kt's startShare) ---------- */
+const START_BUFFER_MS = 3000, START_COVERS_MS = 10000;
+// How much film to have in hand before playing, with [have] ms of it in after a wait of [waited] ms: one coming in slower
+// than it plays runs dry however it starts, so it gets what it will be short of; a faster one starts at the least.
+function startBufferMs(have, waited) { return Math.max(START_BUFFER_MS, (1 - (waited <= 0 ? 1 : have / waited)) * START_COVERS_MS); }
+// How far along a start is, of 100: [part] of what opens the file is half the wait, then [fill] of what it takes to play.
+// Never 100: that is the picture itself.
+function startShare(starting, part, fill) { return Math.min(99, Math.floor(starting ? 50 + 50 * fill : 50 * Math.min(1, part))); }
 
 /* ---------- History: resume spots, keyed by video id ("tt1" a film, "tt1:1:2" an episode) ---------- */
 function history() { return pstore.get('history', {}); }
@@ -762,13 +806,14 @@ function subdlSearch(ctx, lang) {
     return (j.subtitles || []).filter(s => s.url).map(s => ({ id: 'subdl:' + s.url, url: 'https://dl.subdl.com' + s.url, zip: true, lang: langCode(String(s.lang || s.language || lang).slice(0, 2)) || lang, from: 'SubDL', name: s.release_name || s.name || '' }));
   });
 }
-// The language asked for first, each file once, then by how many words its name shares with the release.
+// The language asked for, or every one when there are none in it; each release once, by how many words it shares with this one.
 function rankSubtitles(list, lang, release) {
   const words = n => String(n || '').toLowerCase().split(/[^a-z0-9]+/).filter(w => w.length > 1);
   const mine = words(release), seen = {};
   const shared = s => words(s.name).filter(w => mine.indexOf(w) >= 0).length;
-  return list.filter(s => !seen[s.url] && (seen[s.url] = 1)).map((s, i) => [s, langCode(s.lang) === lang ? 0 : 1, shared(s), i])
-    .sort((a, b) => (a[1] - b[1]) || (b[2] - a[2]) || (a[3] - b[3])).map(x => x[0]);
+  const inLang = list.filter(s => langCode(s.lang) === lang);
+  const once = s => { const k = (langCode(s.lang) + (s.name || s.url)).toLowerCase(), was = seen[k] || seen[s.url]; seen[k] = seen[s.url] = 1; return !was; };
+  return (inLang.length ? inLang : list).filter(once).map((s, i) => [s, shared(s), i]).sort((a, b) => (b[1] - a[1]) || (a[2] - b[2])).map(x => x[0]);
 }
 // "Sync to this line" (SubtitleSync.kt): the delay that puts the line nearest the press at it. Milliseconds; null when none is near.
 const SYNC_REACTION_MS = 250, SYNC_WINDOW_MS = 20000;

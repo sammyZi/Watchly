@@ -169,7 +169,7 @@ function homePage() {
   const shelves = kids ? KIDS_SHELVES.map(x => ({ key: 'shelf:' + x[1] + ':' + x[2], title: x[0], url: shelfUrl(x[1], x[2]) }))
     : s.genres.map(g => ({ key: 'shelf:' + (g === ANIME_GENRE ? 'series' : 'movie') + ':' + g, title: g, url: shelfUrl(g === ANIME_GENRE ? 'series' : 'movie', g) }))
       .concat(addonShelves())
-      .concat(SHELVES.map(x => ({ key: 'shelf:' + x[1] + ':' + (x[2] || ''), title: x[0], url: shelfUrl(x[1], x[2]) })));
+      .concat(SHELVES.map(x => ({ key: 'shelf:' + x[1] + ':' + (x[2] || ''), title: x[0], url: x[0] === 'Trending Movies' ? TRENDING : shelfUrl(x[1], x[2]) })));
   const taken = {};
   shelves.forEach(sh => {
     if (taken[sh.key]) return;
@@ -267,15 +267,17 @@ function detailPage(preview) {
   const listIn = h('div.in');
   const foot = h('div.tintfoot');
   // The foot's gradient lies over the picture: one fade across the art and the bare colour beside it, no seam.
-  const el = h('div.page.stop.detail', null, [h('div.bgart', { bg: wideOf(preview) }), foot, vscroll(listIn)]);
+  // The card's small picture, here already, under the full one until that comes in — or if it never does.
+  const wide = wideOf(preview), art = [wide, cardArt(wide)].filter(Boolean).map(x => 'url(' + JSON.stringify(x) + ')').join(',');
+  const el = h('div.page.stop.detail', null, [h('div.bgart', art ? { style: 'background-image:' + art } : null), foot, vscroll(listIn)]);
   listIn.appendChild(h('div.dhead', null, [titleMark(preview, 110, 440), h('div.gap14', null, spinner(40))]));
-  const page = { el, onShow: () => { if (page.repaint) page.repaint(); } };
+  const page = { el, onShow: () => { if (page.repaint) page.repaint(); }, onClose: letCool };
 
   getMeta(type, preview.id).then(m => {
     if (!m.background && preview.background) m.background = preview.background;
     build(m);
     refocus(page);
-    if (settings().artTint) artTone(wideOf(m) || posterOf(m)).then(rgb => {
+    if (settings().artTint) artTone(cardArt(wideOf(m)) || posterOf(m)).then(rgb => {
       if (!rgb) return;
       const t = pageTones(rgb), top = 'rgb(' + t[0] + ')';
       el.style.setProperty('--page', top);
@@ -292,7 +294,7 @@ function detailPage(preview) {
     let lang = '';
     let section = series ? 'episodes' : 'sources';
     let qual = null, addonPick = null, showAll = false;
-    let hits = null, busy = false, forEp = null;
+    let hits = null, busy = false, forEp = null, soon = null, whole = null;
     let season = null;
     const head = h('div.dhead', { 'data-pin': '999' });
     const tabsBlock = h('div.dsec', { 'data-pin': '24' });
@@ -316,17 +318,42 @@ function detailPage(preview) {
         : { meta: m, videoId: m.id };
     }
     function resumeAt(videoId) { const e = spotOf(videoId); return e && inProgress(e) ? e.t : 0; }
+    const bestHit = () => shownHits().filter(x => !x.external)[0] || null;
+    // Resume goes on with the release it was left in, whose pieces may be on this TV still — unless a language was asked
+    // for since. A link may have run out: that one is looked for again.
+    function leftHit(ctx) {
+      const e = ctx.start > 0 && !lang ? spotOf(ctx.videoId) : null;
+      const hit = e && e.stream ? toHits([e.stream], m.type, { name: '' })[0] : null;
+      return hit && !hit.direct && !hit.external ? hit : null;
+    }
     function playBest(v, from) {
       const ctx = ctxFor(v);
       ctx.start = from;
-      const go = list => {
-        const best = list.filter(x => !x.external)[0];
+      const left = leftHit(ctx);
+      if (left) return playHit(ctx, left, forEp === ctx.videoId ? shownHits() : []);
+      if (!hits || forEp !== ctx.videoId) loadSources(v);
+      if (busy) paintHead('Finding sources…');
+      // A second after the first addon answers, not once the slowest has: pressed before any had, it said there were none.
+      soon.then(() => bestHit() || !busy ? null : whole).then(() => {
+        paintHead();
+        if (forEp !== ctx.videoId || topLayer() !== page.layer) return; // gone elsewhere meanwhile
+        const best = bestHit();
         if (!best) return toast('No sources found for this one — add an addon in Settings → Addons.');
-        playHit(ctx, best, list);
-      };
-      if (hits && forEp === ctx.videoId) return go(shownHits());
-      paintHead('Finding sources…');
-      loadSources(v).then(() => { paintHead(); go(shownHits()); });
+        playHit(ctx, best, shownHits());
+      });
+    }
+    // Watch.kt's warm: what Play or Resume would open, made ready while its page is on show. The first sources reorder
+    // as more land, so not each one in turn.
+    let warmT = 0;
+    function warm() {
+      clearTimeout(warmT);
+      warmT = setTimeout(() => {
+        if (playing || topLayer() !== page.layer) return;
+        const ctx = ctxFor(series ? upNext() : null);
+        ctx.start = resumeAt(ctx.videoId);
+        const hit = leftHit(ctx) || (forEp === ctx.videoId ? bestHit() : null);
+        if (hit) keepWarm(ctx, hit);
+      }, 400);
     }
 
     function paintHead(busyLabel) {
@@ -504,9 +531,12 @@ function detailPage(preview) {
       forEp = vid;
       hits = []; busy = true; qual = null; addonPick = null; showAll = false;
       paintSources();
-      return findSources(m.type, vid, some => { if (forEp === vid) { hits = some; paintSources(); } }).then(r => {
+      const asked = findSources(m.type, vid, some => { if (forEp === vid) { hits = some; paintSources(); warm(); } });
+      soon = asked.soon;
+      return whole = asked.then(r => {
         if (forEp !== vid) return;
         hits = r.hits; busy = false;
+        warm();
         page.addonsFound = r.addons;
         paintSources();
         if (series && section === 'episodes') { const had = document.activeElement; paintSection(); if (had && !document.body.contains(had)) refocus(page); }
@@ -566,7 +596,7 @@ function detailPage(preview) {
     paintTabs();
     if (!series) loadSources(null);
     else { const n = upNext(); forEp = n.id; season = n.season; loadSources(n); }
-    page.repaint = () => { paintHead(); if (section === 'episodes') paintSection(); };
+    page.repaint = () => { paintHead(); if (section === 'episodes') paintSection(); warm(); };
   }
   return page;
 }

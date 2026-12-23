@@ -1,6 +1,7 @@
 // torrent-stream as Watchly needs it, its source edited as it loads (server.js) or is bundled (build.mjs):
-// - How many blocks it asks one peer for at a time, as Nuvio's TV engine (Stremio's fork) does: 50 while one peer
-//   is sending, falling to 5 by 30. A fixed 5 left a few far peers idle between answers — ~200 KB/s each.
+// - How many blocks it asks one peer for at a time: 50 while one peer is sending, falling to 5 by 30, and never fewer
+//   than a second and a half of what that peer sends, as libtorrent. A fixed 5 left far peers idle between answers —
+//   ~200 KB/s each, however fast they were.
 // - opts.have: the pieces this film had when it was last open, taken as had without reading them back, so a film
 //   resumed the next day starts from the disk (reading back every piece of a 50 GB pack took minutes).
 // - A read gets the blocks of its piece as they land, not once the whole piece is in, and a piece is fetched from
@@ -16,12 +17,13 @@ function requestsFor(unchoked) {
   return Math.round(45 * Math.pow(r, 4) + 5);
 }
 
+var REQUESTS_MOST = 64; // 1 MB on the way from one peer. Calibration knob.
 var ENGINE = [
   ['var wires = swarm.wires\n',
     'var wires = swarm.wires\n  var maxRequests = function () { var u = 0; for (var k = 0; k < wires.length; k++) if (!wires[k].peerChoking) u++; ' +
     'return (' + requestsFor + ')(u) }\n'],
   // Counted once per pick of a peer's next blocks; the loop that fills it reads the local below.
-  ['if (wire.requests.length >= MAX_REQUESTS) return true', 'var MAX_REQUESTS = maxRequests()\n      if (wire.requests.length >= MAX_REQUESTS) return true'],
+  ['if (wire.requests.length >= MAX_REQUESTS) return true', 'var MAX_REQUESTS = Math.max(maxRequests(), Math.min(' + REQUESTS_MOST + ', Math.ceil(wire.downloadSpeed() * 1.5 / piece.BLOCK_LENGTH)))\n      if (wire.requests.length >= MAX_REQUESTS) return true'],
   ['var secs = MAX_REQUESTS *', 'var secs = maxRequests() *'],
   ['if (opts.verify === false) return onready()',
     'if (opts.verify === false) {\n      (opts.have || []).forEach(function (i) { if (pieces[i]) { pieces[i] = null; engine.bitfield.set(i, true) } })\n' +
@@ -128,7 +130,22 @@ var FILE_STREAM = [
 
 // peer-wire-swarm read an address as host:port split at its colon, so an IPv6 peer ([2401:…]:6881) was dialled
 // at a host of "[2401". The port is after the last colon, and the host's brackets go.
+// A peer that takes our call and hangs up at the plain hello wants it encrypted: called straight back with swarm.secure
+// (mse.js, set by server.js). And calls still ringing don't fill the peers' places: most addresses never answer, and
+// each kept a place for 3 s, so a film's first peers came in turns of 80.
+var RINGING = 60;
 var SWARM = [
+  ['	connection.on(\'connect\', function() {\n',
+    '	connection.on(\'connect\', function() {\n		connection.answered = true;\n'],
+  ['var onwire = function(swarm, connection, onhandshake, isServer) {', 'var onwire = function(swarm, connection, onhandshake, isServer, secret) {'],
+  ['	connection.pipe(wire).pipe(connection);\n	return wire;\n',
+    '	if (secret) swarm.secure(connection, wire, swarm.infoHash);\n	else connection.pipe(wire).pipe(connection);\n	return wire;\n'],
+  ['		self._onwire(connection, wire);\n	});\n\n	wire.on(\'end\', function() {\n		peer.wire = null;\n',
+    '		self._onwire(connection, wire);\n	}, false, peer.secret);\n\n	wire.on(\'end\', function() {\n		peer.wire = null;\n' +
+    '		if (connection.answered && !peer.reconnect && !peer.secret && self.secure && !self._destroyed && self._peers[addr] === peer) {\n' +
+    '			peer.secret = true;\n			peer.priority = 1;\n			if (!self._queues[1]) self._queues[1] = fifo();\n			return repush();\n		}\n'],
+  ['	if (this.connections.length >= this.size || this.paused) return;\n',
+    '	if (this.wires.length >= this.size || this.connections.length >= this.size + ' + RINGING + ' || this.paused) return;\n'],
   ['	var port = Number(addr.split(\':\')[1]);\n',
     '	var port = Number(addr.slice(addr.lastIndexOf(\':\') + 1));\n'],
   ['	var parts = addr.split(\':\');\n',

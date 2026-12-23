@@ -10,6 +10,7 @@ var zlib = require('zlib');
 var pieceStore = require('./store');
 var announce6 = require('./announce6');
 var dht6 = require('./dht6');
+var mse = require('./mse');
 var torrentStream = (function () {
   // Loaded from disk (a PC): its source is edited on the way in. In the TV bundle build.mjs has done it already.
   var Module = require('module'), load = Module._extensions['.js'], p = require('./patch');
@@ -70,15 +71,35 @@ process.on('uncaughtException', function (e) {
 var current = null; // { hash, engine, ready: [callbacks] | null, reader }
 var BUDGET = (Number(process.env.WATCHLY_BUDGET_MB) || 0) * 1048576; // 0: the whole film may stay (a PC)
 var piecesDir = function (hash) { return path.join(CACHE, hash, 'pieces'); };
+/** Kept behind the picture, so that going back to hear a line again downloads nothing: Store.kt's rewindBytes. */
+// ponytail: 128 MB, as Android with a film's rate unknown (two minutes at 8 Mb/s); its rate would come from the app.
+function rewindBytes(cap) { return Math.max(32 * 1048576, Math.min(128 * 1048576, cap / 4)); }
 
 function trim(c) {
   var e = c.engine, st = e.store && e.store.store, r = c.reader;
   if (!BUDGET || !e.torrent || !st || !st.used || !e.forget) return;
-  var at = r && !r._destroyed ? r._piece : null;
+  var at = r && !r._destroyed ? r._piece : c.on ? c.on.from : null;
   e.stopAt = at == null ? null : at + Math.max(4, Math.floor(BUDGET / 2 / e.torrent.pieceLength));
   if (at == null || st.used() <= BUDGET) return;
-  st.have().filter(function (i) { return i < at - 1; }).sort(function (a, b) { return a - b; })
+  var behind = Math.ceil(rewindBytes(BUDGET) / e.torrent.pieceLength);
+  st.have().filter(function (i) { return i < at - behind; }).sort(function (a, b) { return a - b; })
     .some(function (i) { st.forget(i); e.forget(i); return st.used() <= BUDGET * 0.9; });
+}
+// A player that is held or paused stops reading, and only what is read is fetched: the start waited 45 s for film nobody
+// was asking for. What comes after its last read goes on coming in, as on Android, where the engine fetches by itself —
+// up to [trim]'s half of the budget, and for as long as the app is watching (it asks /stats every second).
+function goOn(c, from) {
+  stay(c);
+  var file = c.at.file, len = c.engine.torrent.pieceLength, to = Math.floor((file.offset + file.length - 1) / len);
+  if (BUDGET) to = Math.min(to, from + Math.max(4, Math.floor(BUDGET / 2 / len)));
+  if (from > to) return;
+  c.on = { from: from, to: to };
+  c.asked = Date.now(); // its ten seconds start now
+  c.engine.select(from, to, false);
+}
+function stay(c) {
+  if (c.on) c.engine.deselect(c.on.from, c.on.to, false);
+  c.on = null;
 }
 /** Every film's files but this one's (and the peer lists): what a crash or a power cut left behind goes too. */
 function dropOthers(hash) {
@@ -94,21 +115,33 @@ function stop(done, keep) {
   current = null;
   embedded = {};
   if (!c) return done && done();
+  if (c.warm) keep = c.had; // only looked at: it leaves what it had before, and nothing more
+  if (c.ready) c.finish(new Error('Another film was opened')); // whoever waits on its file list hears now
   clearInterval(c.keep);
   clearInterval(c.trim);
   if (c.v6) c.v6();
   savePeers(c);
-  if (keep && !c.ready) return c.engine.destroy(function () { if (done) done(); });
+  if (keep) return c.engine.destroy(function () { if (done) done(); });
   c.engine.remove(false, function () { c.engine.destroy(function () { if (done) done(); }); });
 }
 
-function open(hash, trackers, cb) {
+/**
+ * warm: only its page is on show (TorrentStream.kt's warm) — its peers and file list are got ready, and the film
+ * watched last stays on the disk until one is really played.
+ */
+function open(hash, trackers, cb, warm) {
   if (current && current.hash === hash) {
+    if (current.warm && !warm) { // Play, on the film made ready: it goes on as it is
+      current.warm = false;
+      dropOthers(hash);
+      if (current.ready) current.wait();
+    }
     if (current.ready) current.ready.push(cb); else cb(null, current.engine);
     return;
   }
-  stop();
-  dropOthers(hash);
+  stop(null, warm);
+  if (!warm) dropOthers(hash);
+  var had = pieceStore.pieces(piecesDir(hash)); // patch.js: what this film had last time, on disk already
   var engine = torrentStream('magnet:?xt=urn:btih:' + hash, {
     path: path.join(CACHE, hash),
     storage: pieceStore(piecesDir(hash)),
@@ -118,7 +151,7 @@ function open(hash, trackers, cb) {
     // waits 30 s: one dead peer holding the piece the player is on froze the film for that long, over and over.
     timeout: 12000,
     verify: false,
-    have: pieceStore.pieces(piecesDir(hash)) // patch.js: what this film had last time, on disk already
+    have: had
   });
   // Open the port the trackers and the DHT are told of (6881, as Android, or a free one if it's taken), on this
   // tick so discovery announces it: without it, peers that dial in found nothing listening — outgoing peers only.
@@ -128,11 +161,21 @@ function open(hash, trackers, cb) {
       if (current === c) startV6(c);
     });
   } catch (e) { /* outgoing peers only */ }
-  var c = current = { hash: hash, engine: engine, trackers: trackers, ready: [cb] };
+  var c = current = { hash: hash, engine: engine, trackers: trackers, ready: [cb], warm: !!warm, had: had.length > 0, finish: finish, wait: wait };
+  engine.swarm.secure = mse.secure; // patch.js: peers that hang up on a plain hello
   loadPeers(hash).forEach(function (a) { engine.connect(a); });
   c.keep = setInterval(function () { savePeers(c); }, 30000);
-  c.trim = setInterval(function () { if (!c.ready) trim(c); }, 2000);
-  var fail = setTimeout(function () { finish(new Error('No peers sent the file list in 60 s')); }, 60000);
+  c.trim = setInterval(function () {
+    if (c.ready) return;
+    if (c.on && Date.now() - c.asked > 10000) stay(c); // the player has gone
+    trim(c);
+  }, 2000);
+  var fail;
+  function wait() {
+    clearTimeout(fail);
+    fail = setTimeout(function () { finish(new Error('No peers sent the file list in 60 s')); }, 60000);
+  }
+  wait();
   function finish(err) {
     clearTimeout(fail);
     var waiting = c.ready || [];
@@ -232,13 +275,18 @@ function tapSubtitles(key, stream) {
   // Matroska: a track with no Language element is English.
   t.on('tracks', function (tracks) {
     s.tracks = tracks.map(function (x) { return { number: x.number, language: x.language || 'eng', name: x.name || '', type: x.type }; });
+    marks();
   });
+  // The track the film itself has on (no mark in the file means yes, as Media3 reads it on Android).
+  function marks() { if (s.off && s.tracks) s.tracks.forEach(function (x) { x.def = !s.off[x.number]; }); }
   // The audio tracks too, from the same header: the browser's <video> doesn't list them.
   if (t.decoder) t.decoder.on('data', function (chunk) {
     if (chunk.id !== 0x1654AE6B || !chunk.Children) return; // Tracks
     var val = function (e, id) { for (var i = 0; i < e.Children.length; i++) if (e.Children[i].id === id) return e.Children[i].data; };
     s.audio = chunk.Children.filter(function (e) { return e.id === 0xAE && e.Children && val(e, 0x83) === 2; }) // TrackEntry, TrackType audio
       .map(function (e) { return { number: val(e, 0xD7), language: val(e, 0x22B59C) || 'eng', name: val(e, 0x536E) || '' }; });
+    s.off = {};
+    chunk.Children.forEach(function (e) { if (e.id === 0xAE && e.Children && val(e, 0x88) === 0) s.off[val(e, 0xD7)] = true; });
     // Blu-ray subtitles (PGS) are pictures: the reader above takes text only. The app draws them (app/pgs.js).
     var pgs = chunk.Children.filter(function (e) { return e.id === 0xAE && e.Children && String(val(e, 0x86)) === 'S_HDMV/PGS'; });
     s.pgs = s.pgs || {};
@@ -249,6 +297,7 @@ function tapSubtitles(key, stream) {
     s.tracks = (s.tracks || []).filter(function (x) { return x.type !== 'pgs'; }).concat(pgs.map(function (e) {
       return { number: val(e, 0xD7), language: val(e, 0x22B59C) || 'eng', name: val(e, 0x536E) || '', type: 'pgs' };
     }));
+    marks();
   });
   var find = function (e, path) {
     for (var i = 0; e && i < path.length; i++) e = e.Children && e.Children.filter(function (c) { return c.id === path[i]; })[0];
@@ -297,7 +346,8 @@ function lead(engine, before, stream) {
 // What the player reads before its first frame, one piece after another as it asks: the start (the header), an
 // MKV's end (its index — Chromium and AVPlay both read it first) and the resume spot. Big packs have 16 MB pieces,
 // so that chain took half a minute. As Android's piece deadlines, they are all asked for at once, as the film opens.
-function prefetch(engine, file, at) {
+// later: it is the next episode's (TorrentStream.kt's prefetch), fetched with what the one playing leaves over.
+function prefetch(engine, file, at, later) {
   var RUN = 2 * 1024 * 1024; // what the player reads at each spot before it moves on
   var spots = [0];
   if (/\.mkv$/i.test(file.name)) spots.push(Math.max(0, file.length - RUN));
@@ -305,7 +355,7 @@ function prefetch(engine, file, at) {
   spots.forEach(function (pos) {
     var before = engine.selection.slice();
     var s = file.createReadStream({ start: pos, end: Math.min(pos + RUN, file.length) - 1 });
-    engine.selection.forEach(function (x) { if (before.indexOf(x) < 0) x.ahead = true; });
+    engine.selection.forEach(function (x) { if (before.indexOf(x) < 0) { x.ahead = true; if (later) x.priority = 0; } });
     s.on('error', function () {});
     s.resume();
   });
@@ -330,7 +380,11 @@ function serveFile(req, res, file, key) {
   headers['Content-Length'] = end - start + 1;
   res.writeHead(m ? 206 : 200, headers);
   if (req.method === 'HEAD') return res.end();
-  if (current) current.at = { file: file, pos: start }; // where the player reads: what the loading ring measures
+  // Where the player reads: what the loading ring measures, and what it waits for before it plays. Not its look at an
+  // MKV's index at the end, with the film itself still to come: that said the film was all in.
+  var c = current, film = c && !(c.at && c.at.file === file && start > size * 0.98);
+  if (film) { c.at = { file: file, pos: start }; stay(c); }
+  var at = film && c.at;
   var engine = current && current.engine;
   var before = engine ? engine.selection.slice() : [];
   var stream = file.createReadStream({ start: start, end: end });
@@ -340,11 +394,15 @@ function serveFile(req, res, file, key) {
   stream.once('data', function () { console.log('read ' + (start / 1048576).toFixed(1) + ' MB of ' + (size / 1048576).toFixed(0) + ': first bytes in ' + (Date.now() - asked) + ' ms'); });
   stream.pipe(res);
   if (ext === 'mkv') tapSubtitles(key, stream);
-  res.on('close', function () { stream.destroy(); });
+  res.on('close', function () {
+    stream.destroy();
+    if (at && c === current && c.at === at) goOn(c, stream._piece); // nothing newer reads the film
+  });
 }
 
 function stats() {
   if (!current) return { open: false };
+  current.asked = Date.now();
   var e = current.engine, swarm = e.swarm;
   var have = 0;
   if (e.torrent && e.bitfield) for (var i = 0; i < e.torrent.pieces.length; i++) if (e.bitfield.get(i)) have++;
@@ -560,6 +618,7 @@ var server = http.createServer(function (req, res) {
   if (parts[1] === 'create') {
     return open(hash, trackers, function (err, engine) {
       if (err) return json(res, 504, { error: err.message });
+      if (current) current.at = null; // opened again: not where it was left
       var idx = pick(engine.files, Number(u.query.idx === undefined ? -1 : u.query.idx), Number(u.query.s) || 0, Number(u.query.e) || 0);
       if (idx >= 0) prefetch(engine, engine.files[idx], Number(u.query.at) || 0); // at: where it resumes, 0–1
       json(res, 200, {
@@ -567,6 +626,27 @@ var server = http.createServer(function (req, res) {
         files: engine.files.map(function (f) { return { name: f.name, length: f.length }; })
       });
     });
+  }
+  // /{hash}/warm?idx=&s=&e=&at=&tr=  →  at once: the film Play would open, made ready while its page is on show — peers,
+  // file list, and what a player reads first. The app asks only while nothing plays. /{hash}/cool: the page has gone.
+  if (parts[1] === 'warm') {
+    json(res, 200, { ok: true });
+    return open(hash, trackers, function (err, engine) {
+      if (err) return;
+      var i = pick(engine.files, Number(u.query.idx === undefined ? -1 : u.query.idx), Number(u.query.s) || 0, Number(u.query.e) || 0);
+      if (i >= 0) prefetch(engine, engine.files[i], Number(u.query.at) || 0);
+    }, true);
+  }
+  if (parts[1] === 'cool') {
+    if (current && current.warm && current.hash === hash) stop();
+    return json(res, 200, { ok: true });
+  }
+  // /{hash}/next?idx=&s=&e=  →  the next episode of the pack that is playing: its start, fetched behind this one.
+  if (parts[1] === 'next') {
+    var pack = current && current.hash === hash && !current.ready ? current.engine : null;
+    var n = pack ? pick(pack.files, Number(u.query.idx === undefined ? -1 : u.query.idx), Number(u.query.s) || 0, Number(u.query.e) || 0) : -1;
+    if (n >= 0) prefetch(pack, pack.files[n], 0, true);
+    return json(res, 200, { ok: n >= 0 });
   }
   // /{hash}/{idx}/subs[?track=n]  →  { tracks, cues: [[ms, ms, text]] }: the file's own subtitles, as read so far.
   var idx = Number(parts[1]);
@@ -597,7 +677,7 @@ function start(cb) {
   server.listen(PORT, process.env.WATCHLY_ANY_HOST ? '0.0.0.0' : '127.0.0.1', function () { if (cb) cb(null, PORT); });
 }
 
-module.exports = { start: start, stop: stop, port: PORT, tapSubtitles: tapSubtitles, subsOf: subsOf, lead: lead, unzipFirst: unzipFirst, subText: subText };
+module.exports = { start: start, stop: stop, rewindBytes: rewindBytes, port: PORT, tapSubtitles: tapSubtitles, subsOf: subsOf, lead: lead, unzipFirst: unzipFirst, subText: subText };
 
 if (require.main === module) {
   start(function (err) {
