@@ -353,6 +353,8 @@ private fun Player(watch: Watch, sleepState: MutableState<Int>, sleepEndsState: 
     var vlc by remember { mutableStateOf(SettingsStore.value.value.vlcPlayer || file?.let { NeedsVlc.has(it.name, it.size) } == true) }
     var paused by remember { mutableStateOf(false) }
     var at by remember { mutableDoubleStateOf(startAt) }
+    /** Where Media3 gave up and VLC took over, until VLC gets past it. */
+    var gaveUpAt by remember { mutableStateOf<Double?>(null) }
     var duration by remember { mutableDoubleStateOf(0.0) }
     var loaded by remember { mutableStateOf(false) }
     var buffering by remember { mutableStateOf(true) }
@@ -1057,8 +1059,7 @@ private fun Player(watch: Watch, sleepState: MutableState<Int>, sleepEndsState: 
                             // Said, so a slower start isn't a mystery: VLC takes a few seconds more to open a file.
                             // A note, not the HUD: the loading screen is usually still up and hides the HUD.
                             watch.notes.tryEmit("Switching to VLC — the built-in player can't play this video")
-                            // Next time this file opens straight in VLC.
-                            file?.let { NeedsVlc.add(it.name, it.size) }
+                            gaveUpAt = at
                             // Track ids are the backend's own.
                             tracks = null
                             subtitle = null
@@ -1084,6 +1085,12 @@ private fun Player(watch: Watch, sleepState: MutableState<Int>, sleepEndsState: 
                             if (castSession != null) return@time
                             watch.aheadSeconds = v.aheadSeconds
                             val t = ms / 1000.0
+                            // VLC plays what Media3 couldn't: next time this file opens straight in it. Not at the switch: when the
+                            // engine gave both a broken start, a film Media3 plays was sent to VLC from then on.
+                            if (gaveUpAt?.let { t > it + 1 } == true) {
+                                gaveUpAt = null
+                                file?.let { NeedsVlc.add(it.name, it.size) }
+                            }
                             val s = seeking.value
                             // Landed once a report is nearer the target than the spot it left.
                             if (s == null || abs(t - s.target) <= abs(t - s.from) || System.currentTimeMillis() - s.since > SEEK_HOLD_MS) {

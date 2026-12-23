@@ -294,6 +294,9 @@ private const val WARM_WAIT_MS = 30_000L
  */
 private const val REDIAL_SECONDS = 10
 
+/** libtorrent's error for a file, or its part file, ending before what was to be read of it. */
+private const val TOO_SHORT = 23
+
 /** How often to look for a torrent's metadata or handle while waiting on it. */
 private const val AWAIT_STEP_MS = 50L
 
@@ -717,6 +720,13 @@ class TorrentStream(
     /** Lets go of what [warm] made ready, unless it was played or replaced since. */
     fun cool(token: Int) = synchronized(this) { if (token == warmGen.get() && handle == null) dropWarm(null) }
 
+    /**
+     * A magnet wants no file until it is told which: with its file list in, it asked for everything until the next look
+     * at it, and what came of that went to libtorrent's part file. A piece only half there fails to move out of it
+     * ("file too short") once the film is wanted, and the film's own file is then never written.
+     */
+    private fun magnetFlags() = TorrentFlags.SEQUENTIAL_DOWNLOAD.or_(TorrentFlags.DEFAULT_DONT_DOWNLOAD)
+
     /** Every look at the torrent is under the lock [dropWarm] takes: its metadata is freed with it. */
     private fun warmTorrent(uri: String, pick: (TorrentMeta) -> Int?, wanted: () -> Boolean) {
         val clean = normalize(uri)
@@ -735,7 +745,7 @@ class TorrentStream(
             dropWarm(hex)
             if (session.find(hash) == null) {
                 if (known != null) addKeeping(known, Array(known.files().numFiles()) { Priority.IGNORE }, loadPeers(hex), emptyList())
-                else session.download(clean, saveDir, TorrentFlags.SEQUENTIAL_DOWNLOAD)
+                else session.download(clean, saveDir, magnetFlags())
             }
             val added = awaitHandle(hash) ?: return
             warm = added
@@ -1237,7 +1247,7 @@ class TorrentStream(
         val already = session.find(hash)
         if (already == null || !already.isValid) {
             log("metadata: adding magnet (timeout ${timeoutSec}s)…")
-            session.download(magnet, saveDir, TorrentFlags.SEQUENTIAL_DOWNLOAD)
+            session.download(magnet, saveDir, magnetFlags())
         }
         val started = System.currentTimeMillis()
         repeat((timeoutSec * 1000L / AWAIT_STEP_MS).toInt()) {
@@ -1770,6 +1780,14 @@ class TorrentStream(
 
         val status = h.status()
 
+        // Its pieces stuck in the part file (see [magnetFlags]): resumed, the engine says it has them and goes on putting
+        // the rest there, while the player reads the film's own file, holes and all. Looked for every tick, before the
+        // player is sent to it.
+        if (!announcedReady && status.errorCode().value == TOO_SHORT && status.swig().error_file == fileIndex) {
+            log("error: file too short — starting it over")
+            if (startOver(h, ti)) return
+        }
+
         // A file error pauses the torrent for good; it would sit at 0kB/s until the stall timeout.
         if (ticks % 10 == 0) status.errorCode().takeIf { it.isError }?.let {
             log("error: ${it.message} — clearing and resuming")
@@ -2030,10 +2048,8 @@ class TorrentStream(
         val cuts = rollCuts(ti.files().fileOffset(fileIndex), ti.files().fileSize(fileIndex), seen - behind, maxOf(at, far) + readaheadBytes + (if (low) 0L else spareAhead), tailPiece, pieceLen)
         if (letGo(h, ti, cuts)) return false
 
-        // `ti` may die with the torrent: take a copy that owns itself first.
-        val own = runCatching { TorrentInfo.bdecode(asTorrentFile(ti)) }.getOrNull()
-            ?: infoHashHex?.let { hex -> runCatching { TorrentInfo(File(metaDir, "$hex.torrent")) }.getOrNull() }
-        if (own == null || !own.isValid) {
+        val own = ownCopy(ti)
+        if (own == null) {
             log("roll: no standalone copy of the metadata — not rolling")
             return false
         }
@@ -2057,13 +2073,8 @@ class TorrentStream(
             partial.clear()
             runCatching { session.remove(h) }
             forgetMeta()
-            var waited = 0
-            while (session.find(hash) != null && waited < REMOVE_WAIT_MS) {
-                Thread.sleep(50)
-                waited += 50
-            }
-            if (session.find(hash) != null) {
-                log("roll: torrent would not release after ${waited}ms — left alone")
+            if (!awaitGone(hash)) {
+                log("roll: torrent would not release after ${REMOVE_WAIT_MS}ms — left alone")
                 return false
             }
             val files = own.files()
@@ -2087,24 +2098,7 @@ class TorrentStream(
             }
             log("roll: freed ${(free - freeBefore) / 1024 / 1024}MB, kept ${kept.size} piece(s)")
 
-            val priorities = Array(files.numFiles()) { Priority.IGNORE }
-            wantedFiles.forEach { if (it in priorities.indices) priorities[it] = Priority.DEFAULT }
-            // Again, for a block the outgoing torrent reported after the first clear.
-            partial.clear()
-            addKeeping(own, priorities, peers, kept)
-            val next = awaitHandle(own.infoHash()) ?: throw IllegalStateException("torrent did not come back after re-adding")
-            next.unsetFlags(TorrentFlags.SEQUENTIAL_DOWNLOAD)
-            val existing = runCatching { next.trackers().map { it.url() } }.getOrDefault(emptyList())
-            TRACKERS.filterNot { it in existing }.forEach { runCatching { next.addTracker(AnnounceEntry(it)) } }
-            runCatching { next.forceReannounce() }
-            runCatching { next.forceDHTAnnounce() }
-
-            handle = next
-            zoneStarts = emptyList()
-            zoneIgnored = -1
-            zoneWidth = -1
-            zoneRushedTail = false
-            zoneWhole = false
+            addAgain(own, peers, kept)
             if (readers.isEmpty()) {
                 seekAfter = server?.connections() ?: 0L
                 seekSetAt = System.currentTimeMillis()
@@ -2120,6 +2114,72 @@ class TorrentStream(
         } finally {
             rollHave = null
         }
+    }
+
+    /** A torrent's metadata may die with it: a copy that owns itself, to go on with after the torrent is removed. */
+    private fun ownCopy(ti: TorrentInfo): TorrentInfo? =
+        (runCatching { TorrentInfo.bdecode(asTorrentFile(ti)) }.getOrNull()
+            ?: infoHashHex?.let { hex -> runCatching { TorrentInfo(File(metaDir, "$hex.torrent")) }.getOrNull() })?.takeIf { it.isValid }
+
+    private fun awaitGone(hash: Sha1Hash): Boolean {
+        var waited = 0
+        while (session.find(hash) != null && waited < REMOVE_WAIT_MS) {
+            Thread.sleep(50)
+            waited += 50
+        }
+        return session.find(hash) == null
+    }
+
+    /** The playing torrent put back after its removal, holding the pieces [kept]. */
+    private fun addAgain(own: TorrentInfo, peers: List<TcpEndpoint>, kept: List<Int>) {
+        val priorities = Array(own.files().numFiles()) { Priority.IGNORE }
+        wantedFiles.forEach { if (it in priorities.indices) priorities[it] = Priority.DEFAULT }
+        // Again, for a block the outgoing torrent reported after the first clear.
+        partial.clear()
+        addKeeping(own, priorities, peers, kept)
+        val next = awaitHandle(own.infoHash()) ?: throw IllegalStateException("torrent did not come back after re-adding")
+        next.unsetFlags(TorrentFlags.SEQUENTIAL_DOWNLOAD)
+        val existing = runCatching { next.trackers().map { it.url() } }.getOrDefault(emptyList())
+        TRACKERS.filterNot { it in existing }.forEach { runCatching { next.addTracker(AnnounceEntry(it)) } }
+        runCatching { next.forceReannounce() }
+        runCatching { next.forceDHTAnnounce() }
+
+        handle = next
+        zoneStarts = emptyList()
+        zoneIgnored = -1
+        zoneWidth = -1
+        zoneRushedTail = false
+        zoneWhole = false
+    }
+
+    /**
+     * Before the player opens: the torrent and what it wrote thrown away, and added afresh with the peers it knew.
+     *
+     * @return false when nothing was changed: no copy of the metadata to go on with.
+     */
+    private fun startOver(h: TorrentHandle, ti: TorrentInfo): Boolean {
+        val own = ownCopy(ti) ?: return false
+        persistPeers()
+        val hex = infoHashHex ?: own.infoHash().toHex()
+        val peers = loadPeers(hex)
+        // A kept start lists pieces that go with the files.
+        runCatching { starts.forget(hex) }
+        deadlined.clear()
+        info = own
+        partial.clear()
+        runCatching { session.remove(h, SessionHandle.DELETE_FILES) }
+        forgetMeta()
+        try {
+            check(awaitGone(own.infoHash())) { "torrent would not release" }
+            addAgain(own, peers, emptyList())
+            // The header looked at and the blocks asked for first were the old one's.
+            prerollFirst = emptyList()
+            sniffedBytes = 0
+        } catch (e: Exception) {
+            Log.w(TAG, "start over failed", e)
+            failStream("The stream could not be started. Please try again.")
+        }
+        return true
     }
 
     /**
