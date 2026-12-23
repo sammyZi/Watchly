@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <title>Watchly media player</title>
 <meta name="viewport" content="width=device-width,initial-scale=1">
-<meta name="description" content="Watchly is a free, open-source media player for Android phones, Android TV and Windows. It comes with no films or sources: you add your own.">
+<meta name="description" content="Watchly is a free, open-source media player for Android phones, Android TV, LG and Samsung TVs, Windows, Mac and Linux. It comes with no films or sources: you add your own.">
 <meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'self' 'unsafe-inline'; font-src 'self'; img-src 'self' data:; base-uri 'none'; form-action 'none'">
 <meta name="referrer" content="no-referrer">
 <meta name="theme-color" content="#0a0a0a">
@@ -12,7 +12,7 @@
 <meta property="og:description" content="One player for your phone, TV and PC. Free, open source, and it comes with no films: you bring your own.">
 <link rel="icon" href="img/icon.png">
 <link rel="preload" href="fonts/poppins-extrabold.woff2" as="font" type="font/woff2" crossorigin>
-<link rel="stylesheet" href="style.css?v=9">
+<link rel="stylesheet" href="style.css?v=10">
 </head>
 <body>
 <a class="skip" href="#main">Skip to content</a>
@@ -88,7 +88,8 @@
   <div class="shown"><ul class="wrap">
     <li><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><use href="#i-ph"/></svg>Android™</li>
     <li><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><use href="#i-tv"/></svg>Android TV and Google TV</li>
-    <li><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><use href="#i-pc"/></svg>Windows 10 and 11</li>
+    <li><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><use href="#i-pc"/></svg>Windows, Mac and Linux</li>
+    <li><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><use href="#i-tv"/></svg>LG and Samsung TVs</li>
   </ul></div>
 </section>
 
@@ -201,7 +202,11 @@
     <div class="files">
       <a class="in" href="https://github.com/sammyZi/Watchly/releases/download/v2.5.0/Watchly-phone-v2.5.0-arm64-v8a.apk"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><use href="#i-ph"/></svg><span><strong>Android phone</strong><span>64-bit APK, 88 MB</span></span><svg class="i down" viewBox="0 0 24 24" aria-hidden="true"><use href="#i-down"/></svg></a>
       <a class="in" href="https://github.com/sammyZi/Watchly/releases/download/v2.5.0/Watchly-tv-v2.5.0-armeabi-v7a.apk"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><use href="#i-tv"/></svg><span><strong>Android TV</strong><span>And Google TV. APK, 59 MB</span></span><svg class="i down" viewBox="0 0 24 24" aria-hidden="true"><use href="#i-down"/></svg></a>
+      <a class="in" href="https://github.com/sammyZi/Watchly/releases/download/v2.5.0/Watchly-lg-v2.5.0.ipk"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><use href="#i-tv"/></svg><span><strong>LG TV</strong><span>2020 or newer, 1 MB</span></span><svg class="i down" viewBox="0 0 24 24" aria-hidden="true"><use href="#i-down"/></svg></a>
+      <a class="in" href="https://github.com/sammyZi/Watchly/releases/download/v2.5.0/Watchly-samsung-v2.5.0.wgt"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><use href="#i-tv"/></svg><span><strong>Samsung TV</strong><span>2020 or newer, 1 MB, beta</span></span><svg class="i down" viewBox="0 0 24 24" aria-hidden="true"><use href="#i-down"/></svg></a>
       <a class="in" href="https://github.com/sammyZi/Watchly/releases/download/v2.5.0/Watchly-windows-v2.5.0-x64-setup.exe"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><use href="#i-pc"/></svg><span><strong>Windows</strong><span>10 or 11, 64-bit, 81 MB</span></span><svg class="i down" viewBox="0 0 24 24" aria-hidden="true"><use href="#i-down"/></svg></a>
+      <a class="in" href="https://github.com/sammyZi/Watchly/releases/download/v2.5.0/Watchly-mac-v2.5.0-arm64.zip"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><use href="#i-pc"/></svg><span><strong>Mac</strong><span>M1 or newer, 86 MB, beta</span></span><svg class="i down" viewBox="0 0 24 24" aria-hidden="true"><use href="#i-down"/></svg></a>
+      <a class="in" href="https://github.com/sammyZi/Watchly/releases/download/v2.5.0/Watchly-linux-v2.5.0-x86_64.AppImage"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><use href="#i-pc"/></svg><span><strong>Linux</strong><span>64-bit AppImage, 114 MB</span></span><svg class="i down" viewBox="0 0 24 24" aria-hidden="true"><use href="#i-down"/></svg></a>
     </div>
     <p class="fine">Each button downloads its file straight away. You’re responsible for what you add and play: <a href="legal.html">read the legal notes</a>.</p>
     <div class="how">
@@ -212,8 +217,13 @@
         <li><a href="https://github.com/sammyZi/Watchly/releases/download/v2.5.0/Watchly-tv-v2.5.0-universal.apk">Any Android TV</a>, 255 MB. One big file that has every version inside.</li>
       </ul></details>
       <details><summary>Installing on an Android phone</summary><p>Open the APK from your browser’s downloads, and let the browser install apps when Android asks. You can turn that permission off again afterwards.</p></details>
-      <details><summary>Installing on a TV</summary><ol><li>Install <a href="https://localsend.org">LocalSend</a> on the TV and on your phone or PC, on the same Wi-Fi.</li><li>Download the TV file on your phone or PC and send it to the TV.</li><li>Open it from LocalSend on the TV and allow the install when asked.</li></ol></details>
+      <details><summary>Installing on Android TV or Google TV</summary><ol><li>Install <a href="https://localsend.org">LocalSend</a> on the TV and on your phone or PC, on the same Wi-Fi.</li><li>Download the TV file on your phone or PC and send it to the TV.</li><li>Open it from LocalSend on the TV and allow the install when asked.</li></ol></details>
       <details><summary>Installing on Windows</summary><ol><li>Run the setup file. It isn’t code-signed yet, so Windows may show “Windows protected your PC”.</li><li>If you downloaded it from the link above and are happy to go on, choose More info, then Run anyway.</li><li>Allow the firewall prompt the first time Watchly opens.</li></ol></details>
+      <details><summary>Installing on an LG TV</summary><ol><li>You need a computer on the same Wi-Fi. LG only lets you add apps like this in its Developer Mode.</li><li>On the TV, install Developer Mode from LG’s app store, sign in with a free LG developer account, and switch on Dev Mode and Key Server.</li><li>On the computer, install <a href="https://github.com/webosbrew/dev-manager-desktop/releases/latest">Device Manager for webOS</a> and add your TV in it.</li><li>Choose Install there and pick the LG file you downloaded.</li><li>Dev Mode runs on a timer. Extend it in the Developer Mode app before it ends, or the TV removes Watchly.</li></ol></details>
+      <details><summary>Installing on a Samsung TV</summary><ol><li>You need a computer on the same Wi-Fi. Samsung only accepts apps signed for your own TV, so a helper app does that part.</li><li>Put the TV in Developer Mode: <a href="https://github.com/Apps2Samsung/Apps2Samsung/wiki/FAQ#-how-to-enable-developer-mode-on-your-tv">here’s how</a>.</li><li>On the computer, install <a href="https://github.com/Apps2Samsung/Apps2Samsung/releases/latest">Apps2Samsung</a> and pick your TV. It’s made by other people, not by Watchly or Samsung, and may ask you to sign in to Samsung.</li><li>Choose the Samsung file you downloaded and install it.</li></ol></details>
+      <details><summary>Installing on a Mac</summary><ol><li>Open the zip and drag Watchly into Applications. It needs an Apple chip (M1 or newer) and macOS 12 or newer.</li><li>Open Watchly. Apple hasn’t checked it, so your Mac stops it the first time.</li><li>If you downloaded it from the link above and are happy to go on, open System Settings, Privacy &amp; Security, and choose Open Anyway.</li></ol></details>
+      <details><summary>Installing on Linux</summary><ol><li>Right-click the file, open Properties, and allow it to run as a program.</li><li>Double-click it. There’s nothing to install.</li></ol></details>
+      <details><summary>Getting updates</summary><p>Watchly tells you when a new version is out. On Android and Windows it downloads the update for you. On Mac and Linux it opens the download. On LG and Samsung it shows a code to scan, and you install the new file the same way as the first.</p></details>
     </div>
   </div>
 </section>
@@ -247,7 +257,7 @@
     </div>
     <div>
       <p>Watchly is an independent project. It isn’t affiliated with, endorsed by or sponsored by Google, Microsoft, VideoLAN, Stremio, Nuvio, AniList or any other company or service named here. Their names are used only to say what Watchly works with.</p>
-      <p>Android, Android TV, Google TV and Google Cast are trademarks of Google LLC. Windows is a trademark of the Microsoft group of companies. Other names belong to their owners.</p>
+      <p>Android, Android TV, Google TV and Google Cast are trademarks of Google LLC. Windows is a trademark of the Microsoft group of companies. Mac and macOS are trademarks of Apple Inc. Linux is the registered trademark of Linus Torvalds. LG and Samsung are trademarks of their companies. Other names belong to their owners.</p>
       <p>Search, Library and Settings are shown as they look on a phone. The other app screens are illustrations, using film posters from the 1920s that are in the public domain in the United States. This product uses the TMDB API but is not endorsed or certified by TMDB.</p>
     </div>
   </div>
