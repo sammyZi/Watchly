@@ -194,6 +194,7 @@ Three apps, each with its own README, and the watch party relay:
 | 📺 Television (Android TV) | [`tv/`](tv/README.md) | Kotlin + Compose; Media3 / libVLC |
 | 🪟 Windows desktop | [`windows/`](windows/README.md) | LibVLCSharp (.NET 8, WPF) |
 | 🎉 Watch party relay | [`party/`](docs/watch-party.md#running-your-own-relay) | Cloudflare Worker + Durable Objects |
+| 🌐 Website | [`site/`](site/index.html) | Static HTML and CSS, no build step |
 
 The phone and the TV share one Gradle module, `tv/core`: the addon client, the
 Stremio and Nuvio account sync, the players, metadata, the store and the look.
