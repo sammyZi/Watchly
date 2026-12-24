@@ -3,7 +3,7 @@
     pip install fonttools brotli
     python docs/readme/count.py downloads.svg
 
-.github/workflows/download-count.yml runs it every hour, as a README can't run a script itself. The letters are drawn
+.github/workflows/download-count.yml runs it on a schedule, as a README can't run a script itself. The letters are drawn
 as shapes from landing-site/fonts, because a picture in a README can't load a font.
 """
 import json, os, pathlib, re, sys, urllib.request

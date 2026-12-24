@@ -1,10 +1,11 @@
-# Keeps the README's download count up to date: draws it every hour onto the "badges" branch, which holds only that
-# picture and never grows. It touches nothing else.
+# Keeps the README's download count up to date: draws it onto the "badges" branch, which holds only that picture and
+# never grows. It touches nothing else. GitHub skips scheduled runs when it is busy (the first five hourly ones never
+# came), so it is asked for every 10 minutes.
 name: Download count
 
 on:
   schedule:
-    - cron: '17 * * * *'
+    - cron: '3-59/10 * * * *'
   workflow_dispatch:
   push:
     branches: [main]
