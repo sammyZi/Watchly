@@ -72,6 +72,7 @@ Pick your screen, and its file downloads straight away. This is version 2.5.0.
   <a href="https://github.com/sammyZi/Watchly/releases/download/v2.5.0/Beta-Watchly-samsung-v2.5.0.wgt"><img src="docs/readme/d-samsung.webp" width="200" alt="Samsung TV, beta: 2020 or newer"></a>
   <a href="https://github.com/sammyZi/Watchly/releases/download/v2.5.0/Watchly-windows-v2.5.0-x64-setup.exe"><img src="docs/readme/d-windows.webp" width="200" alt="Windows 10 or 11, 64-bit"></a>
   <a href="https://github.com/sammyZi/Watchly/releases/download/v2.5.0/Beta-Watchly-mac-v2.5.0-arm64.zip"><img src="docs/readme/d-mac.webp" width="200" alt="Mac, beta: M1 or newer"></a>
+  <a href="https://github.com/sammyZi/Watchly/releases/download/v2.5.0/Beta-Watchly-intel-mac-v2.5.0-x64.zip"><img src="docs/readme/d-intel-mac.webp" width="200" alt="Intel Mac, beta: from before M1"></a>
   <a href="https://github.com/sammyZi/Watchly/releases/download/v2.5.0/Beta-Watchly-linux-v2.5.0-x86_64.AppImage"><img src="docs/readme/d-linux.webp" width="200" alt="Linux, beta: 64-bit AppImage"></a>
 </p>
 
@@ -169,7 +170,8 @@ history, and never deletes downloaded videos.
 
 <br>
 
-1. Open the zip and drag Watchly into **Applications**. It needs an Apple chip (M1 or newer) and macOS 12 or newer.
+1. Open the zip and drag Watchly into **Applications**. It needs macOS 12 or newer. Not sure which file? Choose
+   **About This Mac** in the Apple menu: an Intel processor takes **Intel Mac**, M1 or newer takes **Mac**.
 2. Open Watchly. Apple hasn't checked it, so your Mac stops it the first time.
 3. If you downloaded it from Watchly's website and are happy to go on, open
    **System Settings → Privacy & Security** and choose **Open Anyway**.

@@ -49,7 +49,7 @@ titles, IDs or IP addresses.
 | `windows/Watchly/Core/`, `Engine/` | What all three desktop apps share. No WPF in here: Linux and the Mac compile the same files |
 | `windows/Watchly/Views/` | The Windows interface (WPF) |
 | `linux/Watchly/` | The Linux and Mac interface (Avalonia). `Platform/` replaces the few Windows-only pieces |
-| `macos/` | Packs `linux/Watchly`, published for Apple Silicon, into `Watchly.app`. Needs no Mac |
+| `macos/` | Packs `linux/Watchly`, published for Apple Silicon or Intel, into `Watchly.app`. Needs no Mac |
 | `webtv/app/` | The LG and Samsung app: plain JavaScript, no framework |
 | `webtv/service/` | Its streaming service, which runs on the TV |
 | `webtv/lg/`, `webtv/samsung/` | What is each TV's own: its manifest and how the service starts |
@@ -67,7 +67,7 @@ titles, IDs or IP addresses.
 | Network | OkHttp 5; Coil 3 for pictures | HttpClient, with Cloudflare DNS over HTTPS as a backup | The TV's browser engine |
 | Settings and history | SharedPreferences | Files in the user's app data folder | localStorage |
 | Sign-ins | AES-GCM, key in the Android Keystore | DPAPI on Windows; AES-GCM on Mac and Linux, key file readable by the user alone | localStorage, no extra encryption |
-| Oldest system | Android 7 | Windows 10, macOS on M1, 64-bit Linux with Ubuntu 22.04's glibc | 2020 models |
+| Oldest system | Android 7 | Windows 10, macOS 12, 64-bit Linux with Ubuntu 22.04's glibc | 2020 models |
 | Ships as | APK per processor type | Inno Setup installer, `.app` in a zip, AppImage | `.ipk`, `.wgt` |
 
 ## From Play to picture
@@ -136,7 +136,7 @@ Each app finds an update by its file's name, so a release needs all of them:
 |---|---|---|
 | Phone, Android TV | `Watchly-phone-v…apk`, `Watchly-tv-v…apk` | Gradle |
 | Windows | `Watchly-windows-v…-x64-setup.exe` | `windows/build-installer.ps1` |
-| Mac | `Beta-Watchly-mac-v…-arm64.zip` | `macos/build-app.py` |
+| Mac | `Beta-Watchly-mac-v…-arm64.zip`, `Beta-Watchly-intel-mac-v…-x64.zip` | `macos/build-app.py`, and again with `x64` |
 | Linux | `Beta-Watchly-linux-v…-x86_64.AppImage` | `linux/build-appimage.sh` |
 | LG, Samsung | `Beta-Watchly-lg-v….ipk`, `Beta-Watchly-samsung-v….wgt` | `node build.mjs ipk v…` in `webtv/` |
 

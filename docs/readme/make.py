@@ -68,6 +68,7 @@ for name, i, title, text, beta in [
     ("samsung", "tv", "Samsung TV", "2020 or newer", 1),
     ("windows", "pc", "Windows", "10 or 11, 64-bit", 0),
     ("mac", "pc", "Mac", "M1 or newer", 1),
+    ("intel-mac", "pc", "Intel Mac", "From before M1", 1),
     ("linux", "pc", "Linux", "64-bit AppImage", 1),
     ("any-phone", "ph", "Any Android phone", "Universal APK", 0),
     ("old-phone", "ph", "Older phone", "32-bit APK", 0),
