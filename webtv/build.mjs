@@ -8,6 +8,8 @@ import { dirname, join, resolve } from 'node:path';
 import { createRequire } from 'node:module';
 import { createHash } from 'node:crypto';
 import { execSync } from 'node:child_process';
+import { rootCertificates } from 'node:tls';
+import ts from 'typescript';
 
 // The keys, as the Android builds read them: tv/.env, then mobile/.env, at build time — into app/keys.js,
 // which Git ignores, never into the source. From a worktree, the main checkout's .env files are found going up.
@@ -35,8 +37,15 @@ const { patch, FILES } = createRequire(import.meta.url)('./service/patch.js');
 const requests = { name: 'torrent-stream-patch', setup(b) {
   b.onLoad({ filter: FILES }, a => ({ contents: patch(readFileSync(a.path, 'utf8'), a.path), loader: 'js' }));
 } };
+// The sound converter (service/audio/) is written in async functions, which esbuild can't lower to Node 4: TypeScript does.
+const lowered = { name: 'sound-converter-es5', setup(b) {
+  b.onLoad({ filter: /[\\/]service[\\/]audio[\\/][^\\/]+\.js$/ }, a => ({ loader: 'js', contents: ts.transpileModule(readFileSync(a.path, 'utf8'), {
+    fileName: a.path, compilerOptions: { allowJs: true, target: ts.ScriptTarget.ES5, module: ts.ModuleKind.CommonJS, downlevelIteration: true } }).outputText }));
+} };
 async function service(entry, out, external, target) {
-  await build({ entryPoints: [entry], outfile: out, bundle: true, platform: 'node', target, format: 'cjs', external, logLevel: 'warning', plugins: [requests],
+  // What the converter gives the app to run: its worker and FFmpeg, with their licences.
+  cpSync('service/audio/dts', join(dirname(out), 'dts'), { recursive: true });
+  await build({ entryPoints: [entry], outfile: out, bundle: true, platform: 'node', target, format: 'cjs', external, logLevel: 'warning', plugins: target === 'node4' ? [requests, lowered] : [requests],
     // Node 4 has these (the bundle runs strict); esbuild only refuses to rewrite them.
     banner: { js: "'use strict';" }, supported: target === 'node4' ? { 'const-and-let': true, class: true, 'for-of': true } : {} });
 }
@@ -63,6 +72,7 @@ console.log(`the app: ${js.length >> 10} KB of script, ${css.length >> 10} KB of
 // ---- Samsung ----
 app('dist/tizen');
 await service('samsung/service.js', 'dist/tizen/service/index.js', ['matroska-subtitles'], 'node4');
+writeFileSync('dist/tizen/service/ca.pem', rootCertificates.join('\n')); // Mozilla's list, for its old Node (service/audio/mkv.js)
 writeFileSync('dist/tizen/config.xml', readFileSync('samsung/config.xml', 'utf8').replace('version="0.0.0"', `version="${version}"`));
 
 // ---- LG ----

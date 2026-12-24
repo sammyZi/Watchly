@@ -1288,3 +1288,8 @@ Ma liste  ·  {1}
 Vu  ·  {1}
 Compter cet appareil
 Les jours où vous ouvrez Watchly, il ajoute un au total des appareils de chaque pays. Aucun identifiant n’est envoyé, ni rien sur ce que vous regardez.
+Cette TV ne peut pas lire le son de ce film ({1}). Une autre source aura peut-être du son.
+Cette TV ne peut pas lire le son {1} : il est converti en Dolby Digital.
+Cette TV ne peut pas lire le son {1} : {2} est utilisé à la place.
+Cette TV ne peut pas lire le son {1}.
+Échec de la lecture ({1})

@@ -6,6 +6,14 @@ if (!Buffer.alloc) {
   Buffer.allocUnsafe = function (n) { return new Buffer(n); };
 }
 if (!Buffer.from || Buffer.from === Uint8Array.from) Buffer.from = function (a, b, c) { return new Buffer(a, b, c); };
+// A piece of a Buffer is a Buffer from Node 6; before, a bare Uint8Array the sound converter can't read numbers from.
+if (!Buffer.isBuffer(new Buffer(2).subarray(1))) {
+  Buffer.prototype.subarray = function (from, to) {
+    var b = Uint8Array.prototype.subarray.call(this, from, to === undefined ? this.length : to);
+    Object.setPrototypeOf(b, Buffer.prototype);
+    return b;
+  };
+}
 
 var server = require('../service/server'); // the torrent service both TVs share
 

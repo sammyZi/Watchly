@@ -1288,3 +1288,8 @@ Meine Liste  ·  {1}
 Gesehen  ·  {1}
 Dieses Gerät mitzählen
 An Tagen, an denen du Watchly öffnest, erhöht es die Gesamtzahl der Geräte in jedem Land um eins. Es wird keine ID gesendet und nichts darüber, was du ansiehst.
+Dieser TV kann den Ton dieses Films nicht abspielen ({1}). Eine andere Quelle hat vielleicht Ton.
+Dieser TV kann keinen {1}-Ton abspielen: Er wird in Dolby Digital umgewandelt.
+Dieser TV kann keinen {1}-Ton abspielen: Stattdessen läuft {2}.
+Dieser TV kann keinen {1}-Ton abspielen.
+Wiedergabe fehlgeschlagen ({1})

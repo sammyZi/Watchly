@@ -1288,3 +1288,8 @@ Listem  ·  {1}
 İzlendi  ·  {1}
 Bu cihazı say
 Watchly, onu açtığınız günlerde her ülkedeki toplam cihaz sayısına bir ekler. Kimlik ya da ne izlediğinize dair hiçbir şey gönderilmez.
+Bu TV bu filmin sesini çalamıyor ({1}). Başka bir kaynakta ses olabilir.
+Bu TV {1} sesini çalamıyor: Dolby Digital’e dönüştürülüyor.
+Bu TV {1} sesini çalamıyor: yerine {2} çalıyor.
+Bu TV {1} sesini çalamıyor.
+Oynatma başarısız ({1})

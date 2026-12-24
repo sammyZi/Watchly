@@ -1288,3 +1288,8 @@ My List  ·  {}
 Watched  ·  {}
 Count this device
 On days you open Watchly, it adds one to a total of devices in each country. No ID is sent, and nothing about what you watch.
+This TV can’t play this film’s sound ({}). Another source may have sound.
+This TV can’t play {} sound: it is converted to Dolby Digital.
+This TV can’t play {} sound: playing {} instead.
+This TV can’t play {} sound.
+Playback failed ({})

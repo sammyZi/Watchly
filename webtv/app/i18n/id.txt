@@ -1288,3 +1288,8 @@ Daftarku  ·  {1}
 Ditonton  ·  {1}
 Hitung perangkat ini
 Pada hari Anda membuka Watchly, aplikasi menambahkan satu ke total perangkat di setiap negara. Tidak ada ID yang dikirim, dan tidak ada apa pun tentang yang Anda tonton.
+TV ini tidak bisa memutar suara film ini ({1}). Sumber lain mungkin ada suaranya.
+TV ini tidak bisa memutar suara {1}: suaranya diubah ke Dolby Digital.
+TV ini tidak bisa memutar suara {1}: {2} diputar sebagai gantinya.
+TV ini tidak bisa memutar suara {1}.
+Pemutaran gagal ({1})

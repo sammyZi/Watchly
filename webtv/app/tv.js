@@ -126,8 +126,20 @@ var TV = (function () {
         };
         v.style.display = 'block';
         v.src = url;
-        var p = v.play();
-        if (p && p.catch) p.catch(function () { /* autoplay refused: the viewer presses OK */ });
+        var play = function () {
+          var p = v.play();
+          if (p && p.catch) p.catch(function () { /* autoplay refused: the viewer presses OK */ });
+        };
+        if (!isWebOS || url.indexOf('/audio-transcode/') < 0) return play();
+        // A film with its sound converted: webOS 6 opens it only step by step — its address, then LG's own number for
+        // the player, then load, then play.
+        var tries = 0;
+        (function wait() {
+          if (v.getAttribute('src') !== url) return;
+          if (!v.mediaId && ++tries < 5) return setTimeout(wait, 300);
+          try { v.load(); } catch (e) { /* play says what is wrong */ }
+          play();
+        })();
       },
       play: function () { var p = v.play(); if (p && p.catch) p.catch(function () {}); },
       pause: function () { v.pause(); },
@@ -160,11 +172,23 @@ var TV = (function () {
     // A jump asked for and not landed yet: until it lands the TV still tells the old spot, and Back pressed right after
     // a jump kept that one. Five seconds at the most, should it never say.
     var sought = null;
+    // Set while the sound is being converted (sound.js): before(s, go) makes ready what a jump to s needs, then go(after).
+    // The film stands still until the jump lands; resume: whether it goes on by itself then.
+    var before = null, resume = null;
     function landed() { sought = null; }
+    function jump(s, then) {
+      var go = function (after) {
+        var end = function () { if (after) after(); then(); };
+        try { av.seekTo(Math.floor(s * 1000), end, end); } catch (e) { end(); /* mid-seek: the next press lands */ }
+      };
+      if (before) before(s, go); else go();
+    }
     return {
       on: function (fn) { emit = fn; },
+      beforeSeek: function (fn) { before = fn; },
       load: function (url, start, hold) {
         landed();
+        resume = null;
         try { av.stop(); av.close(); } catch (e) { /* nothing open */ }
         obj.style.display = 'block';
         try {
@@ -184,24 +208,35 @@ var TV = (function () {
           av.prepareAsync(function () {
             var go = function () { av.play(); emit('ready'); emit('playing'); };
             var open = function () { if (hold) hold(go); else go(); };
-            if (start > 0) av.seekTo(Math.floor(start * 1000), open, open); else open();
+            if (start > 0) jump(start, open); else open();
           }, function (e) { emit('error', 'This TV cannot play this file (' + e + ')'); });
         } catch (e) {
           emit('error', 'Playback failed (' + (e.name || e) + ')');
         }
       },
-      play: function () { try { av.play(); } catch (e) {} },
-      pause: function () { try { av.pause(); } catch (e) {} },
-      paused: function () { return state() !== 'PLAYING'; },
+      play: function () { if (resume != null) { resume = true; return; } try { av.play(); } catch (e) {} },
+      pause: function () { if (resume != null) { resume = false; return; } try { av.pause(); } catch (e) {} },
+      paused: function () { return resume != null ? !resume : state() !== 'PLAYING'; },
       time: function () {
-        if (sought && Date.now() - sought.at < 5000) return sought.to;
+        if (sought && (resume != null || Date.now() - sought.at < 5000)) return sought.to;
         try { return av.getCurrentTime() / 1000; } catch (e) { return 0; }
       },
       duration: function () { try { return av.getDuration() / 1000; } catch (e) { return 0; } },
       seek: function (s) {
         s = Math.max(0, s);
-        sought = { to: s, at: Date.now() };
-        try { av.seekTo(Math.floor(s * 1000), landed, landed); } catch (e) { landed(); /* mid-seek: the next press lands */ }
+        var mine = sought = { to: s, at: Date.now() };
+        if (!before) return jump(s, landed);
+        if (resume == null) resume = state() === 'PLAYING';
+        try { av.pause(); } catch (e) { /* it stands still already */ }
+        emit('buffering', true);
+        jump(s, function () {
+          if (sought !== mine) return; // another jump since
+          var on = resume;
+          landed();
+          resume = null;
+          if (on) try { av.play(); } catch (e) {}
+          emit('buffering', false);
+        });
       },
       stop: function () { try { av.stop(); av.close(); } catch (e) {} obj.style.display = 'none'; },
       audioTracks: function () {
@@ -255,6 +290,25 @@ var TV = (function () {
     s.onload = s.onerror = function () { resolve(); };
     document.head.appendChild(s);
   });
+
+  // ---- The sound this TV can't play, for sound.js: { no: [its names], convert: whether the converter runs here } ----
+  // LG: none has TrueHD; DTS came back on a few and left again, so the set is asked (webOS 4, by its Chrome 53, has it).
+  // webOS 6 (Chrome 79) refuses a whole .mkv for a FLAC or Opus track. Samsung: neither DTS nor TrueHD since 2018.
+  var hears = null;
+  function sound() {
+    if (hears) return hears;
+    var chrome = Number((/Chrome\/(\d+)/.exec(navigator.userAgent) || [])[1]) || 0;
+    var no = ['DTS', 'Dolby TrueHD'].concat(isWebOS && chrome === 79 ? ['FLAC', 'Opus'] : []);
+    var tv = function (has) { return { no: no.filter(function (n) { return has.indexOf(n) < 0; }), convert: typeof WebAssembly === 'object' && typeof Worker === 'function' }; };
+    if (!isWebOS || chrome < 68) return hears = Promise.resolve(tv(isWebOS ? ['DTS'] : []));
+    return hears = new Promise(function (resolve) {
+      setTimeout(function () { resolve(tv([])); }, 1800);
+      luna('luna://com.webos.service.config/getConfigs', { configNames: ['tv.model.edidType'] }, function (r) {
+        var says = String((r && r.configs && r.configs['tv.model.edidType']) || '').toLowerCase();
+        resolve(tv([says.indexOf('dts') >= 0 ? 'DTS' : '', says.indexOf('truehd') >= 0 ? 'Dolby TrueHD' : '']));
+      });
+    });
+  }
 
   // ---- Spatial navigation: arrows move to the nearest .f element that way ----
   function visible(el) { return el.getClientRects().length > 0; }
@@ -338,6 +392,7 @@ var TV = (function () {
     postJSON: postJSON,
     service: service,
     player: function () { return webapisLoaded.then(getPlayer); },
+    sound: sound,
     move: move,
     focus: focus,
     reveal: null

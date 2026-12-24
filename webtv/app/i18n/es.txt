@@ -1288,3 +1288,8 @@ Mi lista  ·  {1}
 Visto  ·  {1}
 Contar este dispositivo
 Los días que abres Watchly, suma uno al total de dispositivos de cada país. No se envía ningún identificador ni nada sobre lo que ves.
+Esta TV no puede reproducir el sonido de esta película ({1}). Otra fuente puede tener sonido.
+Esta TV no puede reproducir sonido {1}: se convierte a Dolby Digital.
+Esta TV no puede reproducir sonido {1}: se usa {2} en su lugar.
+Esta TV no puede reproducir sonido {1}.
+Error de reproducción ({1})

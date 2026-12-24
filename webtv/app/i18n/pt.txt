@@ -1288,3 +1288,8 @@ Minha lista  ·  {1}
 Assistido  ·  {1}
 Contar este dispositivo
 Nos dias em que você abre o Watchly, ele soma um ao total de dispositivos de cada país. Nenhum ID é enviado, nem nada sobre o que você assiste.
+Esta TV não consegue reproduzir o som deste filme ({1}). Outra fonte pode ter som.
+Esta TV não reproduz som {1}: ele é convertido para Dolby Digital.
+Esta TV não reproduz som {1}: usando {2} no lugar.
+Esta TV não reproduz som {1}.
+Falha na reprodução ({1})

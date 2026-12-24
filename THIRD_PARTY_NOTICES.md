@@ -62,6 +62,8 @@ The AppImage also carries the Ubuntu 22.04 libraries VLC and Avalonia need, each
 |---|---|
 | [torrent-stream](https://github.com/mafintosh/torrent-stream), with [Watchly's edits](webtv/service/patch.js), and the npm packages it uses | [MIT](https://github.com/mafintosh/torrent-stream/blob/master/LICENSE) |
 | [matroska-subtitles](https://github.com/mathiasvr/matroska-subtitles), on LG | [MIT](https://opensource.org/license/mit) |
+| The sound converter from [NuvioTVSmart](https://github.com/NuvioMedia/NuvioTVSmart) 1.8.1, with [Watchly's changes](webtv/service/audio/README.md) | [GPL 3.0](LICENSE) |
+| [FFmpeg](https://ffmpeg.org) 5.1.4, inside it, built through [ffmpeg.wasm](https://github.com/ffmpegwasm/ffmpeg.wasm) | [LGPL 2.1+](webtv/service/audio/dts/COPYING.LGPLv2.1) · ffmpeg.wasm: [MIT](webtv/service/audio/dts/ffmpeg-wasm.LICENSE) |
 | [QR Code generator](https://www.nayuki.io/page/qr-code-generator-library) by Project Nayuki, which `qr.js` follows | [MIT](https://opensource.org/license/mit) |
 | [Lucide icons](https://lucide.dev) | [ISC](https://lucide.dev/license) |
 | [Poppins](https://github.com/itfoundry/Poppins) font | [SIL Open Font License 1.1](webtv/app/fonts/Poppins-OFL.txt) |

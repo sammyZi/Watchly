@@ -22,6 +22,8 @@ var torrentStream = (function () {
 })();
 var SubtitleStream = null;
 try { SubtitleStream = require('matroska-subtitles').SubtitleStream; } catch (e) { /* no MKV subtitles on this TV; films still play */ }
+var sound = null;
+try { sound = require('./audio/transcode'); } catch (e) { console.warn('no sound converter: ' + e.message); }
 
 var PORT = Number(process.env.WATCHLY_PORT) || 6987;
 var CACHE = process.env.WATCHLY_CACHE || path.join(os.tmpdir(), 'watchly-torrents');
@@ -393,11 +395,17 @@ function serveFile(req, res, file, key) {
   var asked = Date.now();
   stream.once('data', function () { console.log('read ' + (start / 1048576).toFixed(1) + ' MB of ' + (size / 1048576).toFixed(0) + ': first bytes in ' + (Date.now() - asked) + ' ms'); });
   stream.pipe(res);
-  if (ext === 'mkv') tapSubtitles(key, stream);
-  res.on('close', function () {
+  if (ext === 'mkv' && end - start >= 65535) tapSubtitles(key, stream); // less is the sound converter finding its way
+  // A read that got all it asked for has only 'finish' on older Nodes; the converter reads the film in such pieces.
+  var over = false;
+  var done = function () {
+    if (over) return;
+    over = true;
     stream.destroy();
     if (at && c === current && c.at === at) goOn(c, stream._piece); // nothing newer reads the film
-  });
+  };
+  res.on('close', done);
+  res.on('finish', done);
 }
 
 function stats() {
@@ -578,7 +586,20 @@ var server = http.createServer(function (req, res) {
   }
   if (u.pathname === '/status') return json(res, 200, { ok: true, version: 1 });
   if (u.pathname === '/stats') return json(res, 200, stats());
+  if (u.pathname === '/stop' && sound) sound.stop();
   if (u.pathname === '/stop') return stop(function () { json(res, 200, { ok: true }); }, true); // the app is closing
+  // Sound a TV can't play (DTS, TrueHD, FLAC), as Dolby Digital: service/audio/, whose encoder runs in the app (sound.js).
+  // /audio/tracks?url=  →  { tracks }: an .mkv's sound tracks, whatever server it is on.
+  // /audio/open?url=&track=[&convert=1][&ahead=s]  →  { id, path }: the film at {path}/media.mkv, with that track its
+  // only sound — as it is, or converted. One at a time. /audio/stop?id=
+  if (parts[0] === 'audio' || parts[0] === 'audio-transcode') {
+    if (!sound) return json(res, 501, { error: 'no sound converter on this TV' });
+    if (sound.handle(req, res)) return;
+    var no = function (e) { json(res, 422, { error: String(e && e.message || e) }); };
+    if (parts[1] === 'stop') return json(res, 200, { ok: sound.stop(u.query.id) });
+    if (parts[1] === 'tracks') return sound.soundTracks(u.query.url).then(function (t) { json(res, 200, { tracks: t }); }, no);
+    if (parts[1] === 'open') return sound.createSession({ url: u.query.url, track: Number(u.query.track), convert: u.query.convert === '1', ahead: u.query.ahead }).then(function (s) { json(res, 200, s); }, no);
+  }
   // /subfile?url=  →  { text }: a subtitle file found online, unzipped.
   if (u.pathname === '/subfile') {
     if (!/^https?:\/\//.test(u.query.url || '')) return json(res, 400, { error: 'no url' });

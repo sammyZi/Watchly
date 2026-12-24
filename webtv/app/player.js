@@ -220,7 +220,8 @@ function playHit(ctx, hit, allHits) {
   Promise.all([resolveStream(ctx, hit), TV.player()]).then(r => {
     if (closed) return;
     src = r[0];
-    p = r[1];
+    // The film's sound tracks are read before it opens: what this TV can't play is switched or converted (sound.js).
+    p = withSound(r[1], { name: src.file ? src.file.name : '', lang: set.audioLang, say: toast });
     ctx.hit = hit; ctx.stream = hit.stream;
     swap(cover, [h('div.loading', null, [h('div.blur', { bg: cardArt(wideOf(m)) }), h('div.shade'), h('div.rowx', null, [
       h('div.l', null, [titleMark(m, 96, 460), epLine ? h('div.t-title', { text: epLine, style: 'margin-top:14rem' }) : null,
@@ -229,8 +230,6 @@ function playHit(ctx, hit, allHits) {
     document.body.classList.add('playing');
     p.on(event);
     p.load(src.url, ctx.start || 0, src.hash ? hold : null);
-    applyFit(set.playerScale);
-    if (rate !== 1) setRate(rate);
     if (src.hash) { pollStats(); statsT = setInterval(pollStats, 1000); } else if (src.torbox) pill.style.display = 'none';
     tick = setInterval(update, 250);
     saveT = setInterval(() => save(false), 10000);
@@ -315,6 +314,8 @@ function playHit(ctx, hit, allHits) {
   }
 
   function event(kind, detail) {
+    // A file given to the TV, the first or another with other sound: the picture's fit and the speed are asked for anew.
+    if (kind === 'opened' && !closed) { applyFit(settings().playerScale); if (rate !== 1) setRate(rate); return; }
     if (closed || (held && kind !== 'error')) return;
     if (kind === 'buffering') el.classList.toggle('stalled', !!detail && started);
     if (kind === 'playing' && !started) {
@@ -628,7 +629,7 @@ function playHit(ctx, hit, allHits) {
 
   /* ---- Audio & subtitles ---- */
   function pickAudio() {
-    if (!set.audioLang || !p) return;
+    if (!set.audioLang || !p || p.knows()) return; // it was picked before the film opened
     const name = langName(set.audioLang).toLowerCase();
     const t = p.audioTracks().filter(x => { const l = x.label.toLowerCase(); return l.indexOf(name) >= 0 || l.indexOf(set.audioLang) === 0; })[0];
     if (t && !t.on) p.setAudio(t.id);
