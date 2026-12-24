@@ -304,6 +304,8 @@ public sealed partial class PlayerView : UserControl, IDisposable, IPartyPlayer
         PreviewKeyDown += (_, e) => HandleKey(e);
         PreviewKeyUp += (_, e) => HandleKeyUp(e);
         System.Windows.Interop.ComponentDispatcher.ThreadFilterMessage += OnThreadMessage;
+        Application.Current.Deactivated += OnAppLeft;
+        Application.Current.Activated += OnAppBack;
 
         seek.Scrub += ratio => { seekAt = DateTime.UtcNow; current = (long)(ratio * duration); UpdateClock(); Bump(); };
         seek.Commit += ratio => SeekTo((long)(ratio * duration));
@@ -1990,7 +1992,8 @@ public sealed partial class PlayerView : UserControl, IDisposable, IPartyPlayer
     [System.Runtime.InteropServices.DllImport("user32.dll")] static extern bool GetMonitorInfo(IntPtr monitor, ref MONITORINFO info);
     [System.Runtime.InteropServices.DllImport("user32.dll")] static extern bool GetWindowRect(IntPtr hwnd, out RECT rect);
     [System.Runtime.InteropServices.DllImport("user32.dll")] static extern bool SetWindowPos(IntPtr hwnd, IntPtr after, int x, int y, int cx, int cy, uint flags);
-    const uint SWP_NOZORDER = 0x0004, SWP_NOACTIVATE = 0x0010, SWP_FRAMECHANGED = 0x0020;
+    [System.Runtime.InteropServices.DllImport("user32.dll")] static extern IntPtr GetForegroundWindow();
+    const uint SWP_NOSIZE = 0x0001, SWP_NOMOVE = 0x0002, SWP_NOZORDER = 0x0004, SWP_NOACTIVATE = 0x0010, SWP_FRAMECHANGED = 0x0020;
 
     /// <summary>Where the window sat before fullscreen, to put it back exactly.</summary>
     RECT windowedRect;
@@ -2078,7 +2081,7 @@ public sealed partial class PlayerView : UserControl, IDisposable, IPartyPlayer
             GetWindowRect(hwnd, out windowedRect);
             var info = new MONITORINFO { Size = System.Runtime.InteropServices.Marshal.SizeOf<MONITORINFO>() };
             GetMonitorInfo(MonitorFromWindow(hwnd, 2 /* nearest */), ref info);
-            window.Topmost = true;
+            window.Topmost = AppActive;
             window.WindowStyle = WindowStyle.None;
             window.ResizeMode = ResizeMode.NoResize;
             var m = info.Monitor;
@@ -2093,6 +2096,27 @@ public sealed partial class PlayerView : UserControl, IDisposable, IPartyPlayer
             if (r.Right > r.Left)
                 SetWindowPos(hwnd, IntPtr.Zero, r.Left, r.Top, r.Right - r.Left, r.Bottom - r.Top, SWP_NOZORDER | SWP_NOACTIVATE | SWP_FRAMECHANGED);
         }
+    }
+
+    static bool AppActive => Application.Current.Windows.OfType<Window>().Any(w => w.IsActive);
+
+    /// <summary>
+    /// Full screen stays above everything (the taskbar too) only while Watchly has the keyboard. Kept there
+    /// always, an app that took the keyboard was hidden behind the film, and → and Space went to it unseen.
+    /// </summary>
+    void OnAppLeft(object? sender, EventArgs e) => Dispatcher.BeginInvoke(() =>
+    {
+        if (disposed || !fullscreen || AppActive || Window.GetWindow(this) is not { } window) return;
+        Log.Player("another app has the keyboard: full screen no longer stays above it");
+        window.Topmost = false;
+        // No longer pinned it is still in front of every ordinary window: behind the one in use now.
+        if (GetForegroundWindow() is var front && front != IntPtr.Zero)
+            SetWindowPos(new System.Windows.Interop.WindowInteropHelper(window).Handle, front, 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE);
+    });
+
+    void OnAppBack(object? sender, EventArgs e)
+    {
+        if (!disposed && fullscreen && Window.GetWindow(this) is { } window) window.Topmost = true;
     }
 
     /// <summary>
@@ -2306,6 +2330,7 @@ public sealed partial class PlayerView : UserControl, IDisposable, IPartyPlayer
         disposed = true;
         try { party.Dispose(); } catch { }
         try { System.Windows.Interop.ComponentDispatcher.ThreadFilterMessage -= OnThreadMessage; } catch { }
+        if (Application.Current is { } app) { app.Deactivated -= OnAppLeft; app.Activated -= OnAppBack; }
         try
         {
             var window = Window.GetWindow(this) ?? Application.Current?.MainWindow;
@@ -2327,7 +2352,12 @@ public sealed partial class PlayerView : UserControl, IDisposable, IPartyPlayer
         // The controls live in LibVLCSharp's own see-through window over the video, which
         // only hides when the VideoView unloads — and that waits for libVLC and the torrent
         // to finish closing, seconds after Back or closing the app. Hide it now.
-        if (Window.GetWindow(overlay) is { } controls && controls != Window.GetWindow(this)) controls.Hide();
+        if (Window.GetWindow(overlay) is { } controls && controls != Window.GetWindow(this))
+        {
+            // Hidden while it has the keyboard, it would hand that to another app, not to Watchly's window.
+            if (controls.IsActive) Application.Current?.MainWindow?.Activate();
+            controls.Hide();
+        }
         // The video window keeps its player until CloseCore has stopped libVLC: see there.
     }
 }
