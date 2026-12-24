@@ -21,9 +21,9 @@
         "rootRequired": false,
         "ipkUrl": "https://github.com/sammyZi/Watchly/releases/download/v2.5.0/Beta-Watchly-lg-v2.5.0.ipk",
         "ipkHash": {
-          "sha256": "36f756c5c6f6c0cb9a08298ae5027b2eee34e8fa6e9f42e8647be0421bb2828b"
+          "sha256": "010a204d276c15e89c6e153ab6b8d7e093fe534e79410cfb3ac3ba9ce331f5d1"
         },
-        "ipkSize": 1198388
+        "ipkSize": 1793172
       },
       "pool": "main",
       "shortDescription": "Watchly for LG TVs: films, series and anime, streamed by its own torrent service."
