@@ -221,6 +221,9 @@ legend{padding:0;font-weight:600;font-size:14px;margin-bottom:10px}
 .files a:hover span span,.files a:focus-visible span span{color:#fff}
 .files .down{width:22px;height:22px;stroke-width:2;transition:translate .4s var(--spring)}
 .files a:hover .down{translate:0 4px}
+.else{margin-top:52px;font-weight:800;font-size:24px;letter-spacing:-.02em}
+.else+p{margin-top:8px}
+.else~.files{margin-top:22px}
 .get .fine{max-width:56em;margin-top:20px}
 .how{margin-top:36px}
 details{border-top:1px solid var(--line)}
