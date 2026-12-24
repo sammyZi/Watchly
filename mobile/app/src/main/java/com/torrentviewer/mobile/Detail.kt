@@ -198,7 +198,6 @@ fun DetailScreen(initial: Title, watch: Watch, onOrder: (com.torrentviewer.core.
     var episode by remember(title.imdb) { mutableStateOf<Episode?>(null) }
     // Back from the player: the episode that was picked, once the list is in.
     var episodeId by rememberSaveable(title.imdb) { mutableStateOf<String?>(null) }
-    LaunchedEffect(title.episodes) { if (episode == null) episode = title.episodes.find { it.id == episodeId } }
     var hits by remember(title.imdb) { mutableStateOf<List<Hit>?>(null) }
     var busy by remember(title.imdb) { mutableStateOf(false) }
     var quality by remember(title.imdb) { mutableStateOf<String?>(null) }
@@ -223,6 +222,30 @@ fun DetailScreen(initial: Title, watch: Watch, onOrder: (com.torrentviewer.core.
     /** "Download season" open: the season, and its packs (null while still looking). */
     var seasonPacks by remember(title.imdb) { mutableStateOf<Pair<Int, List<Hit>?>?>(null) }
     val list = rememberLazyListState()
+
+    /** Where the series was left on this phone, by what was played here alone: a sync moves nobody off the episode picked. */
+    val playedTo = remember(history, title.episodes) { continueEpisode(title, history)?.id.orEmpty() }
+    /** The same at the last look; null before the first. */
+    var leftAt by rememberSaveable(title.imdb) { mutableStateOf<String?>(null) }
+    // Back from the player, the page goes on to where that got to: five episodes later, Play, the season and
+    // the sources still stood at the first. Nothing played since: the episode that was picked, once the list is in.
+    LaunchedEffect(title.episodes, playedTo) {
+        if (title.episodes.isEmpty()) return@LaunchedEffect
+        val at = title.episodes.find { it.id == playedTo }
+        if (leftAt != null && leftAt != playedTo && at != null && at.season > 0) {
+            if (episodeId != at.id) {
+                ticket++
+                busy = false
+                hits = null
+                episode = null
+                episodeId = null
+            }
+            season = at.season
+            blocks.indexOfFirst { b -> b.any { it.first.id == at.id } }.takeIf { it >= 0 }?.let { block = it }
+        }
+        if (episode == null) episode = title.episodes.find { it.id == episodeId }
+        leftAt = playedTo
+    }
 
     fun findSources(ep: Episode?): Deferred<List<Hit>> {
         val mine = ++ticket

@@ -112,6 +112,7 @@ public sealed class DetailView : UserControl, IDisposable
         });
 
         inOrder = WatchOrders.Of(seed.Imdb);
+        Follow();
         Render();
         LoadFull();
         LoadTmdb();
@@ -143,8 +144,28 @@ public sealed class DetailView : UserControl, IDisposable
         Dispatcher.UIThread.Post(() =>
         {
             rendering = false;
-            if (!closed && IsEffectivelyVisible) Render();
+            if (closed || !IsEffectivelyVisible) return;
+            Follow();
+            Render();
         }, DispatcherPriority.Loaded);
+    }
+
+    /// <summary>Where the series was left at the last look; null before the first.</summary>
+    string? leftAt;
+
+    /// <summary>
+    /// The page goes on to where the player got to: five episodes later, Play, the season and the sources still
+    /// stood at the first. Not when nothing was played since, so an episode picked here stays picked.
+    /// </summary>
+    void Follow()
+    {
+        if (title.Kind != "tv" || title.Episodes.Count == 0) return;
+        var at = History.ContinueEpisode(title, shell.HistoryList, shell.Links);
+        var was = leftAt;
+        leftAt = at?.Id ?? "";
+        if (was is null || at is null || at.Id == was || at.Id == picked?.Id) return;
+        (picked, season, hundred, wholeSeason) = (at, at.Season, null, false);
+        FindReleases();
     }
 
     public void Dispose()

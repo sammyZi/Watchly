@@ -764,7 +764,7 @@ public partial class MainWindow : Window
         foreach (var (id, uri) in Links)
         {
             var entry = HistoryList.FirstOrDefault(h => h.Uri == uri);
-            if (entry?.LastFileIndex is not int index) continue;
+            if (entry?.LastFileIndex is not int index || History.NamesItself(entry, index, episodes)) continue;
             Record(id, entry.PositionOf(index), entry.DurationOf(index), entry.PlayedAt(index));
         }
         foreach (var entry in HistoryList.Where(h => h.Kind == "tv" && h.Imdb is not null))

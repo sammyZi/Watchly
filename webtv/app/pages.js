@@ -622,8 +622,16 @@ function detailPage(preview) {
     paintHead();
     paintTabs();
     if (!series) loadSources(null);
-    else { const n = upNext(); forEp = n.id; season = n.season; loadSources(n); }
-    page.repaint = () => { paintHead(); if (section === 'episodes') paintSection(); warm(); };
+    let leftAt = null;
+    if (series) { const n = upNext(); leftAt = forEp = n.id; season = n.season; loadSources(n); }
+    page.repaint = () => {
+      // Back from the player, the page goes on to where it got to: the season and sources stayed at the first episode.
+      const n = series ? upNext() : null;
+      if (n && n.id !== leftAt) {
+        leftAt = n.id;
+        if (forEp !== n.id) { season = n.season; loadSources(n); }
+      }
+      paintHead(); if (section === 'episodes') paintSection(); warm(); };
   }
   return page;
 }

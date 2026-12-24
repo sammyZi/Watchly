@@ -192,8 +192,38 @@ public static class History
             .Select(g => g.FirstOrDefault(x => x.LastFileIndex is int i && x.PositionOf(i) is > 0) ?? g.First())
             .OrderByDescending(x => x.At).ToList();
 
+    /// <summary>Which of <paramref name="episodes"/> a file of <paramref name="item"/> is by its name; -1 when it doesn't say.</summary>
+    static int IndexIn(List<Episode> episodes, HistoryItem item, int index) =>
+        item.Files?.FirstOrDefault(f => f.Index == index) is { } file ? Meta.IndexOfEpisode(episodes, file.Name, file.Path) : -1;
+
     /// <summary>
-    /// Where to start <paramref name="fileName"/> of <paramref name="target"/>: the spot another release
+    /// Out of a pack, and its name says which episode it is: then an <see cref="EpisodeLinks"/> link to the pack says nothing
+    /// of it. The link is from the episode the pack was opened for; four episodes on, that one showed the fifth's progress.
+    /// </summary>
+    public static bool NamesItself(HistoryItem item, int index, List<Episode>? episodes) =>
+        item is { Kind: "tv", Imdb: not null, Files.Count: > 1 }
+        && (IndexIn(episodes ?? new(), item, index) >= 0 || Search.ParseEpisode(item.Files!.FirstOrDefault(f => f.Index == index)?.Name) is not null);
+
+    /// <summary>
+    /// Where a series was left on this PC (core continueEpisode): the episode played last if it was stopped part-way,
+    /// else the one after it. Null when nothing of it was played, or it was the last.
+    /// </summary>
+    public static Episode? ContinueEpisode(Title show, IEnumerable<HistoryItem> items, Dictionary<string, string> links)
+    {
+        foreach (var item in items.Where(h => h.Imdb == show.Imdb && h.LastFileIndex is not null).OrderByDescending(h => h.PlayedAt(h.LastFileIndex!.Value)))
+        {
+            var i = item.LastFileIndex!.Value;
+            var at = IndexIn(show.Episodes, item, i);
+            if (at < 0) at = show.Episodes.FindIndex(e => links.TryGetValue(e.Id, out var uri) && uri == item.Uri);
+            if (at < 0) continue;
+            var done = item.DurationOf(i) is > 0 and var of && (item.PositionOf(i) ?? 0) / of * 100 >= EpisodeLinks.Watched;
+            return done ? show.Episodes.Skip(at + 1).FirstOrDefault(e => e.Season > 0) : show.Episodes[at];
+        }
+        return null;
+    }
+
+    /// <summary>
+    /// Where to start<paramref name="fileName"/> of <paramref name="target"/>: the spot another release
     /// of the title (for a series, the same episode) was left, if one was played after <paramref name="since"/> —
     /// this release's own last play, or -1 when it never was. One spot per title on a device, whichever
     /// release opens it. In seconds, with its duration. By time — releases differ in bytes. Null when

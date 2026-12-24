@@ -54,6 +54,21 @@ static class Smoke
 
     static void Logic()
     {
+        // Five episodes of a pack in a row: the page goes on to the sixth, and the first isn't the fifth's progress.
+        var fiveRun = Enumerable.Range(1, 8).Select(n => new Episode { Id = $"tt1:1:{n}", Season = 1, Number = n }).ToList();
+        var fivePack = new HistoryItem
+        {
+            Uri = "pack", Imdb = "tt1", Kind = "tv", LastFileIndex = 4,
+            Files = fiveRun.Select(e => new TorrentFileInfo { Index = e.Number - 1, Name = $"Show.S01E0{e.Number}.mkv", Path = $"Show.S01E0{e.Number}.mkv", IsVideo = true }).ToList(),
+            Positions = Enumerable.Range(0, 5).ToDictionary(n => n, _ => 990.0), Durations = Enumerable.Range(0, 5).ToDictionary(n => n, _ => 1000.0),
+        };
+        var fiveLinks = new Dictionary<string, string> { ["tt1:1:1"] = "pack" };
+        var fiveShow = new Title { Imdb = "tt1", Kind = "tv", Episodes = fiveRun };
+        Ok(History.ContinueEpisode(fiveShow, new[] { fivePack }, fiveLinks)?.Id == "tt1:1:6", "continue: five watched, on to the sixth");
+        Ok(History.ContinueEpisode(fiveShow, new[] { fivePack with { Positions = new(fivePack.Positions!) { [4] = 300 } } }, fiveLinks)?.Id == "tt1:1:5", "continue: the fifth left part-way");
+        Ok(History.ContinueEpisode(fiveShow, Array.Empty<HistoryItem>(), fiveLinks) is null, "continue: nothing played");
+        Ok(History.NamesItself(fivePack, 4, fiveRun) && !History.NamesItself(fivePack with { Files = new() { new TorrentFileInfo { Index = 4, Name = "1080p" } } }, 4, fiveRun), "continue: a pack's file goes by its own name");
+
         // StartKits.Zero: fallocate (F_PUNCHHOLE on a Mac) punches the range, the rest of the file untouched.
         var kit = Path.Combine(Path.GetTempPath(), "watchly-smoke-kit.bin");
         File.WriteAllBytes(kit, Enumerable.Repeat((byte)0xff, 16384).ToArray());
