@@ -12,6 +12,12 @@ import java.net.Socket
 import java.util.concurrent.atomic.AtomicLong
 import kotlin.concurrent.thread
 
+/** Read from the disk and handed over at once. */
+private const val READ_BYTES = 1024 * 1024
+
+/** Asked about at once: what is here stays here, near where the player reads. */
+private const val ASK_BYTES = 4 * READ_BYTES
+
 /**
  * Serves one partially-downloaded file over HTTP on localhost.
  *
@@ -110,7 +116,11 @@ class LocalFileServer(
         } catch (e: Exception) {
           break // socket closed by stop()
         }
-        thread(name = "torrent-http-conn") { handle(client) }
+        thread(name = "torrent-http-conn") {
+          // The player starves behind this thread, and on a TV the download alone keeps the processor busy.
+          runCatching { android.os.Process.setThreadPriority(android.os.Process.THREAD_PRIORITY_DISPLAY) }
+          handle(client)
+        }
       }
     }
   }
@@ -194,10 +204,17 @@ class LocalFileServer(
     }
   }
 
-  /** Copies bytes out, waiting on the torrent whenever it runs past what has arrived. */
+  /**
+   * Copies bytes out, waiting on the torrent whenever it runs past what has arrived.
+   *
+   * In big steps: [readable] waits for the torrent's network thread, the busiest there is, and every read for the disk.
+   * At 64KB a time both were waited for 140 times a second by an 80GB film: a TV with 51s of it on disk had 0s in the player.
+   */
   private fun stream(socket: Socket, out: OutputStream, start: Long, end: Long, generationAtStart: Long) {
-    val buffer = ByteArray(64 * 1024)
+    val buffer = ByteArray(minOf(READ_BYTES.toLong(), end - start + 1).toInt())
     var position = start
+    /** Up to here is known to be on disk. */
+    var hereTo = start
     var seen = epoch
     var raf = RandomAccessFile(file, "r")
     var lastCheck = 0L
@@ -210,7 +227,10 @@ class LocalFileServer(
         request(generationAtStart, position)
 
         val limit = minOf(buffer.size.toLong(), end - position + 1).toInt()
-        val here = readable?.invoke(position, limit) ?: if (available(position)) limit else 0
+        val here = if (readable == null) { if (available(position)) limit else 0 } else {
+          if (hereTo <= position || seen != epoch) hereTo = position + readable.invoke(position, minOf(ASK_BYTES.toLong(), end - position + 1).toInt())
+          minOf(hereTo - position, limit.toLong()).toInt()
+        }
         if (here <= 0) {
           // Superseded and stalled — this reader is going nowhere; let go of its
           // window instead of competing with the connection that replaced it.

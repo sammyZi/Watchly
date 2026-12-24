@@ -777,6 +777,7 @@ private fun Player(watch: Watch, sleepState: MutableState<Int>, sleepEndsState: 
                         }
                     }
                     v.onBuffering = { buffering = it }
+                    v.onNote = { engine.note("player: $it") }
                     v.onPlaying = { paused = !it }
                     v.onTracks = { t ->
                         tracks = t
@@ -1920,8 +1921,9 @@ private fun StatsPanel(s: Stats?, progress: Progress?, file: TorrentFile?, durat
         rows.forEach { (label, value) ->
             Row(Modifier.padding(vertical = 2.dp)) {
                 Text(label, Modifier.width(80.dp), style = Type.meta.copy(color = Ink.faint))
-                // The file's name is long and is the one worth reading whole: it scrolls rather than being cut.
-                val scroll = if (label == "File") Modifier.basicMarquee(iterations = Int.MAX_VALUE, initialDelayMillis = 1500, repeatDelayMillis = 2000, velocity = 40.dp) else Modifier
+                // The file's name is long and is the one worth reading whole: it scrolls rather than being cut. Once:
+                // scrolling on, it redrew the screen over the film 55 times a second.
+                val scroll = if (label == "File") Modifier.basicMarquee(iterations = 1, initialDelayMillis = 1500, velocity = 40.dp) else Modifier
                 Text(value, scroll, style = Type.meta.copy(color = Color.White), maxLines = 1, overflow = if (label == "File") TextOverflow.Clip else TextOverflow.Ellipsis)
             }
         }
