@@ -5,14 +5,15 @@
 <title>Watchly media player</title>
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <meta name="description" content="Watchly is a free, open-source media player for Android phones, Android TV, LG and Samsung TVs, Windows, Mac and Linux. It comes with no films or sources: you add your own.">
-<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'self' 'unsafe-inline'; font-src 'self'; img-src 'self' data:; base-uri 'none'; form-action 'none'">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'self' 'unsafe-inline'; font-src 'self'; img-src 'self' data:; script-src 'self'; connect-src https://api.github.com; base-uri 'none'; form-action 'none'">
 <meta name="referrer" content="no-referrer">
 <meta name="theme-color" content="#0a0a0a">
 <meta property="og:title" content="Watchly media player">
 <meta property="og:description" content="One player for your phone, TV and PC. Free, open source, and it comes with no films: you bring your own.">
 <link rel="icon" href="img/icon.png">
 <link rel="preload" href="fonts/poppins-extrabold.woff2" as="font" type="font/woff2" crossorigin>
-<link rel="stylesheet" href="style.css?v=16">
+<link rel="stylesheet" href="style.css?v=17">
+<script src="counts.js" defer></script>
 </head>
 <body>
 <a class="skip" href="#main">Skip to content</a>
@@ -23,6 +24,7 @@
   <g id="i-lib"><path d="M4 4v16M9 7v13M14 4v16M18 6l3 14"/></g>
   <g id="i-set"><path d="M4 7h9M18 7h2M4 17h2M11 17h9"/><circle cx="15.500" cy="7" r="2.500"/><circle cx="8.500" cy="17" r="2.500"/></g>
   <g id="i-down"><path d="M12 4v12M6.500 11l5.500 5.500L17.500 11M5 20.500h14"/></g>
+  <g id="i-star"><path d="m12 3 2.800 5.900 6.200.900-4.500 4.500 1.100 6.400L12 17.600 6.400 20.700l1.100-6.400L3 9.800l6.200-.900z"/></g>
   <g id="i-go"><path d="M5 12h14M13 6l6 6-6 6"/></g>
   <g id="i-tick"><path d="m5 12.500 4.500 4.500L19 7.500"/></g>
   <g id="i-play"><path d="M7 4.500v15l12-7.500z"/></g>
@@ -68,6 +70,7 @@
       <a class="btn quiet" href="https://github.com/sammyZi/Watchly">See the source<svg class="i go" viewBox="0 0 24 24" aria-hidden="true"><use href="#i-go"/></svg></a>
     </div>
     <p class="fine">Free and open source under GPL-3.0. Comes with no films or streams.</p>
+    <p class="stats"><a href="https://github.com/sammyZi/Watchly/stargazers"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><use href="#i-star"/></svg><b id="stars">87</b> stars</a><a href="#download"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><use href="#i-down"/></svg><b id="downloads">2,755</b> downloads</a></p>
   </div>
   <div class="fan" role="img" aria-label="Three Watchly phone screens: settings, the home page and a film’s page.">
     <div class="ph"><img src="img/settings.webp" width="720" height="1542" alt=""></div>
