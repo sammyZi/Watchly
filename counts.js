@@ -1,10 +1,15 @@
 // The home page's star and download counts, live from GitHub. If it can't be asked, the numbers in index.html stay.
 const repo = 'https://api.github.com/repos/sammyZi/Watchly';
 const ask = path => fetch(repo + path).then(r => r.ok ? r.json() : Promise.reject(r.status));
-const show = (id, n) => { if (n > 0) document.getElementById(id).textContent = n.toLocaleString('en'); };
+const show = (id, text) => { document.getElementById(id).textContent = text; };
+const say = n => n.toLocaleString('en');
+// GitHub forgets a deleted release's downloads. What was noted of those before 2.3.0: 145 in all on 26 October 2026,
+// hours before they were reset to 3; and 950 on 8 November, when 2.3.0 had at most 284 of them and 2.4.0 was half an
+// hour old. 142 + 666, less room for 2.4.0's first half hour: a floor, so the total is shown with a plus.
+const deleted = 750;
 
-ask('').then(r => show('stars', r.stargazers_count)).catch(() => {});
+ask('').then(r => show('stars', say(r.stargazers_count))).catch(() => {});
 // ponytail: the newest 100 releases; page through them if there are ever more.
 ask('/releases?per_page=100')
-  .then(all => show('downloads', all.flatMap(r => r.assets).reduce((sum, a) => sum + a.download_count, 0)))
+  .then(all => show('downloads', say(all.flatMap(r => r.assets).reduce((sum, a) => sum + a.download_count, deleted)) + '+'))
   .catch(() => {});
