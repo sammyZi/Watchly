@@ -360,7 +360,7 @@ footer li a{display:inline-block;padding-block:9px}
 }
 /* Phone */
 @media(max-width:620px){
-  .cols,.more,.files{grid-template-columns:1fr}
+  .cols,.more{grid-template-columns:1fr}
   .acts .btn{flex:1 1 auto}
   .fan{--w:min(60vw,250px)}
   .fan .ph:not(:nth-child(2)){display:none}
@@ -368,14 +368,17 @@ footer li a{display:inline-block;padding-block:9px}
   .tv{width:100%}
   .stage .ph{width:29%}
   .pc{right:0;bottom:9%;width:62%}
-  .files a{grid-template-columns:28px 44px 1fr auto;align-items:center;gap:12px;padding:18px 20px}
+  .more:has(.i),.files{grid-template-columns:1fr 1fr;gap:8px}
+  .more:has(.i) div{padding:16px 14px;border:0;border-radius:20px;background:var(--surface)}
+  .more:has(.i) dt{font-size:15px;line-height:1.3} .more:has(.i) dd{font-size:13px;line-height:1.45}
+  .files a{grid-template-columns:auto auto 1fr auto;align-items:center;align-content:start;gap:16px 8px;padding:16px 12px;border-radius:20px}
   .files .tags{display:contents}
-  .files .os{width:calc(var(--w)*.75px);justify-self:center}
-  .files a>span{grid-area:1/3}
+  .files .os{width:calc(var(--w)*.75px)}
+  .files a>span{grid-area:2/1/3/-1}
   .files .i{width:28px;height:28px}
-  .files .down{width:20px;height:20px}
-  .files strong{font-size:17px}
-  .files .beta{grid-area:1/3;place-self:start end;font-size:12px}
+  .files .down{grid-area:1/4;width:18px;height:18px}
+  .files strong{font-size:clamp(12.500px,3.8vw,15px)} .files span span{display:block;font-size:12px;line-height:1.4;margin-top:2px}
+  .files .beta{grid-area:2/1/3/-1;place-self:start end;padding:2px 7px;font-size:10.500px}
 }
 @media(prefers-reduced-motion:reduce){
   html{scroll-behavior:auto}
