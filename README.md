@@ -1,210 +1,240 @@
-<p align="center">
-  <img src="mobile/app/src/main/res/mipmap-xxxhdpi/ic_launcher_round.webp" alt="Watchly" width="96">
-</p>
+<!-- The pictures are drawn by docs/readme/make.py from the website's own style. A card's words are also its alt text: change both. -->
 
 <h1 align="center">Watchly</h1>
 
 <p align="center">
-  <b>One player for your phone, TV and PC.</b><br>
-  Bring your own sources — Stremio-compatible addons, a debrid service, or your own media server — and your Stremio or Nuvio account comes along.
+  <a href="https://sammyzi.github.io/Watchly/"><img src="docs/readme/banner.webp" alt="Watchly: one player for your phone, TV and PC. Bring your own sources, and your Stremio or Nuvio account comes along." width="100%"></a>
 </p>
 
 <p align="center">
-  <img src="https://img.shields.io/badge/Android-phone-3DDC84?style=flat-square&logo=android&logoColor=white" alt="Android phone">
-  <img src="https://img.shields.io/badge/Android_TV-Google_TV-2B8CFF?style=flat-square&logo=android&logoColor=white" alt="Android TV and Google TV">
-  <img src="https://img.shields.io/badge/Windows-10_%7C_11-0078D4?style=flat-square" alt="Windows 10 and 11">
-  <a href="https://github.com/sammyZi/Watchly/releases/latest"><img src="https://img.shields.io/github/v/release/sammyZi/Watchly?style=flat-square&color=E50914&label=release" alt="Latest release"></a>
-  <a href="https://github.com/sammyZi/Watchly/releases"><img src="https://img.shields.io/github/downloads/sammyZi/Watchly/total?style=flat-square&color=A855F7&label=downloads" alt="Total downloads"></a>
+  <a href="https://sammyzi.github.io/Watchly/#download"><img src="docs/readme/b-download.webp" alt="Download Watchly for your device" height="48"></a>
+  <a href="#install"><img src="docs/readme/b-install.webp" alt="How to install" height="48"></a>
+  <a href="https://sammyzi.github.io/Watchly/tech.html"><img src="docs/readme/b-tech.webp" alt="How it's built" height="48"></a>
 </p>
 
 <p align="center">
-  <a href="https://sammyzi.github.io/Watchly/#download"><img src="https://img.shields.io/badge/Download-pick_your_screen-E50914?style=for-the-badge" alt="Download Watchly for your device" height="40"></a>
-  &nbsp;
-  <a href="#install"><img src="https://img.shields.io/badge/How_to-install-2B2B2B?style=for-the-badge" alt="How to install" height="40"></a>
+  Free and open source, with no ads and no Watchly account. It comes with no films or streams.
 </p>
 
 <p align="center">
   <a href="#features">Features</a> ·
   <a href="#install">Install</a> ·
   <a href="#first-launch">First launch</a> ·
+  <a href="#watch-party">Watch party</a> ·
   <a href="#the-apps">The apps</a> ·
   <a href="#built-on">Built on</a> ·
   <a href="#disclaimer">Disclaimer</a>
 </p>
 
----
+<br>
 
 <a name="features"></a>
-<h2><img src="https://img.shields.io/badge/Features-E50914?style=for-the-badge" alt="Features" height="34"></h2>
+<h3><img src="docs/readme/h-features.webp" alt="Features" height="46"></h3>
 
-<table>
-  <tr>
-    <td width="33%" valign="top">🧩 <b>Any Stremio addon</b><br>Catalogues, titles, streams and subtitles from the addons you add. Tap <i>Install</i> on an addon's site and pick Watchly.</td>
-    <td width="33%" valign="top">🔄 <b>Your Stremio or Nuvio account</b><br>Stremio signs in with a code, Nuvio with its own email and password. Your library, Continue Watching, watched marks and addons follow you, both ways.</td>
-    <td width="33%" valign="top">▶️ <b>Plays what you bring</b><br>Debrid links, your own media server, any link you paste. 4K, HDR and every format, on Media3 or VLC.</td>
-  </tr>
-  <tr>
-    <td valign="top">🎬 <b>Every detail</b><br>Ratings, cast, trailers and awards on every title — and Resume right where you stopped.</td>
-    <td valign="top">📺 <b>Binge-ready series</b><br>Seasons and episodes, what you've watched marked, and Skip intro.</td>
-    <td valign="top">👤 <b>Made yours</b><br>Profiles with PINs, Kids profiles, your favourite genres up front, light and dark themes, subtitles in your language.</td>
-  </tr>
-  <tr>
-    <td valign="top">✨ <b>Picked for you</b><br>Suggestions from what you actually played, each saying why, and never what you've already seen.</td>
-    <td valign="top">🏆 <b>Top on IMDb</b><br>Ranked charts of films and series in your genres, IMDb ratings on every poster, and filters from 7+ to 9+.</td>
-    <td valign="top">🧭 <b>Watch orders</b><br>Franchises film by film, in release or story order, with what's up next.</td>
-  </tr>
-  <tr>
-    <td valign="top">🎉 <b>Watch party</b><br>Watch together across phones, TVs and PCs anywhere, kept in step. Share an 8-character code — no account, end-to-end encrypted.</td>
-    <td valign="top">💬 <b>Chat and reactions</b><br>Talk and react over the film, see who's watching and who's still loading, and ask the host to pause.</td>
-    <td valign="top">🎚️ <b>Your own copy</b><br>Join with the host's source, or pick your own release of the same film. It stays in step either way.</td>
-  </tr>
-  <tr>
-    <td valign="top">⚡ <b>Instant resume</b><br>A film you stopped part-way keeps its start, so Continue Watching opens it in about a second — even after closing the app.</td>
-    <td valign="top">🔀 <b>Change stream</b><br>Switch to another release mid-film, picked by quality, and carry on from the same second.</td>
-    <td valign="top">🎨 <b>Looks the part</b><br>A floating glass dock that shrinks as you scroll, a theme change that spreads from your touch, and opening titles on a film reel.</td>
-  </tr>
-  <tr>
-    <td valign="top">🔔 <b>Notifications</b><br>New episodes, finished downloads, updates and your AniList notifications in one place, behind the bell on the phone's Home.</td>
-    <td valign="top">🌸 <b>AniList for anime</b><br>What you finish is marked there and what you watch there comes back, on every app, with its score and the next episode's air date on the page.</td>
-    <td valign="top">⚠️ <b>Plays smooth, or says so</b><br>A release this device can't decode in hardware, like AV1 in 4K on an older phone, is marked <i>Choppy here</i> before you pick it.</td>
-  </tr>
-</table>
+<p align="center">
+  <img src="docs/readme/f-addons.webp" width="268" alt="Any Stremio addon. Catalogues, titles, streams and subtitles from the addons you add. Tap Install on an addon's site and pick Watchly.">
+  <img src="docs/readme/f-account.webp" width="268" alt="Your Stremio or Nuvio account. Your library, Continue Watching, watched marks and addons follow you, both ways.">
+  <img src="docs/readme/f-plays.webp" width="268" alt="Plays what you bring. Debrid links, your own media server, any link you paste. 4K and HDR, on Media3, VLC or the TV's own player.">
+  <img src="docs/readme/f-detail.webp" width="268" alt="Every detail. Ratings, cast, trailers and awards on every title, and Resume right where you stopped.">
+  <img src="docs/readme/f-series.webp" width="268" alt="Binge-ready series. Seasons and episodes, what you've watched marked, and Skip intro.">
+  <img src="docs/readme/f-yours.webp" width="268" alt="Made yours. Profiles with PINs, Kids profiles, light and dark themes, subtitles in your language.">
+  <img src="docs/readme/f-picked.webp" width="268" alt="Picked for you. Suggestions from what you actually played, each saying why, and never what you've already seen.">
+  <img src="docs/readme/f-top.webp" width="268" alt="Top on IMDb. Ranked charts in your genres, IMDb ratings on every poster, and filters from 7+ to 9+.">
+  <img src="docs/readme/f-orders.webp" width="268" alt="Watch orders. Franchises film by film, in release or story order, with what's up next.">
+  <img src="docs/readme/f-together.webp" width="268" alt="Watch party. Watch together anywhere, kept in step. Share an 8-character code: no account, end-to-end encrypted.">
+  <img src="docs/readme/f-chat.webp" width="268" alt="Chat and reactions. Talk and react over the film, see who's still loading, and ask the host to pause.">
+  <img src="docs/readme/f-copy.webp" width="268" alt="Your own copy. Join with the host's source, or pick your own release of the same film. It stays in step either way.">
+  <img src="docs/readme/f-resume.webp" width="268" alt="Instant resume. A film you stopped part-way opens in about a second, even after closing the app.">
+  <img src="docs/readme/f-change.webp" width="268" alt="Change stream. Switch to another release mid-film, picked by quality, and carry on from the same second.">
+  <img src="docs/readme/f-looks.webp" width="268" alt="Looks the part. A floating glass dock, a theme change that spreads from your touch, and opening titles on a film reel.">
+  <img src="docs/readme/f-bell.webp" width="268" alt="Notifications. New episodes, finished downloads, updates and your AniList notifications in one place.">
+  <img src="docs/readme/f-anilist.webp" width="268" alt="AniList for anime. What you finish is marked there, and what you watch there comes back, with scores and air dates.">
+  <img src="docs/readme/f-smooth.webp" width="268" alt="Plays smooth, or says so. A release this device can't decode in hardware is marked Choppy here before you pick it.">
+</p>
+
+<br>
 
 <a name="install"></a>
-<h2><img src="https://img.shields.io/badge/Install-2B8CFF?style=for-the-badge" alt="Install" height="34"></h2>
+<h3><img src="docs/readme/h-install.webp" alt="Install" height="46"></h3>
 
-The easy way: **[pick your screen on the website](https://sammyzi.github.io/Watchly/#download)**, and the right file downloads.
-Every file is also on the [latest release](https://github.com/sammyZi/Watchly/releases/latest). Most people need one of these three:
+Pick your screen. Each one opens the [website's download section](https://sammyzi.github.io/Watchly/#download),
+where one click downloads the right file.
 
-<table>
-  <tr>
-    <th width="33%">🪟 Windows 10 / 11</th>
-    <th width="33%">📱 Android phone / tablet</th>
-    <th width="33%">📺 Android TV / Google TV</th>
-  </tr>
-  <tr>
-    <td align="center"><code>Watchly-windows-…-x64-setup.exe</code></td>
-    <td align="center"><code>Watchly-phone-…-arm64-v8a.apk</code></td>
-    <td align="center"><code>Watchly-tv-…-armeabi-v7a.apk</code></td>
-  </tr>
-  <tr>
-    <td valign="top"><sub>Any 64-bit Windows 10 or 11 PC.</sub></td>
-    <td valign="top"><sub>Phones and tablets from the last several years — Samsung, Pixel, OnePlus, Xiaomi, vivo, Oppo, Motorola…</sub></td>
-    <td valign="top"><sub>Sony BRAVIA, TCL, Philips, Hisense, Xiaomi, and boxes / sticks such as Mi Box and Chromecast with Google TV. Works on every ARM TV.</sub></td>
-  </tr>
-</table>
+<p align="center">
+  <a href="https://sammyzi.github.io/Watchly/#download"><img src="docs/readme/d-phone.webp" width="200" alt="Android phone: 64-bit, most phones"></a>
+  <a href="https://sammyzi.github.io/Watchly/#download"><img src="docs/readme/d-androidtv.webp" width="200" alt="Android TV and Google TV"></a>
+  <a href="https://sammyzi.github.io/Watchly/#download"><img src="docs/readme/d-lg.webp" width="200" alt="LG TV, beta: 2020 or newer"></a>
+  <a href="https://sammyzi.github.io/Watchly/#download"><img src="docs/readme/d-samsung.webp" width="200" alt="Samsung TV, beta: 2020 or newer"></a>
+  <a href="https://sammyzi.github.io/Watchly/#download"><img src="docs/readme/d-windows.webp" width="200" alt="Windows 10 or 11, 64-bit"></a>
+  <a href="https://sammyzi.github.io/Watchly/#download"><img src="docs/readme/d-mac.webp" width="200" alt="Mac, beta: M1 or newer"></a>
+  <a href="https://sammyzi.github.io/Watchly/#download"><img src="docs/readme/d-linux.webp" width="200" alt="Linux, beta: 64-bit AppImage"></a>
+</p>
+
+**Older Android, or not sure which file?** The universal files are bigger, but work on any Android phone
+or TV. Watchly needs Android 7 or newer.
+
+<p align="center">
+  <a href="https://sammyzi.github.io/Watchly/#download"><img src="docs/readme/d-any-phone.webp" width="200" alt="Any Android phone: universal APK"></a>
+  <a href="https://sammyzi.github.io/Watchly/#download"><img src="docs/readme/d-old-phone.webp" width="200" alt="Older phone: 32-bit APK"></a>
+  <a href="https://sammyzi.github.io/Watchly/#download"><img src="docs/readme/d-any-tv.webp" width="200" alt="Any Android TV: universal APK"></a>
+  <a href="https://sammyzi.github.io/Watchly/#download"><img src="docs/readme/d-tv-box.webp" width="200" alt="64-bit TV box, such as NVIDIA Shield"></a>
+</p>
+
+LG, Samsung, Mac and Linux are in **beta**, so some things may not work yet.
 
 <details>
-<summary><b>Other devices</b> — 32-bit phones, NVIDIA Shield, emulators, Chromebooks, one-file-fits-all</summary>
+<summary><b>Install on an Android phone</b></summary>
 
 <br>
 
-| Device | File |
-|---|---|
-| 📱 Older or entry-level 32-bit phones and tablets | `Watchly-phone-…-armeabi-v7a.apk` |
-| 💻 Android emulators, x86 tablets and Chromebooks | `Watchly-phone-…-x86.apk` |
-| 📺 64-bit TV boxes such as NVIDIA Shield TV | `Watchly-tv-…-arm64-v8a.apk` (the `armeabi-v7a` one runs there too) |
-| 📺 Android TV emulator, x86 TV boxes | `Watchly-tv-…-x86.apk` |
-| 📦 Any Android phone, tablet or TV — one file that has every version inside | `Watchly-phone-…-universal.apk` / `Watchly-tv-…-universal.apk` (about 3× larger) |
+Open the APK from your browser's downloads, and allow the browser to install apps when Android asks.
+You can turn that permission off again afterwards.
 
 </details>
 
 <details>
-<summary><b>🪟 Install on Windows 10 / 11</b></summary>
+<summary><b>Install on Android TV or Google TV</b></summary>
 
 <br>
 
-1. Download `Watchly-windows-…-x64-setup.exe` and run it.
-2. Follow the setup — Watchly lands in the Start menu, and on the desktop if you tick it.
-3. Allow the Windows Firewall prompt on first launch.
-
-> [!WARNING]
-> The installer isn't code-signed yet, so Windows may say **"Windows protected your PC"**.
-> Click **More info → Run anyway**.
-
-> [!NOTE]
-> To remove it: **Settings → Apps → Watchly → Uninstall**. It asks before deleting your profiles
-> and history — downloaded videos are never deleted.
-
-</details>
-
-<details>
-<summary><b>📱 Install on an Android phone</b></summary>
-
-<br>
-
-Download the phone APK in the phone's browser, open it, and allow your browser to install apps
-when Android asks.
-
-</details>
-
-<details>
-<summary><b>📺 Install on Android TV / Google TV</b> — with LocalSend</summary>
-
-<br>
-
-> [!TIP]
-> A TV has no browser to download with, so send the APK to it from your phone or PC with
-> [LocalSend](https://localsend.org) — free, over your own Wi-Fi, nothing uploaded anywhere.
+A TV has no browser to download with, so send the APK to it from your phone or PC with
+[LocalSend](https://localsend.org): free, over your own Wi-Fi, nothing uploaded anywhere.
 
 1. **On the TV:** install [LocalSend from Google Play](https://play.google.com/store/apps/details?id=org.localsend.localsend_app)
    and open it. It waits on the **Receive** tab.
-2. **On your phone or PC:** install LocalSend too ([Play Store](https://play.google.com/store/apps/details?id=org.localsend.localsend_app),
-   or [localsend.org](https://localsend.org) for Windows / Mac / iPhone), and download the TV APK from the release.
+2. **On your phone or PC:** install LocalSend too, and download the TV file.
 3. Keep both on the **same Wi-Fi**. In LocalSend on the phone or PC: **Send → File**, pick the APK,
    then pick your TV from the nearby devices.
 4. **On the TV:** accept the file. When it arrives, open it from LocalSend.
 5. The first time, Android asks to let LocalSend install apps: choose **Settings**, switch
    **LocalSend** on (on Google TV: **Settings → Apps → Security & restrictions → Unknown sources**),
    go back, and press **Install**.
-6. Open Watchly from the TV's apps row. Later updates install the same way, over the old one.
+6. Open Watchly from the TV's apps row.
 
 </details>
 
-<a name="first-launch"></a>
-### ✨ First launch
+<details>
+<summary><b>Install on an LG TV</b> (beta)</summary>
 
-1. Pick a few favourite genres — the home screen leads with them.
-2. **Sign in to Stremio or Nuvio** (or skip). Stremio is approved on its own page. Nuvio asks for its email and password, which go only to Nuvio; an account with several Nuvio profiles asks which one. Your library, Continue Watching and addons come with you.
+<br>
+
+You need a computer on the same Wi-Fi: LG only lets you add apps like this in its Developer Mode.
+
+1. **On the TV:** install **Developer Mode** from LG's app store, sign in with a free LG developer
+   account, and switch on **Dev Mode** and **Key Server**.
+2. **On the computer:** install [Device Manager for webOS](https://github.com/webosbrew/dev-manager-desktop/releases/latest)
+   and add your TV in it.
+3. Choose **Install** there and pick the LG file you downloaded.
+4. Dev Mode runs on a timer. Extend it in the Developer Mode app before it ends, or the TV removes Watchly.
+
+</details>
+
+<details>
+<summary><b>Install on a Samsung TV</b> (beta)</summary>
+
+<br>
+
+You need a computer on the same Wi-Fi. Samsung only accepts apps signed for your own TV, so a helper
+app does that part.
+
+1. Put the TV in Developer Mode: [here's how](https://github.com/Apps2Samsung/Apps2Samsung/wiki/FAQ#-how-to-enable-developer-mode-on-your-tv).
+2. **On the computer:** install [Apps2Samsung](https://github.com/Apps2Samsung/Apps2Samsung/releases/latest)
+   and pick your TV. It's made by other people, not by Watchly or Samsung, and may ask you to sign in to Samsung.
+3. Choose the Samsung file you downloaded and install it.
+
+</details>
+
+<details>
+<summary><b>Install on Windows</b></summary>
+
+<br>
+
+1. Run the setup file. Watchly lands in the Start menu, and on the desktop if you tick it.
+2. It isn't code-signed yet, so Windows may say **"Windows protected your PC"**. If you downloaded it
+   from Watchly's website and are happy to go on, click **More info → Run anyway**.
+3. Allow the Windows Firewall prompt on first launch.
+
+To remove it: **Settings → Apps → Watchly → Uninstall**. It asks before deleting your profiles and
+history, and never deletes downloaded videos.
+
+</details>
+
+<details>
+<summary><b>Install on a Mac</b> (beta)</summary>
+
+<br>
+
+1. Open the zip and drag Watchly into **Applications**. It needs an Apple chip (M1 or newer) and macOS 12 or newer.
+2. Open Watchly. Apple hasn't checked it, so your Mac stops it the first time.
+3. If you downloaded it from Watchly's website and are happy to go on, open
+   **System Settings → Privacy & Security** and choose **Open Anyway**.
+
+</details>
+
+<details>
+<summary><b>Install on Linux</b> (beta)</summary>
+
+<br>
+
+There's nothing to install. Right-click the AppImage, open **Properties**, allow it to run as a
+program, then double-click it.
+
+</details>
+
+<details>
+<summary><b>Getting updates</b></summary>
+
+<br>
+
+Watchly tells you when a new version is out. Android and Windows download it for you, Mac and Linux open
+the download, and LG and Samsung show a code to scan, then install the same way as the first time.
+
+</details>
+
+<br>
+
+<a name="first-launch"></a>
+<h3><img src="docs/readme/h-first-launch.webp" alt="First launch" height="46"></h3>
+
+1. Pick a few favourite genres. The home screen leads with them.
+2. **Sign in to Stremio or Nuvio**, or skip. Stremio is approved on its own page. Nuvio asks for its email and password, which go only to Nuvio; an account with several Nuvio profiles asks which one. Your library, Continue Watching and addons come with you.
 3. No account? Open **Settings → Addons** and paste an addon's link, or tap **Install** on an addon's site and choose Watchly.
-4. On the TV, **Settings → Addons → Copy addons from phone** brings every addon over with one QR scan.
+4. On Android TV, **Settings → Addons → Copy addons from phone** brings every addon over with one QR scan.
 5. Subtitles work from the start: the OpenSubtitles addon is added for you.
 
-### 🎉 Watch party
+<br>
+
+<a name="watch-party"></a>
+<h3><img src="docs/readme/h-party.webp" alt="Watch party" height="46"></h3>
 
 Start a film and press the player's **party** button, then send the 8-character code it shows
-(like `K7Q2-M9XD`). Friends type it in on a phone, TV or PC:
+(like `K7Q2-M9XD`). Friends type it in:
 
-| App | Where to join |
-|---|---|
-| 📱 Phone | The **party** button at the top of Home, beside the bell |
-| 📺 TV | **Join a party** in the side rail, under the tabs |
-| 🪟 Windows | **Join party** at the foot of the left rail |
+- **On a phone:** the **party** button at the top of Home, beside the bell
+- **On any TV:** **Join a party** in the side rail, under the tabs
+- **On Windows, Mac or Linux:** **Join party** at the foot of the left rail
 
 They see what's on before anything plays, then choose **Join the party**, or **Pick my own source** for
 a release that suits their connection. More in [docs/watch-party.md](docs/watch-party.md).
 
+<br>
+
 <a name="the-apps"></a>
-<h2><img src="https://img.shields.io/badge/The_apps-3ECF8E?style=for-the-badge" alt="The apps" height="34"></h2>
+<h3><img src="docs/readme/h-apps.webp" alt="The apps" height="46"></h3>
 
-Seven apps from three codebases, and the watch party relay. [`docs/architecture.md`](docs/architecture.md)
-shows how they fit together, with diagrams:
+Seven apps from three codebases, and the watch party relay. [How it's built](https://sammyzi.github.io/Watchly/tech.html)
+shows how they fit together, and [`docs/architecture.md`](docs/architecture.md) tells developers the same story.
 
-| App | Folder | Stack |
-|---|---|---|
-| 📱 Phone (Android) | [`mobile/`](mobile/README.md) | Kotlin + Compose on `tv/core`; Media3 / libVLC |
-| 📺 Television (Android TV) | [`tv/`](tv/README.md) | Kotlin + Compose; Media3 / libVLC |
-| 🪟 Windows desktop | [`windows/`](windows/README.md) | LibVLCSharp (.NET 8, WPF) |
-| 💻 Mac and Linux (beta) | [`linux/`](linux), packed for the Mac by [`macos/`](macos) | Avalonia over the Windows app's core and engine; LibVLCSharp |
-| 📺 LG and Samsung TV (beta) | [`webtv/`](webtv) | JavaScript, with a Node.js streaming service on the TV |
-| 🎉 Watch party relay | [`party/`](docs/watch-party.md#running-your-own-relay) | Cloudflare Worker + Durable Objects |
-| 🌐 Website | [`landing-site/`](landing-site/index.html) | Static HTML and CSS, no build step |
-
-The phone and the TV share one Gradle module, `tv/core`: the addon client, the
-Stremio and Nuvio account sync, the players, metadata, the store and the look.
+- **Android phone**, [`mobile/`](mobile/README.md): Kotlin and Compose on `tv/core`; Media3 and libVLC
+- **Android TV**, [`tv/`](tv/README.md): Kotlin and Compose; Media3 and libVLC
+- **Windows**, [`windows/`](windows/README.md): .NET 8 and WPF; LibVLCSharp
+- **Mac and Linux** (beta), [`linux/`](linux), packed for the Mac by [`macos/`](macos): Avalonia over the Windows app's core and engine; LibVLCSharp
+- **LG and Samsung TV** (beta), [`webtv/`](webtv): JavaScript, with a Node.js streaming service on the TV
+- **Watch party relay**, [`party/`](docs/watch-party.md#running-your-own-relay): Cloudflare Worker and Durable Objects
+- **Website**, [`landing-site/`](landing-site/index.html): static HTML and CSS, no build step
 
 <details>
-<summary><b>🛠️ Build from source</b></summary>
+<summary><b>Build from source</b></summary>
 
 <br>
 
@@ -216,51 +246,61 @@ cd mobile && ./gradlew compileDebugKotlin
 cd tv && ./gradlew compileDebugKotlin testDebugUnitTest
 ```
 
+Windows is in [`windows/README.md`](windows/README.md). The Linux, Mac and LG steps are at the top of
+[`linux/build-appimage.sh`](linux/build-appimage.sh), [`macos/build-app.py`](macos/build-app.py) and
+[`webtv/build.mjs`](webtv/build.mjs).
+
 [`docs/architecture.md`](docs/architecture.md) is the place to start: the whole system in diagrams.
 [`docs/rolling-cache-architecture.md`](docs/rolling-cache-architecture.md) describes how streams reach the
 player, and the streaming engine and cache the apps share. [`docs/watch-party.md`](docs/watch-party.md)
 covers the watch party: the relay, encryption, the shared clock and how guests keep in step.
 
-Optional keys go in `mobile/.env`, which stays out of git: `TMDB_KEY` for
-suggestions, age ratings, cast pages and film collections, `SUBDL_KEY` for
-online subtitles, and `PARTY_URL` for the watch party relay. Without them those
-features are simply left out. The TV and Windows builds read the same file.
+Optional keys go in `mobile/.env`, which stays out of git, and every app's build reads them from there:
+
+- `TMDB_KEY`: suggestions, age ratings, cast pages and film collections
+- `SUBDL_KEY`: online subtitles
+- `SIMKL_CLIENT_ID`, `MDBLIST_CLIENT_ID`, `ANILIST_CLIENT_ID`: linking those accounts
+- `PARTY_URL`: the watch party relay
+
+Without them those features are simply left out.
 
 </details>
 
-<a name="built-on"></a>
-<h2><img src="https://img.shields.io/badge/Built_on-A855F7?style=for-the-badge" alt="Built on" height="34"></h2>
+<br>
 
-| | |
-|---|---|
-| 🧩 Sources | The [Stremio addon protocol](https://github.com/Stremio/stremio-addon-sdk/blob/master/docs/protocol.md): catalogues, titles, streams and subtitles from addons you add yourself |
-| 🔄 Sync | Your [Stremio](https://www.stremio.com) or [Nuvio](https://nuvio.tv) account ([Nuvio's public API](https://nuvio.tv/docs)): library, Continue Watching, watched marks and addons · [Simkl](https://simkl.com) and [MDBList](https://mdblist.com) for watched marks · [AniList](https://anilist.co) for anime, with [Fribb's anime-lists](https://github.com/Fribb/anime-lists) tying it to IMDb |
-| 🎞️ Players | [AndroidX Media3](https://github.com/androidx/media) with the [Jellyfin FFmpeg decoder](https://github.com/jellyfin/jellyfin-androidx-media) · [VLC / libVLC](https://www.videolan.org/vlc/libvlc.html) and [LibVLCSharp](https://github.com/videolan/libvlcsharp) |
-| 🎨 Look | [Jetpack Compose](https://developer.android.com/jetpack/compose) · [Haze](https://github.com/chrisbanes/haze) frosted glass · the phone's dock after [OpenTune](https://github.com/justshivv/Opentune)'s · [Coil](https://github.com/coil-kt/coil) · [Lucide](https://lucide.dev) icons · [Poppins](https://github.com/itfoundry/Poppins) and [Anton](https://github.com/googlefonts/AntonFont) type |
-| 🗂️ Titles &amp; art | [Cinemeta](https://v3-cinemeta.strem.io), Stremio's public catalogue · [TVmaze](https://www.tvmaze.com) episode stills · [TMDB](https://www.themoviedb.org) suggestions, cast, age ratings and collections |
-| ⏭️ Intros | [IntroDB](https://introdb.app) · [TheIntroDB](https://theintrodb.org) |
-| 💬 Subtitles | The [OpenSubtitles](https://www.opensubtitles.org) addon, added by default · subtitle addons you add · [SubDL](https://subdl.com) with your own free key |
-| 🎉 Watch party | [Cloudflare Workers](https://workers.cloudflare.com) and Durable Objects relay messages it can't read · [Fluent Emoji](https://github.com/microsoft/fluentui-emoji) reactions on Windows |
-| 🔗 Peer streams | For addons that send them: [libtorrent](https://libtorrent.org) via [libtorrent4j](https://github.com/aldenml/libtorrent4j) on Android · [MonoTorrent](https://github.com/alanmcgovern/monotorrent) on Windows, Mac and Linux · [torrent-stream](https://github.com/mafintosh/torrent-stream) on LG and Samsung |
+<a name="built-on"></a>
+<h3><img src="docs/readme/h-built-on.webp" alt="Built on" height="46"></h3>
+
+- **Sources:** the [Stremio addon protocol](https://github.com/Stremio/stremio-addon-sdk/blob/master/docs/protocol.md), for catalogues, titles, streams and subtitles from addons you add yourself
+- **Sync:** your [Stremio](https://www.stremio.com) or [Nuvio](https://nuvio.tv) account ([Nuvio's public API](https://nuvio.tv/docs)) · [Simkl](https://simkl.com) and [MDBList](https://mdblist.com) for watched marks · [AniList](https://anilist.co) for anime, with [Fribb's anime-lists](https://github.com/Fribb/anime-lists) tying it to IMDb
+- **Players:** [AndroidX Media3](https://github.com/androidx/media) with the [Jellyfin FFmpeg decoder](https://github.com/jellyfin/jellyfin-androidx-media) · [VLC / libVLC](https://www.videolan.org/vlc/libvlc.html) and [LibVLCSharp](https://github.com/videolan/libvlcsharp) · the TV's own on LG and Samsung
+- **Look:** [Jetpack Compose](https://developer.android.com/jetpack/compose) · [Avalonia](https://github.com/AvaloniaUI/Avalonia) on Mac and Linux · [Haze](https://github.com/chrisbanes/haze) frosted glass · the phone's dock after [OpenTune](https://github.com/justshivv/Opentune)'s · [Coil](https://github.com/coil-kt/coil) · [Lucide](https://lucide.dev) icons · [Poppins](https://github.com/itfoundry/Poppins) and [Anton](https://github.com/googlefonts/AntonFont) type
+- **Titles and art:** [Cinemeta](https://v3-cinemeta.strem.io), Stremio's public catalogue · [TVmaze](https://www.tvmaze.com) episode stills · [TMDB](https://www.themoviedb.org) suggestions, cast, age ratings and collections
+- **Intros:** [IntroDB](https://introdb.app) · [TheIntroDB](https://theintrodb.org)
+- **Subtitles:** the [OpenSubtitles](https://www.opensubtitles.org) addon, added by default · subtitle addons you add · [SubDL](https://subdl.com) with your own free key
+- **Watch party:** [Cloudflare Workers](https://workers.cloudflare.com) and Durable Objects relay messages they can't read · [Fluent Emoji](https://github.com/microsoft/fluentui-emoji) reactions on Windows
+- **Peer streams**, for addons that send them: [libtorrent](https://libtorrent.org) via [libtorrent4j](https://github.com/aldenml/libtorrent4j) on Android · [MonoTorrent](https://github.com/alanmcgovern/monotorrent) on Windows, Mac and Linux · [torrent-stream](https://github.com/mafintosh/torrent-stream) on LG and Samsung
 
 Watchly is licensed under the [GPL-3.0](LICENSE). Licenses for all of these are listed in
 [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md). This product uses the TMDB API but is not
-endorsed or certified by TMDB.
+endorsed or certified by TMDB. The films in the banner are from 1924 to 1926 and in the public
+domain in the United States.
+
+<br>
 
 <a name="disclaimer"></a>
-<h2><img src="https://img.shields.io/badge/Disclaimer-5B6472?style=for-the-badge" alt="Disclaimer" height="34"></h2>
+<h3><img src="docs/readme/h-disclaimer.webp" alt="Disclaimer" height="46"></h3>
 
-> [!CAUTION]
-> Watchly is only a media player. It does not host, upload, share, index or own any content, and it
-> ships with no sources: what it plays comes from addons, links and servers you add yourself. Watchly
-> does not run, endorse or control any of them. You are responsible for what you add and play, and for
-> following the copyright laws where you live. Please only watch what you have the right to.
->
-> Watchly is an independent project. It is not affiliated with, endorsed by or sponsored by Stremio,
-> Nuvio, Simkl, MDBList, any addon, debrid service or metadata provider, Google, Microsoft or any studio. Names and logos of
-> those products are trademarks of their owners and are used here only to describe compatibility.
-> Titles, posters, artwork and other metadata shown inside the apps come from the services you use
-> and belong to their respective owners.
->
-> Copyright holders: Watchly holds nothing to take down. Notices about content belong with the addon
-> or server that serves it; for anything about this repository itself, open an issue.
+Watchly is only a media player. It does not host, upload, share, index or own any content, and it
+ships with no sources: what it plays comes from addons, links and servers you add yourself. Watchly
+does not run, endorse or control any of them. You are responsible for what you add and play, and for
+following the copyright laws where you live. Please only watch what you have the right to.
+
+Watchly is an independent project. It is not affiliated with, endorsed by or sponsored by Stremio,
+Nuvio, Simkl, MDBList, any addon, debrid service or metadata provider, Google, Microsoft, Apple, LG,
+Samsung or any studio. Names and logos of those products are trademarks of their owners and are used
+here only to describe compatibility. Titles, posters, artwork and other metadata shown inside the apps
+come from the services you use and belong to their respective owners.
+
+Copyright holders: Watchly holds nothing to take down. Notices about content belong with the addon
+or server that serves it; for anything about this repository itself, open an issue.
