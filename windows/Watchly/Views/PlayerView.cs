@@ -1366,10 +1366,10 @@ public sealed partial class PlayerView : UserControl, IDisposable, IPartyPlayer
             case Key.K or Key.MediaPlayPause:
                 TogglePlay();
                 break;
-            case Key.Left or Key.J:
+            case Key.Left or Key.J or Key.MediaPreviousTrack:
                 Skip(-SkipSeconds);
                 break;
-            case Key.Right or Key.L:
+            case Key.Right or Key.L or Key.MediaNextTrack:
                 Skip(SkipSeconds);
                 break;
             // Volume shows its own little readout; it must not pull up the whole control bar.
@@ -1471,7 +1471,7 @@ public sealed partial class PlayerView : UserControl, IDisposable, IPartyPlayer
         }
         e.Handled = true;
         // Seeking shows its own little readout (like volume); only other keys bring up the controls.
-        if (e.Key is not (Key.Left or Key.Right or Key.J or Key.L or Key.Home or Key.End
+        if (e.Key is not (Key.Left or Key.Right or Key.J or Key.L or Key.MediaPreviousTrack or Key.MediaNextTrack or Key.Home or Key.End
             or >= Key.D0 and <= Key.D9 or >= Key.NumPad0 and <= Key.NumPad9)) Bump();
     }
 
@@ -1668,6 +1668,7 @@ public sealed partial class PlayerView : UserControl, IDisposable, IPartyPlayer
         var now = DateTime.UtcNow;
         skipSum = (now - skipAt).TotalMilliseconds < 1000 && skipSum != 0 && (skipSum < 0) == (seconds < 0) ? skipSum + seconds : seconds;
         skipAt = now;
+        Log.Player($"skip {seconds:+0;-0} s from {Format.Clock(current / 1000.0)}");
         SeekTo(current + seconds * 1000L);
         ShowFlash(skipSum);
     }
