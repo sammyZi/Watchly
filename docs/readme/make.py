@@ -34,6 +34,7 @@ for name, text in {
     "apps": "The apps", "built-on": "Built on", "disclaimer": "Disclaimer",
 }.items():
     pieces["h-" + name] = f'<div class="head">{text}</div>'
+    pieces["n-" + name] = f'<div class="nav">{text}</div>'
 pieces["b-download"] = f'<div class="btn">{icon("down")}Download</div>'
 pieces["b-install"] = '<div class="btn quiet">How to install</div>'
 pieces["b-tech"] = '<div class="btn quiet">How it’s built</div>'
@@ -85,6 +86,7 @@ section>div{{width:max-content}}
 .hero h1{{font-size:54px}} .hero p{{font-size:20px;margin-top:20px}}
 .fan{{--w:186px!important;gap:16px!important}}
 .head{{padding:11px 24px;border-radius:99px;background:var(--red);font-weight:800;font-size:24px;line-height:1.3;letter-spacing:-.02em;word-spacing:.12em}}
+.nav{{padding:7px 15px;border-radius:99px;background:var(--surface2);font-size:14px;font-weight:500;line-height:1.5}}
 .btn.quiet{{background:var(--surface2)}}
 .card{{width:268px!important;height:212px;padding:22px;border-radius:24px;background:var(--surface)}}
 .card .i{{color:#fff;background:var(--red);border-radius:50%;width:38px;height:38px;padding:9px;margin-bottom:14px}}

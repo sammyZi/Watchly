@@ -17,13 +17,13 @@
 </p>
 
 <p align="center">
-  <a href="#features">Features</a> ·
-  <a href="#install">Install</a> ·
-  <a href="#first-launch">First launch</a> ·
-  <a href="#watch-party">Watch party</a> ·
-  <a href="#the-apps">The apps</a> ·
-  <a href="#built-on">Built on</a> ·
-  <a href="#disclaimer">Disclaimer</a>
+  <a href="#features"><img src="docs/readme/n-features.webp" alt="Features" height="35"></a>
+  <a href="#install"><img src="docs/readme/n-install.webp" alt="Install" height="35"></a>
+  <a href="#first-launch"><img src="docs/readme/n-first-launch.webp" alt="First launch" height="35"></a>
+  <a href="#watch-party"><img src="docs/readme/n-party.webp" alt="Watch party" height="35"></a>
+  <a href="#the-apps"><img src="docs/readme/n-apps.webp" alt="The apps" height="35"></a>
+  <a href="#built-on"><img src="docs/readme/n-built-on.webp" alt="Built on" height="35"></a>
+  <a href="#disclaimer"><img src="docs/readme/n-disclaimer.webp" alt="Disclaimer" height="35"></a>
 </p>
 
 <br>
