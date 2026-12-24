@@ -6,7 +6,8 @@ const say = n => n.toLocaleString('en');
 // GitHub forgets a deleted release's downloads. What was noted of those before 2.3.0: 145 in all on 26 October 2026,
 // hours before they were reset to 3; and 950 on 8 November, when 2.3.0 had at most 284 of them and 2.4.0 was half an
 // hour old. 142 + 666, less room for 2.4.0's first half hour: a floor, so the total is shown with a plus.
-const deleted = 750;
+// And 17 of the LG, Samsung, Linux and Mac files of 2.5.0, replaced on 24 December.
+const deleted = 767;
 
 function count() {
   ask('').then(r => show('stars', say(r.stargazers_count))).catch(() => {});

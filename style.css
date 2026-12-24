@@ -211,9 +211,8 @@ legend{padding:0;font-weight:600;font-size:14px;margin-bottom:10px}
 
 /* Downloads */
 .top p{margin-top:12px}
-.files{display:grid;grid-template-columns:repeat(12,1fr);gap:14px;margin-top:32px}
-.files a{grid-column:span 4;position:relative;overflow:hidden;isolation:isolate;display:grid;grid-template-columns:1fr auto;gap:44px 16px;padding:24px;border-radius:24px;background:var(--surface);text-decoration:none;transition:scale .4s var(--spring)}
-.files a:nth-child(-n+4){grid-column:span 3}
+.files{display:grid;grid-template-columns:repeat(4,1fr);gap:14px;margin-top:32px}
+.files a{position:relative;overflow:hidden;isolation:isolate;display:grid;grid-template-columns:1fr auto;gap:44px 16px;padding:24px;border-radius:24px;background:var(--surface);text-decoration:none;transition:scale .4s var(--spring)}
 .files a::before{content:"";position:absolute;z-index:-1;inset:0;background:var(--red);clip-path:circle(0 at 44px 44px);transition:clip-path .6s var(--rise)}
 .files a:hover,.files a:focus-visible{scale:1.025}
 .files a:hover::before,.files a:focus-visible::before{clip-path:circle(150% at 44px 44px)}
@@ -355,7 +354,6 @@ footer li a{display:inline-block;padding-block:9px}
   .room{grid-template-columns:1fr}
   .chat{max-width:360px}
   .more,.files{grid-template-columns:1fr 1fr}
-  .files a,.files a:nth-child(-n+4){grid-column:auto}
 }
 /* Phone */
 @media(max-width:620px){
