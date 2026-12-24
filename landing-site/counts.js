@@ -8,8 +8,13 @@ const say = n => n.toLocaleString('en');
 // hour old. 142 + 666, less room for 2.4.0's first half hour: a floor, so the total is shown with a plus.
 const deleted = 750;
 
-ask('').then(r => show('stars', say(r.stargazers_count))).catch(() => {});
-// ponytail: the newest 100 releases; page through them if there are ever more.
-ask('/releases?per_page=100')
-  .then(all => show('downloads', say(all.flatMap(r => r.assets).reduce((sum, a) => sum + a.download_count, deleted)) + '+'))
-  .catch(() => {});
+function count() {
+  ask('').then(r => show('stars', say(r.stargazers_count))).catch(() => {});
+  // ponytail: the newest 100 releases; page through them if there are ever more.
+  ask('/releases?per_page=100')
+    .then(all => show('downloads', say(all.flatMap(r => r.assets).reduce((sum, a) => sum + a.download_count, deleted)) + '+'))
+    .catch(() => {});
+}
+count();
+// And while the page stays open. GitHub answers 60 questions an hour from one address; this is 24.
+setInterval(() => { if (!document.hidden) count(); }, 5 * 60 * 1000);

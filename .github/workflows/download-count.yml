@@ -1,0 +1,32 @@
+# Keeps the README's download count up to date: draws it every hour onto the "badges" branch, which holds only that
+# picture and never grows. It touches nothing else.
+name: Download count
+
+on:
+  schedule:
+    - cron: '17 * * * *'
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths: [docs/readme/count.py, landing-site/counts.js, .github/workflows/download-count.yml]
+
+permissions:
+  contents: write
+
+concurrency: download-count
+
+jobs:
+  draw:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    env:
+      GH_TOKEN: ${{ github.token }}
+    steps:
+      - uses: actions/checkout@v4
+      - run: |
+          pip install --quiet fonttools==4.60.1 brotli==1.1.0
+          mkdir out && python docs/readme/count.py out/downloads.svg
+      - run: |
+          cd out && git init -q -b badges && git add downloads.svg
+          git -c user.name="github-actions[bot]" -c user.email="41898282+github-actions[bot]@users.noreply.github.com" commit -q -m "Download count"
+          git push -q --force "https://x-access-token:$GH_TOKEN@github.com/$GITHUB_REPOSITORY.git" badges

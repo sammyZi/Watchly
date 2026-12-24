@@ -37,8 +37,6 @@ for name, text in {
     pieces["n-" + name] = f'<div class="nav">{text}</div>'
 pieces["b-download"] = f'<div class="btn">{icon("down")}Download</div>'
 pieces["b-install"] = '<div class="btn quiet">How to install</div>'
-# At least this many, with the deleted releases': landing-site/counts.js says how. Raise it with a release.
-pieces["downloads"] = f'<div class="nav count">{icon("down")}<b>3,500+</b> downloads</div>'
 pieces["b-tech"] = '<div class="btn quiet">How it’s built</div>'
 
 for name, i, title, text in [
@@ -89,7 +87,6 @@ section>div{{width:max-content}}
 .fan{{--w:186px!important;gap:16px!important}}
 .head{{padding:11px 24px;border-radius:99px;background:var(--red);font-weight:800;font-size:24px;line-height:1.3;letter-spacing:-.02em;word-spacing:.12em}}
 .nav{{padding:7px 15px;border-radius:99px;background:var(--surface2);font-size:14px;font-weight:500;line-height:1.5}}
-.count{{display:flex;align-items:center;gap:7px;color:var(--muted)}} .count b{{font-weight:600;color:#fff}} .count .i{{width:16px;height:16px;color:var(--red)}}
 .btn.quiet{{background:var(--surface2)}}
 .card{{width:268px!important;height:212px;padding:22px;border-radius:24px;background:var(--surface)}}
 .card .i{{color:#fff;background:var(--red);border-radius:50%;width:38px;height:38px;padding:9px;margin-bottom:14px}}
