@@ -74,7 +74,20 @@ var TV = (function () {
           tizen.application.launchAppControl(new tizen.ApplicationControl(op), id, null, function () { if (next) next(); });
         } catch (e) { if (next) next(); }
       };
-      tryOp('http://tizen.org/appcontrol/operation/default', function () { tryOp('http://tizen.org/appcontrol/operation/service'); });
+      var asked = function () { tryOp('http://tizen.org/appcontrol/operation/default', function () { tryOp('http://tizen.org/appcontrol/operation/service'); }); };
+      // Tizen 9 and 10 answer that with success and start nothing: there it is the Service class of the TV's own wrt:service
+      // module, which only a module script can reach. start() may never answer, so what tells is /status, as below.
+      var version = 0;
+      try { version = parseInt(tizen.systeminfo.getCapability('http://tizen.org/feature/platform.version'), 10); } catch (e) { /* an old set */ }
+      if (!(version >= 9)) return asked();
+      window.startWatchlyService = function (Service) {
+        try { new Service(id).start().catch(asked); } catch (e) { asked(); }
+      };
+      var s = document.createElement('script');
+      s.type = 'module';
+      s.text = "import { Service } from 'wrt:service'; startWatchlyService(Service);";
+      s.onerror = asked;
+      document.head.appendChild(s);
     }
     // A browser: `npm run service` on the same PC.
   }
