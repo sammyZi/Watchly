@@ -13,7 +13,7 @@
 </p>
 
 <p align="center">
-  <a href="https://sammyzi.github.io/Watchly/#download"><img src="docs/readme/downloads.webp" alt="More than 3,500 downloads" height="35"></a>
+  <a href="https://sammyzi.github.io/Watchly/#download"><img src="https://raw.githubusercontent.com/sammyZi/Watchly/badges/downloads.svg" alt="Total downloads" height="35"></a>
 </p>
 
 <p align="center">
