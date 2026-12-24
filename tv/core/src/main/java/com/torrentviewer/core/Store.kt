@@ -1104,7 +1104,8 @@ data class Intro(val start: Double, val end: Double) {
  * device's decoders can do. The newest 300 are kept.
  */
 object NeedsVlc {
-    private const val KEY = "needs-vlc"
+    // -2: Media3 has since learnt Dolby Vision from a disc, so what the first list held is tried once more.
+    private const val KEY = "needs-vlc-2"
     private const val MOST = 300
 
     private fun all(): List<String> = runCatching { Kv.global(KEY)?.let { JSONArray(it).let { a -> (0 until a.length()).map(a::getString) } } }.getOrNull().orEmpty()

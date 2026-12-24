@@ -1,6 +1,7 @@
 package com.torrentviewer.core
 
 import android.content.Context
+import android.media.MediaCodecInfo.CodecProfileLevel
 import android.net.Uri
 import android.os.SystemClock
 import android.util.Log
@@ -30,7 +31,15 @@ import androidx.media3.exoplayer.SeekParameters
 import androidx.media3.exoplayer.analytics.AnalyticsListener
 import androidx.media3.exoplayer.source.DefaultMediaSourceFactory
 import androidx.media3.exoplayer.upstream.DefaultAllocator
+import androidx.media3.exoplayer.mediacodec.MediaCodecUtil
 import androidx.media3.extractor.DefaultExtractorsFactory
+import androidx.media3.extractor.Extractor
+import androidx.media3.extractor.ExtractorOutput
+import androidx.media3.extractor.ExtractorsFactory
+import androidx.media3.extractor.ForwardingExtractor
+import androidx.media3.extractor.ForwardingExtractorOutput
+import androidx.media3.extractor.ForwardingExtractorsFactory
+import androidx.media3.extractor.ForwardingTrackOutput
 import androidx.media3.ui.AspectRatioFrameLayout
 import androidx.media3.ui.SubtitleView
 import org.videolan.libvlc.MediaPlayer.ScaleType
@@ -76,6 +85,41 @@ private class SteadyStart : DefaultLoadControl(
         // Media3's own answer first: with its memory full it loads no more, and waiting on would never end.
         return super.shouldStartPlayback(parameters) &&
             (have >= need || getAllocator(parameters.playerId).totalBytesAllocated >= BUFFER_BYTES)
+    }
+}
+
+/** A UHD disc's Dolby Vision: an ordinary HDR10 HEVC picture, with an extra layer a decoder without Dolby Vision skips. */
+internal fun isDiscDolbyVision(codecs: String?) = codecs != null && (codecs.startsWith("dvhe.07") || codecs.startsWith("dvh1.07"))
+
+/**
+ * Media3 plays Dolby Vision profiles 4 and 8 as the HEVC they hold where there is no decoder for them, but not 7: a remux
+ * of a UHD disc went to VLC, too heavy at 70Mb/s for a weak TV (dropped frames, gaps in the sound). Here 7 is named HEVC too.
+ */
+@OptIn(UnstableApi::class)
+private class DiscDolbyVisionAsHevc(inner: ExtractorsFactory) : ForwardingExtractorsFactory(inner) {
+    private val decoded by lazy {
+        runCatching {
+            MediaCodecUtil.getDecoderInfos(MimeTypes.VIDEO_DOLBY_VISION, false, false)
+                .any { d -> d.profileLevels.any { it.profile == CodecProfileLevel.DolbyVisionProfileDvheDtb } }
+        }.getOrDefault(false)
+    }
+
+    override fun createExtractors(): Array<Extractor> = super.createExtractors().map(::renaming).toTypedArray()
+
+    override fun createExtractors(uri: Uri, responseHeaders: Map<String, List<String>>): Array<Extractor> =
+        super.createExtractors(uri, responseHeaders).map(::renaming).toTypedArray()
+
+    private fun renaming(extractor: Extractor): Extractor = object : ForwardingExtractor(extractor) {
+        override fun init(output: ExtractorOutput) = super.init(object : ForwardingExtractorOutput(output) {
+            override fun track(id: Int, type: Int) = super.track(id, type).let { track ->
+                if (type != C.TRACK_TYPE_VIDEO) track else object : ForwardingTrackOutput(track) {
+                    override fun format(format: Format) = super.format(
+                        if (!isDiscDolbyVision(format.codecs) || decoded) format
+                        else format.buildUpon().setSampleMimeType(MimeTypes.VIDEO_H265).setCodecs(null).build(),
+                    )
+                }
+            }
+        })
     }
 }
 
@@ -340,7 +384,7 @@ class ExoView(context: Context) : Video(context) {
         .setReadTimeoutMs(120_000)
 
     private fun build(): ExoPlayer {
-        val extractors = DefaultExtractorsFactory().setConstantBitrateSeekingEnabled(true)
+        val extractors = DiscDolbyVisionAsHevc(DefaultExtractorsFactory().setConstantBitrateSeekingEnabled(true))
         // The TV's own decoders first; FFmpeg for the audio it has none for (DTS, TrueHD, …).
         val renderers = DefaultRenderersFactory(context)
             .setExtensionRendererMode(DefaultRenderersFactory.EXTENSION_RENDERER_MODE_ON)

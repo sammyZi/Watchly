@@ -5,6 +5,10 @@ import org.junit.Assert.assertNull
 import org.junit.Test
 
 class DecodersTest {
+    @Test fun onlyADiscsDolbyVisionIsPlayedAsHevc() {
+        assertEquals(listOf("dvhe.07.06", "dvh1.07.06"), listOf("dvhe.07.06", "dvh1.07.06", "dvhe.05.06", "hev1.08.06", "hvc1.2.4.L153", null).filter(::isDiscDolbyVision))
+    }
+
     @Test fun aReleaseNameSaysItsVideo() {
         assertEquals(VideoGuess("video/av01", 3840, 2160, 48.0, "AV1"), videoOf("The.Odyssey.2026.  2160p.AI Enhanced.IMAX.BluRay.48FPS.AV1.SDR.DTS-HD.MA.5.1MultiSubs_Marjenbo .mkv"))
         assertEquals(VideoGuess("video/hevc", 1920, 1080, 24.0, "HEVC"), videoOf("The.Sixth.Sense.1999.1080p.BluRay.DDP5.1.x265.10bit-Group265.mkv"))
