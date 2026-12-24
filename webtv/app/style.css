@@ -365,7 +365,9 @@ svg.i { display: block; flex: none; fill: none; stroke: currentColor; stroke-wid
 
 /* ---------- Player ---------- */
 #video { position: absolute; left: 0; top: 0; width: 100%; height: 100%; background: #000; display: none; object-fit: contain; }
-body.playing #video { display: block; }
+/* Samsung's picture lies behind the page and is seen through this object: anything painted over it is sound with a black screen. */
+#avplay { position: absolute; left: 0; top: 0; width: 100%; height: 100%; display: none; }
+body.playing { background: transparent; }
 body.playing #app > .page:not(.player), body.playing .rail { visibility: hidden; }
 .page.player { background: transparent; }
 .player .subs { position: absolute; left: 10%; right: 10%; bottom: 8%; text-align: center; white-space: pre-line; pointer-events: none; transition: bottom 200ms; }

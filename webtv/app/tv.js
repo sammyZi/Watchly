@@ -168,21 +168,68 @@ var TV = (function () {
     obj.type = 'application/avplayer';
     obj.id = 'avplay';
     document.body.insertBefore(obj, document.body.firstChild);
+    // The picture lies behind the page, seen through this object: nothing over it or around it may be painted (style.css).
+    document.documentElement.style.background = 'transparent';
+    // While a file opens or a jump is on its way AVPlay takes no other call: one made then can hold the whole app still.
+    // What is asked meanwhile gets what was last known, and what is to be done waits its turn (whenFree).
+    var turn = 0, isOpen = false, busy = null, later = [], known = { t: 0, d: 0, state: 'NONE', at: 0 };
+    function begin() { return busy = {}; }
+    function free(mine) {
+      if (busy !== mine) return;
+      busy = null;
+      known.at = 0;
+      while (!busy && later.length) later.shift()();
+    }
+    function whenFree(fn) {
+      if (!isOpen) return;
+      var go = function () { try { fn(av); } catch (e) { /* not in this state, or this set hasn't it */ } known.at = 0; };
+      if (busy) later.push(go); else go();
+    }
+    // Each question goes to the TV and back, and the player asks a dozen a tick: they are put together, five times a second.
+    function look() {
+      if (!isOpen || busy || Date.now() - known.at < 200) return known;
+      known.at = Date.now();
+      try { known.state = av.getState(); known.t = av.getCurrentTime() / 1000; known.d = av.getDuration() / 1000; } catch (e) { /* as it was */ }
+      return known;
+    }
+    function shut() {
+      turn++;
+      later = [];
+      busy = null;
+      known = { t: 0, d: 0, state: 'NONE', at: 0 };
+      if (!isOpen) return;
+      isOpen = false;
+      // One still opening is only closed: there is nothing to stop yet.
+      try { if (av.getState() !== 'IDLE') av.stop(); } catch (e) { /* closed all the same */ }
+      try { av.close(); } catch (e) { /* closed already */ }
+    }
     document.addEventListener('visibilitychange', function () {
-      try { if (document.hidden) av.suspend(); else av.restore(); } catch (e) { /* not open */ }
+      var hidden = document.hidden;
+      whenFree(function () { if (hidden) av.suspend(); else av.restore(); });
     });
-    function state() { try { return av.getState(); } catch (e) { return 'NONE'; } }
     // A jump asked for and not landed yet: until it lands the TV still tells the old spot, and Back pressed right after
-    // a jump kept that one. Five seconds at the most, should it never say.
+    // a jump kept that one.
     var sought = null;
     // Set while the sound is being converted (sound.js): before(s, go) makes ready what a jump to s needs, then go(after).
     // The film stands still until the jump lands; resume: whether it goes on by itself then.
     var before = null, resume = null;
-    function landed() { sought = null; }
     function jump(s, then) {
+      var my = turn;
       var go = function (after) {
-        var end = function () { if (after) after(); then(); };
-        try { av.seekTo(Math.floor(s * 1000), end, end); } catch (e) { end(); /* mid-seek: the next press lands */ }
+        whenFree(function () {
+          var mine = begin(), over = false;
+          var end = function () {
+            if (over) return;
+            over = true;
+            clearTimeout(late);
+            if (after) after();
+            if (my !== turn) return;
+            free(mine);
+            then();
+          };
+          var late = setTimeout(end, 30000); // should the TV never say it landed
+          try { av.seekTo(Math.floor(s * 1000), end, end); } catch (e) { end(); }
+        });
       };
       if (before) before(s, go); else go();
     }
@@ -190,60 +237,75 @@ var TV = (function () {
       on: function (fn) { emit = fn; },
       beforeSeek: function (fn) { before = fn; },
       load: function (url, start, hold) {
-        landed();
+        sought = null;
         resume = null;
-        try { av.stop(); av.close(); } catch (e) { /* nothing open */ }
+        shut();
+        var my = turn;
         obj.style.display = 'block';
         try {
           av.open(url);
-          av.setDisplayRect(0, 0, 1920, 1080);
-          av.setDisplayMethod('PLAYER_DISPLAY_MODE_LETTER_BOX');
+          isOpen = true;
           av.setListener({
             onbufferingstart: function () { emit('buffering', true); },
             onbufferingcomplete: function () { emit('buffering', false); },
             onstreamcompleted: function () { emit('ended'); },
-            onerror: function (e) { emit('error', 'Playback failed (' + e + ')'); },
+            onerror: function (e) { if (my === turn) emit('error', 'Playback failed (' + e + ')'); },
             oncurrentplaytime: function () {},
             // The file's own subtitles, shown by the app: AVPlay hands over each line as it comes up.
             onsubtitlechange: function (duration, text) { emit('subtitle', { text: String(text || ''), duration: Number(duration) || 0 }); },
             onevent: function () {}
           });
-          av.prepareAsync(function () {
-            var go = function () { av.play(); emit('ready'); emit('playing'); };
+          av.setDisplayMethod('PLAYER_DISPLAY_MODE_LETTER_BOX');
+          av.setDisplayRect(0, 0, 1920, 1080); // after the method, which on some sets puts it back
+          var opening = begin();
+          var ready = function () {
+            if (my !== turn || busy !== opening) return;
+            free(opening);
+            var go = function () { if (my !== turn) return; av.play(); known.at = 0; emit('ready'); emit('playing'); };
             var open = function () { if (hold) hold(go); else go(); };
             if (start > 0) jump(start, open); else open();
-          }, function (e) { emit('error', 'This TV cannot play this file (' + e + ')'); });
+          };
+          av.prepareAsync(ready, function (e) { if (my === turn) emit('error', 'This TV cannot play this file (' + e + ')'); });
+          // Some Tizen 6 sets get the file ready and never say so.
+          (function asked() {
+            setTimeout(function () {
+              if (my !== turn || busy !== opening) return;
+              var is = '';
+              try { is = av.getState(); } catch (e) { /* asked again */ }
+              if (is === 'READY') ready(); else asked();
+            }, 500);
+          })();
         } catch (e) {
           emit('error', 'Playback failed (' + (e.name || e) + ')');
         }
       },
-      play: function () { if (resume != null) { resume = true; return; } try { av.play(); } catch (e) {} },
-      pause: function () { if (resume != null) { resume = false; return; } try { av.pause(); } catch (e) {} },
-      paused: function () { return resume != null ? !resume : state() !== 'PLAYING'; },
-      time: function () {
-        if (sought && (resume != null || Date.now() - sought.at < 5000)) return sought.to;
-        try { return av.getCurrentTime() / 1000; } catch (e) { return 0; }
-      },
-      duration: function () { try { return av.getDuration() / 1000; } catch (e) { return 0; } },
+      whenFree: whenFree,
+      play: function () { if (resume != null) { resume = true; return; } whenFree(function () { av.play(); }); if (busy) known.state = 'PLAYING'; },
+      pause: function () { if (resume != null) { resume = false; return; } whenFree(function () { av.pause(); }); if (busy) known.state = 'PAUSED'; },
+      paused: function () { return resume != null ? !resume : look().state !== 'PLAYING'; },
+      time: function () { return sought ? sought.to : look().t; },
+      duration: function () { return look().d; },
       seek: function (s) {
         s = Math.max(0, s);
-        var mine = sought = { to: s, at: Date.now() };
-        if (!before) return jump(s, landed);
-        if (resume == null) resume = state() === 'PLAYING';
-        try { av.pause(); } catch (e) { /* it stands still already */ }
+        var mine = sought = { to: s };
+        // Pressed again and again, only the last one is still to be made once the first has landed.
+        if (!before) return whenFree(function () { if (sought === mine) jump(s, function () { if (sought === mine) sought = null; }); });
+        if (resume == null) resume = look().state === 'PLAYING';
+        whenFree(function () { av.pause(); });
         emit('buffering', true);
         jump(s, function () {
           if (sought !== mine) return; // another jump since
           var on = resume;
-          landed();
+          sought = null;
           resume = null;
-          if (on) try { av.play(); } catch (e) {}
+          if (on) whenFree(function () { av.play(); });
           emit('buffering', false);
         });
       },
-      stop: function () { try { av.stop(); av.close(); } catch (e) {} obj.style.display = 'none'; },
+      stop: function () { sought = null; resume = null; shut(); obj.style.display = 'none'; },
       audioTracks: function () {
         var out = [];
+        if (busy) return out;
         try {
           var cur = -1;
           av.getCurrentStreamInfo().forEach(function (s) { if (s.type === 'AUDIO') cur = s.index; });
@@ -256,9 +318,10 @@ var TV = (function () {
         } catch (e) { /* not ready yet */ }
         return out;
       },
-      setAudio: function (id) { try { av.setSelectTrack('AUDIO', id); } catch (e) {} },
+      setAudio: function (id) { whenFree(function () { av.setSelectTrack('AUDIO', id); }); },
       textTracks: function () {
         var out = [];
+        if (busy) return out;
         try {
           av.getTotalTrackInfo().forEach(function (t) {
             if (t.type !== 'TEXT') return;
@@ -271,10 +334,10 @@ var TV = (function () {
       },
       // -1: none.
       setText: function (id) {
-        try {
+        whenFree(function () {
           if (id < 0) av.setSilentSubtitle(true);
           else { av.setSelectTrack('TEXT', id); av.setSilentSubtitle(false); }
-        } catch (e) { /* this file's track can't be switched to */ }
+        });
       }
     };
   }
@@ -395,6 +458,8 @@ var TV = (function () {
     postJSON: postJSON,
     service: service,
     player: function () { return webapisLoaded.then(getPlayer); },
+    /** fn(avplay) once Samsung's player can take it; nothing on another TV. */
+    avplay: function (fn) { if (player && player.whenFree) player.whenFree(fn); },
     sound: sound,
     move: move,
     focus: focus,

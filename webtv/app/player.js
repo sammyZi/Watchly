@@ -17,14 +17,14 @@ function applyFit(f) {
   v.style.height = box ? box[1] + 'px' : '';
   v.style.left = box ? (W - box[0]) / 2 + 'px' : '';
   v.style.top = box ? (H - box[1]) / 2 + 'px' : '';
-  if (TV.platform === 'tizen' && window.webapis && webapis.avplay) {
-    try {
-      const sw = screen.width || 1920, sh = screen.height || 1080, k = sw / W;
-      webapis.avplay.setDisplayMethod(f === 'stretch' || box ? 'PLAYER_DISPLAY_MODE_FULL_SCREEN' : f === 'zoom' ? 'PLAYER_DISPLAY_MODE_CROPPED_FULL' : 'PLAYER_DISPLAY_MODE_LETTER_BOX');
-      if (box) webapis.avplay.setDisplayRect(Math.round((W - box[0]) / 2 * k), Math.round((H - box[1]) / 2 * k), Math.round(box[0] * k), Math.round(box[1] * k));
-      else webapis.avplay.setDisplayRect(0, 0, sw, sh);
-    } catch (e) { /* this set has fewer modes: letterbox stays */ }
-  }
+  // Samsung: its player counts every screen as 1920×1080, and shows only where its object lies.
+  TV.avplay(av => {
+    const k = 1920 / W, obj = document.getElementById('avplay');
+    ['width', 'height', 'left', 'top'].forEach(x => { obj.style[x] = v.style[x]; });
+    try { av.setDisplayMethod(f === 'stretch' || box ? 'PLAYER_DISPLAY_MODE_FULL_SCREEN' : f === 'zoom' ? 'PLAYER_DISPLAY_MODE_CROPPED_FULL' : 'PLAYER_DISPLAY_MODE_LETTER_BOX'); } catch (e) { /* this set has fewer modes: letterbox stays */ }
+    if (box) av.setDisplayRect(Math.round((W - box[0]) / 2 * k), Math.round((H - box[1]) / 2 * k), Math.round(box[0] * k), Math.round(box[1] * k));
+    else av.setDisplayRect(0, 0, 1920, 1080);
+  });
 }
 
 /* ---------- A release to a URL this TV can play ---------- */
@@ -125,10 +125,8 @@ function resumeEntry(e) {
 }
 
 function setRate(r) {
-  try {
-    if (TV.platform === 'tizen' && window.webapis && webapis.avplay) webapis.avplay.setSpeed(r);
-    else document.getElementById('video').playbackRate = r;
-  } catch (e) { /* this TV plays at one speed */ }
+  TV.avplay(av => av.setSpeed(r));
+  try { document.getElementById('video').playbackRate = r; } catch (e) { /* this TV plays at one speed */ }
 }
 
 /* ---------- The player ---------- */

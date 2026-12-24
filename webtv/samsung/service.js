@@ -15,6 +15,40 @@ if (!Buffer.isBuffer(new Buffer(2).subarray(1))) {
   };
 }
 
+// Where a film's pieces go. With no folder given they went to the temporary one, which on a TV may well be its memory,
+// and with no limit the whole film did: nothing a TV has room for. Now the app's own folder on the TV's storage (beside
+// res/wgt/service, where this runs) and a rolling 400 MB of them; in memory, should that be all there is, 128.
+var fs = require('fs');
+var path = require('path');
+var tmp = require('os').tmpdir();
+function writable(dir) {
+  try {
+    if (!fs.existsSync(dir)) fs.mkdirSync(dir);
+    fs.writeFileSync(path.join(dir, 'try'), 'x');
+    fs.unlinkSync(path.join(dir, 'try'));
+    return true;
+  } catch (e) { return false; }
+}
+/** Whether `dir` is on a file system held in memory: the longest mount it lies under. Not known: it is. */
+function inMemory(dir) {
+  try {
+    var best = ['', 'tmpfs'];
+    fs.readFileSync('/proc/mounts', 'utf8').split('\n').forEach(function (l) {
+      var m = l.split(' ');
+      if (m[1] && (dir + '/').indexOf(m[1].replace(/\/?$/, '/')) === 0 && m[1].length >= best[0].length) best = [m[1], m[2]];
+    });
+    return /^(tmpfs|ramfs)$/.test(best[1]);
+  } catch (e) { return true; }
+}
+if (!process.env.WATCHLY_CACHE) (function () {
+  var own = [path.join(__dirname, '../../../data/watchly'), process.env.HOME && path.join(process.env.HOME, 'watchly')]
+    .filter(function (d) { return d && writable(d) && !inMemory(fs.realpathSync(d)); })[0];
+  process.env.WATCHLY_CACHE = own || path.join(tmp, 'watchly-torrents');
+  process.env.WATCHLY_BUDGET_MB = process.env.WATCHLY_BUDGET_MB || (own ? '400' : '128');
+  if (own) require('rimraf')(path.join(tmp, 'watchly-torrents'), function () {}); // an older version's
+  console.log('[watchly] films in ' + process.env.WATCHLY_CACHE + ', ' + process.env.WATCHLY_BUDGET_MB + ' MB');
+})();
+
 var server = require('../service/server'); // the torrent service both TVs share
 
 function start() {
