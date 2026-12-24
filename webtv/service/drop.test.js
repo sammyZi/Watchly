@@ -5,6 +5,7 @@ var assert = require('assert');
 var http = require('http');
 var zlib = require('zlib');
 process.env.WATCHLY_PORT = '6991';
+process.env.WATCHLY_NO_UPNP = '1';
 var server = require('./server');
 
 // A ZIP of a readme and a deflated .srt, as SubDL's are.

@@ -10,6 +10,7 @@ var path = require('path');
 var PORT = 6992;
 var root = fs.mkdtempSync(path.join(os.tmpdir(), 'watchly-warm-'));
 process.env.WATCHLY_PORT = String(PORT);
+process.env.WATCHLY_NO_UPNP = '1';
 process.env.WATCHLY_CACHE = path.join(root, 'cache');
 var server = require('./server');
 var torrentStream = require('torrent-stream');

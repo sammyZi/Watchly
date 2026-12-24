@@ -153,6 +153,9 @@ var SWARM = [
     '	var port = Number(addr.slice(addr.lastIndexOf(\':\') + 1));\n'],
   ['	var parts = addr.split(\':\');\n',
     '	var parts = [addr.slice(0, addr.lastIndexOf(\':\')).replace(/^\\[|\\]$/g, \'\'), addr.slice(addr.lastIndexOf(\':\') + 1)];\n'],
+  // A peer that called us was put down under the TV's own address, and saved as one to dial.
+  ['	wire.peerAddress = connection.address().address + \':\' + connection.address().port;\n',
+    '	wire.peerAddress = String(connection.remoteAddress).replace(/^::ffff:/, \'\') + \':\' + connection.remotePort;\n	wire.calledIn = true;\n'],
   // A tracker hands the TV its own IPv6 address: both ends of that wire are the TV, holding two peer slots.
   ['		clearTimeout(handshakeTimeout);\n		onhandshake(infoHash, peerId);\n',
     '		clearTimeout(handshakeTimeout);\n		if (peerId.toString(\'hex\') === swarm.peerId.toString(\'hex\')) return connection.destroy();\n' +

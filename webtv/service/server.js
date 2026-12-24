@@ -10,6 +10,7 @@ var zlib = require('zlib');
 var pieceStore = require('./store');
 var announce6 = require('./announce6');
 var dht6 = require('./dht6');
+var upnp = require('./upnp');
 var mse = require('./mse');
 var torrentStream = (function () {
   // Loaded from disk (a PC): its source is edited on the way in. In the TV bundle build.mjs has done it already.
@@ -49,7 +50,7 @@ function loadPeers(hash) {
   try { return fs.readFileSync(path.join(PEERS_DIR, hash + '.peers'), 'utf8').split('\n').filter(Boolean); } catch (e) { return []; }
 }
 function savePeers(c) {
-  var got = c.engine.swarm.wires.map(function (w) { return w.peerAddress; }).filter(Boolean);
+  var got = c.engine.swarm.wires.filter(function (w) { return !w.calledIn; }).map(function (w) { return w.peerAddress; }).filter(Boolean);
   if (!got.length) return;
   var all = got.concat(loadPeers(c.hash).filter(function (a) { return got.indexOf(a) < 0; })).slice(0, 200);
   try {
@@ -122,6 +123,7 @@ function stop(done, keep) {
   clearInterval(c.keep);
   clearInterval(c.trim);
   if (c.v6) c.v6();
+  if (c.shut) c.shut();
   savePeers(c);
   if (keep) return c.engine.destroy(function () { if (done) done(); });
   c.engine.remove(false, function () { c.engine.destroy(function () { if (done) done(); }); });
@@ -160,7 +162,9 @@ function open(hash, trackers, cb, warm) {
   try {
     engine.listen(function () {
       console.log('peers can connect on port ' + engine.port);
-      if (current === c) startV6(c);
+      if (current !== c) return;
+      startV6(c);
+      if (!process.env.WATCHLY_NO_UPNP) c.shut = upnp(engine.port); // and on the router, for peers beyond it
     });
   } catch (e) { /* outgoing peers only */ }
   var c = current = { hash: hash, engine: engine, trackers: trackers, ready: [cb], warm: !!warm, had: had.length > 0, finish: finish, wait: wait };
@@ -242,6 +246,7 @@ function askForPeers(c, redial) {
   try { if (d && d.tracker && d.tracker.update) d.tracker.update(); } catch (err) { /* asked at its next interval */ }
   try { if (d && d._dhtAnnounce) d._dhtAnnounce(); } catch (err) { /* asked at its next interval */ }
   if (c.v6) startV6(c);
+  if (redial && c.shut) { c.shut(); c.shut = upnp(e.port); } // a new network's router
 }
 
 /** The file to play: the addon's own index, else the episode's, else the biggest video. */
