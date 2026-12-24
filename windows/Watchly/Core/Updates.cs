@@ -17,6 +17,7 @@ public static class Updates
     const string Latest = "https://api.github.com/repos/sammyZi/Watchly/releases/latest";
     /// <summary>Where this project's release files are. An update from anywhere else is not offered.</summary>
     const string ReleaseFiles = "https://github.com/sammyZi/Watchly/releases/download/";
+    public const string Website = "https://sammyzi.github.io/Watchly/";
     const string SkippedKey = "update-skipped";
 
     public static string Version => typeof(Updates).Assembly.GetName().Version?.ToString(3) ?? "0";
@@ -47,7 +48,8 @@ public static class Updates
 
     /// <summary>This system's file, among the ones a release holds for every device.</summary>
     static bool Ours(string name) =>
-        OperatingSystem.IsMacOS() ? name.Contains("Watchly-mac-") // "Beta-" may come first
+        // "Beta-" may come first. The Intel Mac's has a name of its own: older versions take any "Watchly-mac-" for theirs.
+        OperatingSystem.IsMacOS() ? name.Contains(System.Runtime.InteropServices.RuntimeInformation.ProcessArchitecture == System.Runtime.InteropServices.Architecture.X64 ? "Watchly-intel-mac-" : "Watchly-mac-")
         : OperatingSystem.IsLinux() ? name.Contains("Watchly-linux-")
         : name.StartsWith("Watchly-windows-") && name.EndsWith("-setup.exe");
 

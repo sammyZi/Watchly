@@ -78,7 +78,7 @@ static class VlcLibrary
         // Mac: from libvlc/ inside the app. libVLC reads its environment with getenv, which .NET's own setter never reaches.
         if (OperatingSystem.IsMacOS())
         {
-            var lib = Path.GetFullPath(Path.Combine(AppContext.BaseDirectory, "..", "Resources", "libvlc", "osx-arm64", "lib"));
+            var lib = Path.GetFullPath(Path.Combine(AppContext.BaseDirectory, "..", "Resources", "libvlc", $"osx-{System.Runtime.InteropServices.RuntimeInformation.ProcessArchitecture.ToString().ToLowerInvariant()}", "lib"));
             setenv("VLC_PLUGIN_PATH", Path.Combine(lib, "vlc", "plugins"), 1);
             LibVLCSharp.Shared.Core.Initialize(lib);
         }
@@ -308,6 +308,7 @@ public sealed partial class PlayerView : UserControl, IDisposable, IPartyPlayer
         overlay.Children.Add(new LayoutTransformControl { LayoutTransform = new ScaleTransform(ControlsScale, ControlsScale), Child = new ThemeVariantScope { RequestedThemeVariant = ThemeVariant.Dark, Child = chrome } });
         // Over the controls and never rebuilt with them, so a reaction rises on through a redraw.
         overlay.Children.Add(floatLayer);
+        shell.PropertyChanged += FollowWindow;
         overlay.PointerMoved += OnOverlayMouseMove;
         overlay.PointerExited += OnOverlayMouseLeave;
         overlay.PointerPressed += OnPictureDown;
@@ -321,6 +322,8 @@ public sealed partial class PlayerView : UserControl, IDisposable, IPartyPlayer
             overlayTop?.RemoveHandler(KeyDownEvent, OnOverlayKey);
             overlayTop?.RemoveHandler(KeyUpEvent, OnOverlayKeyUp);
             overlayTop = top;
+            // A Mac shows the menus of the window with the keyboard: this one needs them too.
+            if (top is Window over) Mac.Menus(over, shell);
             top.AddHandler(KeyDownEvent, OnOverlayKey, RoutingStrategies.Tunnel);
             top.AddHandler(KeyUpEvent, OnOverlayKeyUp, RoutingStrategies.Tunnel);
         };
@@ -972,6 +975,8 @@ public sealed partial class PlayerView : UserControl, IDisposable, IPartyPlayer
             player.SetPause(false);
         }
 
+        Mac.StayAwake(IsPlayingSafe);
+
         // The stall libVLC never reports: the socket blocks on a piece that has
         // not landed, the picture freezes, and no event fires. A clock that stops
         // is the only signal there is.
@@ -1366,7 +1371,8 @@ public sealed partial class PlayerView : UserControl, IDisposable, IPartyPlayer
 
     public void HandleKey(KeyEventArgs e)
     {
-        if (e.Handled || disposed) return;
+        // ⌘M is the menu's Minimize, not M's mute.
+        if (e.Handled || disposed || e.KeyModifiers.HasFlag(KeyModifiers.Meta)) return;
         if (Typing())
         {
             if (e.Key == Key.Escape) { CloseSheets(); Render(); e.Handled = true; }
@@ -2017,9 +2023,15 @@ public sealed partial class PlayerView : UserControl, IDisposable, IPartyPlayer
     /// <summary>Where the window sat before picture-in-picture, and its minimum size (the mini window is smaller).</summary>
     (PixelPoint Position, Size Size, WindowState State, Size Min)? pipFrom;
 
-    void TogglePip()
+    async void TogglePip()
     {
-        if (fullscreen) SetFullscreen(shell, false);
+        if (fullscreen)
+        {
+            SetFullscreen(shell, false);
+            // ponytail: a Mac slides out of full screen for most of a second, and drops a size or place given meanwhile.
+            if (OperatingSystem.IsMacOS()) await Task.Delay(1000);
+            if (disposed) return;
+        }
         SetPip(shell, !pip);
         showUi = false;
         Dispatcher.UIThread.Post(ApplyScale, DispatcherPriority.Background);
@@ -2069,6 +2081,17 @@ public sealed partial class PlayerView : UserControl, IDisposable, IPartyPlayer
         uint w = 0, h = 0;
         try { player.Size(0, ref w, ref h); } catch { }
         return w > 0 && h > 0 ? Math.Clamp((double)w / h, 1, 2.4) : 16.0 / 9;
+    }
+
+    /// <summary>Full screen also comes from outside: a Mac's green button or ⌃⌘F, a Linux window manager's key.</summary>
+    void FollowWindow(object? sender, AvaloniaPropertyChangedEventArgs e)
+    {
+        if (e.Property != Window.WindowStateProperty || pip) return;
+        var now = shell.WindowState == WindowState.FullScreen;
+        if (now == fullscreen) return;
+        fullscreen = now;
+        if (now) windowedState = e.GetOldValue<WindowState>();
+        Render();
     }
 
     void SetFullscreen(Window window, bool on)
@@ -2290,6 +2313,8 @@ public sealed partial class PlayerView : UserControl, IDisposable, IPartyPlayer
     {
         if (disposed) return;
         disposed = true;
+        Mac.StayAwake(false);
+        shell.PropertyChanged -= FollowWindow;
         try { party.Dispose(); } catch { }
         try { overlayTop?.RemoveHandler(KeyDownEvent, OnOverlayKey); } catch { }
         try { overlayTop?.RemoveHandler(KeyUpEvent, OnOverlayKeyUp); } catch { }

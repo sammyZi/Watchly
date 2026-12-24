@@ -354,7 +354,7 @@ public sealed partial class PlayerView
     readonly TextBlock liveVolume = Live(11, Brushes.White);
     readonly TextBlock livePauseEnds = Live(13, Faint);
     readonly Ellipse liveDot = new() { Width = 8, Height = 8, VerticalAlignment = VerticalAlignment.Center };
-    readonly Border playFill = new() { CornerRadius = new CornerRadius(6), Background = Black(0x24), HorizontalAlignment = HorizontalAlignment.Left, IsHitTestVisible = false };
+    readonly Border playFill = new() { CornerRadius = new CornerRadius(19), Background = Black(0x24), HorizontalAlignment = HorizontalAlignment.Left, IsHitTestVisible = false };
     readonly VolumeRail volume = new();
     readonly Ring ring = new();
     readonly SeekBar seek = new();
@@ -1163,7 +1163,7 @@ public sealed partial class PlayerView
     /// <summary>Skip intro, bottom-right, where Up next sits later.</summary>
     Control SkipIntroButton()
     {
-        var skip = Tap(Across(WIcon("chevrons-right", 18, Brushes.Black), Pad(WText("Skip intro", 15, Brushes.Black, FontWeight.Bold), 8, 0)), SkipIntro, "Skip intro", 8, new Thickness(18, 11, 18, 11), Brushes.White);
+        var skip = Tap(Across(WIcon("chevrons-right", 18, Brushes.Black), Pad(WText("Skip intro", 15, Brushes.Black, FontWeight.Bold), 8, 0)), SkipIntro, "Skip intro", 99, new Thickness(18, 11, 18, 11), Brushes.White);
         return Appear(At(Place(new Border { Child = skip }, HorizontalAlignment.Right, VerticalAlignment.Bottom), 0, 0, 20, showUi ? 120 : 28), "intro", 250, dx: 60);
     }
 
@@ -1187,8 +1187,8 @@ public sealed partial class PlayerView
         {
             Width = NextPlayWidth, Height = 38,
             Children = { Take(playFill), Place(Across(WIcon("play", 15, Brushes.Black), At(Take(livePlay), 8)), HorizontalAlignment.Center, VerticalAlignment.Center) },
-        }, PlayNext, "Play the next episode (N)", 6, back: Brushes.White);
-        var cancel = Tap(WText("Cancel", 14, null, FontWeight.SemiBold), () => { dismissedNext = true; Render(); }, "Cancel", 6, new Thickness(16, 0, 16, 0), White(0x24));
+        }, PlayNext, "Play the next episode (N)", 99, back: Brushes.White);
+        var cancel = Tap(WText("Cancel", 14, null, FontWeight.SemiBold), () => { dismissedNext = true; Render(); }, "Cancel", 99, new Thickness(16, 0, 16, 0), White(0x24));
         cancel.Height = 38;
         var name = Lines(WText(next.Name, 15, null, FontWeight.SemiBold), 20, 2);
         name.MaxWidth = 230;

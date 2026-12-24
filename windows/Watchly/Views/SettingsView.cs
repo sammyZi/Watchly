@@ -99,6 +99,7 @@ public sealed class SettingsView : UserControl
         {
             new("hard-drive", "Storage", "Backup, cache, history and saved torrent info", "clear delete backup restore export import", () => Go("Storage")),
             new("refresh-cw", "Check for updates", $"You have version {Updates.Version}", "new version upgrade", () => _ = Updates.CheckNow(m => shell.Toast(m))),
+            new("globe", "Watchly website", "Downloads for every device, and how Watchly works", "site download homepage", () => Ui.Open(Updates.Website)),
         });
         groups.Add(new()
         {

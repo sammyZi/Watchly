@@ -12,7 +12,11 @@ public partial class App : Application
 {
     public static string[] Args = Array.Empty<string>();
 
-    public override void Initialize() => AvaloniaXamlLoader.Load(this);
+    public override void Initialize()
+    {
+        AvaloniaXamlLoader.Load(this);
+        Mac.AppMenu(this);
+    }
 
     public override void OnFrameworkInitializationCompleted()
     {
@@ -55,6 +59,7 @@ public partial class App : Application
         }
         var window = new MainWindow(Args.FirstOrDefault(Opens));
         desktop.MainWindow = window;
+        Mac.Menus(window, window);
         if (shots >= 0) window.Opened += async (_, _) => await Shots(window, Args.ElementAtOrDefault(shots + 1) ?? ".", desktop);
         desktop.ShutdownMode = Avalonia.Controls.ShutdownMode.OnMainWindowClose;
         desktop.Exit += (_, _) => Log.Close();

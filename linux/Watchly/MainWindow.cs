@@ -882,7 +882,7 @@ public sealed class MainWindow : Window
         TextBlock Words(string t, double size, byte alpha, FontWeight weight) => new() { Text = t, FontSize = size, FontWeight = weight, Foreground = new SolidColorBrush(Color.FromArgb(alpha, 255, 255, 255)) };
         var go = Ui.Button(new Border
         {
-            CornerRadius = new CornerRadius(10), Padding = new Thickness(16, 8, 16, 8), Background = new SolidColorBrush(Color.FromRgb(0xe5, 0x09, 0x14)),
+            CornerRadius = new CornerRadius(17), Padding = new Thickness(16, 8, 16, 8), Background = new SolidColorBrush(Color.FromRgb(0xe5, 0x09, 0x14)),
             Child = Words(last.Leader ? "Reopen" : "Rejoin", 13, 255, FontWeight.Bold),
         }, Party.Rejoin, "Bare", last.Leader ? "Reopen the party" : "Rejoin the party");
         var forget = Ui.Button(new Border { Padding = new Thickness(10, 8, 6, 8), Child = Words("✕", 14, 0xb0, FontWeight.Normal) }, Party.Forget, "Bare", "Dismiss");

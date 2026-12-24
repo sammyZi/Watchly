@@ -276,11 +276,11 @@
     <Setter Property="VerticalContentAlignment" Value="Center" />
   </Style>
 
-  <!-- The TV's buttons (mobile Ui.kt Button): 46 high, corners of 8, red for the main
+  <!-- The phone's buttons (mobile Ui.kt Button): pills, 46 high, red for the main
        action, a translucent grey for the rest. -->
   <Style x:Key="Pill" TargetType="Button" BasedOn="{StaticResource Solid}">
     <Setter Property="Height" Value="46" />
-    <Setter Property="Tag" Value="8" />
+    <Setter Property="Tag" Value="999" />
     <Setter Property="Padding" Value="20,0" />
     <Setter Property="Background" Value="{DynamicResource Tint}" />
     <Setter Property="Foreground" Value="{DynamicResource Text}" />
