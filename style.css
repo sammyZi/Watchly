@@ -65,6 +65,11 @@ header .btn{min-height:42px;padding-inline:19px;font-size:14px}
 .split{display:grid;grid-template-columns:1fr 1.25fr;align-items:center;gap:40px 50px;padding-block:clamp(36px,4.6vw,76px)}
 .lead{max-width:32em;margin-top:18px}
 .acts{display:flex;flex-wrap:wrap;gap:10px;margin:26px 0 16px}
+.stats{display:flex;flex-wrap:wrap;gap:8px;margin-top:20px}
+.stats a{display:flex;align-items:center;gap:7px;padding:8px 15px;border-radius:99px;background:var(--surface);font-size:14px;text-decoration:none;transition:background .2s}
+.stats a:hover{background:var(--surface2)}
+.stats b{font-weight:600;color:#fff}
+.stats .i{width:16px;height:16px;color:var(--red)}
 .copy>*{animation:up .9s var(--rise) both}
 .copy>:nth-child(2){animation-delay:.08s}.copy>:nth-child(3){animation-delay:.16s}.copy>:nth-child(4){animation-delay:.24s}
 .fan{--w:min(14.2vw,205px);position:relative;isolation:isolate;display:flex;justify-content:center;align-items:center;gap:min(1.2vw,16px)}
