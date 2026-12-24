@@ -547,6 +547,33 @@ static class Smoke
             }
         }
 
+        // The page left open while the last five episodes of season 1 were watched: Play is season 2's first, once back.
+        var left = new DetailView(show);
+        Layout(left, "detail left open");
+        bool Says(string text) => left.GetVisualDescendants().OfType<TextBlock>().Any(t => t.IsEffectivelyVisible && t.Text?.Contains(text) == true);
+        void Wait(Func<bool> until)
+        {
+            for (var i = 0; i < 60 && !until(); i++)
+            {
+                Thread.Sleep(50);
+                Avalonia.Threading.Dispatcher.UIThread.RunJobs();
+                host.UpdateLayout();
+            }
+        }
+        Ok(Says("S1:E1") && !Says("S2:E1"), "title page: opens on the first episode");
+        var five = Enumerable.Range(0, 5).ToList();
+        History.Put(new HistoryItem
+        {
+            Uri = "smoke-pack", Title = "Some.Show.S01", Imdb = show.Imdb, Kind = "tv", LastFileIndex = 4,
+            Files = five.Select(i => F(i, $"Some.Show.S01E{10 + i}.mkv", 1_000_000)).ToList(),
+            Positions = five.ToDictionary(i => i, _ => 990.0), Durations = five.ToDictionary(i => i, _ => 1000.0), Played = five.ToDictionary(i => i, i => Store.Now + i),
+        });
+        Wait(() => Says("S2:E1"));
+        Ok(Says("S2:E1"), "title page: goes on to where the player got to");
+        left.Dispose();
+        History.DropTitle(show.Imdb);
+        Avalonia.Threading.Dispatcher.UIThread.RunJobs();
+
         // A new version: this system's own file out of the release's, and the card and the Settings row that offer it.
         var file = OperatingSystem.IsMacOS() ? System.Runtime.InteropServices.RuntimeInformation.ProcessArchitecture == System.Runtime.InteropServices.Architecture.X64 ? "Beta-Watchly-intel-mac-v9.0.0-x64.zip" : "Beta-Watchly-mac-v9.0.0-arm64.zip" : "Beta-Watchly-linux-v9.0.0-x86_64.AppImage";
         string Asset(string n) => $$"""{"name":"{{n}}","size":1000000,"digest":"sha256:ab","browser_download_url":"https://github.com/sammyZi/Watchly/releases/download/v9.0.0/{{n}}"}""";
