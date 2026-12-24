@@ -139,6 +139,9 @@ var SWARM = [
     '	connection.on(\'connect\', function() {\n		connection.answered = true;\n'],
   ['var onwire = function(swarm, connection, onhandshake, isServer) {', 'var onwire = function(swarm, connection, onhandshake, isServer, secret) {'],
   ['	connection.pipe(wire).pipe(connection);\n	return wire;\n',
+    // A film left while a peer was still at its hello: the wire had ended, its connection went on and was joined to it, and
+    // the first bytes ("write after end") ended the whole service on an LG's Node 8. The one goes with the other.
+    '	wire.on(\'close\', function() { connection.destroy(); });\n	wire.on(\'error\', function() { connection.destroy(); });\n' +
     '	if (secret) swarm.secure(connection, wire, swarm.infoHash);\n	else connection.pipe(wire).pipe(connection);\n	return wire;\n'],
   ['		self._onwire(connection, wire);\n	});\n\n	wire.on(\'end\', function() {\n		peer.wire = null;\n',
     '		self._onwire(connection, wire);\n	}, false, peer.secret);\n\n	wire.on(\'end\', function() {\n		peer.wire = null;\n' +

@@ -31,7 +31,16 @@ var TV = (function () {
   }
 
   // ---- Network ----
+  /** A service that ended is started again and asked once more: every film after said "Failed to fetch" until the app was reopened. */
   function getJSON(url, ms, opts) {
+    var asked = ready;
+    return ask(url, ms, opts).catch(function (e) {
+      if (!asked || url.indexOf(SERVICE + '/') || !(e instanceof TypeError)) throw e; // fetch's word for no answer at all
+      if (ready === asked) ready = null;
+      return service().then(function () { return ask(url, ms, opts); });
+    });
+  }
+  function ask(url, ms, opts) {
     return Promise.race([
       fetch(url, opts).then(function (r) {
         if (!r.ok) return r.json().catch(function () { return {}; }).then(function (b) { throw new Error(b.error || ('HTTP ' + r.status)); });
@@ -78,7 +87,7 @@ var TV = (function () {
     ready = new Promise(function (resolve, reject) {
       var tries = 0;
       (function poll() {
-        getJSON(SERVICE + '/status', 2000).then(function () { resolve(SERVICE); }, function () {
+        ask(SERVICE + '/status', 2000).then(function () { resolve(SERVICE); }, function () {
           if (++tries < 15) return setTimeout(poll, 1000);
           ready = null;
           reject(new Error(isTizen || isWebOS
