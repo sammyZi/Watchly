@@ -66,6 +66,7 @@ The AppImage also carries the Ubuntu 22.04 libraries VLC and Avalonia need, each
 | [FFmpeg](https://ffmpeg.org) 5.1.4, inside it, built through [ffmpeg.wasm](https://github.com/ffmpegwasm/ffmpeg.wasm) | [LGPL 2.1+](webtv/service/audio/dts/COPYING.LGPLv2.1) · ffmpeg.wasm: [MIT](webtv/service/audio/dts/ffmpeg-wasm.LICENSE) |
 | [QR Code generator](https://www.nayuki.io/page/qr-code-generator-library) by Project Nayuki, which `qr.js` follows | [MIT](https://opensource.org/license/mit) |
 | [Lucide icons](https://lucide.dev) | [ISC](https://lucide.dev/license) |
+| [Simple Icons](https://simpleicons.org), the logos on the download cards | [CC0 1.0](https://github.com/simple-icons/simple-icons/blob/develop/LICENSE.md) |
 | [Poppins](https://github.com/itfoundry/Poppins) font | [SIL Open Font License 1.1](webtv/app/fonts/Poppins-OFL.txt) |
 | [Open Peeps](https://www.openpeeps.com) by Pablo Stanley, via [DiceBear](https://www.dicebear.com/styles/open-peeps/) | [CC0 1.0](tv/core/src/main/assets/people/LICENSE) |
 

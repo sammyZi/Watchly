@@ -5,6 +5,7 @@ styling from a README, so its rounded headings, buttons and cards have to be ima
 
 The look, the icons and the banner's phones come from landing-site/, so change them there and run this again.
 A card's words are also its alt text in README.md: change both together.
+The m- pictures are the same cards for phones, where README.md shows two in a row.
 """
 import pathlib, re, subprocess, sys, tempfile
 from concurrent.futures import ThreadPoolExecutor
@@ -26,6 +27,7 @@ own = {  # Icons the website has no need of.
     "smile": '<circle cx="12" cy="12" r="9"/><path d="M8 14c1 1.500 2.500 2 4 2s3-.500 4-2M9 9.500v.010M15 9.500v.010"/>',
 }
 icon = lambda n: f'<svg class="i" viewBox="0 0 24 24">{own.get(n) or f"""<use href="#i-{n}"/>"""}</svg>'
+logos = {name: svg for svg, name in re.findall(r'(<svg class="os"[^>]*><use href="#o-(\w+)"/></svg>)', index)}
 
 pieces = {"banner": f"""<div class="hero"><div class="copy"><h1>One player for your phone, TV and PC</h1><p>Bring your
 own sources, and your Stremio or Nuvio account comes along.</p></div>{fan}</div>"""}
@@ -60,6 +62,7 @@ for name, i, title, text in [
     ("smooth", "warn", "Plays smooth, or says so", "A release this device can’t decode in hardware is marked Choppy here before you pick it."),
 ]:
     pieces["f-" + name] = f'<div class="card">{icon(i)}<h3>{title}</h3><p>{text}</p></div>'
+    pieces["m-f-" + name] = pieces["f-" + name].replace('"card"', '"card sm"')
 
 for name, i, title, text, beta in [
     ("phone", "ph", "Android phone", "64-bit, most phones", 0),
@@ -76,7 +79,9 @@ for name, i, title, text, beta in [
     ("tv-box", "tv", "64-bit TV box", "Such as NVIDIA Shield", 0),
 ]:
     tag = '<em class="beta">Beta</em>' if beta else ""
-    pieces["d-" + name] = f'<div class="dev"><div>{icon(i)}{tag}<s></s>{icon("down")}</div><h3>{title}</h3><p>{text}</p></div>'
+    logo = logos[{"mac": "apple", "intel-mac": "apple"}.get(name, name if name in logos else "android")]
+    pieces["d-" + name] = f'<div class="dev"><div>{icon(i)}{logo}{tag}<s></s>{icon("down")}</div><h3>{title}</h3><p>{text}</p></div>'
+    pieces["m-d-" + name] = f'<div class="dev sm"><div>{icon(i)}{logo}<s></s>{icon("down")}</div><h3>{title}{tag}</h3><p>{text}</p></div>'
 
 page = f"""<!DOCTYPE html><meta charset="utf-8"><link rel="stylesheet" href="style.css"><style>
 *,*::before,*::after{{animation:none!important;transition:none!important}}
@@ -92,11 +97,17 @@ section>div{{width:max-content}}
 .card{{width:268px!important;height:212px;padding:22px;border-radius:24px;background:var(--surface)}}
 .card .i{{color:#fff;background:var(--red);border-radius:50%;width:38px;height:38px;padding:9px;margin-bottom:14px}}
 .card p{{font-size:13.500px;line-height:1.5;margin-top:5px}} .card h3{{font-size:15.500px;white-space:nowrap;letter-spacing:-.01em}}
-.dev{{width:200px!important;padding:18px 20px;border-radius:24px;background:var(--surface)}}
-.dev>div{{display:flex;align-items:center;gap:9px;margin-bottom:26px}} .dev s{{flex:1}}
-.dev .i{{width:34px;height:34px;stroke-width:1.500}} .dev .i:last-child{{width:19px;height:19px;stroke-width:2}}
+.dev{{width:200px!important;padding:18px 16px;border-radius:24px;background:var(--surface)}}
+.dev>div{{display:flex;align-items:center;gap:7px;margin-bottom:26px}} .dev s{{flex:1}}
+.dev .i{{width:30px;height:30px;stroke-width:1.500}} .dev .i:last-child{{width:19px;height:19px;stroke-width:2}}
 .dev h3{{font-weight:800;font-size:17px;letter-spacing:-.02em;word-spacing:.12em;white-space:nowrap}} .dev p{{font-size:13px}}
 .beta{{padding:2px 9px;border-radius:99px;background:#ffd21f;color:#0a0a0a;font:600 12px/1.4 Poppins}}
+.os{{width:calc(var(--w)*.75px);flex:none;fill:currentColor}}
+.sm{{width:144px!important;padding:14px 13px;border-radius:18px;zoom:1.5}}  /* A phone's: two in a row, shown up to 1.8 times this size. */
+.card.sm{{height:206px}} .sm.card .i{{width:30px;height:30px;padding:7px;margin-bottom:9px}}
+.sm.card h3{{font-size:13px;line-height:1.3;white-space:normal}} .sm.card p{{font-size:11px;line-height:1.4;margin-top:4px}}
+.sm.dev>div{{gap:7px;margin-bottom:14px}} .sm.dev .i{{width:26px;height:26px}} .sm.dev .i:last-child{{width:15px;height:15px}}
+.sm.dev h3{{display:flex;align-items:center;justify-content:space-between;font-size:12.500px}} .sm.dev p{{font-size:10.500px}} .sm .beta{{padding:1px 6px;font-size:9.500px;letter-spacing:0;word-spacing:0}}
 </style>{symbols}{"".join(f'<section id="{k}">{v}</section>' for k, v in pieces.items())}"""
 
 
