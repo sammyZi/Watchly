@@ -23,8 +23,9 @@ public sealed class Icon : FrameworkElement
 
     static readonly Dictionary<string, Geometry> Parsed = new();
 
+    /// <summary>With a point in 7.5 whatever Windows is set to: a Brazilian PC's "7,5" is two numbers here, and Watchly didn't open.</summary>
     static string Circle(double cx, double cy, double r) =>
-        $"M{cx - r},{cy} A{r},{r} 0 1 0 {cx + r},{cy} A{r},{r} 0 1 0 {cx - r},{cy} Z ";
+        FormattableString.Invariant($"M{cx - r},{cy} A{r},{r} 0 1 0 {cx + r},{cy} A{r},{r} 0 1 0 {cx - r},{cy} Z ");
 
     /// <summary>Lucide's loudspeaker, the same under every volume icon.</summary>
     const string Speaker = "M11,4.702 a0.705,0.705 0 0 0 -1.203,-0.498 L6.413,7.587 A1.4,1.4 0 0 1 5.416,8 H3 a1,1 0 0 0 -1,1 v6 a1,1 0 0 0 1,1 h2.416 a1.4,1.4 0 0 1 0.997,0.413 l3.383,3.384 A0.705,0.705 0 0 0 11,19.298 Z ";
