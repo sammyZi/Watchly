@@ -57,27 +57,28 @@
 <a name="install"></a>
 <h3><img src="docs/readme/h-install.webp" alt="Install" height="46"></h3>
 
-Pick your screen. Each one opens the [website's download section](https://sammyzi.github.io/Watchly/#download),
-where one click downloads the right file.
+Pick your screen, and its file downloads straight away. This is version 2.5.0.
+
+<!-- A new release: change v2.5.0 in the links below and the version above, as in landing-site/index.html. -->
 
 <p align="center">
-  <a href="https://sammyzi.github.io/Watchly/#download"><img src="docs/readme/d-phone.webp" width="200" alt="Android phone: 64-bit, most phones"></a>
-  <a href="https://sammyzi.github.io/Watchly/#download"><img src="docs/readme/d-androidtv.webp" width="200" alt="Android TV and Google TV"></a>
-  <a href="https://sammyzi.github.io/Watchly/#download"><img src="docs/readme/d-lg.webp" width="200" alt="LG TV, beta: 2020 or newer"></a>
-  <a href="https://sammyzi.github.io/Watchly/#download"><img src="docs/readme/d-samsung.webp" width="200" alt="Samsung TV, beta: 2020 or newer"></a>
-  <a href="https://sammyzi.github.io/Watchly/#download"><img src="docs/readme/d-windows.webp" width="200" alt="Windows 10 or 11, 64-bit"></a>
-  <a href="https://sammyzi.github.io/Watchly/#download"><img src="docs/readme/d-mac.webp" width="200" alt="Mac, beta: M1 or newer"></a>
-  <a href="https://sammyzi.github.io/Watchly/#download"><img src="docs/readme/d-linux.webp" width="200" alt="Linux, beta: 64-bit AppImage"></a>
+  <a href="https://github.com/sammyZi/Watchly/releases/download/v2.5.0/Watchly-phone-v2.5.0-arm64-v8a.apk"><img src="docs/readme/d-phone.webp" width="200" alt="Android phone: 64-bit, most phones"></a>
+  <a href="https://github.com/sammyZi/Watchly/releases/download/v2.5.0/Watchly-tv-v2.5.0-armeabi-v7a.apk"><img src="docs/readme/d-androidtv.webp" width="200" alt="Android TV and Google TV"></a>
+  <a href="https://github.com/sammyZi/Watchly/releases/download/v2.5.0/Beta-Watchly-lg-v2.5.0.ipk"><img src="docs/readme/d-lg.webp" width="200" alt="LG TV, beta: 2020 or newer"></a>
+  <a href="https://github.com/sammyZi/Watchly/releases/download/v2.5.0/Beta-Watchly-samsung-v2.5.0.wgt"><img src="docs/readme/d-samsung.webp" width="200" alt="Samsung TV, beta: 2020 or newer"></a>
+  <a href="https://github.com/sammyZi/Watchly/releases/download/v2.5.0/Watchly-windows-v2.5.0-x64-setup.exe"><img src="docs/readme/d-windows.webp" width="200" alt="Windows 10 or 11, 64-bit"></a>
+  <a href="https://github.com/sammyZi/Watchly/releases/download/v2.5.0/Beta-Watchly-mac-v2.5.0-arm64.zip"><img src="docs/readme/d-mac.webp" width="200" alt="Mac, beta: M1 or newer"></a>
+  <a href="https://github.com/sammyZi/Watchly/releases/download/v2.5.0/Beta-Watchly-linux-v2.5.0-x86_64.AppImage"><img src="docs/readme/d-linux.webp" width="200" alt="Linux, beta: 64-bit AppImage"></a>
 </p>
 
 **Older Android, or not sure which file?** The universal files are bigger, but work on any Android phone
 or TV. Watchly needs Android 7 or newer.
 
 <p align="center">
-  <a href="https://sammyzi.github.io/Watchly/#download"><img src="docs/readme/d-any-phone.webp" width="200" alt="Any Android phone: universal APK"></a>
-  <a href="https://sammyzi.github.io/Watchly/#download"><img src="docs/readme/d-old-phone.webp" width="200" alt="Older phone: 32-bit APK"></a>
-  <a href="https://sammyzi.github.io/Watchly/#download"><img src="docs/readme/d-any-tv.webp" width="200" alt="Any Android TV: universal APK"></a>
-  <a href="https://sammyzi.github.io/Watchly/#download"><img src="docs/readme/d-tv-box.webp" width="200" alt="64-bit TV box, such as NVIDIA Shield"></a>
+  <a href="https://github.com/sammyZi/Watchly/releases/download/v2.5.0/Watchly-phone-v2.5.0-universal.apk"><img src="docs/readme/d-any-phone.webp" width="200" alt="Any Android phone: universal APK"></a>
+  <a href="https://github.com/sammyZi/Watchly/releases/download/v2.5.0/Watchly-phone-v2.5.0-armeabi-v7a.apk"><img src="docs/readme/d-old-phone.webp" width="200" alt="Older phone: 32-bit APK"></a>
+  <a href="https://github.com/sammyZi/Watchly/releases/download/v2.5.0/Watchly-tv-v2.5.0-universal.apk"><img src="docs/readme/d-any-tv.webp" width="200" alt="Any Android TV: universal APK"></a>
+  <a href="https://github.com/sammyZi/Watchly/releases/download/v2.5.0/Watchly-tv-v2.5.0-arm64-v8a.apk"><img src="docs/readme/d-tv-box.webp" width="200" alt="64-bit TV box, such as NVIDIA Shield"></a>
 </p>
 
 LG, Samsung, Mac and Linux are in **beta**, so some things may not work yet.
