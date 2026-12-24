@@ -1288,3 +1288,9 @@ Stremio、Nuvio、AniList、Simkl 和 MDBList 也会同步
 已看  ·  {1}
 统计此设备
 在您打开 Watchly 的日子，它会为各国家/地区的设备总数加一。不会发送任何 ID，也不会发送您观看的内容。
+Watchly 网站
+适用于各种设备的下载，以及 Watchly 的工作原理
+用手机扫描，或在浏览器中打开此网址
+关于 Watchly
+最小化
+窗口

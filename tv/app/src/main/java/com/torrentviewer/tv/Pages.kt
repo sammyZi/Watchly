@@ -590,6 +590,7 @@ fun SettingsScreen(who: Profile, onSwitchProfile: () -> Unit) {
                     ),
                     listOf(
                         Entry(L.drawable.lucide_ic_refresh_cw, "Check for updates", "You have version ${BuildConfig.VERSION_NAME}", "new version upgrade") { Updates.checkNow(::say) },
+                        Entry(L.drawable.lucide_ic_globe, "Watchly website", "Downloads for every device, and how Watchly works", "site download homepage") { page = "Watchly website" },
                     ),
                     listOf(
                         Entry(L.drawable.lucide_ic_scale, "Legal notice", "Watchly is a media player only", "disclaimer copyright dmca") { page = "Legal notice" },
@@ -610,6 +611,14 @@ fun SettingsScreen(who: Profile, onSwitchProfile: () -> Unit) {
         }
 
         if (page == "Your stats") StatsPage()
+        // Few TVs have a browser: the phone opens it.
+        if (page == "Watchly website") Row(verticalAlignment = Alignment.CenterVertically) {
+            Qr(com.torrentviewer.core.WEBSITE, 168.dp)
+            Column(Modifier.padding(start = 24.dp).widthIn(max = 520.dp)) {
+                Text("Scan this with your phone, or open this address in a browser", style = Type.meta.copy(color = Ink.faint))
+                Text(com.torrentviewer.core.WEBSITE.removePrefix("https://").removeSuffix("/"), Modifier.padding(top = 8.dp), style = Type.title.copy(fontWeight = FontWeight.Bold))
+            }
+        }
         if (page == "Legal notice") LegalText(com.torrentviewer.core.Legal.NOTICE)
         if (page == "Privacy policy") {
             var counted by remember { mutableStateOf(com.torrentviewer.core.DailyCount.on) }

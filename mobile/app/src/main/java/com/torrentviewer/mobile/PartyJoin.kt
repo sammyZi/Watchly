@@ -197,7 +197,7 @@ fun RejoinBar(last: com.torrentviewer.core.LastParty, top: Boolean, haze: dev.ch
                     style = Type.meta.copy(color = white.copy(alpha = 0.65f), fontSize = 12.sp),
                 )
             }
-            Tap({ Party.rejoin() }, shape = RoundedCornerShape(10.dp)) {
+            Tap({ Party.rejoin() }, shape = CircleShape) {
                 Text(if (last.leader) "Reopen" else "Rejoin", Modifier.background(Ink.accent).padding(horizontal = 16.dp, vertical = 10.dp), style = Type.label.copy(color = Ink.onAccent, fontWeight = FontWeight.Bold))
             }
             Tap({ Party.last = null }, Modifier.padding(start = 4.dp), CircleShape) {
@@ -376,7 +376,7 @@ fun JoinPartyScreen(room: Room) {
             Spacer(Modifier.height(26.dp))
             Button("Join the party", { room.accepted = true }, Modifier.fillMaxWidth(), icon = L.drawable.lucide_ic_play, primary = true)
             Spacer(Modifier.height(10.dp))
-            Tap({ Party.leave() }, shape = RoundedCornerShape(10.dp)) {
+            Tap({ Party.leave() }, shape = CircleShape) {
                 Text("Not now", Modifier.padding(horizontal = 20.dp, vertical = 10.dp), style = Type.label.copy(color = white.copy(alpha = 0.75f)))
             }
 

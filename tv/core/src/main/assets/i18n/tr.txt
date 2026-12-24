@@ -1288,3 +1288,9 @@ Listem  ·  {1}
 İzlendi  ·  {1}
 Bu cihazı say
 Watchly, onu açtığınız günlerde her ülkedeki toplam cihaz sayısına bir ekler. Kimlik ya da ne izlediğinize dair hiçbir şey gönderilmez.
+Watchly web sitesi
+Her cihaz için indirmeler ve Watchly nasıl çalışır
+Bunu telefonunla tara ya da bu adresi bir tarayıcıda aç
+Watchly Hakkında
+Simge durumuna küçült
+Pencere

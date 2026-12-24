@@ -1235,7 +1235,7 @@ private fun Player(watch: Watch, sleepState: MutableState<Int>, sleepEndsState: 
             enter = fadeIn() + slideInHorizontally { it / 3 },
             exit = fadeOut(),
         ) {
-            Tap({ intro?.let { seekTo(it.end) } }, shape = RoundedCornerShape(8.dp)) {
+            Tap({ intro?.let { seekTo(it.end) } }, shape = CircleShape) {
                 Row(Modifier.background(Color.White).padding(horizontal = 18.dp, vertical = 11.dp), verticalAlignment = Alignment.CenterVertically) {
                     Lc(L.drawable.lucide_ic_chevrons_right, tint = Color.Black, size = 18.dp)
                     Text("  Skip intro", style = Type.label.copy(color = Color.Black, fontWeight = FontWeight.Bold))
@@ -1286,7 +1286,7 @@ private fun Player(watch: Watch, sleepState: MutableState<Int>, sleepEndsState: 
                     style = Type.label.copy(color = Color.White, fontWeight = FontWeight.SemiBold),
                 )
                 Spacer(Modifier.width(10.dp))
-                if (room?.leader == true) Tap(wp::goOnWithout, shape = RoundedCornerShape(8.dp)) {
+                if (room?.leader == true) Tap(wp::goOnWithout, shape = CircleShape) {
                     Text("Go on", Modifier.background(Ink.accent).padding(horizontal = 14.dp, vertical = 9.dp), style = Type.label.copy(color = Ink.onAccent, fontWeight = FontWeight.Bold))
                 }
             }
@@ -1309,13 +1309,13 @@ private fun Player(watch: Watch, sleepState: MutableState<Int>, sleepEndsState: 
                     textAlign = TextAlign.Center,
                 )
                 Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                    Tap(wp::justMe, shape = RoundedCornerShape(10.dp)) {
+                    Tap(wp::justMe, shape = CircleShape) {
                         Row(Modifier.background(Color.White.copy(alpha = 0.12f)).padding(horizontal = 16.dp, vertical = 11.dp), verticalAlignment = Alignment.CenterVertically) {
                             Lc(L.drawable.lucide_ic_user, tint = Color.White, size = 18.dp)
                             Text("  Just me", style = Type.label.copy(color = Color.White, fontWeight = FontWeight.SemiBold))
                         }
                     }
-                    if (wp.leaderState?.asks != false) Tap(wp::everyone, shape = RoundedCornerShape(10.dp)) {
+                    if (wp.leaderState?.asks != false) Tap(wp::everyone, shape = CircleShape) {
                         Row(Modifier.background(Ink.accent).padding(horizontal = 16.dp, vertical = 11.dp), verticalAlignment = Alignment.CenterVertically) {
                             Lc(L.drawable.lucide_ic_users, tint = Ink.onAccent, size = 18.dp)
                             Text("  Everyone", style = Type.label.copy(color = Ink.onAccent, fontWeight = FontWeight.Bold))
@@ -1354,10 +1354,10 @@ private fun Player(watch: Watch, sleepState: MutableState<Int>, sleepEndsState: 
                 Lc(L.drawable.lucide_ic_users, tint = Ink.accent, size = 18.dp)
                 Text("  ${a.from} asks to $what", style = Type.label.copy(color = Color.White, fontWeight = FontWeight.SemiBold))
                 Spacer(Modifier.width(10.dp))
-                Tap({ wp.ask = null }, shape = RoundedCornerShape(8.dp)) {
+                Tap({ wp.ask = null }, shape = CircleShape) {
                     Text("No", Modifier.padding(horizontal = 12.dp, vertical = 9.dp), style = Type.label.copy(color = Color.White.copy(alpha = 0.7f)))
                 }
-                Tap({ wp.ask = null; wp.allow(a) }, shape = RoundedCornerShape(8.dp)) {
+                Tap({ wp.ask = null; wp.allow(a) }, shape = CircleShape) {
                     Text("Allow", Modifier.background(Ink.accent).padding(horizontal = 14.dp, vertical = 9.dp), style = Type.label.copy(color = Ink.onAccent, fontWeight = FontWeight.Bold))
                 }
             }
@@ -1773,7 +1773,7 @@ private fun PartyPanel(
                 ) {
                     Spinner(size = 14.dp, color = Ink.warn)
                     Text("  Waiting for ${heldFor.joinToString()}", Modifier.weight(1f).padding(vertical = 6.dp), style = Type.meta.copy(color = Color.White), maxLines = 1, overflow = TextOverflow.Ellipsis)
-                    if (room.leader) Tap(onGoOn, shape = RoundedCornerShape(8.dp)) {
+                    if (room.leader) Tap(onGoOn, shape = CircleShape) {
                         Text("Go on", Modifier.padding(horizontal = 12.dp, vertical = 6.dp), style = Type.label.copy(color = Ink.warn, fontWeight = FontWeight.Bold))
                     }
                 }
@@ -2371,7 +2371,7 @@ private fun UpNext(name: String, still: String?, fallback: String?, seconds: () 
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     val left = seconds()
                     val fill by animateFloatAsState(1f - left / UP_NEXT_SECONDS.toFloat(), tween(900), label = "fill")
-                    Tap(onPlay, shape = RoundedCornerShape(6.dp)) {
+                    Tap(onPlay, shape = CircleShape) {
                         Box(Modifier.background(Color.White).height(38.dp).width(120.dp)) {
                             Box(Modifier.fillMaxHeight().fillMaxWidth(fill.coerceIn(0f, 1f)).background(Color.Black.copy(alpha = 0.14f)))
                             Row(Modifier.align(Alignment.Center), verticalAlignment = Alignment.CenterVertically) {
@@ -2381,7 +2381,7 @@ private fun UpNext(name: String, still: String?, fallback: String?, seconds: () 
                         }
                     }
                     Spacer(Modifier.width(8.dp))
-                    Tap(onCancel, shape = RoundedCornerShape(6.dp)) {
+                    Tap(onCancel, shape = CircleShape) {
                         Box(Modifier.background(Color.White.copy(alpha = 0.14f)).height(38.dp).padding(horizontal = 16.dp), contentAlignment = Alignment.Center) {
                             Text("Cancel", style = Type.label.copy(fontSize = 14.sp, fontWeight = FontWeight.SemiBold), maxLines = 1, softWrap = false)
                         }
@@ -2431,7 +2431,7 @@ private fun CastingCard(
                     scrub?.let(onSeek)
                     scrub = null
                 })
-                Tap(onStop, Modifier.align(Alignment.End).padding(top = 4.dp), RoundedCornerShape(6.dp)) {
+                Tap(onStop, Modifier.align(Alignment.End).padding(top = 4.dp), CircleShape) {
                     Text("Stop casting", Modifier.background(Color.White.copy(alpha = 0.14f)).padding(horizontal = 14.dp, vertical = 8.dp), style = Type.label.copy(fontSize = 14.sp, fontWeight = FontWeight.SemiBold))
                 }
             }

@@ -1295,3 +1295,9 @@ Esta TV não reproduz som {1}.
 Falha na reprodução ({1})
 Este link não funciona mais. Tente outra fonte.
 Esta TV não reproduz o formato deste arquivo
+Site do Watchly
+Downloads para cada dispositivo e como o Watchly funciona
+Leia com o celular ou abra este endereço em um navegador
+Sobre o Watchly
+Minimizar
+Janela

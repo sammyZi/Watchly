@@ -1295,3 +1295,9 @@ Cette TV ne peut pas lire le son {1}.
 Échec de la lecture ({1})
 Ce lien ne fonctionne plus. Essayez une autre source.
 Cette TV ne peut pas lire le format de ce fichier
+Site web de Watchly
+Téléchargements pour chaque appareil, et le fonctionnement de Watchly
+Scannez ceci avec votre téléphone, ou ouvrez cette adresse dans un navigateur
+À propos de Watchly
+Réduire
+Fenêtre

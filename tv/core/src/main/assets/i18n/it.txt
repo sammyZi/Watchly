@@ -1288,3 +1288,9 @@ La mia lista  ·  {1}
 Visto  ·  {1}
 Conta questo dispositivo
 Nei giorni in cui apri Watchly, aggiunge uno al totale dei dispositivi in ogni paese. Non viene inviato alcun ID, né nulla su ciò che guardi.
+Sito web di Watchly
+Download per ogni dispositivo e come funziona Watchly
+Scansiona con il telefono o apri questo indirizzo in un browser
+Informazioni su Watchly
+Riduci a icona
+Finestra

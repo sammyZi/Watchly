@@ -1288,3 +1288,9 @@ Minha lista  ·  {1}
 Assistido  ·  {1}
 Contar este dispositivo
 Nos dias em que você abre o Watchly, ele soma um ao total de dispositivos de cada país. Nenhum ID é enviado, nem nada sobre o que você assiste.
+Site do Watchly
+Downloads para cada dispositivo e como o Watchly funciona
+Leia com o celular ou abra este endereço em um navegador
+Sobre o Watchly
+Minimizar
+Janela

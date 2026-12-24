@@ -931,7 +931,7 @@ private fun Player(watch: Watch, sleepState: MutableState<Int>, sleepEndsState: 
             enter = fadeIn() + slideInHorizontally { it / 3 },
             exit = fadeOut(),
         ) {
-            Row(Modifier.clip(RoundedCornerShape(8.dp)).background(Color.White).padding(horizontal = 22.dp, vertical = 13.dp), verticalAlignment = Alignment.CenterVertically) {
+            Row(Modifier.clip(CircleShape).background(Color.White).padding(horizontal = 22.dp, vertical = 13.dp), verticalAlignment = Alignment.CenterVertically) {
                 Lc(L.drawable.lucide_ic_chevrons_right, tint = Color.Black, size = 22.dp)
                 Text("  Skip intro", style = Type.label.copy(color = Color.Black, fontWeight = FontWeight.Bold))
             }
@@ -1755,7 +1755,7 @@ private fun UpNext(name: String, still: String?, fallback: String?, seconds: () 
                 Row {
                     val left = seconds()
                     val fill by animateFloatAsState(1f - left / UP_NEXT_SECONDS.toFloat(), tween(900), label = "fill")
-                    Focusable(onPlay, shape = RoundedCornerShape(8.dp), scale = 1.05f, ring = false, requester = play) { focused ->
+                    Focusable(onPlay, shape = CircleShape, scale = 1.05f, ring = false, requester = play) { focused ->
                         Box(Modifier.background(if (focused) Color.White else Color.White.copy(alpha = 0.85f)).height(42.dp).width(150.dp)) {
                             Box(Modifier.fillMaxHeight().fillMaxWidth(fill.coerceIn(0f, 1f)).background(Color.Black.copy(alpha = 0.14f)))
                             Row(Modifier.align(Alignment.Center), verticalAlignment = Alignment.CenterVertically) {
@@ -1823,7 +1823,7 @@ private fun TracksPanel(
                     Row(Modifier.padding(start = 14.dp, top = 10.dp), verticalAlignment = Alignment.CenterVertically) {
                         Text("Timing", Modifier.width(64.dp), style = Type.title.copy(color = Ink.muted, fontWeight = FontWeight.Medium))
                         SizeStep(L.drawable.lucide_ic_minus) { onDelay(delay - 100) }
-                        Focusable({ onDelay(0) }, shape = RoundedCornerShape(6.dp), scale = 1.06f, ring = false) { focused ->
+                        Focusable({ onDelay(0) }, shape = CircleShape, scale = 1.06f, ring = false) { focused ->
                             Text(
                                 "%+.1f s".format(delay / 1000.0),
                                 Modifier.width(96.dp).background(if (focused) Color.White else Color.Transparent).padding(vertical = 6.dp),

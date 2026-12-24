@@ -1288,3 +1288,9 @@ Meine Liste  ·  {1}
 Gesehen  ·  {1}
 Dieses Gerät mitzählen
 An Tagen, an denen du Watchly öffnest, erhöht es die Gesamtzahl der Geräte in jedem Land um eins. Es wird keine ID gesendet und nichts darüber, was du ansiehst.
+Watchly-Website
+Downloads für jedes Gerät und wie Watchly funktioniert
+Scanne dies mit dem Handy oder öffne diese Adresse im Browser
+Über Watchly
+Minimieren
+Fenster

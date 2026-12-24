@@ -1058,6 +1058,7 @@ function settingsPage() {
         pstore.who.guest ? null : entry('smartphone', 'Copy from phone', 'Settings, lists and history from Watchly on your phone', 'backup restore import transfer', () => open('Copy from phone'))].filter(Boolean),
       TV.platform === 'browser' ? null : [entry('refresh-cw', 'Check for updates', 'You have version ' + KEY.VERSION, 'new version upgrade', () => findUpdate().then(
         v => v ? open('Update available') : toast('You\'re on the latest version'), () => toast('Couldn\'t check for updates')))],
+      [entry('globe', 'Watchly website', 'Downloads for every device, and how Watchly works', 'site download homepage', () => open('Watchly website'))],
       [entry('scale', 'Legal notice', 'Watchly is a media player only', 'disclaimer copyright dmca', () => open('Legal notice')),
         entry('shield', 'Privacy policy', 'What stays here and what is sent', 'data', () => open('Privacy policy')),
         entry('file-text', 'Terms and conditions', 'The rules for using Watchly', 'agreement licence', () => open('Terms and conditions'))]
@@ -1175,6 +1176,13 @@ function settingsPage() {
         kids.push(keySection('TorBox', torboxKey, setTorboxKey, 'Your TorBox API key', 'TorBox key',
           'A TorBox account plays what it has cached straight from its servers — no peers to wait for. Releases it has show "Instant". The key is on torbox.app under Settings.',
           'Saved on this TV — cached releases play from TorBox. Enter another to replace it.', torboxAccount));
+      }
+      if (page === 'Watchly website') {
+        const site = DOWNLOADS.replace('#download', '');
+        kids.push(h('div.qrbox', { style: 'margin-top:16rem' }, [QR.canvas(site, 168), h('div', { style: 'max-width:520rem;margin-left:24rem' }, [
+          h('div.t-meta.faint', { text: 'Scan this with your phone, or open this address in a browser' }),
+          h('div.t-title.bold', { text: site.replace('https://', '').replace(/\/$/, ''), style: 'margin:8rem 0' })
+        ])]));
       }
       if (page === 'Update available') {
         kids.push(h('div.t-title.bold', { text: 'Version ' + newVersion }));

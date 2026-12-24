@@ -1295,3 +1295,9 @@ Questa TV non può riprodurre l’audio {1}.
 Riproduzione non riuscita ({1})
 Questo link non funziona più. Prova un’altra fonte.
 Questa TV non può riprodurre il formato di questo file
+Sito web di Watchly
+Download per ogni dispositivo e come funziona Watchly
+Scansiona con il telefono o apri questo indirizzo in un browser
+Informazioni su Watchly
+Riduci a icona
+Finestra

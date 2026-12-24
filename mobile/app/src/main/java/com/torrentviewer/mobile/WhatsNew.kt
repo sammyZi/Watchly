@@ -120,7 +120,7 @@ fun WhatsNew(version: String, onDone: () -> Unit) {
             horizontalAlignment = Alignment.CenterHorizontally,
         ) {
             Button("Continue", onDone, Modifier.fillMaxWidth(), primary = true)
-            Tap({ openUrl(context, "$REPO_URL/releases/tag/v$version") }, Modifier.padding(top = 6.dp), RoundedCornerShape(8.dp)) {
+            Tap({ openUrl(context, "$REPO_URL/releases/tag/v$version") }, Modifier.padding(top = 6.dp), CircleShape) {
                 Text("Full release notes", Modifier.padding(horizontal = 12.dp, vertical = 10.dp), style = Type.label.copy(color = Ink.accent, fontWeight = FontWeight.SemiBold))
             }
         }

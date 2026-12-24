@@ -381,7 +381,7 @@ fun TvButton(
     requester: FocusRequester? = null,
     onFocus: (() -> Unit)? = null,
 ) {
-    Focusable(onClick, modifier, RoundedCornerShape(8.dp), 1.05f, ring = primary, requester = requester, onFocus = onFocus) { focused ->
+    Focusable(onClick, modifier, CircleShape, 1.05f, ring = primary, requester = requester, onFocus = onFocus) { focused ->
         val bg by animateColorAsState(if (focused) Color.White else Color.White.copy(alpha = 0.14f), Motion.effects(), label = "bg")
         val fg = if (primary) Ink.onAccent else if (focused) Color.Black else Color.White
         Row(

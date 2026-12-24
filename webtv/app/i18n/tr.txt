@@ -1295,3 +1295,9 @@ Bu TV {1} sesini çalamıyor.
 Oynatma başarısız ({1})
 Bu bağlantı artık çalışmıyor. Başka bir kaynak dene.
 Bu TV bu dosyanın biçimini oynatamıyor
+Watchly web sitesi
+Her cihaz için indirmeler ve Watchly nasıl çalışır
+Bunu telefonunla tara ya da bu adresi bir tarayıcıda aç
+Watchly Hakkında
+Simge durumuna küçült
+Pencere

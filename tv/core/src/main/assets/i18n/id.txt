@@ -1288,3 +1288,9 @@ Daftarku  ·  {1}
 Ditonton  ·  {1}
 Hitung perangkat ini
 Pada hari Anda membuka Watchly, aplikasi menambahkan satu ke total perangkat di setiap negara. Tidak ada ID yang dikirim, dan tidak ada apa pun tentang yang Anda tonton.
+Situs web Watchly
+Unduhan untuk setiap perangkat, dan cara kerja Watchly
+Pindai ini dengan ponsel, atau buka alamat ini di browser
+Tentang Watchly
+Minimalkan
+Jendela

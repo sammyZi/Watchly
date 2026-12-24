@@ -90,7 +90,7 @@ fun StarCard(modifier: Modifier = Modifier) {
         }
         Row(Modifier.padding(top = 14.dp).fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
             Spacer(Modifier.weight(1f))
-            Tap({ StarPrompt.later(); showing = false }, shape = RoundedCornerShape(8.dp)) {
+            Tap({ StarPrompt.later(); showing = false }, shape = CircleShape) {
                 Text("Not now", Modifier.padding(horizontal = 14.dp, vertical = 9.dp), style = Type.label.copy(color = Ink.muted, fontWeight = FontWeight.SemiBold))
             }
             Spacer(Modifier.width(6.dp))

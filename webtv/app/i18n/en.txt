@@ -1295,3 +1295,9 @@ This TV can’t play {} sound.
 Playback failed ({})
 This link no longer works. Try another source.
 This TV cannot play this file’s format
+Watchly website
+Downloads for every device, and how Watchly works
+Scan this with your phone, or open this address in a browser
+About Watchly
+Minimize
+Window

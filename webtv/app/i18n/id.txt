@@ -1295,3 +1295,9 @@ TV ini tidak bisa memutar suara {1}.
 Pemutaran gagal ({1})
 Tautan ini sudah tidak berfungsi. Coba sumber lain.
 TV ini tidak bisa memutar format file ini
+Situs web Watchly
+Unduhan untuk setiap perangkat, dan cara kerja Watchly
+Pindai ini dengan ponsel, atau buka alamat ini di browser
+Tentang Watchly
+Minimalkan
+Jendela

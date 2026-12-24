@@ -883,6 +883,7 @@ fun SettingsScreen(watch: Watch, who: Profile, onSwitchProfile: () -> Unit, onEd
                         Entry(L.drawable.lucide_ic_refresh_cw, "Check for updates", "You have version ${BuildConfig.VERSION_NAME}", "new version upgrade") { Updates.checkNow { watch.notes.tryEmit(it) } },
                     ),
                     listOf(
+                        Entry(L.drawable.lucide_ic_globe, "Watchly website", "Downloads for every device, and how Watchly works", "site download homepage") { openUrl(alertContext, com.torrentviewer.core.WEBSITE) },
                         Entry(L.drawable.lucide_ic_star, "Star on GitHub", "Free and open source — a star helps others find it", "review rate support github like") {
                             StarPrompt.starred()
                             openUrl(alertContext, REPO_URL)

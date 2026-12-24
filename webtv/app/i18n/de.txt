@@ -1295,3 +1295,9 @@ Dieser TV kann keinen {1}-Ton abspielen.
 Wiedergabe fehlgeschlagen ({1})
 Dieser Link funktioniert nicht mehr. Versuche eine andere Quelle.
 Dieser TV kann das Format dieser Datei nicht abspielen
+Watchly-Website
+Downloads für jedes Gerät und wie Watchly funktioniert
+Scanne dies mit dem Handy oder öffne diese Adresse im Browser
+Über Watchly
+Minimieren
+Fenster

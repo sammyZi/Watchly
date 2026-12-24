@@ -5,6 +5,8 @@ import org.json.JSONObject
 /** Where this project's release files are. An update from anywhere else is not offered. */
 internal const val RELEASE_FILES = "https://github.com/sammyZi/Watchly/releases/download/"
 
+const val WEBSITE = "https://sammyzi.github.io/Watchly/"
+
 /** A published version, and the one file of it for this device. */
 data class AppRelease(val version: String, val url: String, val size: Long, val sha256: String?)
 

@@ -1295,3 +1295,9 @@ Esta TV no puede reproducir sonido {1}.
 Error de reproducción ({1})
 Este enlace ya no funciona. Prueba otra fuente.
 Esta TV no puede reproducir el formato de este archivo
+Sitio web de Watchly
+Descargas para cada dispositivo y cómo funciona Watchly
+Escanéalo con el móvil o abre esta dirección en un navegador
+Acerca de Watchly
+Minimizar
+Ventana
