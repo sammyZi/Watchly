@@ -124,6 +124,7 @@ function open(names, o) {
   await settle();
   assert.strictEqual(f.loads[2], '/hash/0@0'); // the film as it was
   f.tell('error', 'no');
+  await settle(); // the link is looked at first
   assert.deepStrictEqual([f.loads.length, f.events[f.events.length - 1]], [3, 'error']);
 
   // Samsung: a jump waits for its sound, an older one is dropped.

@@ -108,10 +108,11 @@ var TV = (function () {
     v.addEventListener('canplay', function () { emit('buffering', false); });
     v.addEventListener('timeupdate', function () { if (!v.paused && v.currentTime !== lastT) emit('buffering', false); lastT = v.currentTime; });
     var first = null; // what the file being opened does with its first metadata: the one before it may never have got there
-    v.addEventListener('loadedmetadata', function () { var f = first; first = null; if (f) f(); emit('ready'); });
+    var staged = false; // an address given ahead of its load (LG, below): what comes of it doesn't count yet
+    v.addEventListener('loadedmetadata', function () { if (staged) return; var f = first; first = null; if (f) f(); emit('ready'); });
     v.addEventListener('ended', function () { emit('ended'); });
     v.addEventListener('error', function () {
-      if (!v.getAttribute('src')) return;
+      if (staged || !v.getAttribute('src')) return;
       var code = v.error ? v.error.code : 0;
       emit('error', code === 4 ? 'This TV cannot play this file’s format' : 'Playback failed (' + code + ')');
     });
@@ -125,18 +126,20 @@ var TV = (function () {
           if (hold) { v.pause(); hold(function () { var q = v.play(); if (q && q.catch) q.catch(function () {}); }); }
         };
         v.style.display = 'block';
+        staged = isWebOS && url.indexOf('/audio-transcode/') >= 0;
         v.src = url;
         var play = function () {
           var p = v.play();
           if (p && p.catch) p.catch(function () { /* autoplay refused: the viewer presses OK */ });
         };
-        if (!isWebOS || url.indexOf('/audio-transcode/') < 0) return play();
+        if (!staged) return play();
         // A film with its sound converted: webOS 6 opens it only step by step — its address, then LG's own number for
         // the player, then load, then play.
         var tries = 0;
         (function wait() {
           if (v.getAttribute('src') !== url) return;
           if (!v.mediaId && ++tries < 5) return setTimeout(wait, 300);
+          staged = false;
           try { v.load(); } catch (e) { /* play says what is wrong */ }
           play();
         })();

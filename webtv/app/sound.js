@@ -161,8 +161,16 @@ function withSound(p, film) {
     again(choose());
     return true;
   }
+  // A TV says "format" of a link that is gone too: the service is asked whether there is a file at all.
+  function failed4good(detail) {
+    const my = turn;
+    if (/\/[0-9a-f]{40}\/\d+/i.test(url)) return fn('error', detail); // a torrent's
+    TV.service().then(base => TV.getJSON(base + '/audio/tracks?url=' + enc(url), 6000)).then(() => detail,
+      e => /range-http-[45]|ECONN|ENOTFOUND|EHOST|EAI_AGAIN|range-timeout/.test(e.message) ? 'This link no longer works. Try another source.' : detail)
+      .then(d => { if (my === turn) fn('error', d); });
+  }
   p.on((kind, detail) => {
-    if (kind === 'error' && retry()) return;
+    if (kind === 'error') return void (retry() || failed4good(detail));
     if (kind === 'ready' && moving && !moving.hold && !moving.again) moving = null;
     fn(kind, detail);
     // Samsung's own list, once it plays: what it can't play it leaves out.

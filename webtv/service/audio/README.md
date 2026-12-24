@@ -27,3 +27,5 @@ Watchly's changes:
 - The other sound tracks are taken out of the film: out of its list, and their blocks made empty (`Void`), as some
   players drop pictures after a block of a track that isn't listed.
 - TrueHD frames with no room left (digital silence packs very small) are left out; before, the film stopped.
+- A read that starts a little before the index, or before a jump made ready, is answered with the film's own bytes; and
+  one that waits for a unit a jump is making ready gets it in that form. Both stopped a film or its sound at times.

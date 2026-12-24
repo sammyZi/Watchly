@@ -1293,3 +1293,5 @@ Dieser TV kann keinen {1}-Ton abspielen: Er wird in Dolby Digital umgewandelt.
 Dieser TV kann keinen {1}-Ton abspielen: Stattdessen läuft {2}.
 Dieser TV kann keinen {1}-Ton abspielen.
 Wiedergabe fehlgeschlagen ({1})
+Dieser Link funktioniert nicht mehr. Versuche eine andere Quelle.
+Dieser TV kann das Format dieser Datei nicht abspielen

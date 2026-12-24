@@ -29,7 +29,12 @@ function applyFit(f) {
 
 /* ---------- A release to a URL this TV can play ---------- */
 function resolveStream(ctx, hit) {
-  if (hit.direct) return Promise.resolve({ url: hit.stream.url });
+  if (hit.direct) {
+    const hints = hit.stream.behaviorHints || {}, want = hints.proxyHeaders && hints.proxyHeaders.request, name = hints.filename || hit.stream.url.split(/[?#]/)[0];
+    // Headers its server wants with every request: the service sends them, as a TV's player can't.
+    if (!want || !Object.keys(want).length) return Promise.resolve({ url: hit.stream.url, name });
+    return TV.service().then(base => ({ url: base + '/link?h=' + enc(JSON.stringify(want)) + '&url=' + enc(hit.stream.url), name }));
+  }
   if (hit.external) return Promise.reject(new Error('This one opens in another app.'));
   // Cached on TorBox: its servers, not the swarm. Anything it can't do falls back to the peers.
   if (torboxKey() && !TorBox.missing[hit.id]) return torboxLink(hit, ctx).then(l => l ? { url: l.url, torbox: true, file: { name: l.name, size: l.size } } : swarmStream(ctx, hit), e => { toast(e.message); return swarmStream(ctx, hit); });
@@ -221,7 +226,7 @@ function playHit(ctx, hit, allHits) {
     if (closed) return;
     src = r[0];
     // The film's sound tracks are read before it opens: what this TV can't play is switched or converted (sound.js).
-    p = withSound(r[1], { name: src.file ? src.file.name : '', lang: set.audioLang, say: toast });
+    p = withSound(r[1], { name: src.file ? src.file.name : src.name || '', lang: set.audioLang, say: toast });
     ctx.hit = hit; ctx.stream = hit.stream;
     swap(cover, [h('div.loading', null, [h('div.blur', { bg: cardArt(wideOf(m)) }), h('div.shade'), h('div.rowx', null, [
       h('div.l', null, [titleMark(m, 96, 460), epLine ? h('div.t-title', { text: epLine, style: 'margin-top:14rem' }) : null,

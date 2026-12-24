@@ -1293,3 +1293,5 @@ TV ini tidak bisa memutar suara {1}: suaranya diubah ke Dolby Digital.
 TV ini tidak bisa memutar suara {1}: {2} diputar sebagai gantinya.
 TV ini tidak bisa memutar suara {1}.
 Pemutaran gagal ({1})
+Tautan ini sudah tidak berfungsi. Coba sumber lain.
+TV ini tidak bisa memutar format file ini

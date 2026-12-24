@@ -268,6 +268,15 @@ function json(res, code, body) {
 // ponytail: only what has streamed has cues (a jump ahead fills in as it plays); reading the whole file first would mean downloading it.
 var embedded = {};
 function subsOf(key) { return embedded[key] || (embedded[key] = { tracks: null, cues: {}, last: null }); }
+var CLUSTER = Buffer.from('1f43b675', 'hex');
+function clusterIn(b) {
+  for (var i = b.indexOf(CLUSTER); i >= 0 && i + 20 <= b.length; i = b.indexOf(CLUSTER, i + 1)) {
+    var first = i + 4 + Math.clz32(b[i + 4]) - 23; // past its size, 1–8 bytes long
+    if (b[first] === 0xbf && b[first + 1] === 0x84) first += 6; // CRC-32
+    if (b[i + 4] && b[first] === 0xe7) return i;
+  }
+  return -1;
+}
 function tapSubtitles(key, stream) {
   var s = subsOf(key), t;
   if (!SubtitleStream) return;
@@ -322,7 +331,21 @@ function tapSubtitles(key, stream) {
   t.on('subtitle', function (c, n) { (s.cues[n] = s.cues[n] || {})[c.time] = [c.time, c.duration, c.text]; });
   t.on('error', function () { dead = true; }); // a parse that goes wrong stops reading subtitles, never the film
   t.resume(); // its passed-through bytes are not wanted: the film goes to the player straight from the torrent
-  stream.on('data', function (chunk) { if (!dead) { try { t.write(chunk); } catch (e) { dead = true; } } });
+  // After a jump the reader waits for a Cluster, but knows only those that start with their time: FFmpeg's start with a
+  // checksum. So the Cluster is found here, also where two chunks meet, and it reads on from there.
+  var seen = Buffer.alloc(0);
+  stream.on('data', function (chunk) {
+    if (dead) return;
+    if (t.unstable) {
+      seen = Buffer.concat([seen, chunk]);
+      var at = clusterIn(seen);
+      if (at < 0) { seen = seen.slice(-20); return; }
+      t.unstable = false;
+      chunk = seen.slice(at);
+      seen = null;
+    }
+    try { t.write(chunk); } catch (e) { dead = true; }
+  });
   stream.on('end', function () { if (!dead) t.end(); });
 }
 
@@ -442,20 +465,16 @@ function stats() {
 }
 
 /* ---------- Subtitle files found online: fetched here, unzipped (SubDL sends ZIPs), as text ---------- */
-function fetchBuf(url, cb, hops) {
-  var lib = /^https:/.test(url) ? require('https') : http;
-  var req = lib.get(url, function (r) {
-    if (r.statusCode >= 300 && r.statusCode < 400 && r.headers.location && (hops || 0) < 5) {
-      r.resume();
-      return fetchBuf(require('url').resolve(url, r.headers.location), cb, (hops || 0) + 1);
-    }
+// Through mkv.js's open: redirects followed, and Samsung's old Node given today's certificate authorities.
+function fetchBuf(url, cb) {
+  require('./audio/mkv').open(url, null, null, function (e, r, at, req) {
+    if (e) return cb(e);
     if (r.statusCode !== 200) { r.resume(); return cb(new Error('HTTP ' + r.statusCode)); }
     var parts = [], n = 0;
     r.on('data', function (d) { n += d.length; if (n > 10 * 1024 * 1024) { req.abort(); return cb(new Error('too big')); } parts.push(d); });
     r.on('end', function () { cb(null, Buffer.concat(parts)); });
+    r.on('aborted', function () { cb(new Error('cut off')); });
   });
-  req.on('error', cb);
-  req.setTimeout(20000, function () { req.abort(); });
 }
 var SUB_FILE = /\.(srt|vtt|ass|ssa|sub)$/i;
 // The first subtitle file in a ZIP, by its central directory; null when there is none.
@@ -600,6 +619,7 @@ var server = http.createServer(function (req, res) {
     if (parts[1] === 'tracks') return sound.soundTracks(u.query.url).then(function (t) { json(res, 200, { tracks: t }); }, no);
     if (parts[1] === 'open') return sound.createSession({ url: u.query.url, track: Number(u.query.track), convert: u.query.convert === '1', ahead: u.query.ahead }).then(function (s) { json(res, 200, s); }, no);
   }
+  if (u.pathname === '/link') return require('./link').serve(req, res, u.query);
   // /subfile?url=  →  { text }: a subtitle file found online, unzipped.
   if (u.pathname === '/subfile') {
     if (!/^https?:\/\//.test(u.query.url || '')) return json(res, 400, { error: 'no url' });

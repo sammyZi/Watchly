@@ -1293,3 +1293,5 @@ Bu TV {1} sesini çalamıyor: Dolby Digital’e dönüştürülüyor.
 Bu TV {1} sesini çalamıyor: yerine {2} çalıyor.
 Bu TV {1} sesini çalamıyor.
 Oynatma başarısız ({1})
+Bu bağlantı artık çalışmıyor. Başka bir kaynak dene.
+Bu TV bu dosyanın biçimini oynatamıyor

@@ -1293,3 +1293,5 @@ Esta TV não reproduz som {1}: ele é convertido para Dolby Digital.
 Esta TV não reproduz som {1}: usando {2} no lugar.
 Esta TV não reproduz som {1}.
 Falha na reprodução ({1})
+Este link não funciona mais. Tente outra fonte.
+Esta TV não reproduz o formato deste arquivo

@@ -44,7 +44,8 @@ serve(Buffer.concat([head, first]), function () {
   serve(Buffer.concat([filler.slice(5), later]), function () {
     assert.deepStrictEqual(got.cues[1][60000], [60000, 700, 'Much later']);
     console.log('ok: tracks and cues, from the start and after a jump');
-    pgs();
+    checksum();
+
   });
 });
 
@@ -82,4 +83,20 @@ function pgs() {
       console.log('ok: a PGS track kept and drawn');
     }, 50);
   }, 50);
+}
+
+// FFmpeg's Clusters start with a checksum, and their name may fall where two chunks meet.
+function checksum() {
+  var c = cluster(90000, 'With a checksum', 600), size = Buffer.alloc(8), rest = c.slice(12), s = new PassThrough(), got = server.subsOf('f');
+  size[0] = 1; size.writeUIntBE(rest.length + 6, 2, 6);
+  var whole = Buffer.concat([filler.slice(5), Buffer.from('1f43b675', 'hex'), size, Buffer.from('bf8401020304', 'hex'), rest]), cut = filler.length - 5 + 2;
+  server.tapSubtitles('f', s);
+  s.resume();
+  s.write(whole.slice(0, cut));
+  setTimeout(function () { s.end(whole.slice(cut)); }, 20);
+  s.on('end', function () { setTimeout(function () {
+    assert.deepStrictEqual(got.cues[1][90000], [90000, 600, 'With a checksum']);
+    console.log('ok: a Cluster with a checksum, cut in two');
+    pgs();
+  }, 50); });
 }

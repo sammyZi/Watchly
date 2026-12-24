@@ -1293,3 +1293,5 @@ Esta TV no puede reproducir sonido {1}: se convierte a Dolby Digital.
 Esta TV no puede reproducir sonido {1}: se usa {2} en su lugar.
 Esta TV no puede reproducir sonido {1}.
 Error de reproducción ({1})
+Este enlace ya no funciona. Prueba otra fuente.
+Esta TV no puede reproducir el formato de este archivo

@@ -682,6 +682,7 @@ async function handleRequest(req, res) {
         if (endSeekRead) endSeekRead();
       }
       if (closed) break;
+      if (b.prepared) continue; // made ready for a jump meanwhile: served as such, above
       const offset = pos - s.units.get(index).start;
       if (offset < 0 || offset > b.length) throw Error("offset");
       const len = Math.min(b.length - offset, end - pos + 1);
@@ -708,8 +709,9 @@ async function handleRequest(req, res) {
       e.code === "REQUEST_SUPERSEDED" ||
       e.message === "cancelled" ||
       Boolean(operationSession && operationSession.cancelled);
-    if (!res.headersSent) res.writeHead(superseded ? 409 : 500);
-    res.end();
+    const whole = !res.headersSent;
+    if (whole) res.writeHead(superseded ? 409 : 500);
+    res.end(whole && !superseded ? JSON.stringify({ error: e.message }) : undefined);
   }
 }
 

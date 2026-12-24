@@ -1293,3 +1293,5 @@ Questa TV non può riprodurre l’audio {1}: viene convertito in Dolby Digital.
 Questa TV non può riprodurre l’audio {1}: al suo posto c’è {2}.
 Questa TV non può riprodurre l’audio {1}.
 Riproduzione non riuscita ({1})
+Questo link non funziona più. Prova un’altra fonte.
+Questa TV non può riprodurre il formato di questo file

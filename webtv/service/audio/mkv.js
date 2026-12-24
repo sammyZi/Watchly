@@ -46,6 +46,7 @@ function open(url, range, ctx, cb, hops) {
     protocol: u.protocol, hostname: u.hostname, port: u.port || undefined, path: u.path, auth: u.auth || undefined,
     headers: { 'Accept-Encoding': 'identity', 'User-Agent': 'Watchly' }
   };
+  if (ctx && ctx.headers) Object.keys(ctx.headers).forEach(function (k) { options.headers[k] = ctx.headers[k]; });
   if (range) options.headers.Range = range;
   if (ctx && ctx.agents) options.agent = ctx.agents[u.protocol];
   if (u.protocol === 'https:' && ca()) options.ca = ca();
@@ -92,8 +93,12 @@ function requestRange(url, start, end, maxBytes, redirects, ctx) {
       res.on('data', function (d) {
         n += d.length;
         // A host that ignores the range sends the whole film: what was asked for is enough.
-        if (n > maxBytes) { reject(fault('range-size')); return req.abort(); }
         parts.push(d);
+        if (n > maxBytes) {
+          if (res.statusCode === 200) resolve({ buffer: Buffer.concat(parts).slice(0, maxBytes), totalSize: Number(res.headers['content-length']) || null, finalUrl: finalUrl });
+          else reject(fault('range-size'));
+          return req.abort();
+        }
       });
       res.on('aborted', broken);
       res.on('error', broken);
