@@ -10,6 +10,8 @@ const deep = (a, b, why) => assert.deepStrictEqual(JSON.parse(JSON.stringify(a))
 const mem = {}, server = { items: {}, calls: [], down: false };
 const answer = {
   datastoreGet: b => b.all ? Object.values(server.items) : b.ids.map(id => server.items[id]).filter(Boolean),
+  addonCollectionGet: () => ({ addons: server.addons }),
+  addonCollectionSet: b => { server.addons = b.addons; return { success: true }; },
   datastorePut: b => { b.changes.forEach(x => { server.items[x._id] = x; }); return { success: true }; }
 };
 const ctx = vm.createContext({
@@ -76,5 +78,16 @@ const written = () => run('stremioWrites');
   run('syncAll("spot", { meta: show, videoId: "tt5" }, 300, 1000); syncAll("watched", [partsOf("tt5", "series")], show)');
   await written();
   deep(server.calls, []);
+
+  // Send my addons: the account's own stay, in their place and as they were; only what it hasn't got is added.
+  const own = [{ transportUrl: 'https://a.example/manifest.json', manifest: { id: 'a' }, flags: { protected: true } }, { transportUrl: 'https://b.example/manifest.json', manifest: { id: 'b' }, flags: { official: true } }];
+  server.addons = own.slice();
+  run('addons = ["b", "c"].map(x => ({ url: "https://" + x + ".example", manifest: { id: x } }))');
+  assert.strictEqual(await run('stremioPushAddons()'), 2);
+  deep(server.addons.slice(0, 2), own);
+  deep(server.addons.slice(2).map(x => x.transportUrl), ['https://c.example/manifest.json']);
+  server.addons = null;
+  await assert.rejects(() => run('stremioPushAddons()'));
+  deep(server.addons, null, 'nothing set over an answer without them');
   console.log('stremio ok');
 })().catch(e => { console.error(e); process.exit(1); });

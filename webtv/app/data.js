@@ -623,11 +623,14 @@ function stremioImportAddons() {
     return added;
   });
 }
+// The account's addons as they are, and after them this TV's that it hasn't got.
 function stremioPushAddons() {
-  return stremioCall('addonCollectionGet', { update: true }).then(r => {
-    const theirs = ((r && r.addons) || []).filter(x => x.flags && x.flags.protected);
-    const mine = addons.map(a => ({ transportUrl: a.url + '/manifest.json', transportName: '', manifest: a.manifest, flags: {} }));
-    return stremioCall('addonCollectionSet', { addons: theirs.concat(mine) }).then(() => mine.length);
+  const acct = stremioAccount();
+  return stremioCall('addonCollectionGet', { update: true }, acct).then(r => {
+    if (!r || !Array.isArray(r.addons)) throw new Error('Stremio sent no addons'); // set without them, they'd be gone
+    const has = r.addons.map(x => addonBase(x.transportUrl));
+    const mine = addons.filter(a => has.indexOf(a.url) < 0).map(a => ({ transportUrl: a.url + '/manifest.json', transportName: 'http', manifest: a.manifest, flags: { official: false, protected: false } }));
+    return (mine.length ? stremioCall('addonCollectionSet', { addons: r.addons.concat(mine) }, acct) : Promise.resolve()).then(() => addons.length);
   });
 }
 
