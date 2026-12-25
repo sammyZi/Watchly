@@ -16,7 +16,7 @@ const ctx = vm.createContext({
   TV: { platform: 'web', getJSON: () => Promise.reject(new Error('offline')) },
   fetch: (url, o) => new Promise(r => setTimeout(() => {
     const name = url.split('/').pop();
-    nuvio.calls.push([name, JSON.parse(o.body)]);
+    nuvio.calls.push([name, JSON.parse(o.body || '{}')]);
     r({ ok: true, status: 200, headers: { get: () => null }, text: () => Promise.resolve(JSON.stringify((answers[name] || (() => null))())) });
   }, 2))
 });
@@ -45,6 +45,21 @@ const signedIn = id => run('pstore.who = { id: "' + id + '" }; pstore.set("nuvio
   run('pstore.who = { id: "p2" }; nuvioLoad()');
   await late;
   deep(run('nuvioLib'), none);
+
+  // Switched while a sign-in is being answered, or while it waits to be told which Nuvio profile: not the new one's.
+  answers['token?grant_type=password'] = () => ({ access_token: 'x', refresh_token: 'y' });
+  run('pstore.who = { id: "p4" }');
+  const signing = run('nuvioSignIn("a@b.c", "p")');
+  run('pstore.who = { id: "p5" }');
+  await signing;
+  deep(run('[nuvioSession(), nuvioPending]'), [null, null]);
+  answers.sync_pull_profiles = () => [{ profile_index: 1, name: 'A' }, { profile_index: 2, name: 'B' }];
+  deep((await run('nuvioSignIn("a@b.c", "p")')).length, 2);
+  run('pstore.who = { id: "p6" }');
+  await run('nuvioLoad()');
+  await run('nuvioChoose({ index: 2, name: "B" })');
+  deep(run('nuvioSession()'), null);
+  delete answers.sync_pull_profiles;
 
   // Unticked, what was played to the end here is back at its start, in every release it was played from; the account is
   // told, and isn't sent it again as watched on the next open.

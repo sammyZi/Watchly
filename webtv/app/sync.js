@@ -48,17 +48,19 @@ function nuvioFetch(path, s, body, method) {
   })));
 }
 function nuvioParse(j, email) { return { access: j.access_token, refresh: j.refresh_token, expires: Date.now() + (j.expires_in || 3600) * 1000, email: (j.user && j.user.email) || email }; }
-function nuvioForget() { nuvioLib.list = []; nuvioLib.paused = []; nuvioLib.films = {}; nuvioLib.episodes = {}; }
+function nuvioForget() { nuvioPending = null; nuvioLib.list = []; nuvioLib.paused = []; nuvioLib.films = {}; nuvioLib.episodes = {}; }
 function nuvioSave(s) {
   pstore.set('nuvio', s);
   if (!s) nuvioForget();
 }
 // Signed in: the account's profiles come back; with one it is chosen here, with more the caller asks which.
 function nuvioSignIn(email, password) {
+  const owner = pstore.who;
   return nuvioFetch('/auth/v1/token?grant_type=password', null, { email: email.trim(), password }).then(j => {
     const s = nuvioParse(j, email.trim());
     return nuvioFetch('/rest/v1/rpc/sync_pull_profiles', s, {}).catch(() => []).then(list => {
       const all = (list || []).map(p => ({ index: p.profile_index || 1, name: p.name || 'Profile ' + (p.profile_index || 1), colour: p.avatar_color_hex, primaryAddons: !!p.uses_primary_addons })).sort((a, b) => a.index - b.index);
+      if (owner !== pstore.who) return []; // the profile was switched meanwhile: not the new one's account
       nuvioPending = s;
       if (all.length <= 1) return nuvioChoose(all[0] || { index: 1, name: 'Main', primaryAddons: false }).then(() => all);
       return all;
