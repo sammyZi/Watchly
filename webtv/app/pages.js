@@ -1010,11 +1010,11 @@ function nuvioCard() {
       : pstore.who.guest ? 'Your Nuvio library, Continue Watching and addons on this TV. As Guest it’s forgotten when the app closes.'
         : 'Your Nuvio library, Continue Watching and addons on this TV, kept in step both ways. Your password goes only to Nuvio.';
     const kids = [];
-    if (s && choices) {
+    if (choices) { // nothing is saved until one is picked
       kids.push(h('div.t-label.semi', { text: 'Which Nuvio profile is this?', style: 'margin-bottom:12rem' }));
       kids.push(h('div.row', { 'data-row': '1', style: 'gap:10rem' }, choices.map((p, i) => tvButton(p.name, () => {
         nuvioChoose(p).then(() => { choices = null; paint(); TV.focus(box.querySelector('.tvbtn')); });
-      }, { icon: p.name === s.profileName ? 'check' : 'user', first: i === 0 }))));
+      }, { icon: s && p.name === s.profileName ? 'check' : 'user', first: i === 0 }))));
     } else {
       if (!s) kids.push(h('div.row', { 'data-row': '1', style: 'gap:12rem;max-width:760rem;margin-bottom:14rem' }, [email, password]));
       const buttons = h('div.row', { 'data-row': '1', style: 'gap:10rem' });
