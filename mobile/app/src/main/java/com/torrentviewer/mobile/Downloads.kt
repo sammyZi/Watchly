@@ -770,8 +770,15 @@ class DownloadService : Service() {
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
         val note = Downloads.notification(this)
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) startForeground(Downloads.NOTE_ID, note, ServiceInfo.FOREGROUND_SERVICE_TYPE_DATA_SYNC)
-        else startForeground(Downloads.NOTE_ID, note)
+        // Android 12+ refuses this to a service the system restarted with the app away; thrown on, it closed the app.
+        runCatching {
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) startForeground(Downloads.NOTE_ID, note, ServiceInfo.FOREGROUND_SERVICE_TYPE_DATA_SYNC)
+            else startForeground(Downloads.NOTE_ID, note)
+        }.onFailure {
+            android.util.Log.w("Downloads", "not allowed in the foreground: ${it.message}")
+            stopSelf()
+            return START_NOT_STICKY
+        }
         instance = this
         if (!Downloads.running) stopSelf()
         return START_STICKY
