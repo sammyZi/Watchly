@@ -520,16 +520,21 @@ class Watch(val engine: TorrentStream) {
     val prev: TorrentFile? get() = meta?.files?.let { prevEpisode(it, playingIndex) }
 
     /**
-     * Same torrent, another file: no inspect, and it starts from the top. [leftAt]: where the one playing
-     * was left, saved to it here — the player's own save on closing comes after [playId] has moved on.
+     * Same torrent, another file: no inspect. It goes on from where it was left part-way, or from the top.
+     * [leftAt]: where the one playing was left, saved to it here — the player's own save on closing comes
+     * after [playId] has moved on.
      */
     fun playSibling(to: TorrentFile?, leftAt: Double = 0.0) {
         val current = item ?: return
         to ?: return
         if (leftAt > 0) savePosition(leftAt)
-        History.setPosition(current.uri, to.index, 0.0)
-        item = History.find(current.uri) ?: current
-        play(to.index, 0.0, bitrateOf(to.size, current.durations[to.index] ?: 0.0))
+        val spot = current.positions[to.index] ?: 0.0
+        val length = current.durations[to.index] ?: 0.0
+        // Seen through, or as good as unopened: from the top.
+        History.setPosition(current.uri, to.index, if (length <= 0 || isWatched(spot / length)) 0.0 else spot)
+        val started = History.find(current.uri) ?: current
+        item = started
+        play(to.index, started.resumeRatio(to.index), bitrateOf(to.size, length))
     }
 
     /** The Cinemeta episode a file in this pack is, for its name and still. */
