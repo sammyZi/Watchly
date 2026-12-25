@@ -122,6 +122,7 @@ static class Smoke
             "en", "Show.S01E01.720p.BluRay.x264-GROUP.mkv");
         Eq(string.Join(",", ranked.Select(r => r.Release)), "Show.S01E01.720p.BluRay.x264-GROUP,Show.S01E01.1080p.WEB-OTHER", "subs: English, one per release, matching release first");
         Eq(string.Join(",", Subtitles.Rank(new[] { Sb("Film.WEB"), Sb("Film.1080p.BluRay", "FR") }, "HI", "Film.1080p.BluRay.mkv").Select(r => r.Language)), "FR,EN", "subs: none in the language, every language");
+        Eq(Subtitles.Rank(new[] { Sb("") with { Url = "u/1" }, Sb("") with { Url = "u/2" } }, "EN", "Film.mkv").Count, 2, "subs: nameless ones are each their own");
         Eq(IntroDb.Parse("""{"intro":{"start_sec":12.5,"end_sec":70}}"""), new Intro(12.5, 70), "introdb: seconds");
         Eq(IntroDb.Parse("""{"intro":{"start_ms":5000,"end_ms":65000}}"""), new Intro(5, 65), "introdb: milliseconds");
         Eq(IntroDb.Parse("""{"intro":{"start_sec":70,"end_sec":12}}"""), null, "introdb: backwards window");

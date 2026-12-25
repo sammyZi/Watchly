@@ -109,7 +109,8 @@ public static class SubDL
         var bytes = await res.Content.ReadAsByteArrayAsync();
         if (bytes.Length > MaxBytes) throw new InvalidOperationException("That subtitle download is too large");
         var name = sub.DisplayName.Length > 4 ? sub.DisplayName[..^4] : "subtitle";
-        var stem = Paths.Safe(name);
+        // The link's mark too: two films' subtitles can share a name ("subtitle"), and each keeps its own file.
+        var stem = $"{Paths.Safe(name)}-{Stremio.Mark(sub.Url)[..8]}";
         if (bytes.Length > 4 && bytes[0] == 'P' && bytes[1] == 'K')
         {
             using var zip = new ZipArchive(new MemoryStream(bytes));
@@ -204,7 +205,7 @@ public static class Subtitles
         var all = subs.ToList();
         var mine = all.Where(s => s.Language.Equals(language, StringComparison.OrdinalIgnoreCase)).ToList();
         return (mine.Count > 0 ? mine : all)
-            .DistinctBy(s => (s.Language + s.Release).ToLowerInvariant() is { Length: > 0 } k ? k : s.Url)
+            .DistinctBy(s => string.IsNullOrWhiteSpace(s.Release) ? s.Url : (s.Language + s.Release).ToLowerInvariant())
             .OrderByDescending(s => Words(s.Release).Intersect(playing).Count())
             .ToList();
     }
