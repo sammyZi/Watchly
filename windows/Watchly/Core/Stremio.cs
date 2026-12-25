@@ -117,7 +117,7 @@ public static class Stremio
         return int.TryParse(parts[^2], out var s) && int.TryParse(parts[^1], out var e) ? (s, e) : null;
     }
 
-    static string IsoNow(long ms) => DateTimeOffset.FromUnixTimeMilliseconds(ms).UtcDateTime.ToString("yyyy-MM-dd'T'HH:mm:ss.fff'Z'", CultureInfo.InvariantCulture);
+    internal static string IsoNow(long ms) => DateTimeOffset.FromUnixTimeMilliseconds(ms).UtcDateTime.ToString("yyyy-MM-dd'T'HH:mm:ss.fff'Z'", CultureInfo.InvariantCulture);
 
     /// <summary>Stremio's times, with or without the milliseconds; null for anything else.</summary>
     public static long? IsoMs(string? s) =>
@@ -155,9 +155,9 @@ public static class Stremio
                 if (!episodes.TryGetValue(id, out var set)) episodes[id] = set = new();
                 set.Add(done);
             }
-            if (through && part == 0 && DateTimeOffset.TryParse(at, out var when)) finished[id] = when.ToUnixTimeMilliseconds();
+            if (through && part == 0 && DateTimeOffset.TryParse(at, CultureInfo.InvariantCulture, out var when)) finished[id] = when.ToUnixTimeMilliseconds();
             if (offset > 0 && part >= 0.02 && part < WatchedAt && (kind == "movie" || ep is not null))
-                paused.Add((at, new StremioPaused(id, name, null, ep, part * 100, offset / 1000.0, DateTimeOffset.TryParse(at, out var left) ? left.ToUnixTimeMilliseconds() : 0)));
+                paused.Add((at, new StremioPaused(id, name, null, ep, part * 100, offset / 1000.0, DateTimeOffset.TryParse(at, CultureInfo.InvariantCulture, out var left) ? left.ToUnixTimeMilliseconds() : 0)));
             if (!Bool(it["removed"]) && !Bool(it["temp"]))
                 seen.Add(new(id, name, null, kind, at, ep is { } e ? $"S{e.Season:00}E{e.Episode:00}" : null));
         }

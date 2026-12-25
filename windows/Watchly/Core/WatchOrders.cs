@@ -424,7 +424,7 @@ public static class Tmdb
         if ((await Get($"/movie/{Int(film["id"])}"))["belongs_to_collection"] is not { } owner) return null;
         var collection = Int(owner["id"]);
         var set = await Get($"/collection/{collection}");
-        var today = DateTime.UtcNow.ToString("yyyy-MM-dd");
+        var today = Upcoming.Today;
         var parts = Rows(set["parts"]).ToList();
         var outNow = parts.Where(p => Str(p["release_date"]) is { } d && string.CompareOrdinal(d, today) <= 0).OrderBy(p => Str(p["release_date"]), StringComparer.Ordinal).ToList();
         var films = (await Task.WhenAll(outNow.Select(async p => Str((await Get($"/movie/{Int(p["id"])}/external_ids"))["imdb_id"])))).OfType<string>().ToList();

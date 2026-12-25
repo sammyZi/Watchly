@@ -30,7 +30,7 @@ public static class Log
     const int Keep = 10;
 
     /// <summary>This run's: watchly-&lt;start&gt;-&lt;pid&gt;.log, its own file, so a restart after a crash wipes nothing.</summary>
-    public static readonly string FilePath = Path.Combine(Dir, $"watchly-{DateTime.Now:yyyyMMdd-HHmmss}-{Environment.ProcessId}.log");
+    public static readonly string FilePath = Path.Combine(Dir, string.Create(System.Globalization.CultureInfo.InvariantCulture, $"watchly-{DateTime.Now:yyyyMMdd-HHmmss}-{Environment.ProcessId}.log"));
 
     /// <summary>The last line of a run that closed; a log without it ended in a crash.</summary>
     const string Closed = "[app] closed";

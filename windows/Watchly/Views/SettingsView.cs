@@ -451,7 +451,7 @@ public sealed class SettingsView : UserControl
     {
         var save = Ui.Button(Ui.Text("Back up", "Label", "Accent", 13, FontWeights.SemiBold), () =>
         {
-            var dialog = new SaveFileDialog { FileName = $"watchly-backup-{DateTime.Now:yyyy-MM-dd}.json", Filter = "Watchly backup (*.json)|*.json", DefaultExt = ".json" };
+            var dialog = new SaveFileDialog { FileName = string.Create(System.Globalization.CultureInfo.InvariantCulture, $"watchly-backup-{DateTime.Now:yyyy-MM-dd}.json"), Filter = "Watchly backup (*.json)|*.json", DefaultExt = ".json" };
             if (dialog.ShowDialog() != true) return;
             try
             {

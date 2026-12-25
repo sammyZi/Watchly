@@ -361,7 +361,7 @@ public sealed class Tracker
     public void FinishedAll(HistoryItem at, IReadOnlyList<(int Season, int Episode)?> eps)
     {
         if (at.Imdb is not { } imdb || tokens is null || eps.Count == 0) return;
-        Enqueue(HistoryBodies(imdb, eps, DateTime.UtcNow.ToString("yyyy-MM-dd'T'HH:mm:ss.fff'Z'"), simkl));
+        Enqueue(HistoryBodies(imdb, eps, Stremio.IsoNow(Store.Now), simkl));
         Flush();
     }
 

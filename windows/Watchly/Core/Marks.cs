@@ -77,6 +77,6 @@ public static class Marks
     /// <summary>A season's (or, with null, every season's) episodes that are out: what its tick marks.</summary>
     public static List<(int Season, int Episode)?> OutIn(Title title, int? season) =>
         title.Episodes.Where(e => e.Season > 0 && (season is null || e.Season == season)
-                && (string.IsNullOrEmpty(e.Released) || string.CompareOrdinal(e.Released[..Math.Min(10, e.Released.Length)], DateTime.UtcNow.ToString("yyyy-MM-dd")) <= 0))
+                && (string.IsNullOrEmpty(e.Released) || string.CompareOrdinal(e.Released[..Math.Min(10, e.Released.Length)], Upcoming.Today) <= 0))
             .Select(e => ((int, int)?)(e.Season, e.Number)).ToList();
 }
