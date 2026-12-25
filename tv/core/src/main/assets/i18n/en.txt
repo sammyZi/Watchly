@@ -1294,3 +1294,4 @@ Scan this with your phone, or open this address in a browser
 About Watchly
 Minimize
 Window
+Couldn't find that episode in this torrent

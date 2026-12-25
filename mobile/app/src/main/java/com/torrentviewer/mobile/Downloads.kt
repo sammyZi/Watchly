@@ -554,12 +554,13 @@ object Downloads {
         }
         val season = seasonVideos(job, files)
         val tagged = job.tags.mapNotNull { pickFile(files, it) }
-        val asked = (job.files + season + tagged).distinct().ifEmpty { listOfNotNull(pickFile(files)) }
+        // Only for a film: a pack that names none of the episodes asked for had its biggest file saved as one of them.
+        val asked = (job.files + season + tagged).distinct().ifEmpty { listOfNotNull(pickFile(files).takeIf { job.tags.isEmpty() && job.season == null || files.count { f -> f.isVideo } == 1 }) }
         if (asked.isEmpty()) {
             // Left in, it fetched everything it holds, for ever, with nothing here to stop it.
             synchronized(lock) { handles.remove(uri) }
             runCatching { session?.remove(h, SessionHandle.DELETE_FILES) }
-            update(uri) { it.copy(state = DlState.FAILED, error = "No video in this torrent") }
+            update(uri) { it.copy(state = DlState.FAILED, error = if (files.any { f -> f.isVideo }) "Couldn't find that episode in this torrent" else "No video in this torrent") }
             return
         }
         // The season and tags would bring back what was unticked; on a restart they did.
