@@ -192,6 +192,13 @@ function episodesOf(m) {
     .sort((a, b) => (a.season || 999) - (b.season || 999) || a.episode - b.episode);
 }
 
+// Search.kt's parseEpisode: the episode a file is, by its own name before its folder's; null when neither says.
+function epOfName(name) {
+  const s = String(name || '');
+  const m = [s.split(/[\\/]/).pop(), s].map(x => /\bs(\d{1,2})[ ._-]*e(\d{1,4})(?:v\d)?\b/i.exec(x) || /\b(\d{1,2})x(\d{1,2})\b/i.exec(x)).filter(Boolean)[0];
+  return m ? { season: Number(m[1]), episode: Number(m[2]) } : null;
+}
+
 /* ---------- Kids: family titles only ---------- */
 let familyIds = null;
 function kidsOn() { return !!(pstore.who && pstore.who.kids); }
@@ -1078,15 +1085,15 @@ function restoreBackup(text) {
         const t = Number(it.positions[i]), d = Number((it.durations || {})[i]);
         if (!(d > 0) || !(t >= 5)) return;
         const f = (it.files || []).filter(x => String(x.index) === String(i))[0] || {};
-        const ep = /\bs(\d{1,2})[ ._-]*e(\d{1,4})/i.exec(f.name || '') || /\b(\d{1,2})x(\d{1,2})\b/i.exec(f.name || '');
+        const ep = epOfName(f.name);
         const series = it.kind === 'tv';
         if (series && !ep) return;
-        const videoId = series ? it.imdb + ':' + Number(ep[1]) + ':' + Number(ep[2]) : it.imdb;
+        const videoId = series ? it.imdb + ':' + ep.season + ':' + ep.episode : it.imdb;
         const at = Number((it.played || {})[i]) || it.at || Date.now();
         if (all[videoId] && all[videoId].at >= at) return;
         const stream = hash ? { infoHash: hash.toLowerCase(), name: '', title: it.torrentName || it.title || '', behaviorHints: f.name ? { filename: String(f.name).split('/').pop() } : {} } : /^https?:/.test(it.uri || '') ? { url: it.uri, name: '', title: it.title || '' } : null;
         all[videoId] = { id: it.imdb, type: series ? 'series' : 'movie', name: it.titleName || it.title || '', poster: it.poster || '', background: it.backdrop || '', logo: '',
-          videoId, season: series ? Number(ep[1]) : undefined, episode: series ? Number(ep[2]) : undefined, epTitle: '', still: '',
+          videoId, season: series ? ep.season : undefined, episode: series ? ep.episode : undefined, epTitle: '', still: '',
           t, d, at, stream, release: it.torrentName || it.title || '', size: f.size || 0, seeders: it.seeders || 0 };
       });
     });

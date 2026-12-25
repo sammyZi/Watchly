@@ -330,7 +330,9 @@ function openPartyMedia(media, start) {
   const trs = (media.uri.match(/[?&]tr=[^&]+/g) || []).map(x => 'tracker:' + decodeURIComponent(x.replace(/^[?&]tr=/, '')));
   const meta = { id: media.imdb || 'party:' + hash, type: media.kind === 'series' || media.kind === 'tv' ? 'series' : 'movie', name: media.title, poster: media.poster || '' };
   const hit = { id: 'party', name: media.file, stream: { infoHash: hash, sources: trs }, wantFile: media.file };
-  playHit({ meta, videoId: meta.id, start: start || 0 }, hit, [hit]);
+  // The leader names the file, not the episode. One whose name doesn't say has no place in the history: unplaced.
+  const ep = meta.type === 'series' ? epOfName(media.file) : null;
+  playHit(Object.assign({ meta, videoId: meta.id + (ep ? ':' + ep.season + ':' + ep.episode : ''), start: start || 0, unplaced: meta.type === 'series' && !ep }, ep), hit, [hit]);
 }
 
 /* ---------- A guest: what the leader plays, once the viewer says yes (App.kt) ---------- */

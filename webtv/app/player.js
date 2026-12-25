@@ -219,6 +219,9 @@ function playHit(ctx, hit, allHits) {
     repaint: () => paintControls()
   }, partyBox, el);
 
+  // A guest on the leader's own file: which episode is on is the leader's to say.
+  const led = () => drv.guest() && !Party.room.ownSource;
+
   /* ---- Opening, then loading until the first frame ---- */
   Promise.all([resolveStream(ctx, hit), TV.player()]).then(r => {
     if (closed) return;
@@ -368,7 +371,7 @@ function playHit(ctx, hit, allHits) {
   // Every few seconds to this TV; to the signed-in accounts when the film is left or the episode changes.
   // As it is left, a jump still being made on the bar counts as made.
   function save(final, finished) {
-    if (!p || !started || gone) return;
+    if (!p || !started || gone || ctx.unplaced) return;
     const d = p.duration(), t = finished ? d : final !== false && scrubAt != null ? scrubAt : p.time();
     saveSpot(ctx, t, d);
     if (final !== false) syncAll('spot', ctx, t, d);
@@ -428,7 +431,7 @@ function playHit(ctx, hit, allHits) {
       ctl('tracks', 'Audio & subtitles', tracksPanel, { icon: 'captions', on: !!subOn }),
       ctl('back', 'Back 10 seconds', () => jump(-10), { icon: 'rotate-ccw', badge: '10' }),
       ctl('fwd', 'Forward 10 seconds', () => jump(10), { icon: 'rotate-cw', badge: '10' })];
-    if (series) {
+    if (series && !led()) {
       if (prevEp()) list.push(ctl('prev', 'Previous episode', () => playEpisode(prevEp(), 0), { icon: 'skip-back' }));
       if (nextEp()) list.push(ctl('next', 'Next episode', goNext, { icon: 'skip-forward' }));
       list.push(ctl('eps', 'Episodes', episodesPanel, { icon: 'list' }));
@@ -477,12 +480,12 @@ function playHit(ctx, hit, allHits) {
     if (subsEl.textContent !== cue) swap(subsEl, cue ? h('span', { text: cue, style: 'font-size:' + SUB_SIZES[settings().subtitles.size] + 'rem' }) : null);
     if (series && !drv.guest() && d > 60 && d - p.time() <= 10 && !upNext && !upCancelled && SLEEP[sleepStep] >= 0 && nextEp() && !p.paused()) showUpNext();
     if (showStats) paintStats();
-    if (series && !nextFound && nextEp() && d > 60 && (p.time() / d >= NEXT_FINISHES || d - p.time() <= 600)) readyNext();
+    if (series && !led() && !nextFound && nextEp() && d > 60 && (p.time() / d >= NEXT_FINISHES || d - p.time() <= 600)) readyNext();
     if (intro) {
       // An intro that ends past the video is someone else's cut: left alone.
       const at = p.time(), inIt = at >= intro.start && at < intro.end - 1 && !(d > 0 && intro.end >= d - 5);
-      // By itself once per episode, as Android: rewound into it, the button instead.
-      if (inIt && set.autoSkipIntro && !introSkipped && !p.paused()) { introSkipped = true; skipIntro(); toast('Skipped intro'); return; }
+      // By itself once per episode, as Android: rewound into it, the button instead. A guest's would only be asked about.
+      if (inIt && set.autoSkipIntro && !drv.guest() && !introSkipped && !p.paused()) { introSkipped = true; skipIntro(); toast('Skipped intro'); return; }
       skipEl.style.display = inIt && !upNext ? '' : 'none';
     }
   }

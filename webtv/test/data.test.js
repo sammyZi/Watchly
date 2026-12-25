@@ -94,6 +94,10 @@ deep(run('slim')({ metas: [{ id: 'tt1', name: 'A', type: 'series', links: [1], v
   Object.keys(mem).forEach(k => { delete mem[k]; });
 }
 
+// The episode a party's file is, by its name: the file's own before its folder's, and none rather than a guess.
+deep(['Show.S01E03.1080p.mkv', 'Show S01E01/Show s2e07v2.mkv', 'Show.1x04.mkv', 'Show.S01E05/video.mkv', 'Show.S01/Extra.1080p.mkv', null].map(run('epOfName')),
+  [{ season: 1, episode: 3 }, { season: 2, episode: 7 }, { season: 1, episode: 4 }, { season: 1, episode: 5 }, null, null]);
+
 // The phone's backup: history to resume spots, saved to My List, the phone's own setting names.
 const backup = { app: 'watchly', version: 1, data: {
   'torrent-history': JSON.stringify([{ uri: 'magnet:?xt=urn:btih:' + 'a'.repeat(40), imdb: 'tt5', kind: 'tv', titleName: 'Show', torrentName: 'Show.S01.1080p',
