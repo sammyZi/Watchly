@@ -394,6 +394,7 @@ private fun Shell(watch: Watch, incoming: MutableState<Uri?>, barHaze: dev.chris
 
     // Another app handed us a torrent, or an addon page's Install button a stremio:// link,
     // or the TV's QR page its watchly:// link asking for the addons.
+    val opening = rememberCoroutineScope()
     LaunchedEffect(incoming.value, who) {
         val uri = incoming.value ?: return@LaunchedEffect
         if (who == null) return@LaunchedEffect
@@ -434,10 +435,15 @@ private fun Shell(watch: Watch, incoming: MutableState<Uri?>, barHaze: dev.chris
             return@LaunchedEffect
         }
         if (!isTorrentSource(raw)) return@LaunchedEffect
-        val path = runCatching { withContext(Dispatchers.IO) { watch.engine.importSource(raw) } }
-            .getOrElse { return@LaunchedEffect watch.note(it.message ?: "Couldn't read that file.") }
-        val item = History.put(Item(path, titleOf(raw), System.currentTimeMillis()))
-        watch.resume(item)
+        // Not in this effect: clearing [incoming] above restarts it, which cancelled the read of the file.
+        val owner = who
+        opening.launch {
+            val path = runCatching { withContext(Dispatchers.IO) { watch.engine.importSource(raw) } }
+                .getOrElse { return@launch watch.note(it.message ?: "Couldn't read that file.") }
+            if (who?.id != owner?.id) return@launch
+            val item = History.put(Item(path, titleOf(raw), System.currentTimeMillis()))
+            watch.resume(item)
+        }
     }
 
     // A guest opens whatever the party's leader is playing — at the start, and again when the leader

@@ -271,6 +271,7 @@ private fun Shell(watch: Watch, incoming: MutableState<Uri?>) {
     }
 
     // Another app handed us a torrent, or a stremio:// addon link.
+    val opening = rememberCoroutineScope()
     LaunchedEffect(incoming.value, who) {
         val uri = incoming.value ?: return@LaunchedEffect
         if (who == null) return@LaunchedEffect
@@ -285,10 +286,15 @@ private fun Shell(watch: Watch, incoming: MutableState<Uri?>) {
             return@LaunchedEffect
         }
         if (!isTorrentSource(raw)) return@LaunchedEffect
-        val path = runCatching { withContext(Dispatchers.IO) { watch.engine.importSource(raw) } }
-            .getOrElse { return@LaunchedEffect watch.note(it.message ?: "Couldn't read that file.") }
-        val item = History.put(Item(path, titleOf(raw), System.currentTimeMillis()))
-        watch.resume(item)
+        // Not in this effect: clearing [incoming] above restarts it, which cancelled the read of the file.
+        val owner = who
+        opening.launch {
+            val path = runCatching { withContext(Dispatchers.IO) { watch.engine.importSource(raw) } }
+                .getOrElse { return@launch watch.note(it.message ?: "Couldn't read that file.") }
+            if (who?.id != owner?.id) return@launch
+            val item = History.put(Item(path, titleOf(raw), System.currentTimeMillis()))
+            watch.resume(item)
+        }
     }
 
     // The tour, once, on a fresh install — after the profile, so its genres belong to someone.
