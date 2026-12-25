@@ -556,6 +556,9 @@ object Downloads {
         val tagged = job.tags.mapNotNull { pickFile(files, it) }
         val asked = (job.files + season + tagged).distinct().ifEmpty { listOfNotNull(pickFile(files)) }
         if (asked.isEmpty()) {
+            // Left in, it fetched everything it holds, for ever, with nothing here to stop it.
+            synchronized(lock) { handles.remove(uri) }
+            runCatching { session?.remove(h, SessionHandle.DELETE_FILES) }
             update(uri) { it.copy(state = DlState.FAILED, error = "No video in this torrent") }
             return
         }
