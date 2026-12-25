@@ -27,6 +27,8 @@ for f in $A/usr/lib/*.so.* $(find $A/usr/lib/vlc -name '*.so'); do ldd "$f" | aw
 cat > $A/AppRun <<'EOF'
 #!/bin/sh
 HERE="$(dirname "$(readlink -f "$0")")"
+# Kept for the programs Watchly starts: a browser handed Watchly's own libraries may not open (Program.cs puts it back).
+export WATCHLY_LD_LIBRARY_PATH="$LD_LIBRARY_PATH"
 export LD_LIBRARY_PATH="$HERE/usr/lib${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}"
 export VLC_PLUGIN_PATH="$HERE/usr/lib/vlc/plugins"
 # WSLg draws X11 apps at 100% whatever Windows' display scaling is: take Windows' own (AppliedDPI, 96 = 100%).

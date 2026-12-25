@@ -8,6 +8,14 @@ static class Program
     [STAThread]
     public static int Main(string[] args)
     {
+        // The AppImage's own libraries are for Watchly, not for the browser or file manager it opens. This is only what
+        // .NET hands to those: the loader and libVLC read the process's own environment, which stays as it was.
+        if (Environment.GetEnvironmentVariable("WATCHLY_LD_LIBRARY_PATH") is { } was)
+        {
+            Environment.SetEnvironmentVariable("LD_LIBRARY_PATH", was == "" ? null : was);
+            Environment.SetEnvironmentVariable("VLC_PLUGIN_PATH", null);
+            Environment.SetEnvironmentVariable("WATCHLY_LD_LIBRARY_PATH", null);
+        }
         // .NET answers "" for ~/.local/share or ~/.config when they don't exist yet (a fresh account),
         // and the shared code then keeps its library in whatever folder Watchly was started from.
         Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData, Environment.SpecialFolderOption.Create);
