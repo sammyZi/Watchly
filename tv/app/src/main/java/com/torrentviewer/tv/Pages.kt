@@ -166,6 +166,7 @@ private object LastSearch {
  * Results arrive as the letters do — the remote's keyboard is slow — and both films
  * and series are searched at once. The Torrents switch searches release names instead.
  */
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun SearchScreen(watch: Watch, onOpen: (Title) -> Unit) {
     var query by rememberSaveable { mutableStateOf("") }
@@ -275,7 +276,8 @@ fun SearchScreen(watch: Watch, onOpen: (Title) -> Unit) {
                 if (recents.isNotEmpty() && (toResults || results == null && hits == null)) {
                     Text("Recent searches", Modifier.padding(top = 30.dp, bottom = 12.dp), style = Type.title.copy(fontWeight = FontWeight.Bold))
                     val recentLead = remember { FocusRequester() }
-                    Row(Modifier.focusRow(recentLead), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                    // On to a second line, or the last ones and Clear were off the side of the screen.
+                    FlowRow(Modifier.focusRow(recentLead), horizontalArrangement = Arrangement.spacedBy(10.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
                         recents.forEachIndexed { i, r -> Chip(r, false, onClick = { query = r; toResults = true }, icon = L.drawable.lucide_ic_history, requester = recentLead.takeIf { i == 0 }) }
                         Chip("Clear", false, onClick = { recents = Searches.clear() })
                     }
