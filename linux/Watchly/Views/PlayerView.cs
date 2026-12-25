@@ -2140,11 +2140,15 @@ public sealed partial class PlayerView : UserControl, IDisposable, IPartyPlayer
         Warn("Downloading — see the Downloads tab");
     }
 
+    /// <summary>Goes up with every subtitle search: an older one's answer gives way to a newer's.</summary>
+    int subTurn;
+
     async void SearchSubs(string? typed = null)
     {
         var q = (typed ?? subQuery).Trim();
         if (q.Length == 0) q = request.MetaTitle ?? TitleText.SearchableName(request.Title);
         if (q.Length == 0 && request.Imdb is null) return;
+        var turn = ++subTurn;
         subLoading = true;
         subResults = new();
         Render();
@@ -2156,17 +2160,16 @@ public sealed partial class PlayerView : UserControl, IDisposable, IPartyPlayer
             var results = await Subtitles.Find(q, useImdb ? request.Imdb : null, at?.Season, at?.Episode,
                 at is not null || request.Kind == "tv" ? "tv" : request.Kind == "movie" ? "movie" : null,
                 request.Title, shell.Settings.SubLang);
+            if (turn != subTurn) return;
             subResults = results.Take(25).ToList();
         }
         catch (Exception e)
         {
+            if (turn != subTurn) return;
             Warn(e.Message.Contains("401") || e.Message.Contains("403") ? "SubDL rejected the key" : e.Message);
         }
-        finally
-        {
-            subLoading = false;
-            Render();
-        }
+        subLoading = false;
+        Render();
     }
 
     async void ApplySub(Sub sub)
