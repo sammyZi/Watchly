@@ -1464,7 +1464,8 @@ private sealed interface ProfilesMode {
     data object Pick : ProfilesMode
     data object Manage : ProfilesMode
     data class Edit(val profile: Profile?) : ProfilesMode
-    data class Pin(val profile: Profile) : ProfilesMode
+    /** [manage]: to change it, rather than to open it. */
+    data class Pin(val profile: Profile, val manage: Boolean = false) : ProfilesMode
 }
 
 /** Who's watching — every launch, since the TV is the one screen a household shares. */
@@ -1477,14 +1478,16 @@ fun ProfilesScreen(profiles: List<Profile>, onPick: (Profile) -> Unit, onCancel:
             onCancel != null -> onCancel()
         }
     }
+    /** Everything of theirs goes with it, so it is asked. */
+    var deleting by remember { mutableStateOf<Profile?>(null) }
     Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
         ProfilesPosterWall()
         when (val m = mode) {
             ProfilesMode.Pick, ProfilesMode.Manage -> Picker(profiles, m == ProfilesMode.Manage, onCancel,
                 open = { p ->
                     when {
+                        p.pin != null -> mode = ProfilesMode.Pin(p, m == ProfilesMode.Manage)
                         m == ProfilesMode.Manage -> mode = ProfilesMode.Edit(p)
-                        p.pin != null -> mode = ProfilesMode.Pin(p)
                         else -> onPick(p)
                     }
                 },
@@ -1500,16 +1503,26 @@ fun ProfilesScreen(profiles: List<Profile>, onPick: (Profile) -> Unit, onCancel:
                         mode = ProfilesMode.Pick
                     }
                 },
-                onDelete = {
-                    m.profile?.let {
-                        Profiles.remove(it.id)
-                        onRemoved(it)
-                    }
-                    mode = ProfilesMode.Pick
-                },
+                onDelete = { deleting = m.profile },
                 onCancel = { mode = ProfilesMode.Pick },
             )
-            is ProfilesMode.Pin -> PinPad(m.profile, onOk = { onPick(m.profile) }, onBack = { mode = ProfilesMode.Pick })
+            is ProfilesMode.Pin -> PinPad(m.profile, onOk = { if (m.manage) mode = ProfilesMode.Edit(m.profile) else onPick(m.profile) }, onBack = { mode = ProfilesMode.Pick })
+        }
+        deleting?.let { p ->
+            Sheet(
+                title = "Delete ${p.name}?",
+                options = listOf(Option(false, "Cancel"), Option(true, "Delete profile")),
+                selected = null,
+                onPick = { yes ->
+                    deleting = null
+                    if (yes) {
+                        Profiles.remove(p.id)
+                        onRemoved(p)
+                        mode = ProfilesMode.Pick
+                    }
+                },
+                onDismiss = { deleting = null },
+            )
         }
     }
 }

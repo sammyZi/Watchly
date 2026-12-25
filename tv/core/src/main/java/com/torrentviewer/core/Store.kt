@@ -115,8 +115,18 @@ object Kv {
         }
     }
 
+    /** Every key that is a profile's own. The first profile has them bare, among the device's, so wiping it goes by this. */
+    internal val OWN = setOf(
+        "torrent-history", "saved", "searches", "episodes", "intros", "marked-watched", "watch-log",
+        "aired-counts", "alerted-counts", "inbox", "inbox-read", GENRES_KEY, HOME_ORDER_KEY, HOME_HIDDEN_KEY,
+        "stremio:later", "stremio-list-sent", "stremio-addons-removed",
+        "anilist-queue", "anilist-library", "anilist-caught-up",
+        "simkl-queue", "simkl-library", "simkl-activities2", "mdblist-queue", "mdblist-library", "mdblist-activities2",
+    )
+
     fun wipeProfile(id: String) {
-        prefs.edit().apply { prefs.all.keys.filter { it.endsWith("@$id") }.forEach(::remove) }.apply()
+        // The next first profile takes the bare keys: left, it opened on the deleted one's library.
+        prefs.edit().apply { prefs.all.keys.filter { if (id.isEmpty()) it in OWN else it.endsWith("@$id") }.forEach(::remove) }.apply()
     }
 
     fun globalKeys(): Set<String> = prefs.all.keys

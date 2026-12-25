@@ -2458,7 +2458,8 @@ private sealed interface ProfilesMode {
     data object Pick : ProfilesMode
     data object Manage : ProfilesMode
     data class Edit(val profile: Profile?) : ProfilesMode
-    data class Pin(val profile: Profile) : ProfilesMode
+    /** [manage]: to change it, rather than to open it. */
+    data class Pin(val profile: Profile, val manage: Boolean = false) : ProfilesMode
 }
 
 /**
@@ -2488,8 +2489,8 @@ fun ProfilesScreen(profiles: List<Profile>, onPick: (Profile) -> Unit, onCancel:
                 profiles, m == ProfilesMode.Manage, onCancel,
                 open = { p ->
                     when {
+                        p.pin != null -> mode = ProfilesMode.Pin(p, m == ProfilesMode.Manage)
                         m == ProfilesMode.Manage -> mode = ProfilesMode.Edit(p)
-                        p.pin != null -> mode = ProfilesMode.Pin(p)
                         else -> onPick(p)
                     }
                 },
@@ -2518,7 +2519,7 @@ fun ProfilesScreen(profiles: List<Profile>, onPick: (Profile) -> Unit, onCancel:
                 },
                 onCancel = { if (forSignIn) onCancel?.invoke() else mode = ProfilesMode.Pick },
             )
-            is ProfilesMode.Pin -> PinPad(m.profile, onOk = { onPick(m.profile) }, onBack = { mode = ProfilesMode.Pick })
+            is ProfilesMode.Pin -> PinPad(m.profile, onOk = { if (m.manage) mode = ProfilesMode.Edit(m.profile) else onPick(m.profile) }, onBack = { mode = ProfilesMode.Pick })
         }
     }
     }
@@ -2579,6 +2580,8 @@ private fun Editor(profile: Profile?, canCancel: Boolean, onSave: (String, Strin
     var colour by remember { mutableStateOf(profile?.colour ?: COLOURS[0]) }
     var kids by remember { mutableStateOf(profile?.kids ?: false) }
     var animals by remember { mutableStateOf(icon in PROFILE_ANIMALS) }
+    /** Everything of theirs goes with it, so it is asked. */
+    var deleting by remember { mutableStateOf(false) }
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     /** The address being typed; null while that box is closed. */
@@ -2686,7 +2689,7 @@ private fun Editor(profile: Profile?, canCancel: Boolean, onSave: (String, Strin
                 if (Stremio.available) StremioSection(profile)
                 NuvioSection(profile)
             }
-            if (profile != null) Tap(onDelete, Modifier.padding(top = 12.dp)) {
+            if (profile != null) Tap({ deleting = true }, Modifier.padding(top = 12.dp)) {
                 Row(Modifier.padding(horizontal = 12.dp, vertical = 10.dp), verticalAlignment = Alignment.CenterVertically) {
                     Lc(L.drawable.lucide_ic_trash_2, tint = Ink.danger, size = 18.dp)
                     Text("Delete profile", Modifier.padding(start = 8.dp), style = Type.label.copy(color = Ink.danger, fontWeight = FontWeight.SemiBold))
@@ -2695,6 +2698,16 @@ private fun Editor(profile: Profile?, canCancel: Boolean, onSave: (String, Strin
         }
         Button("Save", { onSave(name, icon, colour, kids) }, Modifier.fillMaxWidth().padding(bottom = 8.dp), icon = L.drawable.lucide_ic_check, primary = true)
     }
+    if (deleting) Sheet(
+        title = "Delete ${profile?.name}?",
+        options = listOf(Option(true, "Delete profile"), Option(false, "Cancel")),
+        selected = null,
+        onPick = {
+            deleting = false
+            if (it) onDelete()
+        },
+        onDismiss = { deleting = false },
+    )
 }
 
 @Composable
