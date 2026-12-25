@@ -732,9 +732,10 @@ public sealed partial class PlayerView
 
     FrameworkElement EpisodeRow(Episode ep, string? backup, bool here, double seen)
     {
-        var watched = seen >= Stremio.WatchedAt;
+        // In percent.
+        var watched = seen >= EpisodeLinks.Watched;
         var art = new Grid { Width = 128, Height = 72, Children = { Controls.Ui.Art(ep.Thumbnail ?? backup, ep.Name, 128, 72, 6, fallback: backup) } };
-        if (seen > 0 && !watched) art.Children.Add(Place(ProgressLine(seen), HorizontalAlignment.Stretch, VerticalAlignment.Bottom));
+        if (seen > 0 && !watched) art.Children.Add(Place(ProgressLine(seen / 100),HorizontalAlignment.Stretch, VerticalAlignment.Bottom));
         // Watched through: a green disc with a tick on the picture, and the word under the name.
         if (watched)
             art.Children.Add(At(Place(new Border { Width = 18, Height = 18, CornerRadius = new CornerRadius(9), Background = Green, Child = WIcon("check", 12) }, HorizontalAlignment.Right, VerticalAlignment.Top), 0, 4, 4));

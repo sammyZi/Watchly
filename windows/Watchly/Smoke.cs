@@ -207,6 +207,11 @@ static class Smoke
         Eq(Hosts(Stremio.Mirrored(added, new[] { Ad("t"), Ad("a") }, unsent.With(new[] { Ad("a"), Ad("t") }, new[] { Ad("t"), Ad("a") }))), "own t a", "addons moved here move there");
         Eq(unsent.With(new[] { Ad("a") }, Array.Empty<Addon>()).With(Array.Empty<Addon>(), new[] { Ad("a") }).Removed.Count, 0, "an addon put back is no longer a removal");
 
+        // Progress is in percent: 5 is barely started, not watched five times over.
+        var pilot = new[] { new Episode { Id = "tt1:1:1", Season = 1, Number = 1 } };
+        Eq(Meta.SeasonWatched(pilot, 1, new Dictionary<string, double> { ["tt1:1:1"] = 5 }), false, "a season barely started isn't watched");
+        Eq(Meta.SeasonWatched(pilot, 1, new Dictionary<string, double> { ["tt1:1:1"] = 95 }), true, "a season watched through is");
+
         // One resume spot per title on this PC, whichever release opens it.
         var older = new HistoryItem { Uri = "a", Title = "Film.720p", Imdb = "tt9", Files = new() { F(0, "Film.720p.mkv", 1) }, LastFileIndex = 0, Positions = new() { [0] = 600 }, Durations = new() { [0] = 6000 }, Played = new() { [0] = 100 } };
         var newer = new HistoryItem { Uri = "b", Title = "Film.1080p", Imdb = "tt9", Files = new() { F(0, "Film.1080p.mkv", 1) }, LastFileIndex = 0, Positions = new() { [0] = 2400 }, Durations = new() { [0] = 6000 }, Played = new() { [0] = 200 } };
