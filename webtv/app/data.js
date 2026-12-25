@@ -574,7 +574,9 @@ function stremioCall(method, body, acct) {
 function stremioLoad() {
   stremioLib.list = []; stremioLib.paused = []; stremioLib.films = {};
   if (!stremioAccount()) return Promise.resolve();
+  const owner = pstore.who;
   return stremioCall('datastoreGet', { collection: 'libraryItem', all: true, ids: [] }).then(items => {
+    if (owner !== pstore.who) return; // another profile's by now
     (items || []).forEach(it => {
       if (!it || !it._id || it.type === 'other') return;
       const st = it.state || {};

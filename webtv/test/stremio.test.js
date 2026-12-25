@@ -79,6 +79,15 @@ const written = () => run('stremioWrites');
   await written();
   deep(server.calls, []);
 
+  // The library, asked for by one profile and answered in the next, isn't the next one's.
+  await run('stremioLoad()');
+  assert.ok(run('stremioLib.list.length + stremioLib.paused.length') > 0);
+  const late = run('stremioLoad()');
+  run('pstore.who = { id: "p2", name: "Ann" }; stremioLoad()');
+  await late;
+  deep(run('stremioLib'), { list: [], paused: [], films: {} });
+  run('pstore.who = { id: "p1", name: "Sam" }');
+
   // Send my addons: the account's own stay, in their place and as they were; only what it hasn't got is added.
   const own = [{ transportUrl: 'https://a.example/manifest.json', manifest: { id: 'a' }, flags: { protected: true } }, { transportUrl: 'https://b.example/manifest.json', manifest: { id: 'b' }, flags: { official: true } }];
   server.addons = own.slice();
