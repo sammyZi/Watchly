@@ -273,6 +273,9 @@ fun PlayerScreen(watch: Watch) {
     val sleepEnds = remember { mutableLongStateOf(0L) }
     // The lock too: whoever it keeps off the screen is still there when the next episode starts.
     val lock = remember { mutableStateOf(false) }
+    // The film over in the mini window: that closes, or it showed a tiny Home.
+    val activity = LocalActivity.current
+    DisposableEffect(Unit) { onDispose { if (Pip.active && watch.phase != com.torrentviewer.core.Phase.PLAYING) activity?.moveTaskToBack(true) } }
     // Everything else resets per file — a new episode is a new player.
     key(watch.playId) { Player(watch, sleep, sleepEnds, lock) }
 }
