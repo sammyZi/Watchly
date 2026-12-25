@@ -206,10 +206,10 @@
   </div>
 </section>
 
-<!-- On a new release: change v2.5.1 / 2.5.1 and the sizes in this section. -->
+<!-- On a new release: change v2.5.1 / 2.5.1, the sizes and What’s new in this section. -->
 <section class="get band" id="download">
   <div class="wrap">
-    <div class="top in"><h2>Pick your screen</h2><p>Version 2.5.1. Free, with no ads and no Watchly account. <a href="#older">Previous versions</a></p></div>
+    <div class="top in"><h2>Pick your screen</h2><p>Version 2.5.1. Free, with no ads and no Watchly account. <a href="#new">What’s new</a>, <a href="#older">previous versions</a></p></div>
     <div class="files">
       <a class="in" href="https://github.com/sammyZi/Watchly/releases/download/v2.5.1/Watchly-phone-v2.5.1-arm64-v8a.apk"><i class="tags"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><use href="#i-ph"/></svg><svg class="os" style="--w:28" viewBox="0 5 24 14" aria-hidden="true"><use href="#o-android"/></svg></i><span><strong>Android phone</strong><span>64-bit APK, 87 MB</span></span><svg class="i down" viewBox="0 0 24 24" aria-hidden="true"><use href="#i-down"/></svg></a>
       <a class="in" href="https://github.com/sammyZi/Watchly/releases/download/v2.5.1/Watchly-tv-v2.5.1-armeabi-v7a.apk"><i class="tags"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><use href="#i-tv"/></svg><svg class="os" style="--w:28" viewBox="0 5 24 14" aria-hidden="true"><use href="#o-android"/></svg></i><span><strong>Android TV</strong><span>And Google TV. APK, 59 MB</span></span><svg class="i down" viewBox="0 0 24 24" aria-hidden="true"><use href="#i-down"/></svg></a>
@@ -238,6 +238,54 @@
       <details><summary>Installing on a Mac</summary><ol><li>Not sure which file? Choose About This Mac in the Apple menu. If it names an Intel processor, take Intel Mac. If it says M1 or newer, take Mac.</li><li>Open the zip and drag Watchly into Applications. It needs macOS 12 or newer.</li><li>Open Watchly. Apple hasn’t checked it, so your Mac stops it the first time.</li><li>If you downloaded it from the link above and are happy to go on, open System Settings, Privacy &amp; Security, and choose Open Anyway.</li></ol></details>
       <details><summary>Installing on Linux</summary><ol><li>Right-click the file, open Properties, and allow it to run as a program.</li><li>Double-click it. There’s nothing to install.</li></ol></details>
       <details><summary>Getting updates</summary><p>Watchly tells you when a new version is out. On Android and Windows it downloads the update for you. On Mac and Linux it opens the download. On LG and Samsung it shows a code to scan, and you install the new file the same way as the first.</p></details>
+    </div>
+    <h3 class="else" id="new">What’s new in 2.5.1</h3>
+    <p>About a hundred fixes across every app, and a couple of new things.</p>
+    <div class="how">
+      <details open><summary>Every app</summary><ul>
+        <li>New: a What’s new screen after an update, and in Settings.</li>
+        <li>Changing your addons in Watchly no longer removes others from your Stremio account.</li>
+        <li>Deleting a profile asks first, and a locked profile needs its PIN before it can be changed or deleted.</li>
+        <li>A deleted profile’s data goes with it.</li>
+      </ul></details>
+      <details><summary>Android phone and TV</summary><ul>
+        <li>New on the phone: swipe sideways over the picture to seek.</li>
+        <li>Fixed crashes: Left or Rewind on the TV’s loading screen, two watched titles with the same name on Home, a dropped streaming connection, and a very small split-screen window.</li>
+        <li>A film no longer stops with “Out of storage” when there is room, and going through a pack episode by episode no longer fills the storage.</li>
+        <li>Live channels, and videos that give no length, no longer stay on the loading screen.</li>
+        <li>Going to another episode in the player no longer forgets where you left this one.</li>
+        <li>Subtitles: older text encodings show their letters, moving them earlier no longer turns them off, and another film’s no longer appear.</li>
+        <li>Changes to My List and Watched made without a network reach Stremio and Nuvio later instead of being undone.</li>
+        <li>Trakt, Simkl, MDBList and Nuvio no longer sign out by themselves.</li>
+        <li>Backups also hold what you ticked as watched and the order of Home.</li>
+        <li>Phone downloads: a second episode from a pack no longer stops the first, paused downloads let the phone sleep, and downloads on an SD card come back with the card.</li>
+        <li>Phone: casting goes on with the screen off, and the screen turns off by itself while a film is paused.</li>
+        <li>Phone: a web page can no longer sign the app in to someone else’s AniList account.</li>
+        <li>TV: Back from a title returns to your search, Clear all asks first, and “Who’s watching?” fits five or six profiles.</li>
+        <li>TV: a title with a resume time no longer squeezes its buttons together.</li>
+      </ul></details>
+      <details><summary>Windows, Mac and Linux</summary><ul>
+        <li>Leaving a film while a subtitle downloads no longer crashes the app.</li>
+        <li>Downloads started from the player carry on after a restart, and one that can’t be copied to the downloads folder is kept to try again.</li>
+        <li>A film is no longer saved under the name of another title whose page is open.</li>
+        <li>A slow torrent no longer takes over from a film started after it.</li>
+        <li>The player’s Episodes panel ticks only episodes you really watched.</li>
+        <li>A kids profile can no longer add any torrent or join a watch party.</li>
+        <li>A web page can no longer sign Watchly in to someone else’s AniList account.</li>
+        <li>Windows: the mini player can be dragged after the window was maximised.</li>
+        <li>Mac and Linux: the App language setting works, and opening Watchly twice shows the one already open.</li>
+        <li>Mac: the next episode stays in full screen.</li>
+        <li>Linux: web pages and folders open from Watchly.</li>
+      </ul></details>
+      <details><summary>LG and Samsung TV</summary><ul>
+        <li>Leaving a film while it looks for peers no longer stops the next ones from playing.</li>
+        <li>My List no longer wipes a title’s progress in Stremio, and what you finish or stop part-way is sent there.</li>
+        <li>The remote no longer freezes when a film ends with a panel open, quick presses of OK all count, and focus stays where it was.</li>
+        <li>Resume spots are always kept, and Home is easier to arrange.</li>
+        <li>Watch party guests stay in the party when an episode ends.</li>
+        <li>One profile’s Stremio or Nuvio library no longer shows up in another.</li>
+        <li>Nuvio accounts with several profiles can sign in.</li>
+      </ul></details>
     </div>
     <h3 class="else" id="older">Previous versions</h3>
     <p>For when the newest one gives you trouble. On Android, uninstall Watchly first: that also clears what it saved on that phone or TV. LG, Samsung, Mac and Linux started with 2.5.0, so that is their oldest one.</p>
