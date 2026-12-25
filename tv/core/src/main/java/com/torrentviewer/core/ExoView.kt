@@ -229,6 +229,8 @@ class ExoView(context: Context) : Video(context) {
     private var wantedAudio: Int? = null
     private var defaultAudio = -1
     private var announced = false
+    /** Announced before its length was known. */
+    private var lengthless = false
     private var buffering = false
     private var gaveUp = false
     private var ioRetries = 0
@@ -545,9 +547,12 @@ class ExoView(context: Context) : Video(context) {
                 Player.STATE_READY -> {
                     report(false)
                     ioRetries = 0
-                    if (!announced && p.duration != C.TIME_UNSET) {
+                    // A live channel or a raw stream has no length: waited for, it never left the loading screen.
+                    val length = p.duration.takeIf { it != C.TIME_UNSET } ?: 0L
+                    if (!announced || (lengthless && length > 0)) {
                         announced = true
-                        onLoaded(p.duration)
+                        lengthless = length <= 0
+                        onLoaded(length)
                     }
                 }
                 Player.STATE_ENDED -> onEnded()

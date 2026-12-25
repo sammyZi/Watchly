@@ -1113,15 +1113,18 @@ private fun Player(watch: Watch, sleepState: MutableState<Int>, sleepEndsState: 
                         }
                         var recoveries = 0
                         v.onLoaded = { ms ->
-                            duration = ms / 1000.0
-                            // Again after every reopen — only the first is the film starting.
+                            // Again after every reopen — only the first is the film starting. 0 is no length: live.
+                            val first = duration <= 0 && ms > 0
+                            if (ms > 0) duration = ms / 1000.0
                             if (!loaded) {
                                 loaded = true
-                                watch.saveDuration(duration)
                                 engine.noteStarted()
+                            }
+                            if (first) {
+                                watch.saveDuration(duration)
                                 // Aim the engine at the resume point now the real runtime is known. Not over a
                                 // measured start: running time is a poorer guess, and pulled pieces from behind the picture.
-                                if (startAt > 0 && duration > 0 && !watch.startIsMeasured()) scope.launch(Dispatchers.IO) { engine.aimStart(minOf(0.99, startAt / duration)) }
+                                if (startAt > 0 && !watch.startIsMeasured()) scope.launch(Dispatchers.IO) { engine.aimStart(minOf(0.99, startAt / duration)) }
                             }
                         }
                         v.onTime = time@{ ms ->

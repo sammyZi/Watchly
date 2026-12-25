@@ -125,6 +125,8 @@ class VlcView(context: Context) : Video(context) {
     /** Reopened while paused: libVLC only opens a file it is told to play, so play, then pause on arrival. */
     private var pauseOnStart = false
     private var announced = false
+    /** Announced before its length was known. */
+    private var lengthless = false
     private var buffering = false
     private var subtitleFiles: List<String> = emptyList()
     private val attachedSubs = mutableSetOf<String>()
@@ -423,9 +425,13 @@ class VlcView(context: Context) : Video(context) {
                 if (!announced) announceLoaded(p)
             }
             MediaPlayer.Event.Paused -> onPlaying(false)
-            MediaPlayer.Event.LengthChanged -> if (!announced) announceLoaded(p)
+            MediaPlayer.Event.LengthChanged -> if (!announced || lengthless) announceLoaded(p)
             MediaPlayer.Event.Vout -> if (event.voutCount > 0) tellWindowSize()
-            MediaPlayer.Event.TimeChanged -> onTime(event.timeChanged)
+            MediaPlayer.Event.TimeChanged -> {
+                // Running with no length said: a live channel or a raw stream, which never says one.
+                if (!announced && event.timeChanged > 0) announceLoaded(p, live = true)
+                onTime(event.timeChanged)
+            }
             // Fires continuously; 100 means done.
             MediaPlayer.Event.Buffering -> {
                 startFill = event.buffering / 100f
@@ -444,10 +450,11 @@ class VlcView(context: Context) : Video(context) {
         onBuffering(value)
     }
 
-    private fun announceLoaded(p: MediaPlayer) {
-        val length = p.length
-        if (length <= 0) return
+    private fun announceLoaded(p: MediaPlayer, live: Boolean = false) {
+        val length = p.length.coerceAtLeast(0)
+        if (length <= 0 && !live) return
         announced = true
+        lengthless = length <= 0
         // -1, not "leave it": with nothing chosen libVLC turns the first track on itself.
         p.setSpuTrack(wantedSpu ?: -1)
         if (defaultAudioId == null) p.audioTrack.takeIf { it >= 0 }?.let { defaultAudioId = it }
