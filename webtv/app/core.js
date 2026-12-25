@@ -360,6 +360,8 @@ function openLayer(l, parent) {
 function closeLayer(l) {
   const i = layers.indexOf(l);
   if (i < 0) return;
+  // A panel open in it goes first: left in the list, out of sight, it went on taking the remote's keys.
+  layers.slice(i + 1).reverse().forEach(x => { if (l.el.contains(x.el)) closeLayer(x); });
   layers.splice(i, 1);
   if (l.onClose) l.onClose();
   if (l.el.parentNode) l.el.parentNode.removeChild(l.el);
