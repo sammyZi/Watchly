@@ -451,6 +451,12 @@ class LibTest {
         )
     }
 
+    @Test fun subtitleEncodings() {
+        assertTrue(isUtf8("Où êtes-vous ? Привет".toByteArray()))
+        assertFalse(isUtf8("Привет".toByteArray(charset("windows-1251"))))
+        assertEquals(listOf("windows-1251", "windows-1256", "windows-1252"), listOf("RU_Film_2020", "Film.2020.arabic", "Film.2020").map(::oldCharset))
+    }
+
     @Test fun subdlRows() {
         val subs = SubDl.toSubs(
             JSONArray()

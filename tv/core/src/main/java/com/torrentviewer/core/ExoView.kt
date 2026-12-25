@@ -132,6 +132,44 @@ internal fun subtitleMime(path: String): String? = when (path.substringAfterLast
 }
 
 /**
+ * [f], or a copy of it in UTF-8 when it is in an older encoding (Windows-1251, -1256…): Media3 reads every
+ * subtitle as UTF-8, and its accents and whole alphabets came out as �. Which one goes by its language.
+ */
+internal fun inUtf8(f: File, dir: File): File = runCatching {
+    val bytes = f.readBytes()
+    // UTF-16 says so in its first two bytes, and Media3 reads those.
+    if (isUtf8(bytes) || (bytes.size > 1 && setOf(bytes[0], bytes[1]) == setOf(0xFF.toByte(), 0xFE.toByte()))) return f
+    val text = String(bytes, charset(oldCharset(f.nameWithoutExtension)))
+    File(dir, "utf8-${f.path.hashCode().toUInt().toString(16)}.${f.extension}").apply { writeText(text) }
+}.getOrDefault(f)
+
+/**
+ * The encoding subtitles in a language were written in before UTF-8, the language being the one [name] says.
+ * ponytail: a file that names none is read as Western European; guess by its letters if those turn up wrong.
+ */
+internal fun oldCharset(name: String): String {
+    val words = name.replace('_', ' ').replace('.', ' ')
+    // "RU Film 2020", as saveSubtitle names them, or the language's own words anywhere.
+    val lang = LANGS.find { words.startsWith(it.code + " ") || words == it.code } ?: LANGS.find { it.match.containsMatchIn(words) }
+    return when (lang?.code) {
+        "RU" -> "windows-1251"
+        "AR", "FA" -> "windows-1256"
+        "EL" -> "windows-1253"
+        "TR" -> "windows-1254"
+        "HE" -> "windows-1255"
+        "VI" -> "windows-1258"
+        "PL", "HR", "SR", "BS", "RO" -> "windows-1250"
+        "TH" -> "windows-874"
+        "JA" -> "Shift_JIS"
+        "KO" -> "EUC-KR"
+        "ZH" -> "GB18030"
+        else -> "windows-1252"
+    }
+}
+
+internal fun isUtf8(bytes: ByteArray) = runCatching { Charsets.UTF_8.newDecoder().decode(java.nio.ByteBuffer.wrap(bytes)) }.isSuccess
+
+/**
  * A video surface backed by Media3. The picture goes straight from the hardware decoder to
  * a SurfaceView; subtitles are a plain view above it, so a new line never touches the video
  * pipeline — what keeps 4K smooth on a weak TV. Anything it cannot play goes to
@@ -417,7 +455,7 @@ class ExoView(context: Context) : Video(context) {
             val item = MediaItem.Builder().setUri(uri).setSubtitleConfigurations(
                 files.map { path ->
                     val f = File(path)
-                    MediaItem.SubtitleConfiguration.Builder(Uri.fromFile(f))
+                    MediaItem.SubtitleConfiguration.Builder(Uri.fromFile(inUtf8(f, context.cacheDir)))
                         .setMimeType(subtitleMime(path))
                         .setLabel(labelOf(path))
                         .build()
