@@ -1067,10 +1067,15 @@ public sealed class SettingsView : UserControl
         if (editingAccent)
         {
             var hex = new TextBox { Style = (Style)FindResource("Field"), Width = 160, HorizontalAlignment = HorizontalAlignment.Left, Text = $"#{current & 0xFFFFFF:X6}", ToolTip = "A colour as #RRGGBB, then Enter" };
+            // Only a colour not taken from here yet: Enter draws the page again, and this box, taken away, loses the keyboard too.
             void Apply()
             {
                 var text = hex.Text.Trim().TrimStart('#');
-                if (text.Length == 6 && int.TryParse(text, System.Globalization.NumberStyles.HexNumber, null, out var rgb)) Set(S with { Accent = unchecked((int)0xFF000000) | rgb });
+                if (text.Length != 6 || !int.TryParse(text, System.Globalization.NumberStyles.HexNumber, null, out var rgb)) return;
+                var picked = unchecked((int)0xFF000000) | rgb;
+                if (picked == current) return;
+                current = picked;
+                Set(S with { Accent = picked });
             }
             hex.KeyDown += (_, e) => { if (e.Key == System.Windows.Input.Key.Enter) Apply(); };
             hex.LostFocus += (_, _) => Apply();
