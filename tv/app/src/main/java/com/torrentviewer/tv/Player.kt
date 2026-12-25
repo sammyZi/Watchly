@@ -974,7 +974,8 @@ private fun Player(watch: Watch, sleepState: MutableState<Int>, sleepEndsState: 
             scope.launch {
                 found = runCatching {
                     // OpenSubtitles needs no key; SubDL joins in once the viewer has given theirs.
-                    val ep = parseEpisode(file?.name.orEmpty())
+                    // The episode the player shows; a name like "Show - 29" says no season by itself.
+                    val ep = episode?.let { com.torrentviewer.core.Ep(it.season, it.episode) } ?: parseEpisode(file?.name.orEmpty())
                     val series = ep != null || title?.isSeries == true
                     findSubtitles(
                         query = title?.title ?: searchableName(file?.name.orEmpty()),

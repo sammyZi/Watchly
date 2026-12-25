@@ -1459,7 +1459,8 @@ private fun Player(watch: Watch, sleepState: MutableState<Int>, sleepEndsState: 
             scope.launch {
                 found = runCatching {
                     // OpenSubtitles needs no key; SubDL joins in once the viewer has given theirs.
-                    val ep = parseEpisode(file?.name.orEmpty())
+                    // The episode the player shows; a name like "Show - 29" says no season by itself.
+                    val ep = introEp
                     findSubtitles(
                         query = title?.title ?: searchableName(file?.name.orEmpty()),
                         imdb = title?.imdb ?: watch.item?.imdb,
