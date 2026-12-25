@@ -560,7 +560,8 @@ public sealed partial class PlayerView : UserControl, IDisposable, IPartyPlayer
                 if (Pick.RunnableWarning(runnable) is { } warning)
                 {
                     Log.Warn("stream", $"release holds runnable file(s), never fetched: {string.Join(", ", runnable)}");
-                    shell.Toast(warning, true);
+                    // Here, not the shell's toast: that one is behind the film.
+                    Warn(warning, 10);
                 }
                 session.WholeFile = shell.Settings.StreamWholeFile;
                 url = session.Url;
@@ -1710,14 +1711,13 @@ public sealed partial class PlayerView : UserControl, IDisposable, IPartyPlayer
         Render();
     }
 
-    void Warn(string message)
+    void Warn(string message, int seconds = 3)
     {
         failure = message;
         failureFatal = false;
-        var until = DateTime.UtcNow.AddSeconds(3);
         Render();
-        var t = new DispatcherTimer { Interval = TimeSpan.FromSeconds(3) };
-        t.Tick += (_, _) => { t.Stop(); if (!failureFatal && DateTime.UtcNow >= until) { failure = null; Render(); } };
+        var t = new DispatcherTimer { Interval = TimeSpan.FromSeconds(seconds) };
+        t.Tick += (_, _) => { t.Stop(); if (!failureFatal && ReferenceEquals(failure, message)) { failure = null; Render(); } };
         t.Start();
     }
 

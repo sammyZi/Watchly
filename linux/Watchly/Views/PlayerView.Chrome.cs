@@ -1130,10 +1130,12 @@ public sealed partial class PlayerView
     void RenderFailure()
     {
         if (failure is null) return;
+        var words = WText(failure, 15, null, FontWeight.SemiBold);
+        words.TextWrapping = TextWrapping.Wrap;
         chrome.Children.Add(At(Place(new Border
         {
             CornerRadius = new CornerRadius(20), Background = failureFatal ? Frozen(Color.FromRgb(0xd0, 0x48, 0x3c)) : Black(0xc7), Padding = new Thickness(18, 9, 18, 9),
-            Child = WText(failure, 15, null, FontWeight.SemiBold),
+            MaxWidth = 640, Child = words,
         }, HorizontalAlignment.Center, VerticalAlignment.Top), 0, 20));
     }
 
