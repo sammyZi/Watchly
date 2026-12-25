@@ -1162,7 +1162,8 @@ function settingsPage() {
       [entry('globe', 'Watchly website', 'Downloads for every device, and how Watchly works', 'site download homepage', () => open('Watchly website'))],
       [entry('scale', 'Legal notice', 'Watchly is a media player only', 'disclaimer copyright dmca', () => open('Legal notice')),
         entry('shield', 'Privacy policy', 'What stays here and what is sent', 'data', () => open('Privacy policy')),
-        entry('file-text', 'Terms and conditions', 'The rules for using Watchly', 'agreement licence', () => open('Terms and conditions'))]
+        entry('file-text', 'Terms and conditions', 'The rules for using Watchly', 'agreement licence', () => open('Terms and conditions'))],
+      NOTES[KEY.VERSION] ? [entry('star', 'What\'s new', 'New in version ' + KEY.VERSION, 'update changelog release notes features', () => whatsNew())] : null
     ].filter(Boolean));
   }
   function open(p) { opened = p; page = p; paint(); }

@@ -230,8 +230,9 @@ function enterProfile(p) {
   });
   if (p.kids) loadFamily();
   setTimeout(() => episodeAlerts(toast), 8000);
-  if (!store.get('toured', false) && !p.guest) return welcome(() => { store.set('toured', true); showTab('Home'); });
+  if (!store.get('toured', false) && !p.guest) return welcome(() => { store.set('toured', true); store.set('whats-new', KEY.VERSION); showTab('Home'); });
   showTab('Home');
+  if (whatsNewDue()) whatsNew();
 }
 function switchProfile() {
   const was = pstore.who;
@@ -272,6 +273,27 @@ function welcome(done) {
   }
   openLayer(l);
   paint();
+}
+
+/* ---------- What each version brings (the phone's WhatsNew.kt): once after an update, and again from Settings ---------- */
+// A version with nothing here shows nothing: add its notes when it ships.
+const NOTES = {
+  '2.5.1': [
+    ['play', 'Steadier playback', 'Leaving a film while it looks for peers no longer stops the next one from playing.'],
+    ['circle-check', 'The remote', 'Every quick press of OK counts, focus stays where it was, and nothing freezes when a film ends.'],
+    ['link', 'Accounts in step', 'What you watch is sent to Stremio, and Nuvio accounts with several profiles can sign in.'],
+    ['users', 'Watch party', 'Guests stay in the party when an episode ends.'],
+    ['lock', 'Safer profiles', 'Deleting a profile asks first, and a locked one needs its PIN to be changed.']]
+};
+function whatsNewDue() { return !!NOTES[KEY.VERSION] && store.get('whats-new', null) !== KEY.VERSION; }
+function whatsNew() {
+  const l = { page: true, onBack: close };
+  function close() { store.set('whats-new', KEY.VERSION); closeLayer(l); }
+  l.el = l.root = h('div.page.news', null, [h('div.t-display', { text: 'What\'s new' }), h('div.t-body.ver', { text: 'New in version ' + KEY.VERSION })]
+    .concat(NOTES[KEY.VERSION].map(n => h('div.new', null, [icon(n[0], 26), h('div', null, [h('div.t-title.bold', { text: n[1] }), h('div.t-body', { text: n[2] })])])),
+      tvButton('Continue', close, { icon: 'arrow-right', primary: true, first: true })));
+  openLayer(l);
+  focusFirst(l);
 }
 
 /* ---------- The terms, before anything else ---------- */

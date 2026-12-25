@@ -331,6 +331,11 @@ svg.i { display: block; flex: none; fill: none; stroke: currentColor; stroke-wid
 .welcome .lead { font-size: 17rem; line-height: 25rem; color: rgba(255,255,255,.8); margin-top: 10rem; max-width: 640rem; }
 .brand { font-size: 18rem; line-height: 24rem; font-weight: 800 !important; letter-spacing: 2rem; color: var(--accent); margin-bottom: 14rem; }
 .agree .lead { font-size: 17rem; line-height: 25rem; color: var(--muted); max-width: 860rem; }
+.news { background: #0A0A0A; padding: calc(var(--sy) + 12rem) calc(var(--sx) + 24rem); }
+.news .ver { color: var(--accent); margin: 4rem 0 22rem; }
+.news .new { display: flex; align-items: center; margin-bottom: 16rem; max-width: 820rem; color: var(--accent); }
+.news .new > div { margin-left: 18rem; }
+.news .t-title { color: var(--text); }
 .legal .sec { margin-bottom: 18rem; max-width: 860rem; }
 .legal .sec .t-label { font-size: 17rem; font-weight: 600 !important; }
 .legal .sec .t-body { margin-top: 4rem; white-space: pre-line; }
