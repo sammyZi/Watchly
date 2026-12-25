@@ -176,6 +176,7 @@ import com.torrentviewer.core.episodeLabel
 import com.torrentviewer.core.fileEpisodeLabel
 import com.torrentviewer.core.left
 import com.torrentviewer.core.parseEpisode
+import com.torrentviewer.core.isOut
 import com.torrentviewer.core.sameTrack
 import com.torrentviewer.core.searchEpisode
 import com.torrentviewer.core.searchStreams
@@ -341,6 +342,8 @@ private fun Player(watch: Watch, sleepState: MutableState<Int>, sleepEndsState: 
     val onlineNext = remember(title, episode, next) {
         if (next != null || title == null || episode == null) null
         else title.episodes.indexOfFirst { it.id == episode.id }.takeIf { it >= 0 }?.let { title.episodes.getOrNull(it + 1) }
+            // One not out yet has nothing to find.
+            ?.takeIf { it.isOut() }
     }
     val nextEpisode = remember(next, title) { watch.episodeOf(next) } ?: onlineNext
     val startAt = remember { watch.startAt() }
@@ -387,6 +390,8 @@ private fun Player(watch: Watch, sleepState: MutableState<Int>, sleepEndsState: 
     var castSession by remember { mutableStateOf(cast?.sessionManager?.currentCastSession?.takeIf { it.isConnected }) }
     var castPaused by remember { mutableStateOf(false) }
     var noNext by remember { mutableStateOf(false) }
+    /** Played to its end, and waiting on the next one's sources: with none found it is over. */
+    var ended by remember { mutableStateOf(false) }
     var scrub by remember { mutableStateOf<Double?>(null) }
     var hud by remember { mutableStateOf<Hud?>(null) }
     var flash by remember { mutableStateOf<Flash?>(null) }
@@ -508,7 +513,10 @@ private fun Player(watch: Watch, sleepState: MutableState<Int>, sleepEndsState: 
             watch.playSibling(sibling, left)
             return
         }
-        findEpisode(onlineNext ?: return, left) { noNext = true }
+        findEpisode(onlineNext ?: return, left) {
+            noNext = true
+            if (ended) watch.exit()
+        }
     }
 
     /** Picked from the list: from this torrent if it holds the episode, else found online. */
@@ -544,6 +552,7 @@ private fun Player(watch: Watch, sleepState: MutableState<Int>, sleepEndsState: 
         val v = view.value ?: return
         val from = at
         at = target
+        ended = false
         val ms = (target * 1000).toLong()
         if (duration > 0 && abs(target - from) > AIM_SECONDS) scope.launch(Dispatchers.IO) { engine.setPosition(target / duration) }
         // Starved, the player would act on the seek only once the piece it is blocked on
@@ -1192,7 +1201,10 @@ private fun Player(watch: Watch, sleepState: MutableState<Int>, sleepEndsState: 
                                     sleep = 0
                                     watch.exit()
                                 }
-                                (next != null || onlineNext != null) && !noNext -> goNext()
+                                (next != null || onlineNext != null) && !noNext -> {
+                                    ended = true
+                                    goNext()
+                                }
                                 else -> watch.exit()
                             }
                         }

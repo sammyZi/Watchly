@@ -74,9 +74,12 @@ object Marks {
 
     /** A season's (or, with null, every season's) episodes that are out: what its tick marks. */
     fun outIn(title: Title, season: Int?, today: String = isoNow().take(10)): List<Ep> =
-        title.episodes.filter { it.season > 0 && (season == null || it.season == season) && (it.released.isNullOrBlank() || it.released.take(10) <= today) }
+        title.episodes.filter { it.season > 0 && (season == null || it.season == season) && it.isOut(today) }
             .map { Ep(it.season, it.episode) }
 }
+
+/** Aired by [today], or with no date said. */
+fun Episode.isOut(today: String = isoNow().take(10)) = released.isNullOrBlank() || released.take(10) <= today
 
 /** [this] less what [gone] has: films, and episodes title by title. */
 operator fun StremioLibrary.minus(gone: StremioLibrary) = copy(
