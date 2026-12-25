@@ -1166,6 +1166,7 @@ public sealed partial class PlayerView : UserControl, IDisposable, IPartyPlayer
             .Select(f => { try { return SubtitleSync.Find(SubtitleSync.Starts(File.ReadAllText(f)), pressMs, delay, anchored); } catch { return null; } })
             .Where(m => m is not null)
             .MinBy(m => m!.DistanceMs));
+        if (disposed) return;
         if (best is null) syncNote = "No line near that moment. Click just as someone starts speaking.";
         else if (Math.Abs(best.DelayMs - subDelay) < 150) syncNote = "Already in sync.";
         else
@@ -2188,6 +2189,8 @@ public sealed partial class PlayerView : UserControl, IDisposable, IPartyPlayer
             if (!externalSubs.Any(s => s.Path == path)) externalSubs.Add(new SavedSub(path, sub.DisplayName));
             if (request.HistoryUri is not null)
                 shell.SaveSubs(request.HistoryUri, request.FileIndex, externalSubs.Where(s => !s.Path.StartsWith(Paths.StreamCache, StringComparison.OrdinalIgnoreCase)).ToList());
+            // Left while it downloaded: kept for next time, but libVLC's player is gone.
+            if (disposed) return;
             AddSlave(path, true);
             searchingSubs = false;
             picking = true;
