@@ -629,11 +629,15 @@ static class Smoke
         var arrow = Ui.Round("chevron-left", () => { });
         arrow.Opacity = 0;
         Layout(arrow, "arrow");
+        // And one with no transition of its own, as the toast: an older fade ended over the newer.
+        var note = new Border { Opacity = 0, Child = new TextBlock { Text = "note" } };
+        Layout(note, "note");
         void Caught(object? _, Avalonia.Threading.DispatcherUnhandledExceptionEventArgs e) => Failures.Add($"fading a button: {e.Exception.Message}");
         Avalonia.Threading.Dispatcher.UIThread.UnhandledException += Caught;
         for (var i = 0; i <= 40; i++)
         {
             Motion.Fade(arrow, i % 2 == 0 ? 0.92 : 0, 140);
+            Motion.Fade(note, i % 2 == 0 ? 0.92 : 0, i % 2 == 0 ? 60 : 300);
             var frame = new Avalonia.Threading.DispatcherFrame();
             // Back again before, as and after the last fade ends; long enough to settle at the end.
             Avalonia.Threading.DispatcherTimer.RunOnce(() => frame.Continue = false, TimeSpan.FromMilliseconds(i == 40 ? 500 : 20 + i * 37 % 280));
@@ -641,5 +645,6 @@ static class Smoke
         }
         Avalonia.Threading.Dispatcher.UIThread.UnhandledException -= Caught;
         Eq(arrow.Opacity, 0.92, "a button faded in stays in");
+        Eq(note.Opacity, 0.92, "anything else faded in stays in");
     }
 }

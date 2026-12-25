@@ -1581,7 +1581,7 @@ public sealed class MainWindow : Window
         ToastText.Text = message;
         ToastIcon.SetResourceReference(Glyph.ForegroundProperty, bad ? "Danger" : "Accent");
         if (!ToastBar.IsVisible) Motion.Enter(ToastBar, 14, 0, Motion.Fast);
-        else ToastBar.Opacity = 1;
+        else Motion.Fade(ToastBar, 1, 80);
         ToastBar.IsVisible = true;
         toastTimer?.Stop();
         var timer = toastTimer = new DispatcherTimer { Interval = TimeSpan.FromSeconds(bad ? 5 : 3) };

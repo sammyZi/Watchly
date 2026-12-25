@@ -58,6 +58,14 @@ public static class Motion
 
     static readonly Easing Out = new CubicEaseOut();
 
+    /// <summary>The fade each thing is in. A newer one ends it: left to run, the older set its own end over the newer's.</summary>
+    static readonly System.Runtime.CompilerServices.ConditionalWeakTable<Visual, CancellationTokenSource> fading = new();
+
+    static void EndFade(Visual e)
+    {
+        if (fading.TryGetValue(e, out var older)) older.Cancel();
+    }
+
     public static void Fade(Visual e, double to, double ms = Fast, Action? done = null)
     {
         // A button fades by itself (App.axaml's transition). An animation over that, each setting the other off as it
@@ -79,7 +87,14 @@ public static class Motion
                 new KeyFrame { Cue = new Cue(1), Setters = { new Setter(Visual.OpacityProperty, to) } },
             },
         };
-        a.RunAsync(e).ContinueWith(_ => Dispatcher.UIThread.Post(() => { e.Opacity = to; done?.Invoke(); }));
+        EndFade(e);
+        var mine = new CancellationTokenSource();
+        fading.AddOrUpdate(e, mine);
+        a.RunAsync(e, mine.Token).ContinueWith(_ => Dispatcher.UIThread.Post(() =>
+        {
+            if (!mine.IsCancellationRequested) e.Opacity = to;
+            done?.Invoke();
+        }));
     }
 
     public static void Enter(Control e, double dy = 14, double dx = 0, double ms = Normal, double delay = 0)
@@ -97,6 +112,7 @@ public static class Motion
             },
         };
         if (e.RenderTransform is null) e.RenderTransform = new TranslateTransform();
+        EndFade(e);
         _ = a.RunAsync(e);
     }
 
