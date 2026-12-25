@@ -424,9 +424,9 @@ object AniList {
     private fun flush() {
         if (flushing || tokens == null) return
         flushing = true
+        val owner = profile
         AppScope.launch {
             try {
-                val owner = profile
                 if (!mapping()) return@launch
                 var compacted = -1
                 while (owner == profile && tokens != null) {
@@ -452,6 +452,8 @@ object AniList {
                 }
             } finally {
                 flushing = false
+                // Turned away by this one while it ran for the profile before.
+                if (owner != profile) flush()
             }
         }
     }
