@@ -144,6 +144,8 @@ object Meta {
     private const val STORE = "meta:tv7:"
 
     private val memory = ConcurrentHashMap<String, Any>()
+    /** When each of those is from: an app left open for days, as on a TV, kept its first day's shelves. */
+    private val fetchedAt = ConcurrentHashMap<String, Long>()
 
     /**
      * Calibration knobs. Cinemeta limits by IP, and on mobile data one IP is shared by a whole carrier's
@@ -181,7 +183,7 @@ object Meta {
      */
     private suspend fun <T> remember(key: String, read: (String) -> T, write: (T) -> String, fetch: suspend () -> T): T {
         @Suppress("UNCHECKED_CAST")
-        (memory[key] as T?)?.let { return it }
+        (memory[key] as T?)?.let { if (System.currentTimeMillis() - (fetchedAt[key] ?: 0L) < TTL) return it }
         return withContext(Dispatchers.Default) {
             var stale: T? = null
             Kv.cached(STORE + key)?.let { raw ->
@@ -190,6 +192,7 @@ object Meta {
                     val value = read(o.getString("value"))
                     if (System.currentTimeMillis() - o.getLong("at") < TTL) {
                         memory[key] = value as Any
+                        fetchedAt[key] = o.getLong("at")
                         return@withContext value
                     }
                     stale = value
@@ -198,6 +201,7 @@ object Meta {
             try {
                 val value = fetch()
                 memory[key] = value as Any
+                fetchedAt[key] = System.currentTimeMillis()
                 Kv.cache(STORE + key, JSONObject().put("at", System.currentTimeMillis()).put("value", write(value)).toString())
                 value
             } catch (e: Exception) {
