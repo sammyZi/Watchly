@@ -297,11 +297,17 @@ function agreement(done) {
 }
 
 /* ---------- Keys ---------- */
-let keyCount = 0;
+let keyCount = 0, okAt = 0, okDown = false;
 document.addEventListener('keydown', e => {
   keyCount++;
   const k = TV.keyName(e);
   const a = document.activeElement;
+  if (k === 'ok') {
+    // Held down it is one press: a TV that doesn't say so sends more of them with no key up between.
+    const again = e.repeat || (okDown && Date.now() - okAt < 400);
+    okDown = true; okAt = Date.now();
+    if (again) return e.preventDefault();
+  }
   if (a && a.tagName === 'INPUT') {
     // Typing: the keyboard has the keys; Enter / Done submits, and Up / Down / Back leave the box.
     if (k === 'ok' || k === 'done') { e.preventDefault(); a._submit(); TV.focus(a._wrap); return; }
@@ -338,7 +344,7 @@ document.addEventListener('keydown', e => {
 // A mouse or a Magic Remote pointer: pointing focuses, on a real move only. The Magic Remote's pointer
 // jitters, so it never takes focus off what holds it — a text box being typed in kept losing the keyboard.
 // Resting on a card half off screen brings it in: the only way a pointer scrolls a row.
-let pointerAt = '', restT = 0, okAt = 0;
+let pointerAt = '', restT = 0;
 document.addEventListener('mousemove', e => {
   const xy = e.screenX + ',' + e.screenY;
   if (xy === pointerAt) return; // the page moved under a still pointer
@@ -350,9 +356,10 @@ document.addEventListener('mousemove', e => {
   clearTimeout(restT);
   restT = setTimeout(() => { if (document.activeElement === f) TV.focus(f); }, 400);
 });
-// With the pointer showing, OK may come as both the key and a click: the key acted, so the click is dropped.
-document.addEventListener('keydown', e => { if (TV.keyName(e) === 'ok') okAt = Date.now(); });
-document.addEventListener('click', e => { if (Date.now() - okAt < 400) { e.stopPropagation(); e.preventDefault(); } }, true);
+document.addEventListener('keyup', e => { if (TV.keyName(e) === 'ok') okDown = false; });
+// With the pointer showing, OK may come as both the key and a click: the key acted, by a click of its own (not trusted),
+// so the pointer's is dropped.
+document.addEventListener('click', e => { if (e.isTrusted && Date.now() - okAt < 400) { e.stopPropagation(); e.preventDefault(); } }, true);
 document.addEventListener('wheel', e => {
   const l = topLayer();
   if (l) TV.move(l.root || l.el, e.deltaY > 0 ? 'down' : 'up');
