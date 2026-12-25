@@ -114,6 +114,16 @@ public static class StartKits
         Prune();
     }
 
+    /// <summary>A download has taken this start's folder over: no longer ours to delete for its age.</summary>
+    public static void Forget(string hash)
+    {
+        lock (Gate)
+        {
+            var kits = Load();
+            if (kits.RemoveAll(k => k.Hash == hash) > 0) Save(kits);
+        }
+    }
+
     /// <summary>Too old, or over the cap counting from the newest: their folders, fast-resume files and entries go.</summary>
     public static void Prune()
     {

@@ -29,6 +29,11 @@ public sealed record DownloadJob
     public bool Paused { get; init; }
     /// <summary>Episodes one after another, first first — the phone's In order — rather than all at once.</summary>
     public bool InOrder { get; init; }
+    /// <summary>
+    /// Its folder in the stream cache, when it was started from the player and took over the stream's torrent: what it
+    /// has is there until each file is done and copied out. Null for one that writes to the downloads folder.
+    /// </summary>
+    public string? InCache { get; init; }
 
     [System.Text.Json.Serialization.JsonIgnore]
     public string Label => TitleName ?? Title ?? "Download";
@@ -87,6 +92,8 @@ public sealed partial class ActiveDownload : ObservableObject
     internal HashSet<int> Wanted { get; } = new();
     internal HashSet<int> SavedSet { get; } = new();
     internal string SaveDir { get; set; } = "";
+    /// <summary>A finished file couldn't be copied from the stream cache to the downloads folder (a full disk): <see cref="Error"/> says so.</summary>
+    internal bool CopyFailed { get; set; }
 
     public ActiveDownload(DownloadJob job)
     {
@@ -268,8 +275,12 @@ public sealed class Downloads
             if (StreamSession.Current is { } watching && watching.Manager.Torrent?.InfoHashes.V1OrV2.ToHex() == torrent.InfoHashes.V1OrV2.ToHex())
                 watching.Borrowed = true;
 
-            var manager = await TorrentEngine.Instance.Manager(torrent, row.SaveDir, row.Job.Uri);
+            var hex = torrent.InfoHashes.V1OrV2.ToHex().ToLowerInvariant();
+            var cache = Path.Combine(Paths.StreamCache, hex);
+            var manager = await TorrentEngine.Instance.Manager(torrent, job.InCache == hex && Directory.Exists(cache) ? cache : row.SaveDir, row.Job.Uri);
             row.Manager = manager;
+            row.Job = row.Job with { InCache = TorrentEngine.SamePath(manager.SavePath, cache) ? hex : null };
+            if (row.Job.InCache is not null) StartKits.Forget(hex);
             for (var i = 0; i < manager.Files.Count; i++)
             {
                 var watched = StreamSession.Current?.Manager == manager && StreamSession.Current.FileIndex == i;
@@ -344,6 +355,7 @@ public sealed class Downloads
             if (StreamSession.Current?.Manager != old) await TorrentEngine.Instance.Remove(old, false);
         }
         row.Error = null;
+        row.CopyFailed = false;
         row.Paused = false;
         row.Starting = true;
         row.Stage = "Getting the file list…";
@@ -376,6 +388,8 @@ public sealed class Downloads
     /// <summary>Files that finished since the last tick go to the saved list.</summary>
     async Task Collect(ActiveDownload row)
     {
+        // Tried again on Retry, not every second: it is the whole film each time.
+        if (row.CopyFailed) return;
         var m = row.Manager!;
         var fresh = false;
         foreach (var i in row.Wanted.ToList())
@@ -400,7 +414,12 @@ public sealed class Downloads
                 }
                 catch (Exception e)
                 {
-                    Failed?.Invoke($"Could not copy {info.Name} to the downloads folder: {e.Message}");
+                    // Not saved: listed from the stream cache, it was gone at the next launch.
+                    row.SavedSet.Remove(i);
+                    row.CopyFailed = true;
+                    row.Error = $"Could not copy {info.Name} to the downloads folder: {e.Message}";
+                    Failed?.Invoke(row.Error);
+                    break;
                 }
             }
             MarkFromInternet(path);

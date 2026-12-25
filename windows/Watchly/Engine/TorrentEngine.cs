@@ -38,13 +38,15 @@ public sealed class TorrentEngine
     /// The phone's start-up sweep: everything in the stream cache but the kept starts goes, and with it the fast-resume
     /// files of torrents no longer here. Only a clean close removed a stream's files, so a crash, a kill, an update's
     /// restart or a shutdown past its 3 s left gigabytes behind for good — the folder had to be emptied by hand — and
-    /// their fast-resume still claimed pieces gone from the disk. A queued download's resume file stays: its data is
-    /// in the download folder.
+    /// their fast-resume still claimed pieces gone from the disk. A queued download's resume file stays, and its folder
+    /// here too when it was started from the player (<see cref="DownloadJob.InCache"/>).
     /// </summary>
     static void SweepStreamCache()
     {
         StartKits.Prune();
+        var jobs = Store.Load("torrent-active-download", new List<DownloadJob>());
         var kept = StartKits.Hashes();
+        kept.UnionWith(jobs.Select(j => j.InCache).OfType<string>());
         long freed = 0;
         var gone = 0;
         if (Directory.Exists(Paths.StreamCache))
@@ -73,8 +75,7 @@ public sealed class TorrentEngine
             }
 
         var resumes = Path.Combine(Paths.EngineCache, "fastresume");
-        var downloading = Store.Load("torrent-active-download", new List<DownloadJob>())
-            .Select(j => TitleText.HashOf(j.Uri)?.ToLowerInvariant()).OfType<string>().ToHashSet();
+        var downloading = jobs.Select(j => TitleText.HashOf(j.Uri)?.ToLowerInvariant()).OfType<string>().ToHashSet();
         var stale = 0;
         if (Directory.Exists(resumes))
             foreach (var file in Directory.EnumerateFiles(resumes, "*.fresume"))
@@ -830,7 +831,7 @@ public sealed class TorrentEngine
 
     public BlockRequester? WindowOf(TorrentManager manager) => windows.TryGetValue(manager, out var w) ? w : null;
 
-    static bool SamePath(string a, string b) =>
+    internal static bool SamePath(string a, string b) =>
         string.Equals(Path.GetFullPath(a).TrimEnd('\\'), Path.GetFullPath(b).TrimEnd('\\'), StringComparison.OrdinalIgnoreCase);
 
     public async Task AddTrackersAsync(TorrentManager manager, string? sourceUri = null)
