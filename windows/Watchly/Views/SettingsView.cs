@@ -254,7 +254,7 @@ public sealed class SettingsView : UserControl
         link.KeyDown += (_, e) => { if (e.Key == System.Windows.Input.Key.Enter) JoinNow(); };
         var join = Pill("Join", JoinNow, primary: true);
         join.Margin = new Thickness(10, 0, 0, 10);
-        page.Children.Add(Group("Join a party", Party.Room is { } now
+        if (!KidsMode.On) page.Children.Add(Group("Join a party", Party.Room is { } now
             ? Row(now.Leader ? "You're leading a party" : "You're in a party", "Leave it from Watch party in the player.")
             : new StackPanel { Children = { Row("Join with a code", "The 8-character code the leader shares (an older invite link works too). Watchly shows what it would play and asks before it starts."), new StackPanel { Orientation = Orientation.Horizontal, Children = { Input("link", link), join } } } }));
 

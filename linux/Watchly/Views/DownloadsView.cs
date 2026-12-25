@@ -62,6 +62,8 @@ public sealed class DownloadsView : UserControl
             Padding = new Thickness(14, 0, 6, 0),
             Height = 50,
             Margin = new Thickness(0, 4, 0, 10),
+            // Any torrent at all isn't for a kids profile. The pages are built again when kids mode changes.
+            IsVisible = !KidsMode.On,
             Child = new DockPanel { Children = { linkIcon, add, browse, AddBox } },
         }, "Surface");
 
@@ -449,7 +451,8 @@ public sealed class DownloadsView : UserControl
         SavedList.Children.Clear();
         SavedHeading.IsVisible = items.Count > 0;
         EmptySlot.Content = items.Count == 0 && Downloads.Instance.Live.Count == 0
-            ? Ui.Empty("download", "Nothing saved yet", "Downloads you start live here until you delete them. Paste a magnet link above to download any torrent.")
+            ? Ui.Empty("download", "Nothing saved yet", KidsMode.On ? "Nothing downloaded yet. Download from a title's page, and it plays here without a connection."
+                : "Downloads you start live here until you delete them. Paste a magnet link above to download any torrent.")
             : null;
 
         var shows = items
