@@ -290,9 +290,11 @@ object Downloads {
         }
     }.getOrDefault(emptyList())
 
+    private var away = emptyList<Finished>()
+
     private fun writeFinished(list: List<Finished>) {
         _finished.value = list
-        Kv.setGlobal(FINISHED, JSONArray(list.map {
+        Kv.setGlobal(FINISHED, JSONArray((list + away).map {
             JSONObject().put("name", it.name).put("size", it.size).put("at", it.at).put("path", it.path).put("poster", it.poster)
                 .put("titleName", it.titleName).put("imdb", it.imdb).put("kind", it.kind)
         }).toString())
@@ -303,7 +305,10 @@ object Downloads {
     fun init(context: Context) {
         if (::app.isInitialized) return
         app = context.applicationContext
-        _finished.value = readFinished().filter { it.file.exists() }
+        val (here, gone) = readFinished().partition { it.file.exists() }
+        _finished.value = here
+        // On a card that isn't in the phone just now ("/storage/1234-5678"): not listed, but not forgotten either.
+        away = gone.filter { !File(it.file.path.split('/').take(3).joinToString("/")).exists() }
         val queue = readQueue()
         _live.value = queue.map { LiveDownload(it, if (it.paused) DlState.PAUSED else DlState.RESOLVING) }
         queue.forEach(::begin)
