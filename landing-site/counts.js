@@ -7,8 +7,8 @@ const say = n => n.toLocaleString('en');
 // hours before they were reset to 3; and 950 on 8 November, when 2.3.0 had at most 284 of them and 2.4.0 was half an
 // hour old. 142 + 666, less room for 2.4.0's first half hour: a floor, so the total is shown with a plus.
 // And 17 of the LG, Samsung, Linux and Mac files of 2.5.0, replaced on 24 December, then 95 of its Windows, LG and
-// Samsung files, replaced again that evening.
-const deleted = 862;
+// Samsung files, replaced again that evening, and 9 of the LG and Samsung ones, replaced on 25 December.
+const deleted = 871;
 
 function count() {
   ask('').then(r => show('stars', say(r.stargazers_count))).catch(() => {});
