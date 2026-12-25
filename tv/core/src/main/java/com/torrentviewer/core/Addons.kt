@@ -133,12 +133,13 @@ object Addons {
 
     @Synchronized
     private fun save(next: List<Addon>) {
+        val before = _list.value
         _list.value = next
         val o = runCatching { JSONObject(Kv.global(SETTINGS) ?: "{}") }.getOrDefault(JSONObject())
         o.put(KEY, JSONArray(next.map { JSONObject().put("url", it.url).put("on", it.on).put("manifest", it.manifest) }))
         Kv.setGlobal(SETTINGS, o.toString())
-        // Added, removed or moved here: the signed-in Stremio account follows, so other devices get the same list.
-        Stremio.addonsChanged()
+        // Added, removed or moved here: the signed-in Stremio account follows, so other devices get the change.
+        Stremio.addonsChanged(before, next)
     }
 
     /** Fetches the manifest and keeps the addon; one already here is refreshed in place. Throws with a message to show. */

@@ -105,19 +105,23 @@ class StremioTest {
             JSONObject("""{"transportUrl":"https://subs.example/manifest.json","flags":{},"manifest":{"id":"s","x":1}}"""),
         )
         fun mine(url: String, id: String) = toAddon(url, JSONObject("""{"id":"$id","name":"$id","resources":["stream"],"types":["movie"]}"""))!!
-        // Here: subtitles kept, a streams addon added, YouTube removed — in this order.
-        val next = mirrored(account, listOf(mine("https://streams.example/c=1", "t"), mine("https://subs.example", "s")))
-        assertEquals(
-            listOf("https://v3-cinemeta.strem.io/manifest.json", "http://127.0.0.1:11470/local-addon/manifest.json", "https://streams.example/c=1/manifest.json", "https://subs.example/manifest.json"),
-            next.map { it.getString("transportUrl") },
-        )
+        val urls = { l: List<JSONObject> -> l.map { it.getString("transportUrl").removeSuffix("/manifest.json") } }
+        // Here: subtitles kept, a streams addon added, YouTube removed.
+        val next = mirrored(account, listOf(mine("https://streams.example/c=1", "t"), mine("https://subs.example", "s")), setOf("https://youtube.example"))
+        assertEquals(listOf("https://v3-cinemeta.strem.io", "http://127.0.0.1:11470/local-addon", "https://subs.example", "https://streams.example/c=1"), urls(next))
         // What the account had is sent back exactly; the new one is a whole entry Stremio can read.
-        assertEquals(account[3].toString(), next[3].toString())
-        assertEquals("http", next[2].getString("transportName"))
-        assertEquals("t", next[2].getJSONObject("manifest").getString("id"))
-        assertFalse(next[2].getJSONObject("flags").getBoolean("protected"))
-        // Stremio's own are never taken away, even with nothing here.
-        assertEquals(2, mirrored(account, emptyList()).size)
+        assertEquals(account[3].toString(), next[2].toString())
+        assertEquals("http", next[3].getString("transportName"))
+        assertEquals("t", next[3].getJSONObject("manifest").getString("id"))
+        assertFalse(next[3].getJSONObject("flags").getBoolean("protected"))
+        // One this device never had stays, whatever is here; both here and there follow this device's order.
+        assertEquals(urls(account), urls(mirrored(account, emptyList(), emptySet())))
+        assertEquals(
+            listOf("https://v3-cinemeta.strem.io", "https://subs.example", "http://127.0.0.1:11470/local-addon", "https://youtube.example"),
+            urls(mirrored(account, listOf(mine("https://subs.example", "s"), mine("https://youtube.example", "yt")), emptySet())),
+        )
+        // Stremio's own are never taken away.
+        assertEquals(3, mirrored(account, emptyList(), setOf("https://youtube.example", "https://v3-cinemeta.strem.io")).size)
         assertTrue(stremioKeeps(account[0]) && stremioKeeps(account[2]) && !stremioKeeps(account[1]))
     }
 

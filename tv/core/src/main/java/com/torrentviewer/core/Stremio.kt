@@ -236,15 +236,18 @@ fun descriptor(a: Addon): JSONObject = JSONObject()
     .put("manifest", JSONObject(a.manifest)).put("flags", JSONObject().put("official", false).put("protected", false))
 
 /**
- * The account's collection made to match [mine], in its order: what [stremioKeeps] stays first and as it
- * was; an addon the account already had keeps its entry exactly as Stremio sent it; one it hadn't is added;
- * the rest — removed here — go.
+ * The account's collection with this device's changes: only what was [removed] here goes, what it hadn't is
+ * added at the end, and those both have take [mine]'s order in the places they already held. Every entry it
+ * had stays exactly as Stremio sent it — one this device never had was added elsewhere, and is not ours to take.
  */
-fun mirrored(collection: List<JSONObject>, mine: List<Addon>): List<JSONObject> {
-    val kept = collection.filter(::stremioKeeps)
-    val keptBases = kept.mapNotNull { addonBase(it.optString("transportUrl")) }.toSet()
-    val theirs = collection.filterNot(::stremioKeeps).associateBy { addonBase(it.optString("transportUrl")) }
-    return kept + mine.filter { it.url !in keptBases }.map { theirs[it.url] ?: descriptor(it) }
+fun mirrored(collection: List<JSONObject>, mine: List<Addon>, removed: Set<String>): List<JSONObject> {
+    fun base(e: JSONObject) = addonBase(e.optString("transportUrl"))
+    val left = collection.filter { stremioKeeps(it) || base(it) !in removed }
+    val order = mine.withIndex().associate { (i, a) -> a.url to i }
+    fun shared(e: JSONObject) = !stremioKeeps(e) && base(e) in order
+    val ours = left.filter(::shared).sortedBy { order[base(it)] }.iterator()
+    val had = left.mapNotNull(::base).toSet()
+    return left.map { if (shared(it)) ours.next() else it } + mine.filter { it.url !in had }.map(::descriptor)
 }
 
 /**
@@ -416,32 +419,49 @@ object Stremio {
      */
     suspend fun importAddons(): Int = Addons.merge(collection().filterNot(::stremioKeeps).mapNotNull { a ->
         val manifest = a.optJSONObject("manifest") ?: return@mapNotNull null
-        toAddon(addonBase(a.optString("transportUrl")) ?: return@mapNotNull null, manifest)
+        // One removed here that the account hasn't been told of yet isn't brought back.
+        toAddon(addonBase(a.optString("transportUrl"))?.takeIf { it !in removedAddons(profile) } ?: return@mapNotNull null, manifest)
     })
 
     /**
-     * The account's collection made to match this device's addons ([mirrored]) — the button, and every change
+     * This device's addon changes put into the account's collection ([mirrored]) — the button, and every change
      * here. Only what differs is written. How many of this device's addons the account now has.
      */
     suspend fun pushAddons(owner: String = profile): Int {
+        val gone = removedAddons(owner)
         val all = collection(owner)
-        val next = mirrored(all, Addons.list.value)
+        val next = mirrored(all, Addons.list.value, gone)
         if (next.map { it.optString("transportUrl") } != all.map { it.optString("transportUrl") }) {
             call("addonCollectionSet", JSONObject().put("type", "AddonCollectionSet").put("addons", JSONArray(next)), owner)
             Log.i("stremio", "account addons now ${next.size}, ${Addons.list.value.size} of them this device's")
         }
+        // Told; one removed while this was being sent waits for the next.
+        if (gone.isNotEmpty()) synchronized(this) { Kv.setFor(owner, REMOVED, JSONArray(removedAddons(owner) - gone).toString()) }
         return Addons.list.value.size
     }
+
+    /** Per profile: addons removed here that the account hasn't been told of yet. */
+    private const val REMOVED = "stremio-addons-removed"
+
+    private fun removedAddons(owner: String): Set<String> =
+        runCatching { JSONArray(Kv.getFor(owner, REMOVED) ?: "[]").let { a -> (0 until a.length()).map(a::getString).toSet() } }.getOrDefault(emptySet())
 
     private var addonsJob: Job? = null
 
     /**
      * This device's list changed — added, removed, moved: the account follows, a moment later, so a burst of
-     * changes (an import) is one write. Not on open: then whichever device opened last would overwrite the rest.
+     * changes (an import) is one write. What went is remembered until the account has been told, so a removal
+     * made offline still reaches it.
      */
-    fun addonsChanged() {
+    fun addonsChanged(before: List<Addon>, now: List<Addon>) {
         if (key == null) return
         val owner = profile
+        val here = now.map { it.url }.toSet()
+        synchronized(this) {
+            val gone = removedAddons(owner)
+            val next = gone + before.map { it.url } - here
+            if (next != gone) Kv.setFor(owner, REMOVED, JSONArray(next).toString())
+        }
         addonsJob?.cancel()
         addonsJob = AppScope.launch {
             delay(1500)
@@ -452,6 +472,8 @@ object Stremio {
     fun disconnect(owner: String = profile) {
         val gone = if (owner == profile) key else stored(owner)
         save(null, null, owner)
+        // The next account signed in to was never this one's to take addons from.
+        Kv.setFor(owner, REMOVED, "[]")
         gone ?: return
         AppScope.launch { runCatching { Net.postJson("$API/logout", JSONObject().put("type", "Logout").put("authKey", gone).toString(), quiet = true) } }
     }
