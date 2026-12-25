@@ -509,7 +509,7 @@ function saveSpot(ctx, t, d) {
   };
   Object.keys(all).sort((a, b) => all[b].at - all[a].at).slice(400).forEach(k => { delete all[k]; });
   pstore.set('history', all);
-  if (t / d >= WATCHED_AT && !ctx.told) { ctx.told = true; syncAll('watched', [partsOf(ctx.videoId, m.type)], m); }
+  if (t / d >= WATCHED_AT && !ctx.told) { ctx.told = true; syncAll('watched', [partsOf(ctx.videoId, m.type)], m); if (m.type === 'movie' && inList(m.id)) toggleList(m); } // a film seen through is off My List, here and on the accounts
 }
 function spotOf(videoId) { return history()[videoId] || null; }
 function ratioOf(videoId) {
@@ -560,6 +560,12 @@ function dropTitle(id) { const all = history(); Object.keys(all).forEach(k => { 
 
 /* ---------- My List ---------- */
 function myList() { return pstore.get('list', []); }
+// As it is shown: with the accounts' own, each title once, and no film already watched (Store.kt's myList).
+function shownList() {
+  const mine = myList(), all = history(), ticked = marks(); // read once: a library runs to hundreds
+  const seen = id => ticked[id] || syncedFilm(id) || (all[id] && all[id].t / all[id].d >= WATCHED_AT);
+  return mine.concat(syncedList().filter(x => !mine.some(y => y.id === x.id))).filter(m => !(m.type === 'movie' && seen(m.id)));
+}
 function inList(id) { return myList().some(x => x.id === id) || syncedList().some(x => x.id === id); }
 function toggleList(m) {
   let l = myList();

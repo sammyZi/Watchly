@@ -113,9 +113,9 @@ function homePage() {
     clear(into);
     list.forEach(c => into.appendChild(landscapeCard(c.meta, { noRating: true, stamp: tr(upcomingLabel(c.date)) + '  ·  ' + upcomingWhat(c), onFocus: () => setHero(c.meta) })));
   }));
-  const listed = myList().concat(syncedList().filter(x => !myList().some(y => y.id === x.id)));
+  let listed = shownList(), listBox = null;
   const card = m => landscapeCard(m, { onFocus: () => setHero(m) });
-  if (listed.length && !kids) rail('list', 'My List', 'My List', into => feedRow(into, listed, card));
+  if (listed.length && !kids) rail('list', 'My List', 'My List', into => { listBox = into; feedRow(into, listed, card); });
   // What TMDB suggests for the titles this profile last played or saved: not for kids, whose rows are the family ones.
   const played = latestPerTitle().map(e => [e.id, e.type === 'series' ? 'series' : 'movie']);
   const seeds = played.concat(listed.map(m => [m.id, m.type === 'series' ? 'series' : 'movie'])).filter((s, i, a) => isImdb(s[0]) && a.findIndex(x => x[0] === s[0]) === i);
@@ -297,19 +297,24 @@ function homePage() {
     };
     focusFirst(l);
   }
-  // Back on Home, from a film or a page over it: what was just watched is in Continue Watching, or gone from it.
-  function onShow() {
-    const was = resumeBox && cw.concat(paused)[Array.prototype.indexOf.call(resumeBox.children, document.activeElement)];
-    if (!resumeBox || leftOff() === resumeShown) return;
-    const had = resumeBox.contains(document.activeElement);
-    clear(resumeBox);
-    slideTo(resumeBox, 'x', 0);
-    byKey.resume.fill(resumeBox);
-    const first = resumeBox.querySelector('.f');
-    resumeBox.closest('.trow').style.display = first ? '' : 'none';
-    // On the same title's card, wherever it is now.
-    if (had) { if (first) TV.focus(resumeBox.children[was ? cw.concat(paused).findIndex(x => x.id === was.id) : 0] || first); else viewFirst(view.layer); }
+  // A row filled again, [to] its titles now. Focus in it stays on the same title's card, wherever that is, or else on the first.
+  function refill(box, was, to, fill) {
+    const had = box.contains(document.activeElement), on = had && was[Array.prototype.indexOf.call(box.children, document.activeElement)];
+    const at = on ? to.findIndex(x => x.id === on.id) : 0;
+    clear(box);
+    slideTo(box, 'x', 0);
+    fill(at);
+    const first = box.querySelector('.f');
+    box.closest('.trow').style.display = first ? '' : 'none';
+    if (had) { if (first) TV.focus(box.children[at] || first); else viewFirst(view.layer); }
     else if (rowsBox.contains(document.activeElement)) TV.reveal(document.activeElement);
+  }
+  // Back on Home, from a film or a page over it: what was just watched is in Continue Watching, or gone from it and My List.
+  function onShow() {
+    const left = cw.concat(paused), list = listed, ids = l => l.map(m => m.id).join();
+    if (resumeBox && leftOff() !== resumeShown) refill(resumeBox, left, cw.concat(paused), () => byKey.resume.fill(resumeBox));
+    listed = shownList();
+    if (listBox && ids(listed) !== ids(list)) refill(listBox, list, listed, at => feed(listBox, listed, card, Math.max(ROW_FIRST, at + 1), ROW_AHEAD));
   }
   const view = { el, first: () => list.querySelector('.lcard, .seeall'), waits: true, onShow, edit: editHome };
   return view;
@@ -819,7 +824,7 @@ function libraryPage() {
   function paint() {
     const items = latestPerTitle(), built = body.querySelectorAll('.libcell').length; // as many again: the one in focus may be far down
     const fromStremio = syncedPaused().filter(p => !items.some(e => e.id === p.id));
-    const listed = myList().concat(syncedList().filter(x => !myList().some(y => y.id === x.id))).filter(m => !(m.type === 'movie' && ratioOf(m.id) >= WATCHED_AT));
+    const listed = shownList();
     const watched = items.filter(e => e.type === 'movie' && e.t / e.d >= WATCHED_AT);
     const all = {};
     items.concat(fromStremio).concat(listed).forEach(x => { all[x.id] = x.type === 'series'; });

@@ -60,5 +60,23 @@ const signedIn = id => run('pstore.who = { id: "' + id + '" }; pstore.set("nuvio
   nuvio.calls.length = 0;
   await run('nuvioLoad()');
   deep(told('sync_push_watched_items').filter(b => b.p_items.some(x => x.episode === 2)), []);
+
+  // A film seen through comes off My List, here and in the account, once; part-way it stays, and so does a series.
+  nuvio.library = [{ content_id: 'tt7', content_type: 'movie', name: 'Theirs' }];
+  signedIn('p4');
+  await run('nuvioLoad()');
+  run('var film = id => ({ id, type: "movie", name: id }); var see = (m, vid, t) => { const c = { meta: m, videoId: vid }; saveSpot(c, t, 1000); saveSpot(c, t + 1, 1000); }');
+  run('["tt6", "tt8"].forEach(id => toggleList(film(id))); toggleList(show)');
+  await wait(30);
+  nuvio.calls.length = 0;
+  run('see(film("tt6"), "tt6", 950); see(film("tt7"), "tt7", 950); see(film("tt8"), "tt8", 500); see(show, "tt5:1:1", 950); see(film("tt9"), "tt9", 950)');
+  deep(run('shownList()').map(x => x.id).sort(), ['tt5', 'tt8']);
+  deep(['tt6', 'tt7', 'tt8'].map(id => run('inList("' + id + '")')), [false, false, true]);
+  await wait(30);
+  deep(told('sync_delete_library_items').map(b => b.p_keys[0].content_id), ['tt6', 'tt7']);
+  deep(told('sync_push_library_items'), [], 'one not on it isn\'t put there');
+  // One only ticked as watched is not shown there, but not taken out of it either, as on Android.
+  run('setMarked(film("tt8"), ["tt8"], true)');
+  deep([run('shownList()').map(x => x.id), run('inList("tt8")')], [['tt5'], true]);
   console.log('accounts ok');
 })().catch(e => { console.error(e); process.exit(1); });
