@@ -176,6 +176,7 @@ import com.torrentviewer.core.episodeLabel
 import com.torrentviewer.core.fileEpisodeLabel
 import com.torrentviewer.core.left
 import com.torrentviewer.core.parseEpisode
+import com.torrentviewer.core.sameTrack
 import com.torrentviewer.core.searchEpisode
 import com.torrentviewer.core.searchStreams
 import com.torrentviewer.core.Hit
@@ -374,6 +375,8 @@ private fun Player(watch: Watch, sleepState: MutableState<Int>, sleepEndsState: 
     var scale by remember { mutableIntStateOf(SCALES.indexOfFirst { it.second == SettingsStore.value.value.playerScale }.coerceAtLeast(0)) }
     /** Audio, subtitles: the preferred language already tried, or the viewer already chose. */
     val langDone = remember { booleanArrayOf(false, false) }
+    /** What was on when the other player took over, until that one has listed as much: its [Tracks.spuId] and [Tracks.audioId]. */
+    var kept by remember { mutableStateOf<Tracks?>(null) }
     /** Subtitle offset in ms; positive shows them later. */
     var subDelay by remember { mutableLongStateOf(0L) }
     /** What subtitle sync last did, and whether it worked: shown in the subtitle panel. */
@@ -418,6 +421,16 @@ private fun Player(watch: Watch, sleepState: MutableState<Int>, sleepEndsState: 
         hud = Hud(icon, text)
     }
 
+    /** Before the other player takes over mid-film: the subtitle and sound that were on, found again in its own list. */
+    fun handOver() {
+        kept = tracks?.copy(spuId = subtitle ?: -1, audioId = audio ?: -1)
+        if (tracks == null) langDone.fill(false)
+        // Track ids are the backend's own.
+        tracks = null
+        subtitle = null
+        audio = null
+    }
+
     /** The subtitle files to sync against: the torrent's own and any downloaded. */
     fun subtitleFilesNow(): List<String> = ready?.subtitleFiles.orEmpty() + external.map { it.path }
 
@@ -435,8 +448,7 @@ private fun Player(watch: Watch, sleepState: MutableState<Int>, sleepEndsState: 
         say("Subtitles synced: $what", L.drawable.lucide_ic_circle_check)
         if (view.value?.setSubtitleDelay(ms) == false) {
             say("Switching to VLC to bring subtitles earlier", L.drawable.lucide_ic_captions)
-            tracks = null
-            langDone.fill(false)
+            handOver()
             vlc = true
         }
     }
@@ -1134,6 +1146,18 @@ private fun Player(watch: Watch, sleepState: MutableState<Int>, sleepEndsState: 
                             tracks = t
                             // What is really on screen: a subtitle just downloaded is turned on by the view itself.
                             subtitle = t.spuId.takeIf { it >= 0 }
+                            kept?.let { was ->
+                                sameTrack(was.subtitles, was.spuId, t.subtitles)?.takeIf { it.id != subtitle }?.let { s ->
+                                    subtitle = s.id
+                                    v.setSubtitleTrack(s.id)
+                                }
+                                sameTrack(was.audio, was.audioId, t.audio)?.takeIf { it.id != audio }?.let { a ->
+                                    audio = a.id
+                                    v.setAudioTrack(a.id)
+                                }
+                                // VLC lists its tracks a few at a time.
+                                if (t.subtitles.size >= was.subtitles.size && t.audio.size >= was.audio.size) kept = null
+                            }
                             // The preferred languages, once each, the first time the file lists any.
                             val prefs = SettingsStore.value.value
                             if (!langDone[0] && t.audio.isNotEmpty()) {
@@ -1498,8 +1522,7 @@ private fun Player(watch: Watch, sleepState: MutableState<Int>, sleepEndsState: 
                     // Media3 can only hold subtitles back; earlier is VLC's, picked up where the film is.
                     if (view.value?.setSubtitleDelay(ms) == false) {
                         say("Switching to VLC to bring subtitles earlier", L.drawable.lucide_ic_captions)
-                        tracks = null
-                        langDone.fill(false)
+                        handOver()
                         vlc = true
                     }
                 },
@@ -1509,12 +1532,14 @@ private fun Player(watch: Watch, sleepState: MutableState<Int>, sleepEndsState: 
                 // Picking one yourself wins over the preferred language.
                 onSubtitle = {
                     langDone[1] = true
+                    kept = null
                     subtitle = it
                     engine.note("player: subtitle picked: ${it?.let { id -> tracks?.subtitles?.find { s -> s.id == id }?.name ?: "#$id" } ?: "off"} (${if (vlc) "VLC" else "Media3"}, delay ${subDelay}ms)")
                     view.value?.setSubtitleTrack(it)
                 },
                 onAudio = {
                     langDone[0] = true
+                    kept = null
                     audio = it
                     view.value?.setAudioTrack(it)
                 },
@@ -1611,11 +1636,7 @@ private fun Player(watch: Watch, sleepState: MutableState<Int>, sleepEndsState: 
                             engine.note("player: switched by hand to ${if (toVlc) "VLC" else "Media3"}")
                             file?.let { if (toVlc) NeedsVlc.add(it.name, it.size) else NeedsVlc.remove(it.name, it.size) }
                             say("Switching to ${if (toVlc) "VLC" else "Media3"}", L.drawable.lucide_ic_tv)
-                            // Track ids are the backend's own.
-                            tracks = null
-                            subtitle = null
-                            audio = null
-                            langDone.fill(false)
+                            handOver()
                             vlc = toVlc
                         }
                         "open" -> {

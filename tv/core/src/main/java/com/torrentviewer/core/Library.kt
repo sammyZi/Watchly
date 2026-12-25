@@ -71,6 +71,18 @@ fun trackForLang(tracks: List<Track>, code: String): Track? {
     return hits.firstOrNull { !rx("\\b(forced|commentary|signs)\\b", RegexOption.IGNORE_CASE).containsMatchIn(it.name) } ?: hits.firstOrNull()
 }
 
+/**
+ * The track that was [id] in one player's list ([was]), in another's ([now]), which numbers and names them its own
+ * way: by its name, else its place in a list as long, else its language. Null when it was off or isn't there (yet).
+ */
+fun sameTrack(was: List<Track>, id: Int, now: List<Track>): Track? {
+    val at = was.indexOfFirst { it.id == id }.takeIf { it >= 0 } ?: return null
+    val name = was[at].name
+    return now.getOrNull(at)?.takeIf { it.name == name } ?: now.find { it.name == name }
+        ?: now.getOrNull(at)?.takeIf { now.size == was.size }
+        ?: LANGS.find { it.match.containsMatchIn(name) }?.let { trackForLang(now, it.code) }
+}
+
 /* ---------------------------------------------------------------- backup */
 
 /**

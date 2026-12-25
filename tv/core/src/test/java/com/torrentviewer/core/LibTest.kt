@@ -537,6 +537,18 @@ class LibTest {
         assertEquals("Croatian", langName("HR"))
     }
 
+    /** The switch to the other player mid-film: what was on stays on, whatever that one calls and numbers it. */
+    @Test fun sameTrackInTheOtherPlayer() {
+        val media3 = listOf(Track(0, "English"), Track(1, "Spanish"), Track(2, "EN Film"))
+        val vlc = listOf(Track(3, "English - [English]"), Track(4, "Spanish - [Spanish]"), Track(7, "EN Film"))
+        assertEquals(4, sameTrack(media3, 1, vlc)?.id)
+        assertEquals(7, sameTrack(media3, 2, vlc)?.id)
+        assertNull(sameTrack(media3, -1, vlc))
+        // Listed so far: not it yet. Then a list the first is missing from.
+        assertNull(sameTrack(media3, 0, listOf(Track(1, "Track 1"))))
+        assertEquals(4, sameTrack(media3, 1, listOf(vlc[1], vlc[2]))?.id)
+    }
+
     @Test fun kidsFilter() {
         val family = setOf("tt0114709")
         // Toy Story: Cinemeta cuts its genres to three, none of them Family; the Family catalogue still has it.

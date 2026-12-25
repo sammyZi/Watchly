@@ -242,6 +242,8 @@ private fun Player(watch: Watch, sleepState: MutableState<Int>, sleepEndsState: 
     var audio by remember { mutableStateOf<Int?>(null) }
     /** Audio, subtitles: the preferred language already tried, or the viewer already chose. */
     val langDone = remember { booleanArrayOf(false, false) }
+    /** What was on when the other player took over, until that one has listed as much: its [Tracks.spuId] and [Tracks.audioId]. */
+    var kept by remember { mutableStateOf<Tracks?>(null) }
     var rate by remember { mutableFloatStateOf(1f) }
     var scale by remember { mutableIntStateOf(0) }
     var noNext by remember { mutableStateOf(false) }
@@ -316,6 +318,16 @@ private fun Player(watch: Watch, sleepState: MutableState<Int>, sleepEndsState: 
     val wp = remember { PartyDriver(watch) }
     val guest = wp.guest
 
+    /** Before the other player takes over mid-film: the subtitle and sound that were on, found again in its own list. */
+    fun handOver() {
+        kept = tracks?.copy(spuId = subtitle ?: -1, audioId = audio ?: -1)
+        if (tracks == null) langDone.fill(false)
+        // Track ids are the backend's own.
+        tracks = null
+        subtitle = null
+        audio = null
+    }
+
     fun togglePause() {
         val v = view.value ?: return
         // In a party, Play and Pause may be the party's: asked, or "go on without them".
@@ -330,8 +342,7 @@ private fun Player(watch: Watch, sleepState: MutableState<Int>, sleepEndsState: 
         subDelay = ms
         if (view.value?.setSubtitleDelay(ms) == false) {
             say("Switching to VLC to bring subtitles earlier")
-            tracks = null
-            langDone.fill(false)
+            handOver()
             vlc = true
         }
     }
@@ -792,6 +803,18 @@ private fun Player(watch: Watch, sleepState: MutableState<Int>, sleepEndsState: 
                         // The panel says what is really on screen, not what was last picked: a
                         // subtitle just downloaded is turned on by the view itself.
                         subtitle = t.spuId.takeIf { it >= 0 }
+                        kept?.let { was ->
+                            sameTrack(was.subtitles, was.spuId, t.subtitles)?.takeIf { it.id != subtitle }?.let { s ->
+                                subtitle = s.id
+                                v.setSubtitleTrack(s.id)
+                            }
+                            sameTrack(was.audio, was.audioId, t.audio)?.takeIf { it.id != audio }?.let { a ->
+                                audio = a.id
+                                v.setAudioTrack(a.id)
+                            }
+                            // VLC lists its tracks a few at a time.
+                            if (t.subtitles.size >= was.subtitles.size && t.audio.size >= was.audio.size) kept = null
+                        }
                         // The Settings languages, once each, the first time the file lists any.
                         val prefs = SettingsStore.value.value
                         if (!langDone[0] && t.audio.isNotEmpty()) {
@@ -1012,11 +1035,13 @@ private fun Player(watch: Watch, sleepState: MutableState<Int>, sleepEndsState: 
                 onSubSize = { step -> view.value?.subtitleStyle = SettingsStore.resizeSubtitles(step) },
                 onSubtitle = {
                     langDone[1] = true
+                    kept = null
                     subtitle = it
                     view.value?.setSubtitleTrack(it)
                 },
                 onAudio = {
                     langDone[0] = true
+                    kept = null
                     audio = it
                     view.value?.setAudioTrack(it)
                 },
