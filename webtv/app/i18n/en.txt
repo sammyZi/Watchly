@@ -1301,3 +1301,4 @@ Scan this with your phone, or open this address in a browser
 About Watchly
 Minimize
 Window
+Press OK on a row to pick it up, move it with up and down, then press OK again.

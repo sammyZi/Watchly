@@ -1301,3 +1301,4 @@ Leia com o celular ou abra este endereço em um navegador
 Sobre o Watchly
 Minimizar
 Janela
+Prima OK numa linha para a agarrar, mova-a com cima e baixo e prima OK de novo.

@@ -1301,3 +1301,4 @@ Scannez ceci avec votre téléphone, ou ouvrez cette adresse dans un navigateur
 À propos de Watchly
 Réduire
 Fenêtre
+Appuyez sur OK sur une rangée pour la saisir, déplacez-la avec haut et bas, puis appuyez de nouveau sur OK.

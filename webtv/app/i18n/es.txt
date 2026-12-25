@@ -1301,3 +1301,4 @@ Escanéalo con el móvil o abre esta dirección en un navegador
 Acerca de Watchly
 Minimizar
 Ventana
+Pulsa OK en una fila para cogerla, muévela con arriba y abajo y vuelve a pulsar OK.

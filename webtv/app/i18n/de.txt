@@ -1301,3 +1301,4 @@ Scanne dies mit dem Handy oder öffne diese Adresse im Browser
 Über Watchly
 Minimieren
 Fenster
+Drücke OK auf einer Zeile, um sie aufzunehmen, verschiebe sie mit Hoch und Runter und drücke erneut OK.

@@ -68,6 +68,32 @@ assert.strictEqual(run('torboxPickFile')(files, hit('sample.mkv'), 1, 2).name, '
 assert.strictEqual(run('torboxPickFile')(files, hit(null), 0, 0).name, 'Pack/Show.S01E01.mkv');
 assert.strictEqual(run('torboxMatch')([{ id: 7, name: 'Show.S01E02.mkv', size: 4 }, { id: 8, name: 'x.mkv', size: 4 }], 'Pack/Show.S01E02.mkv', 4).id, 7);
 
+// Home's rows: Continue Watching, not there yet when the rows were moved, comes in where it belongs and not last.
+deep(run('arrangeRows')(['resume', 'upcoming', 'a', 'b', 'c'], ['a', 'upcoming', 'gone', 'b', 'c']), ['resume', 'a', 'upcoming', 'b', 'c']);
+deep(run('arrangeRows')(['resume', 'a', 'new', 'b'], ['b', 'a', 'resume']), ['b', 'a', 'new', 'resume']);
+deep(run('arrangeRows')(['resume', 'a'], []), ['resume', 'a']);
+
+// A list is kept without its episodes, the count of seasons in their place.
+deep(run('slim')({ metas: [{ id: 'tt1', name: 'A', type: 'series', links: [1], videos: [{ season: 0 }, { season: 1 }, { season: 2 }, { season: 2 }] }, { id: 'tt2', name: 'B' }] }),
+  { metas: [{ id: 'tt1', name: 'A', type: 'series', seasons: 2 }, { id: 'tt2', name: 'B' }] });
+
+// The TV's storage full of kept answers: a resume spot is saved all the same, the oldest answers making room.
+{
+  const ls = ctx.localStorage, plain = ls.setItem;
+  const used = () => Object.keys(mem).reduce((n, k) => n + k.length + mem[k].length, 0);
+  Object.defineProperty(ls, 'length', { configurable: true, get: () => Object.keys(mem).length });
+  ls.key = i => Object.keys(mem)[i];
+  ls.setItem = (k, v) => { if (used() - (k in mem ? k.length + mem[k].length : 0) + k.length + v.length > 20000) throw new Error('QuotaExceededError'); plain(k, v); };
+  for (let i = 0; i < 8; i++) plain('watchly.c.u' + i, JSON.stringify({ at: 1000 + i, r: 'x'.repeat(2400) }));
+  run('saveSpot({ meta: { id: "tt77", type: "movie", name: "Full" }, videoId: "tt77", stream: { infoHash: "b".repeat(1500) } }, 600, 6000)');
+  assert.strictEqual(run('spotOf("tt77").t'), 600);
+  assert.ok(!('watchly.c.u0' in mem) && 'watchly.c.u7' in mem, 'the oldest go, the newest stay');
+  run('store').set('c.huge', { at: 9, r: 'x'.repeat(30000) }); // more than there is: given up on, the spots untouched
+  assert.strictEqual(run('spotOf("tt77").t'), 600);
+  ls.setItem = plain;
+  Object.keys(mem).forEach(k => { delete mem[k]; });
+}
+
 // The phone's backup: history to resume spots, saved to My List, the phone's own setting names.
 const backup = { app: 'watchly', version: 1, data: {
   'torrent-history': JSON.stringify([{ uri: 'magnet:?xt=urn:btih:' + 'a'.repeat(40), imdb: 'tt5', kind: 'tv', titleName: 'Show', torrentName: 'Show.S01.1080p',

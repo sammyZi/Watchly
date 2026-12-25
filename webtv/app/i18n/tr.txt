@@ -1301,3 +1301,4 @@ Bunu telefonunla tara ya da bu adresi bir tarayıcıda aç
 Watchly Hakkında
 Simge durumuna küçült
 Pencere
+Bir satırı almak için OK'a basın, yukarı ve aşağı ile taşıyın, sonra yeniden OK'a basın.

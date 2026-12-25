@@ -1301,3 +1301,4 @@ Scansiona con il telefono o apri questo indirizzo in un browser
 Informazioni su Watchly
 Riduci a icona
 Finestra
+Premi OK su una riga per prenderla, spostala con su e giù, poi premi di nuovo OK.

@@ -48,7 +48,7 @@ function showTab(name) {
   const content = h('div.page', null, view.el);
   rail = navRail();
   const el = h('div.page', null, [content, rail]);
-  const l = { el, root: content, view, page: true, rail, onClose: view.onClose,
+  const l = { el, root: content, view, page: true, rail, onClose: view.onClose, onShow: view.onShow,
     onBack: () => { if (view.onBack && view.onBack()) return; if (tabName !== 'Home') showTab('Home'); else TV.exit(); } };
   view.layer = l;
   tabLayer = l;

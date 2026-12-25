@@ -86,11 +86,19 @@ function homePage() {
   function rail(key, name, heading, fill) { rows.push({ key, name, heading, fill }); }
 
   // Home.kt: 8 started here, then 8 left part-way on another app or device.
-  const cw = continueWatching().slice(0, 8);
-  // AniList's next episodes come after the apps': they carry no picture of their own.
-  const paused = syncedPaused().concat(AniList.lib.upNext.filter(u => !syncedPaused().some(p => p.id === u.id)))
-    .filter(p => !latestPerTitle().some(e => e.id === p.id)).slice(0, 8);
-  if (cw.length || paused.length) rail('resume', 'Continue Watching', 'Continue Watching', (into) => {
+  let cw, paused, resumeBox = null, resumeShown = '';
+  function leftOff() {
+    cw = continueWatching().slice(0, 8);
+    // AniList's next episodes come after the apps': they carry no picture of their own.
+    paused = syncedPaused().concat(AniList.lib.upNext.filter(u => !syncedPaused().some(p => p.id === u.id)))
+      .filter(p => !latestPerTitle().some(e => e.id === p.id)).slice(0, 8);
+    return cw.map(e => e.videoId + '@' + e.t).concat(paused.map(p => p.id)).join();
+  }
+  leftOff();
+  // Always one of the rows, though it hides while empty: it is there to place in Edit Home, and to fill after the first film.
+  rail('resume', 'Continue Watching', 'Continue Watching', (into) => {
+    resumeBox = into;
+    resumeShown = leftOff();
     cw.forEach(e => into.appendChild(landscapeCard(e, {
       art: e.background || wideOf(e), stamp: resumeStamp(e), progress: e.t / e.d, noRating: true,
       name: e.season != null ? e.name : e.name, onClick: () => resumeEntry(e), onFocus: () => setHero(e)
@@ -188,7 +196,7 @@ function homePage() {
 
   const byKey = {};
   rows.forEach(r => { byKey[r.key] = r; });
-  const order = s.homeOrder.filter(k => byKey[k]).concat(rows.map(r => r.key).filter(k => s.homeOrder.indexOf(k) < 0));
+  const order = arrangeRows(rows.map(r => r.key), s.homeOrder);
   const shown = order.filter(k => s.homeHidden.indexOf(k) < 0);
   const jobs = [], rowEls = [];
   shown.forEach(k => {
@@ -205,7 +213,7 @@ function homePage() {
     });
   });
   // At the end of the rows, so it waits for them: with some still empty, Down would land on it over their heads.
-  const edit = h('div', { style: 'padding: 6rem 0 0 var(--gutter);display:none' }, tvButton('Edit Home', () => editHome(order, byKey), { icon: 'settings-2' }));
+  const edit = h('div', { style: 'padding: 6rem 0 0 var(--gutter);display:none' }, tvButton('Edit Home', () => editHome(), { icon: 'settings-2' }));
   list.appendChild(edit);
   // Top-down, a few at a time — a 2 GB television and a burst of parallel fetches do not mix — and only as far as a few
   // rows past the one in focus: two dozen rows were fetched and built for the two in sight.
@@ -235,25 +243,73 @@ function homePage() {
   const lead = cw[0] || paused[0] || listed[0];
   if (lead) setHero(lead, true);
 
-  function editHome(order, byKey) {
-    const s2 = settings();
-    sheet('Edit Home', order.map(k => ({ value: k, label: byKey[k].name, hint: s2.homeHidden.indexOf(k) >= 0 ? 'Off' : null })).concat([{ value: '\u0000reset', label: 'Reset Home to default' }]), undefined, k => {
-      if (k === '\u0000reset') { setSettings({ homeOrder: [], homeHidden: [] }); refreshTab(); return; }
-      rowSheet(k);
-    });
-    function rowSheet(k) {
-      const cur = settings();
-      const ord = cur.homeOrder.length ? cur.homeOrder.filter(x => byKey[x]).concat(order.filter(x => cur.homeOrder.indexOf(x) < 0)) : order.slice();
-      const i = ord.indexOf(k), off = cur.homeHidden.indexOf(k) >= 0;
-      const l = sheet(byKey[k].name, [i > 0 ? { value: 'up', label: 'Move up' } : null, i < ord.length - 1 ? { value: 'down', label: 'Move down' } : null, { value: 'toggle', label: off ? 'Show this row' : 'Hide this row' }].filter(Boolean), undefined, pick => {
-        if (pick === 'toggle') setSettings({ homeHidden: off ? cur.homeHidden.filter(x => x !== k) : cur.homeHidden.concat([k]) });
-        else { const j = i + (pick === 'up' ? -1 : 1); ord.splice(i, 1); ord.splice(j, 0, k); setSettings({ homeOrder: ord }); }
-        closeLayer(l);
-        refreshTab();
-      }, { stay: true });
+  // OK picks a row up, Up and Down carry it, OK puts it down; with a pointer, a second row clicked is where it goes. Home
+  // is built again once, as the panel closes: it was at every step, the panel closed with it, back at the top each time.
+  function editHome() {
+    const lines = {};
+    let ord = order.slice(), held = null, changed = false;
+    const l = sheet('Edit Home', [], undefined, () => {}, { onDismiss() { if (changed) refreshTab(); } });
+    const inn = l.root.querySelector('.in');
+    l.root.insertBefore(h('div.t-meta.muted', { text: 'Press OK on a row to pick it up, move it with up and down, then press OK again.', style: 'margin:-8rem 0 16rem;flex:none' }), l.root.lastChild);
+    function hold(k) {
+      if (held) { lines[held].classList.remove('held'); clear(lines[held].querySelector('.chk')); }
+      held = k;
+      if (k) { lines[k].classList.add('held'); swap(lines[k].querySelector('.chk'), [icon('chevron-up', 14), icon('chevron-down', 14)]); }
     }
+    function place(to) {
+      if (to < 0 || to >= ord.length) return;
+      const from = ord.indexOf(held);
+      ord.splice(from, 1);
+      ord.splice(to, 0, held);
+      // One step: the neighbour goes round the row in hand, which keeps the focus.
+      const line = lines[held];
+      if (to === from - 1) inn.insertBefore(line.previousSibling, line.nextSibling);
+      else if (to === from + 1) inn.insertBefore(line.nextSibling, line);
+      else inn.insertBefore(line, to + 1 < ord.length ? lines[ord[to + 1]] : inn.lastChild);
+      changed = true;
+      setSettings({ homeOrder: ord });
+      TV.focus(line.firstChild);
+    }
+    function onOff(k, b) {
+      const off = settings().homeHidden.indexOf(k) >= 0;
+      lines[k].classList.toggle('off', off);
+      swap(b, h('span', { text: off ? 'Off' : 'On' }));
+    }
+    swap(inn, order.map(k => {
+      const b = h('button.f.fx.chip', { onclick: () => {
+        const hid = settings().homeHidden;
+        changed = true;
+        setSettings({ homeHidden: hid.indexOf(k) >= 0 ? hid.filter(x => x !== k) : hid.concat([k]) });
+        onOff(k, b);
+      } });
+      lines[k] = h('div.erow', null, [h('button.f.fx.opt', { onclick: () => {
+        if (held && held !== k) { place(ord.indexOf(k)); hold(null); } else hold(held ? null : k);
+      } }, [h('div.chk'), h('div.tx', null, h('div.lbl.clamp2', { text: byKey[k].name }))]), b]);
+      onOff(k, b);
+      return lines[k];
+    }).concat([h('button.f.fx.opt', { onclick: () => { setSettings({ homeOrder: [], homeHidden: [] }); refreshTab(); } },
+      [h('div.chk', null, icon('rotate-ccw', 18)), h('div.tx', null, h('div.lbl', { text: 'Reset Home to default' }))])]));
+    l.onKey = key => {
+      if (!held || key === 'ok') return false;
+      if (key === 'up' || key === 'down') place(ord.indexOf(held) + (key === 'up' ? -1 : 1));
+      else if (key === 'back') hold(null);
+      return true;
+    };
+    focusFirst(l);
   }
-  const view = { el, first: () => list.querySelector('.lcard, .seeall'), waits: true };
+  // Back on Home, from a film or a page over it: what was just watched is in Continue Watching, or gone from it.
+  function onShow() {
+    if (!resumeBox || leftOff() === resumeShown) return;
+    const had = resumeBox.contains(document.activeElement);
+    clear(resumeBox);
+    slideTo(resumeBox, 'x', 0);
+    byKey.resume.fill(resumeBox);
+    const first = resumeBox.querySelector('.f');
+    resumeBox.closest('.trow').style.display = first ? '' : 'none';
+    if (had) { if (first) TV.focus(first); else viewFirst(view.layer); }
+    else if (rowsBox.contains(document.activeElement)) TV.reveal(document.activeElement);
+  }
+  const view = { el, first: () => list.querySelector('.lcard, .seeall'), waits: true, onShow, edit: editHome };
   return view;
 }
 
@@ -1055,7 +1111,7 @@ function settingsPage() {
     return (newVersion ? [[entry('download', 'Update available', 'Version ' + newVersion, 'new version upgrade', () => open('Update available'))]] : []).concat([
       [entry('user', 'Account','Profile, PIN, Stremio and Nuvio', 'lock sign in login', () => open('Account')),
         entry('users', 'Switch profile', 'Change to a different profile', '', () => switchProfile())],
-      [entry('palette', 'Appearance', 'Accent colour and home screen genres', 'theme accent colour', () => open('Appearance')),
+      [entry('palette', 'Appearance', 'Accent colour and home screen genres', 'theme accent colour rows order rearrange continue watching', () => open('Appearance')),
         entry('chart-no-axes-column', 'Your stats', 'Hours watched, favourites and streaks', 'statistics hours', () => open('Your stats'))],
       [entry('radio', 'Streaming', 'Buffer and trackers', 'cache magnet torrent engine', () => open('Streaming')),
         entry('play', 'Playback', 'Languages and subtitle style', 'subtitles audio', () => open('Playback')),
@@ -1134,6 +1190,8 @@ function settingsPage() {
               loadLanguage().then(() => refreshTab());
             });
           }, { icon: 'languages' }))));
+        kids.push(section('Home screen rows', 'Move rows up or down, or switch them off. Each profile keeps its own.',
+          tvButton('Edit Home', () => { showTab('Home'); tabLayer.view.edit(); }, { icon: 'settings-2' })));
         kids.push(section('Genres on the home screen', 'Leave all off to build the home screen from what you have watched.', h('div.chips', { style: 'max-width:900rem' }, GENRES.map(g => {
           const on = s.genres.indexOf(g) >= 0;
           return chip(g, on, () => { setSettings({ genres: on ? s.genres.filter(x => x !== g) : GENRES.filter(x => x === g || s.genres.indexOf(x) >= 0) }); paint(); }, { icon: on ? 'check' : null });

@@ -117,7 +117,26 @@ function icon(name, size) {
 /* ---------- Stores: global, and per profile as Android's Kv.useProfile ---------- */
 const store = {
   get(k, d) { try { const v = localStorage.getItem('watchly.' + k); return v ? JSON.parse(v) : d; } catch (e) { return d; } },
-  set(k, v) { try { if (v == null) localStorage.removeItem('watchly.' + k); else localStorage.setItem('watchly.' + k, JSON.stringify(v)); } catch (e) { /* full: kept for this run */ } }
+  set(k, v) {
+    try {
+      if (v == null) return localStorage.removeItem('watchly.' + k);
+      const s = JSON.stringify(v);
+      for (;;) {
+        // Full (a TV gives the app about 5 MB): what was only kept to show sooner makes room. Nothing did, so once the
+        // catalogues had filled it, every resume spot after was lost without a word.
+        try { return localStorage.setItem('watchly.' + k, s); } catch (e) { if (!store.makeRoom()) return; }
+      }
+    } catch (e) { /* no storage at all */ }
+  },
+  // When a kept answer ({ at, … }) was kept; 0: it isn't there. Read off its start, not parsed: some are a megabyte.
+  at(k) { try { return Number((/^\{"at":(\d+)/.exec(localStorage.getItem('watchly.' + k) || '') || [])[1]) || 0; } catch (e) { return 0; } },
+  // The oldest quarter of the kept answers (data.js's cached and kept), gone; false when there are none left.
+  makeRoom() {
+    const old = [];
+    for (let i = 0; i < localStorage.length; i++) { const k = localStorage.key(i); if (/^watchly\.[ck]\./.test(k)) old.push([k, store.at(k.slice(8))]); }
+    old.sort((a, b) => a[1] - b[1]).slice(0, Math.ceil(old.length / 4)).forEach(x => localStorage.removeItem(x[0]));
+    return old.length > 0;
+  }
 };
 const guestMemory = {};
 const pstore = {
@@ -259,18 +278,20 @@ function imdbBadge(r) { return h('div.imdbbadge', null, [h('b', { text: 'IMDb' }
 function progressLine(frac, height) {
   return h('div.progress', { style: height ? 'height:' + height + 'rem' : null }, h('i', { style: 'width:' + Math.round(Math.max(0, Math.min(1, frac)) * 100) + '%' }));
 }
+// How many seasons are out; a list kept from last time has the number and not the episodes (data.js's slim).
+function seasonsOf(m) {
+  const seen = {};
+  (m.videos || []).forEach(v => { if (v.season > 0) seen[v.season] = 1; });
+  return Object.keys(seen).length || m.seasons || 0;
+}
 // Year · runtime · genres, dot-separated, the rating badge first.
 function factsOf(m) {
   const out = [];
   const year = m.releaseInfo || m.year;
   if (year) out.push(String(year));
   if (m.runtime) out.push(m.runtime);
-  if (m.type === 'series' && m.videos) {
-    const seasons = {};
-    m.videos.forEach(v => { if (v.season > 0) seasons[v.season] = 1; });
-    const n = Object.keys(seasons).length;
-    if (n) out.push(plural(n, 'Season'));
-  }
+  const n = m.type === 'series' ? seasonsOf(m) : 0;
+  if (n) out.push(plural(n, 'Season'));
   (m.genres || m.genre || []).slice(0, 3).forEach(g => out.push(g));
   return out;
 }

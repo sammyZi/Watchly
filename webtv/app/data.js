@@ -48,7 +48,12 @@ let online = true;
 const memo = {};
 function cached(url, ms) {
   if (memo[url]) return memo[url];
-  const p = TV.getJSON(url, ms || 15000).then(r => { online = true; store.set('c.' + url, { at: Date.now(), r }); return r; }, e => {
+  const p = TV.getJSON(url, ms || 15000).then(r => {
+    online = true;
+    // Once a day each: written again at every start, they were megabytes for the TV to store before anything else.
+    if (Date.now() - store.at('c.' + url) > 864e5) store.set('c.' + url, { at: Date.now(), r: slim(r) });
+    return r;
+  }, e => {
     delete memo[url];
     const old = store.get('c.' + url, null);
     if (old) { online = false; return old.r; }
@@ -56,6 +61,18 @@ function cached(url, ms) {
   });
   memo[url] = p;
   return p;
+}
+// A list as it is kept: without what no card shows. Every episode of its fifty series was four fifths of one.
+const NOT_KEPT = ['videos', 'links', 'trailers', 'trailerStreams', 'popularities', 'affiliates', 'aliases'];
+function slim(r) {
+  if (!r || !Array.isArray(r.metas)) return r;
+  return Object.assign({}, r, { metas: r.metas.map(m => {
+    if (!m) return m;
+    const out = Object.assign({}, m), n = seasonsOf(m);
+    NOT_KEPT.forEach(k => { delete out[k]; });
+    if (n) out.seasons = n;
+    return out;
+  }) });
 }
 function peek(url) { const o = store.get('c.' + url, null); return o ? o.r : null; }
 function metasOf(r) { return ((r && r.metas) || []).filter(m => m && m.id && m.name); }
@@ -501,6 +518,18 @@ function entries() { const all = history(); return Object.keys(all).map(k => all
 function latestPerTitle() { const seen = {}; return entries().filter(e => !seen[e.id] && (seen[e.id] = 1)); }
 function inProgress(e) { return e.t > 30 && e.t / e.d < WATCHED_AT; }
 function continueWatching() { return latestPerTitle().filter(inProgress).slice(0, 20); }
+// Home's row keys in the profile's order (Store.kt's arrangeRows). One the saved order doesn't know — a new addon's, or
+// Continue Watching from before it was always in the list — goes in just after the row it follows in Home's own order:
+// at the end, under two dozen others, nobody found it.
+function arrangeRows(keys, order) {
+  const out = order.filter((k, i) => keys.indexOf(k) >= 0 && order.indexOf(k) === i);
+  keys.forEach((k, i) => {
+    if (out.indexOf(k) >= 0) return;
+    const before = keys.slice(0, i).filter(x => out.indexOf(x) >= 0).pop();
+    out.splice(before === undefined ? 0 : out.indexOf(before) + 1, 0, k);
+  });
+  return out;
+}
 function resumeStamp(e) { return [e.season != null ? epCode(e.season, e.episode) : null, leftLabel(e.d - e.t)].filter(Boolean).join('  ·  '); }
 function clearHistory() { pstore.set('history', {}); }
 function dropTitle(id) { const all = history(); Object.keys(all).forEach(k => { if (all[k].id === id) delete all[k]; }); pstore.set('history', all); }

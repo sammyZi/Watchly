@@ -276,6 +276,14 @@ svg.i { display: block; flex: none; fill: none; stroke: currentColor; stroke-wid
 .opt:focus { background: #fff; }
 .opt:focus .lbl, .opt:focus .chk { color: #000; }
 .opt:focus .hint { color: rgba(0,0,0,.6); }
+/* Edit Home: a row to pick up and carry, and its switch */
+.erow { display: flex; align-items: center; margin-bottom: 4rem; }
+.erow .opt { flex: 1; width: auto; min-width: 0; margin-bottom: 0; }
+.erow .chip { margin-left: 10rem; flex: none; }
+.erow.off .lbl { opacity: .45; }
+.erow .chk .i { display: block; margin: -1rem auto; }
+.erow.held .opt { background: var(--accent); }
+.erow.held .lbl, .erow.held .chk { color: var(--on-accent); }
 #toast { position: absolute; right: var(--sx); bottom: var(--sy); max-width: 520rem; display: flex; align-items: center; background: var(--surface2); border-radius: 10rem; padding: 14rem 18rem; z-index: 90; opacity: 0; transform: translateY(50%); transition: opacity 250ms, transform 250ms var(--ease); pointer-events: none; }
 #toast.on { opacity: 1; transform: none; }
 #toast svg { color: var(--accent); margin-right: 12rem; }

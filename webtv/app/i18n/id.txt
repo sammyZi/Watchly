@@ -1301,3 +1301,4 @@ Pindai ini dengan ponsel, atau buka alamat ini di browser
 Tentang Watchly
 Minimalkan
 Jendela
+Tekan OK pada baris untuk mengambilnya, pindahkan dengan atas dan bawah, lalu tekan OK lagi.
