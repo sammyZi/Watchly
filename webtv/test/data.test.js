@@ -91,6 +91,10 @@ deep(run('slim')({ metas: [{ id: 'tt1', name: 'A', type: 'series', links: [1], v
   run('store').set('c.huge', { at: 9, r: 'x'.repeat(30000) }); // more than there is: given up on, the spots untouched
   assert.strictEqual(run('spotOf("tt77").t'), 600);
   ls.setItem = plain;
+  // A deleted profile's things go with it; the others' stay, one whose id only starts the same too.
+  run('saveProfiles([{ id: "p1" }, { id: "p1x" }]); store.set("p.p1.stremio", { authKey: "k" }); store.set("p.p1x.history", { a: 1 }); removeProfile("p1")');
+  deep(Object.keys(mem).filter(k => /^watchly\.p\./.test(k)), ['watchly.p.p1x.history']);
+  deep(run('profiles()'), [{ id: 'p1x' }]);
   Object.keys(mem).forEach(k => { delete mem[k]; });
 }
 

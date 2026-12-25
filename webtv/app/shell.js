@@ -127,9 +127,9 @@ function profilesScreen(onPick, onCancel) {
       const managing = mode === 'manage';
       const list = profiles();
       const tiles = h('div.tiles', { 'data-row': '1' }, list.map(p => tile(p.name, () => {
-        if (managing) { editing = p; mode = 'edit'; paint(); }
-        else if (p.pin) { pinFor = p; mode = 'pin'; paint(); }
-        else pick(p);
+        // A locked one asks to be changed too: without, anyone could delete it or open it up.
+        const go = () => { if (managing) { editing = p; mode = 'edit'; paint(); } else pick(p); };
+        if (p.pin) { pinFor = { p, go }; mode = 'pin'; paint(); } else go();
       }, avatar(p, 130), managing ? 'pencil' : p.pin ? 'lock' : null)).concat(managing ? [] : [
         tile('Guest', () => pick(GUEST), avatar(GUEST, 130)),
         list.length < 6 ? tile('Add profile', () => { editing = null; mode = 'edit'; paint(); }, h('div.addtile', null, icon('plus', 48))) : null
@@ -140,7 +140,7 @@ function profilesScreen(onPick, onCancel) {
       ]));
       TV.focus(tiles.querySelector('.face'));
     } else if (mode === 'edit') editor(editing);
-    else if (mode === 'pin') pinPad(pinFor);
+    else if (mode === 'pin') pinPad(pinFor.p, pinFor.go);
   }
   function pick(p) { closeLayer(l); onPick(p); }
   function editor(p) {
@@ -191,19 +191,24 @@ function profilesScreen(onPick, onCancel) {
         }
       }, { icon: 'check', primary: true }),
       profiles().length ? tvButton('Cancel', () => { mode = 'pick'; paint(); }) : null,
-      p ? tvButton('Delete profile', () => { saveProfiles(profiles().filter(x => x.id !== p.id)); mode = profiles().length ? 'pick' : 'edit'; editing = null; paint(); }, { icon: 'trash-2' }) : null
+      p ? tvButton('Delete profile', () => sheet('Delete ' + p.name + '?', [{ value: 'no', label: 'Cancel' }, { value: 'yes', label: 'Delete profile' }], undefined, v => {
+        if (v !== 'yes') return;
+        removeProfile(p.id);
+        if (pstore.who && pstore.who.id === p.id) onCancel = null; // the one that was open: nothing to go back to
+        mode = profiles().length ? 'pick' : 'edit'; editing = null; paint();
+      }), { icon: 'trash-2' }) : null
     ]);
     swap(box, h('div.editor', null, [preview, h('div.form', null, [form, buttons])]));
     TV.focus(nameField);
   }
-  function pinPad(p) {
+  function pinPad(p, go) {
     let wrong = false;
     const say = h('div.t-body', { text: 'Enter your PIN to open this profile.', style: 'margin:6rem 0 22rem' });
     const f = field('• • • •', { secret: true, digits: true, width: 220, first: true, onInput: v => {
       const d = v.replace(/\D/g, '').slice(0, 4);
       f.input.value = d;
       if (d.length === 4) {
-        if (d === p.pin) pick(p);
+        if (d === p.pin) go();
         else { wrong = true; f.input.value = ''; say.textContent = 'That’s not the PIN. Try again.'; say.className = 't-body danger'; }
       }
     } });

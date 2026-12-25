@@ -292,6 +292,13 @@ function langMatch(hit, code) {
 const GUEST = { id: 'guest', name: 'Guest', colour: '#7a7a7a', guest: true };
 function profiles() { return store.get('profiles', []); }
 function saveProfiles(list) { store.set('profiles', list); }
+// Gone with everything of theirs, the accounts they were signed in to with it.
+function removeProfile(id) {
+  saveProfiles(profiles().filter(p => p.id !== id));
+  const own = [];
+  for (let i = 0; i < localStorage.length; i++) { const k = localStorage.key(i); if (k.indexOf('watchly.p.' + id + '.') === 0) own.push(k); }
+  own.forEach(k => localStorage.removeItem(k));
+}
 const DEFAULT_SETTINGS = {
   genres: [], accent: '', audioLang: '', subLang: '', subtitles: { size: 'normal', yellow: false, box: false },
   homeOrder: [], homeHidden: [], episodeAlerts: true, prepareMb: 1, addTrackers: true, cacheCapMb: 0,
