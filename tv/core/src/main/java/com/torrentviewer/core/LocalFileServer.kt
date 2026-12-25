@@ -119,7 +119,8 @@ class LocalFileServer(
         thread(name = "torrent-http-conn") {
           // The player starves behind this thread, and on a TV the download alone keeps the processor busy.
           runCatching { android.os.Process.setThreadPriority(android.os.Process.THREAD_PRIORITY_DISPLAY) }
-          handle(client)
+          // A client that goes silent or away before its request is in: its own problem, not the app's.
+          runCatching { handle(client) }.onFailure { Log.i("TorrentStream", "http: request dropped (${it.javaClass.simpleName})") }
         }
       }
     }
