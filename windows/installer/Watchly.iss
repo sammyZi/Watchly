@@ -54,7 +54,8 @@ Name: "desktopicon"; Description: "{cm:CreateDesktopIcon}"; GroupDescription: "{
 Name: "stremiolinks"; Description: "Open addon Install links (stremio://) in Watchly"; GroupDescription: "Links:"; Check: StremioLinksFree
 
 [Registry]
-Root: HKA; Subkey: "Software\Classes\stremio"; ValueType: string; ValueData: "URL:Stremio addon link"; Flags: uninsdeletekey; Tasks: stremiolinks
+; No uninsdeletekey: another app may have the links by then. CurUninstallStepChanged looks first.
+Root: HKA; Subkey: "Software\Classes\stremio"; ValueType: string; ValueData: "URL:Stremio addon link"; Tasks: stremiolinks
 Root: HKA; Subkey: "Software\Classes\stremio"; ValueType: string; ValueName: "URL Protocol"; ValueData: ""; Tasks: stremiolinks
 Root: HKA; Subkey: "Software\Classes\stremio\DefaultIcon"; ValueType: string; ValueData: """{app}\Watchly.exe"",0"; Tasks: stremiolinks
 Root: HKA; Subkey: "Software\Classes\stremio\shell\open\command"; ValueType: string; ValueData: """{app}\Watchly.exe"" ""%1"""; Tasks: stremiolinks
@@ -103,8 +104,12 @@ end;
 // Downloaded films in the downloads folder are never touched.
 procedure CurUninstallStepChanged(CurUninstallStep: TUninstallStep);
 var
-  Library, Cache: String;
+  Library, Cache, Command: String;
 begin
+  // stremio:// goes with Watchly only while it still opens this Watchly: installed since, Stremio has it.
+  if (CurUninstallStep = usUninstall) and RegQueryStringValue(HKA, 'Software\Classes\stremio\shell\open\command', '', Command)
+    and (Pos(Lowercase(ExpandConstant('{app}\Watchly.exe')), Lowercase(Command)) > 0) then
+    RegDeleteKeyIncludingSubkeys(HKA, 'Software\Classes\stremio');
   if CurUninstallStep <> usPostUninstall then Exit;
   Library := ExpandConstant('{userappdata}\Watchly');
   Cache := ExpandConstant('{localappdata}\Watchly');
