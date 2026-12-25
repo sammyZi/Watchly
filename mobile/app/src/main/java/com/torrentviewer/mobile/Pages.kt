@@ -2018,7 +2018,7 @@ private fun AniListSection() {
                 else -> Button(if (waiting) "Open again" else "Connect", {
                     if (NeedProfile.first()) return@Button
                     waiting = true
-                    runCatching { browser.openUri(a.authorizeUrl) }
+                    runCatching { browser.openUri(a.startSignIn()) }
                 }, primary = !waiting, compact = true)
             }
         }

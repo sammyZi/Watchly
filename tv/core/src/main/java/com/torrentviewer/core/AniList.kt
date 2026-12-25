@@ -96,7 +96,17 @@ object AniList {
     /** From the app's build; empty leaves AniList out. */
     var clientId = ""
     val available get() = clientId.isNotEmpty()
-    val authorizeUrl get() = "https://anilist.co/api/v2/oauth/authorize?client_id=${enc(clientId)}&response_type=token"
+    private val authorizeUrl get() = "https://anilist.co/api/v2/oauth/authorize?client_id=${enc(clientId)}&response_type=token"
+
+    private const val ASKED = "anilist-asked"
+    /** How long after asking a sign-in link is still taken as the answer. */
+    private const val SIGN_IN_MS = 15 * 60_000L
+
+    /** AniList's page for the viewer to approve. Only a link back after this is a sign-in ([signIn]). */
+    fun startSignIn(): String {
+        Kv.setGlobal(ASKED, System.currentTimeMillis().toString())
+        return authorizeUrl
+    }
 
     /** Where the mapping is kept; set by the app at launch. */
     var dir: File? = null
@@ -171,6 +181,10 @@ object AniList {
     fun signIn(link: String?): Boolean {
         if (link == null || !link.startsWith("watchly://anilist")) return false
         val t = tokenFromRedirect(link) ?: return true.also { Log.w("anilist", "sign-in: no token in the link back (${link.substringBefore('#')}…)") }
+        // Any web page or app can open such a link: unasked, it would sign the viewer in to a stranger's account.
+        val asked = Kv.global(ASKED)?.toLongOrNull() ?: 0L
+        Kv.setGlobal(ASKED, null)
+        if (System.currentTimeMillis() - asked !in 0..SIGN_IN_MS) return true.also { Log.w("anilist", "sign-in: a link nobody asked for, left") }
         // Not the profile's id: the first profile's is "" (it keeps the bare keys), so its sign-ins were all held
         // back for a profile that had long been loaded, and AniList's page stayed at "Waiting for your approval".
         if (!loaded) pending = t else adopt(t)
