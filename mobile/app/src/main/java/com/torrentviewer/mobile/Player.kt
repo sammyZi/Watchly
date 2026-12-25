@@ -276,7 +276,7 @@ fun PlayerScreen(watch: Watch) {
 }
 
 /**
- * Landscape, bars hidden, screen kept on — for as long as the player is up. The rest of the app is
+ * Landscape, bars hidden — for as long as the player is up. The video keeps the screen on while it plays. The rest of the app is
  * portrait only (the manifest says so), and that is where it goes back to. Brightness goes back to the system's after.
  */
 @Composable
@@ -288,9 +288,7 @@ private fun Fullscreen() {
         val bars = WindowCompat.getInsetsController(activity.window, view)
         bars.systemBarsBehavior = WindowInsetsControllerCompat.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
         bars.hide(WindowInsetsCompat.Type.systemBars())
-        view.keepScreenOn = true
         onDispose {
-            view.keepScreenOn = false
             bars.show(WindowInsetsCompat.Type.systemBars())
             activity.window.attributes = activity.window.attributes.apply { screenBrightness = WindowManager.LayoutParams.BRIGHTNESS_OVERRIDE_NONE }
             activity.requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_PORTRAIT
@@ -414,6 +412,13 @@ private fun Player(watch: Watch, sleepState: MutableState<Int>, sleepEndsState: 
     val room = Party.room
     val wp = remember { PartyDriver(watch) }
     val guest = wp.guest
+    // Paused, the screen may go off as anywhere else, but not in a party: that pause may be someone else's, and a dark phone stops its film.
+    val screen = LocalView.current
+    val partying = room != null
+    DisposableEffect(partying) {
+        screen.keepScreenOn = partying
+        onDispose { screen.keepScreenOn = false }
+    }
     /** Playing, but no new time for a while: starved, even where the player doesn't say buffering. */
     var stalled by remember { mutableStateOf(false) }
 
