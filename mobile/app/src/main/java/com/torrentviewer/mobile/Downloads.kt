@@ -346,13 +346,18 @@ object Downloads {
     fun pause(uri: String) {
         synchronized(lock) { handles[uri] }?.let { runCatching { it.pause() } }
         update(uri) { it.copy(job = it.job.copy(paused = true), state = DlState.PAUSED, speed = 0) }
+        // Nothing left running: the phone may sleep. The session stays, for Resume.
+        if (!running) stopService()
     }
 
     /** Resume on a download held for Wi-Fi is the viewer choosing mobile data for it. */
     fun resume(uri: String) {
         update(uri) { it.copy(job = it.job.copy(paused = false, mobileData = it.job.mobileData || it.state == DlState.WIFI), state = DlState.DOWNLOADING) }
         val h = synchronized(lock) { handles[uri] }
-        if (h != null) runCatching { h.resume() } else _live.value.find { it.job.uri == uri }?.let { begin(it.job) }
+        if (h != null) {
+            startService()
+            runCatching { h.resume() }
+        } else _live.value.find { it.job.uri == uri }?.let { begin(it.job) }
     }
 
     fun cancel(uri: String) {
@@ -429,7 +434,8 @@ object Downloads {
     private fun begin(job: DownloadJob) {
         scope.launch {
             try {
-                startService()
+                // Not for a paused one picked up at launch.
+                if (running) startService()
                 val s = ensureSession()
                 val uri = if (SettingsStore.value.value.addTrackers) withTrackers(job.uri) else job.uri
                 val dir = pieceDir()
@@ -655,6 +661,8 @@ object Downloads {
             if (finished) runCatching { session?.remove(h, SessionHandle.DELETE_FILES) }
         }
         notifyProgress()
+        // The last one running finished or failed beside a paused one, whose torrent keeps this going.
+        if (!running && wake?.isHeld == true) stopService()
     }
 
     val running get() = _live.value.any { it.state == DlState.RESOLVING || it.state == DlState.DOWNLOADING || it.state == DlState.WIFI }
