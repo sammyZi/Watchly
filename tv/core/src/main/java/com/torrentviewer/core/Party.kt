@@ -554,8 +554,11 @@ fun Watch.partyMedia(): PartyMedia? {
     return PartyMedia(uri, f.name, at.label, at.imdb, at.kind, at.poster)
 }
 
-/** Milliseconds on a clock that only ever goes forward, whatever the phone's time is set to. */
-internal fun mono() = System.nanoTime() / 1_000_000
+/**
+ * Milliseconds on a clock that only ever goes forward, whatever the phone's time is set to, and through sleep:
+ * nanoTime stops there, and a phone woken in a party was minutes behind it. (A unit test has no Android clock.)
+ */
+internal fun mono() = runCatching { android.os.SystemClock.elapsedRealtime() }.getOrElse { System.nanoTime() / 1_000_000 }
 
 private val rng = SecureRandom()
 private fun random(n: Int) = ByteArray(n).also(rng::nextBytes)
