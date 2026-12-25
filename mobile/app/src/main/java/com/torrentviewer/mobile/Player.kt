@@ -1093,6 +1093,8 @@ private fun Player(watch: Watch, sleepState: MutableState<Int>, sleepEndsState: 
                         v.setRate(rate)
                         v.subtitleStyle = SettingsStore.value.value.subtitles
                         v.setSubtitleDelay(subDelay)
+                        // Paused, or playing on a TV by Cast: the player taking over doesn't start aloud here.
+                        if (paused) v.setPaused(true)
                         v.setScale(SCALES[scale].first)
                         v.onNote = { engine.note("player: $it") }
                         if (!vlc) v.onUnsupported = { message ->

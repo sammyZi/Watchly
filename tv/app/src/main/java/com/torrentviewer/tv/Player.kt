@@ -746,6 +746,8 @@ private fun Player(watch: Watch, sleepState: MutableState<Int>, sleepEndsState: 
                     // The TV never applied the Settings style: Media3 drew its own default.
                     v.subtitleStyle = SettingsStore.value.value.subtitles
                     v.setSubtitleDelay(subDelay)
+                    // Paused, or playing on a TV by Cast: the player taking over doesn't start aloud here.
+                    if (paused) v.setPaused(true)
                     v.setScale(SCALES[scale].first)
                     if (!vlc) v.onUnsupported = { message ->
                         Log.w("Player", "Media3 gave up ($message), falling back to VLC")
