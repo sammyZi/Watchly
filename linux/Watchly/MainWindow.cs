@@ -328,6 +328,8 @@ public sealed class MainWindow : Window
         StopOpening();
         playTurn++;
         LookUp();
+        credited.Clear();
+        stremioMarked.Clear();
         Store.UseProfile(profile.Id, profile.IsGuest);
         Settings = Settings.ForProfile();
         HistoryList = History.Load();
@@ -1392,13 +1394,19 @@ public sealed class MainWindow : Window
 
     public void SavePosition(string uri, int index, double seconds, double? byteAt = null)
     {
+        var key = $"{uri}#{index}";
+        // Its spot was forgotten — unticked, removed, cleared: played from there, it counts and is sent again.
+        if (HistoryList.FirstOrDefault(h => h.Uri == uri)?.PositionOf(index) is null)
+        {
+            credited.Remove(key);
+            stremioMarked.Remove(key);
+        }
         HistoryList = History.SetPosition(uri, index, seconds, byteAt);
         var item = HistoryList.FirstOrDefault(h => h.Uri == uri);
-        var key = $"{uri}#{index}";
         if (item is not null && credited.TryGetValue(key, out var was) && seconds - was is > 0 and <= 30) WatchLog.Add(item, seconds - was, HistoryList);
         credited[key] = seconds;
         var of = item?.DurationOf(index);
-        if (item is null || of is not > 0 || seconds / of.Value < Stremio.WatchedAt || !stremioMarked.Add($"{uri}#{index}")) return;
+        if (item is null || of is not > 0 || seconds / of.Value < Stremio.WatchedAt || !stremioMarked.Add(key)) return;
         if (EpisodeOf(item, index) is var (ok, ep) && ok)
         {
             Stremio.Watched(item, ep);
