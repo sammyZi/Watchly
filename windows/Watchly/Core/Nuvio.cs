@@ -159,7 +159,9 @@ public static class Nuvio
             {
                 if (there.Paused.Any(p => p.Imdb == id && p.Ep == ep && p.LeftAt >= played - SlackMs)) continue;
                 // Finished on another device since: this one's old spot would put it back in Continue Watching.
-                if (ep is null && there.FinishedAt.GetValueOrDefault(id) >= played) continue;
+                // An episode's finish has no time of its own: with none for its show either, it counts as since.
+                if (ep is null ? there.FinishedAt.GetValueOrDefault(id) >= played
+                    : there.Episodes.GetValueOrDefault(id)?.Contains(ep.Value) == true && there.FinishedAt.GetValueOrDefault(id, long.MaxValue) >= played) continue;
                 row["video_id"] = ep is { } y ? $"{id}:{y.Season}:{y.Episode}" : id;
                 row["position"] = (long)(at * 1000);
                 row["duration"] = (long)(of * 1000);

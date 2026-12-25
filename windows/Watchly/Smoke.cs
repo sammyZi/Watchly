@@ -215,6 +215,12 @@ static class Smoke
         Eq(Meta.SeasonWatched(pilot, 1, new Dictionary<string, double> { ["tt1:1:1"] = 5 }), false, "a season barely started isn't watched");
         Eq(Meta.SeasonWatched(pilot, 1, new Dictionary<string, double> { ["tt1:1:1"] = 95 }), true, "a season watched through is");
 
+        // Half-watched here at 100: a finish on another device since keeps the old spot from going up; a rewatch goes.
+        var half = new HistoryItem { Uri = "n", Title = "Show", Imdb = "tt7", Kind = "tv", Files = new() { F(0, "Show.S01E01.mkv", 1) }, LastFileIndex = 0, Positions = new() { [0] = 600 }, Durations = new() { [0] = 1200 }, Played = new() { [0] = 100 } };
+        static StremioLibrary Finished(long at) => Nuvio.Parse("[]", $$"""[{"content_id":"tt7","content_type":"series","season":1,"episode":1,"watched_at":{{at}}}]""", "[]");
+        Eq(Nuvio.Backlog(new[] { half }, Finished(200)).Progress.Count, 0, "an episode finished elsewhere stays watched");
+        Eq(Nuvio.Backlog(new[] { half }, Finished(50)).Progress.Count, 1, "an episode begun again after finishing keeps its new spot");
+
         // One resume spot per title on this PC, whichever release opens it.
         var older = new HistoryItem { Uri = "a", Title = "Film.720p", Imdb = "tt9", Files = new() { F(0, "Film.720p.mkv", 1) }, LastFileIndex = 0, Positions = new() { [0] = 600 }, Durations = new() { [0] = 6000 }, Played = new() { [0] = 100 } };
         var newer = new HistoryItem { Uri = "b", Title = "Film.1080p", Imdb = "tt9", Files = new() { F(0, "Film.1080p.mkv", 1) }, LastFileIndex = 0, Positions = new() { [0] = 2400 }, Durations = new() { [0] = 6000 }, Played = new() { [0] = 200 } };
