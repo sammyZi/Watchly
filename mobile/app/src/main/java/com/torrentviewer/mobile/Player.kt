@@ -822,7 +822,9 @@ private fun Player(watch: Watch, sleepState: MutableState<Int>, sleepEndsState: 
         view.value?.setPaused(true)
         paused = true
         controls = false
-        client.load(castRequest(url, r.name, title?.title ?: watch.item?.label.orEmpty(), title?.art, at))
+        client.load(castRequest(url, r.name, title?.title ?: watch.item?.label.orEmpty(), title?.art, at)).setResultCallback {
+            if (!it.status.isSuccess) watch.notes.tryEmit("This file could not be played")
+        }
         casted = true
         // The receiver's clock is the one that counts now; kept in `at`, so it is saved and local playback picks up from it.
         while (true) {
