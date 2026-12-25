@@ -386,6 +386,11 @@ function detailPage(preview) {
     swap(listIn, [head, tabsBlock, srcBlock]);
     // Below the header the tabs, seasons and episodes lie over the art: it dims there, so grey words stay readable.
     el.addEventListener('focusin', e => el.classList.toggle('low', !head.contains(e.target)));
+    // What the parts below are painted again under: this page's focus, or with the player or a sheet over it, where it
+    // goes back to. What is painted in its place takes it on (land); else it fell to Play.
+    const covered = () => page.layer && topLayer() !== page.layer;
+    function inFocus() { return covered() ? page.layer.last : document.activeElement; }
+    function land(to) { if (to && covered()) page.layer.last = to; else TV.focus(to); }
 
     function upNext() {
       const real = eps.filter(v => v.season > 0);
@@ -457,7 +462,7 @@ function detailPage(preview) {
       buttons.appendChild(tvButton('Language: ' + (lang ? langName(lang) : 'Any'), () => {
         sheet('Language', [{ value: '', label: 'Any' }].concat(LANGS.map(l => ({ value: l[0], label: l[1] }))), lang, v => { lang = v; paintHead(); paintSources(); });
       }, { icon: 'languages' }));
-      const had = head.contains(document.activeElement) ? Array.prototype.indexOf.call(document.activeElement.parentNode.children, document.activeElement) : -1;
+      const on = inFocus(), had = on && head.contains(on) ? Array.prototype.indexOf.call(on.parentNode.children, on) : -1;
       swap(head, [
         titleMark(m, 110, 440),
         facts(m, '.gap14'),
@@ -468,7 +473,7 @@ function detailPage(preview) {
         m.awards ? h('div.people.one', null, [h('b', { text: 'Awards: ' }), m.awards]) : null,
         buttons
       ]);
-      if (had >= 0 && buttons.children[had]) TV.focus(buttons.children[had]);
+      if (had >= 0) land(buttons.children[had]);
     }
 
     // TMDB's cast, makers and recommendations, and a film's collection: they come in after the page.
@@ -480,7 +485,7 @@ function detailPage(preview) {
       if ((tm && tm.cast.length) || (m.cast || []).length) tabs.push(['cast', 'Cast']);
       tabs.push(['similar', 'More like this']);
       const row = h('div.tabs', { 'data-row': '1' });
-      const was = tabsBlock.querySelector('.stab:focus');
+      const on = inFocus(), was = on && tabsBlock.contains(on);
       tabs.forEach(t => {
         const b = h('button.f.fx.stab' + (t[0] === section ? '.on' : ''), {
           onfocus() { if (section !== t[0]) { section = t[0]; paintSection(); Array.prototype.forEach.call(row.children, c => c.classList.toggle('on', c === b)); } },
@@ -493,10 +498,10 @@ function detailPage(preview) {
       swap(tabsBlock, [row, body]);
       tabsBlock.body = body;
       paintSection();
-      if (was) TV.focus(row._last);
+      if (was) land(row._last);
     }
     // Repainted for what came in, unless the viewer is inside the tab's body.
-    function arrived() { if (!tabsBlock.body || !tabsBlock.body.contains(document.activeElement)) paintTabs(); }
+    function arrived() { if (!tabsBlock.body || !tabsBlock.body.contains(inFocus() || null)) paintTabs(); }
     tmdbTitle(m.id, m.type).then(t => {
       if (!t) return;
       tm = t;
@@ -507,13 +512,24 @@ function detailPage(preview) {
     if (!series) orderOf(m.id).then(o => { if (o) { order = o; arrived(); } });
 
     function paintSection() {
-      const body = tabsBlock.body;
+      const body = tabsBlock.body, on = inFocus(), ep = episodeOn(), inChips = on && body.contains(on) && on.closest('.seasons > .in');
+      const chipAt = inChips ? Array.prototype.indexOf.call(inChips.children, on) : -1, was = body.querySelectorAll('.seasons > .in, .eps > .in');
       clear(body);
-      if (section === 'episodes') paintEpisodes(body);
+      if (section === 'episodes') paintEpisodes(body, was[0], was[1]);
       else if (section === 'cast') paintCast(body);
       else if (section === 'collection') paintCollection(body);
       else if (section === 'similar') paintSimilar(body);
       paintSources();
+      if (ep) toEpisode(ep); else if (inChips) land(body.querySelector('.seasons > .in').children[chipAt]);
+    }
+    // The episode whose card is in focus, by its id; null: none is.
+    function episodeOn() { const on = inFocus(), card = on && tabsBlock.contains(on) && on.closest('.epcard'); return card ? card._ep : null; }
+    // To an episode's card; in another season than the one shown, to the row's own.
+    function toEpisode(id) {
+      const row = tabsBlock.querySelector('.eps');
+      if (!row) return;
+      const card = Array.prototype.filter.call(row.querySelectorAll('.epcard'), c => c._ep === id)[0];
+      land(card ? card.firstChild : row._last || row.querySelector('.f'));
     }
 
     // WatchOrders.kt: the films in the order to watch them, this one among them.
@@ -533,14 +549,15 @@ function detailPage(preview) {
       });
     }
 
-    function paintEpisodes(body) {
+    // [chipsWas] and [rowWas]: the rows this one takes the place of; it stands where they stood.
+    function paintEpisodes(body, chipsWas, rowWas) {
       const seasons = [];
       eps.forEach(v => { if (seasons.indexOf(v.season) < 0) seasons.push(v.season); });
       seasons.sort((a, b) => (a || 999) - (b || 999));
       if (season == null) season = (forEp && eps.filter(v => v.id === forEp)[0] || upNext()).season;
       const chipsIn = h('div.in');
       seasons.forEach(sn => {
-        const c = chip(sn ? 'Season ' + sn : 'Specials', sn === season, () => { season = sn; paintSection(); TV.focus(tabsBlock.querySelector('.seasons .chip.on')); });
+        const c = chip(sn ? 'Season ' + sn : 'Specials', sn === season, () => { season = sn; paintSection(); });
         chipsIn.appendChild(c);
       });
       const inSeason = eps.filter(v => v.season === season);
@@ -557,7 +574,6 @@ function detailPage(preview) {
           toast(ids.length + (done ? ' episodes unmarked' : ' episodes marked watched'));
           paintSection();
           paintHead();
-          TV.focus(tabsBlock.querySelector('.seasons .chip:last-child'));
         });
       }));
       const chips = h('div.track.seasons', { 'data-row': '1' }, chipsIn);
@@ -568,15 +584,20 @@ function detailPage(preview) {
       feed(row, inSeason, v => {
         const r = ratioOf(v.id);
         const isSel = v.id === sel;
-        return h('div.epcard', null, [
-          h('button.f.fx.ring.still.art', { bg: (stills[sn] || {})[v.episode] || cardArt(v.thumbnail || wideOf(m)), onclick: () => { forEp = v.id; loadSources(v).then(() => { const f = srcBlock.querySelector('.source'); if (f) TV.focus(f); }); paintSection(); } }, [
+        const card = h('div.epcard', null, [
+          h('button.f.fx.ring.still.art', { bg: (stills[sn] || {})[v.episode] || cardArt(v.thumbnail || wideOf(m)), onclick: () => { forEp = v.id; loadSources(v).then(() => { const f = srcBlock.querySelector('.source'); if (f && episodeOn() === v.id) land(f); }); paintSection(); } }, [
             busy && isSel ? h('div.busy', null, spinner(30)) : null,
             isSel && !busy ? h('div.bar4.sel') : r >= WATCHED_AT ? h('div.bar4.done') : r > 0.02 ? h('div.bar4', null, h('i', { style: 'width:' + Math.round(r * 100) + '%' })) : null
           ]),
           h('div.line', null, [h('div.num', { text: String(v.episode) }), h('div.epname.one', { text: v.name || v.title || 'Episode ' + v.episode }), r >= WATCHED_AT ? h('div.tick', null, icon('circle-check', 18)) : null]),
           v.overview || v.description ? h('div.t-meta.ov.clamp2', { text: v.overview || v.description }) : null
         ]);
-      }, at + 1 + ROW_FIRST, ROW_AHEAD);
+        card._ep = v.id;
+        return card;
+      }, Math.max(at + 1 + ROW_FIRST, rowWas && rowWas._season === sn ? rowWas.children.length : 0), ROW_AHEAD);
+      row._season = sn;
+      if (chipsWas) slideTo(chipsIn, 'x', chipsWas._x);
+      if (rowWas && rowWas._season === sn) slideTo(row, 'x', rowWas._x);
       const epsRow = h('div.track.eps.tall', { 'data-row': '1' }, row);
       const remembered = at >= 0 ? row.children[at].querySelector('.still') : null;
       if (remembered) epsRow._last = remembered;
@@ -622,7 +643,7 @@ function detailPage(preview) {
         warm();
         page.addonsFound = r.addons;
         paintSources();
-        if (series && section === 'episodes') { const had = document.activeElement; paintSection(); if (had && !document.body.contains(had)) refocus(page); }
+        if (series && section === 'episodes') paintSection();
       });
     }
     function shownHits() { return (hits || []).filter(x => langMatch(x, lang)); }
@@ -631,7 +652,7 @@ function detailPage(preview) {
       if (series && !forEp) return clear(srcBlock);
       if (!series && section !== 'sources') return clear(srcBlock);
       if (series && section !== 'episodes') return clear(srcBlock);
-      const focusedIdx = srcBlock.contains(document.activeElement) ? Array.prototype.indexOf.call(srcBlock.querySelectorAll('.f'), document.activeElement) : -1;
+      const focusedIdx = Array.prototype.indexOf.call(srcBlock.querySelectorAll('.f'), inFocus());
       const all = shownHits();
       const quals = [];
       all.forEach(x => { if (x.quality && quals.indexOf(x.quality) < 0) quals.push(x.quality); });
@@ -672,7 +693,9 @@ function detailPage(preview) {
         if (rows[5]) TV.focus(rows[5]);
       }, { icon: 'chevron-down' })));
       swap(srcBlock, kids);
-      if (focusedIdx >= 0) { const f = srcBlock.querySelectorAll('.f'); if (f[Math.min(focusedIdx, f.length - 1)]) TV.focus(f[Math.min(focusedIdx, f.length - 1)]); }
+      if (focusedIdx < 0) return;
+      const f = srcBlock.querySelectorAll('.f');
+      if (f.length) land(f[Math.min(focusedIdx, f.length - 1)]); else toEpisode(forEp); // another episode's are looked for
     }
 
     paintHead();
