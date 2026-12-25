@@ -905,7 +905,7 @@ class TorrentStream(
     }
 
     /** App going away: drop the pieces, keep the DHT table for a warm next launch. */
-    fun shutdown() {
+    fun shutdown() = synchronized(stopLock) {
         warmGen.incrementAndGet()
         teardown()
         wipeStreamCache()

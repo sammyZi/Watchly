@@ -146,7 +146,11 @@ class MainActivity : FragmentActivity() {
     }
 
     override fun onDestroy() {
-        if (isFinishing) AppScope.launch(Dispatchers.IO) { Services.engine.shutdown() }
+        if (isFinishing) {
+            // Out of the film too: the process can live on, and the app opened again was on a player with nothing behind it.
+            Services.watch.exit()
+            AppScope.launch(Dispatchers.IO) { Services.engine.shutdown() }
+        }
         super.onDestroy()
     }
 }
