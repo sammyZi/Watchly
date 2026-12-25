@@ -48,9 +48,10 @@ function nuvioFetch(path, s, body, method) {
   })));
 }
 function nuvioParse(j, email) { return { access: j.access_token, refresh: j.refresh_token, expires: Date.now() + (j.expires_in || 3600) * 1000, email: (j.user && j.user.email) || email }; }
+function nuvioForget() { nuvioLib.list = []; nuvioLib.paused = []; nuvioLib.films = {}; nuvioLib.episodes = {}; }
 function nuvioSave(s) {
   pstore.set('nuvio', s);
-  if (!s) { nuvioLib.list = []; nuvioLib.paused = []; nuvioLib.films = {}; nuvioLib.episodes = {}; }
+  if (!s) nuvioForget();
 }
 // Signed in: the account's profiles come back; with one it is chosen here, with more the caller asks which.
 function nuvioSignIn(email, password) {
@@ -112,6 +113,7 @@ function nuvioPages(get) {
   return step(0);
 }
 function nuvioLoad() {
+  nuvioForget(); // what is there may be the last profile's
   if (!nuvioSession()) return Promise.resolve();
   const owner = pstore.who;
   return Promise.all([
