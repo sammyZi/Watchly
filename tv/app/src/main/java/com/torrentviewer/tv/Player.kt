@@ -705,7 +705,7 @@ private fun Player(watch: Watch, sleepState: MutableState<Int>, sleepEndsState: 
                     KeyEvent.KEYCODE_MEDIA_FAST_FORWARD -> { nudge(stepFor(repeat)); return@onPreviewKeyEvent true }
                     KeyEvent.KEYCODE_MEDIA_REWIND -> { nudge(-stepFor(repeat)); return@onPreviewKeyEvent true }
                     KeyEvent.KEYCODE_MEDIA_NEXT -> { goNext(); return@onPreviewKeyEvent true }
-                    KeyEvent.KEYCODE_MEDIA_PREVIOUS -> { watch.prev?.let { watch.playSibling(it, at) }; return@onPreviewKeyEvent true }
+                    KeyEvent.KEYCODE_MEDIA_PREVIOUS -> { watch.prev?.takeIf { !guest }?.let { watch.playSibling(it, at) }; return@onPreviewKeyEvent true }
                 }
                 val arrow = code == KeyEvent.KEYCODE_DPAD_LEFT || code == KeyEvent.KEYCODE_DPAD_RIGHT
                 val sign = if (code == KeyEvent.KEYCODE_DPAD_LEFT) -1 else 1
@@ -923,7 +923,7 @@ private fun Player(watch: Watch, sleepState: MutableState<Int>, sleepEndsState: 
                                 seekTo(at + SKIP)
                                 flashSeek(SKIP)
                             }
-                            watch.prev?.let { prev -> Control(L.drawable.lucide_ic_skip_back, "Previous episode", onFocus = toTransport) { watch.playSibling(prev, at) } }
+                            watch.prev?.takeIf { !guest }?.let { prev -> Control(L.drawable.lucide_ic_skip_back, "Previous episode", onFocus = toTransport) { watch.playSibling(prev, at) } }
                             next?.let { Control(L.drawable.lucide_ic_skip_forward, "Next episode", onFocus = toTransport) { goNext() } }
                             if (title?.episodes.orEmpty().isNotEmpty()) Control(L.drawable.lucide_ic_list, "Episodes", onFocus = toTransport) { panel = Panel.EPISODES }
                             Spacer(Modifier.weight(1f))
