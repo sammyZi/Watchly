@@ -15,6 +15,7 @@ class DecodersTest {
         assertEquals(VideoGuess("video/avc", 1920, 1080, 24.0, "H.264"), videoOf("Tron.Legacy.2010.RERIP.PROPER.1080p.BluRay.H264.AAC-GROUP.mp4"))
         assertEquals("video/hevc", videoOf("Show S01 2160p WEB-DL H.265 60fps")?.mime)
         assertEquals(60.0, videoOf("Show S01 2160p WEB-DL H.265 60fps")!!.fps, 0.0)
+        assertEquals(23.976, videoOf("Film 1080p x264 23.976fps")!!.fps, 0.0)
         assertEquals(1280, videoOf("Film 720p x264")?.width)
         // No codec in the name: nothing to warn about.
         assertNull(videoOf("Some.Film.2020.1080p.BluRay"))

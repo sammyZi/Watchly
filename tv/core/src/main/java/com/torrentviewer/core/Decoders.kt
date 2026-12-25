@@ -25,7 +25,7 @@ internal fun videoOf(release: String): VideoGuess? {
         has("480p") -> 854 to 480
         else -> 1920 to 1080
     }
-    val fps = rx("(\\d{2,3})\\s?fps").find(r)?.groupValues?.get(1)?.toDoubleOrNull() ?: 24.0
+    val fps = rx("(?<!\\d)(\\d{2,3}(?:\\.\\d+)?)\\s?fps").find(r)?.groupValues?.get(1)?.toDoubleOrNull() ?: 24.0
     return VideoGuess(mime, w, h, fps, codec)
 }
 
