@@ -1802,6 +1802,8 @@ class TorrentStream(
         if (ticks % 10 == 0) status.errorCode().takeIf { it.isError }?.let {
             log("error: ${it.message} — clearing and resuming")
             runCatching { h.swig().clear_error() }
+            // Clearing it alone leaves the torrent as the error did: paused.
+            runCatching { h.resume() }
         }
 
         val short = !pictureUp || playerShort
