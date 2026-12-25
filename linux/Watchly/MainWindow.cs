@@ -154,7 +154,7 @@ public sealed class MainWindow : Window
         BusyText = Ui.Text("Reading torrent…", "Label");
         BusyText.Margin = new Thickness(12, 0, 16, 0);
         BusyText.VerticalAlignment = VerticalAlignment.Center;
-        var cancel = Ui.Button(Ui.Text("Cancel", "Label", "Accent", 13, FontWeight.SemiBold), () => { opening?.Cancel(); SetOpening(null); });
+        var cancel = Ui.Button(Ui.Text("Cancel", "Label", "Accent", 13, FontWeight.SemiBold), StopOpening);
         BusyCard = Ui.Card(new StackPanel { Orientation = Orientation.Horizontal, Children = { Ui.Spinner(18), BusyText, cancel } }, "SurfaceAlt", 10, new Thickness(16, 10));
         BusyCard.IsVisible = false;
         BusyCard.VerticalAlignment = VerticalAlignment.Bottom;
@@ -324,6 +324,10 @@ public sealed class MainWindow : Window
         ProfileButton.Content = ProfilesView.Avatar(profile, 40);
         ToolTip.SetTip(ProfileButton, $"{profile.Name} — switch profile");
         if (same) return;
+        // What the last profile was still opening isn't this one's.
+        StopOpening();
+        playTurn++;
+        LookUp();
         Store.UseProfile(profile.Id, profile.IsGuest);
         Settings = Settings.ForProfile();
         HistoryList = History.Load();
@@ -773,6 +777,13 @@ public sealed class MainWindow : Window
         OpeningChanged?.Invoke();
     }
 
+    void StopOpening()
+    {
+        if (opening is null) return;
+        opening.Cancel();
+        SetOpening(null);
+    }
+
     public void Reveal()
     {
         if (WindowState == WindowState.Minimized) WindowState = WindowState.Normal;
@@ -1160,6 +1171,7 @@ public sealed class MainWindow : Window
     async Task Play(string uri, Torrent torrent, TorrentMeta meta, int index, bool startOver, bool torbox = true)
     {
         var turn = ++playTurn;
+        StopOpening();
         var detail = CurrentDetail;
         string? remote = null;
         if (torbox && TorBox.On && TorBox.HashOf(uri) is not null)
@@ -1341,6 +1353,7 @@ public sealed class MainWindow : Window
     {
         playTurn++;
         LookUp();
+        StopOpening();
         if (PlayerHost.Content is PlayerView old) _ = old.Shutdown();
         PlayerHost.IsVisible = true;
         var player = new PlayerView(request);

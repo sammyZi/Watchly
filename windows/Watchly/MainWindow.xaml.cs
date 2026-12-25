@@ -270,6 +270,10 @@ public partial class MainWindow : Window
         ProfileButton.Content = ProfilesView.Avatar(profile, 40);
         ProfileButton.ToolTip = $"{profile.Name} — switch profile";
         if (same) return;
+        // What the last profile was still opening isn't this one's.
+        StopOpening();
+        playTurn++;
+        LookUp();
         Store.UseProfile(profile.Id, profile.IsGuest);
         Settings = Settings.ForProfile();
         HistoryList = History.Load();
@@ -856,9 +860,12 @@ public partial class MainWindow : Window
         OpeningChanged?.Invoke();
     }
 
-    void OnCancelOpen(object sender, RoutedEventArgs e)
+    void OnCancelOpen(object sender, RoutedEventArgs e) => StopOpening();
+
+    void StopOpening()
     {
-        opening?.Cancel();
+        if (opening is null) return;
+        opening.Cancel();
         SetOpening(null);
     }
 
@@ -1291,6 +1298,7 @@ public partial class MainWindow : Window
     async Task Play(string uri, Torrent torrent, TorrentMeta meta, int index, bool startOver, bool torbox = true)
     {
         var turn = ++playTurn;
+        StopOpening();
         var detail = CurrentDetail;
         // A cached release streams from TorBox; not cached, or any TorBox error, and Watchly's own engine as ever.
         string? remote = null;
@@ -1508,6 +1516,7 @@ public partial class MainWindow : Window
     {
         playTurn++;
         LookUp();
+        StopOpening();
         if (PlayerHost.Content is PlayerView old) _ = old.Shutdown();
         PlayerHost.Visibility = Visibility.Visible;
         var player = new PlayerView(request);
