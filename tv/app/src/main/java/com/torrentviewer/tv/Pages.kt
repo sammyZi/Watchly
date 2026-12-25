@@ -362,6 +362,7 @@ fun LibraryScreen(watch: Watch, me: Profile, onOpen: (Title) -> Unit) {
     var focusedUri by remember { mutableStateOf<String?>(null) }
     val first = remember { FocusRequester() }
     var releases by remember { mutableStateOf<List<Item>?>(null) }
+    var clearing by remember { mutableStateOf(false) }
     val stremio by Stremio.connected.collectAsState()
     /** Per profile; the guest is offered nothing it would lose on exit. */
     var stremioLater by remember(me.id) { mutableStateOf(me.isGuest || Kv.get(STREMIO_LATER) != null) }
@@ -380,7 +381,7 @@ fun LibraryScreen(watch: Watch, me: Profile, onOpen: (Title) -> Unit) {
                     Text("Library", style = Type.display)
                     Text("Everything you have played, with where you stopped.", style = Type.meta)
                 }
-                if (allItems.isNotEmpty()) TvButton("Clear all", { History.clear(watch.engine) }, icon = L.drawable.lucide_ic_trash_2)
+                if (allItems.isNotEmpty()) TvButton("Clear all", { clearing = true }, icon = L.drawable.lucide_ic_trash_2)
             }
         }
         // How many of each, and either alone at a press.
@@ -504,6 +505,16 @@ fun LibraryScreen(watch: Watch, me: Profile, onOpen: (Title) -> Unit) {
     }
     if (items.isNotEmpty() || fromStremio.isNotEmpty() || listed.isNotEmpty()) first.claim()
     releases?.let { all -> ReleasesSheet(all, watch) { releases = null } }
+    if (clearing) Sheet(
+        title = "Clear everything you have played?",
+        options = listOf(Option(false, "Cancel"), Option(true, "Clear all", "Resume points and downloaded subtitles go too")),
+        selected = null,
+        onPick = {
+            clearing = false
+            if (it) History.clear(watch.engine)
+        },
+        onDismiss = { clearing = false },
+    )
 }
 
 /* ------------------------------------------------------------- settings */
