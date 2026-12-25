@@ -406,7 +406,7 @@ private fun Player(watch: Watch, sleepState: MutableState<Int>, sleepEndsState: 
     /** [party]: a jump the watch party decided on — any other a guest is asked about first. */
     fun seekTo(seconds: Double, party: Boolean = false) {
         if (!party && wp.onSeek(seconds)) return
-        val target = seconds.coerceIn(0.0, if (duration > 0) duration - 1 else seconds)
+        val target = seconds.coerceIn(0.0, maxOf(0.0, if (duration > 0) duration - 1 else seconds))
         val v = view.value ?: return
         val from = at
         at = target
@@ -436,7 +436,7 @@ private fun Player(watch: Watch, sleepState: MutableState<Int>, sleepEndsState: 
     val commit = remember { mutableStateOf<kotlinx.coroutines.Job?>(null) }
     fun nudge(seconds: Int) {
         val from = scrub ?: at
-        scrub = (from + seconds).coerceIn(0.0, if (duration > 0) duration else from + seconds)
+        scrub = (from + seconds).coerceIn(0.0, if (duration > 0) duration else maxOf(0.0, from + seconds))
         // With the bar down this is a skip, and it should feel like one.
         if (!controls) flashSeek(((scrub ?: at) - at).roundToInt(), total = true)
         touch()
