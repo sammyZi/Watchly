@@ -1664,7 +1664,8 @@ private fun Player(watch: Watch, sleepState: MutableState<Int>, sleepEndsState: 
                 SourcesPanel(t, episode, playing = watch.item?.uri, runtime = duration, onPick = { hit ->
                     panel = null
                     if (advanced) return@SourcesPanel
-                    advanced = true
+                    // A link that opens in another app leaves this film playing, its Next and Episodes still working.
+                    advanced = !hit.external
                     // The spot first: the new release picks it up from this one (Watch.carried).
                     if (at > 0) watch.savePosition(at)
                     say("Switching stream…", L.drawable.lucide_ic_layers)
