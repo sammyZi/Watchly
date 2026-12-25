@@ -177,7 +177,8 @@ object Net {
                     val said = runCatching { it.body.string() }.getOrDefault("")
                     // Seconds; the other form, a date, is rare enough to take the default wait.
                     val wait = it.header("Retry-After")?.trim()?.toLongOrNull()?.times(1000) ?: 0L
-                    throw HttpException(it.code, "${url.substringBefore('?')} returned ${it.code}", said, wait)
+                    // The site alone: an addon's address can hold the viewer's key, and this is shown and logged.
+                    throw HttpException(it.code, "${it.request.url.host} returned ${it.code}", said, wait)
                 }
                 it.body.string()
             }
