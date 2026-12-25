@@ -823,7 +823,7 @@ function libraryPage() {
       const cell = libCard(e, {
         art: e.background, progress: e.t / e.d < WATCHED_AT ? e.t / e.d : 0, extra: remove,
         stamp: [e.season != null ? epCode(e.season, e.episode) : null, ago(e.at), e.size ? bytes(e.size) : null].filter(Boolean).join('  ·  '),
-        onClick: () => resumeEntry(e),
+        onClick: () => resumeEntry(latestPerTitle().filter(x => x.id === e.id)[0] || e), // where it was left by now
         onFocus: () => { Array.prototype.forEach.call(body.querySelectorAll('.libcell > .chip'), c => { c.style.display = 'none'; }); remove.style.display = ''; }
       });
       return cell;
@@ -836,12 +836,19 @@ function libraryPage() {
     const w = watched.filter(x => keep(false)).map(x => [x, 'Watched']).concat(AniList.lib.seen.filter(x => keep(x.type === 'series') && !items.some(e => e.id === x.id))
       .map(x => [x, ['AniList', x.season != null ? epCode(x.season, x.episode) : null].filter(Boolean).join('  ·  ')]));
     if (w.length) kids.push(h('div.t-title.bold', { text: 'Watched  ·  ' + w.length, style: 'margin:14rem 0 16rem' }), feedGrid(h('div.libgrid'), w, x => libCard(x[0], { art: x[0].background, stamp: x[1], good: true }), built));
-    const had = document.activeElement && body.contains(document.activeElement) ? document.activeElement.textContent : null;
+    // Focus stays at its place, a card's or a button's, not on its words: a film played moves to the top with a new
+    // stamp, and every card has a "Remove", hidden but on the one in focus.
+    const at = (l, x) => Array.prototype.indexOf.call(l, x), near = (l, i) => l[Math.min(i, l.length - 1)];
+    const had = body.contains(document.activeElement) ? document.activeElement : null, cell = had && had.closest('.libcell');
+    const buttons = () => Array.prototype.filter.call(body.querySelectorAll('.f'), x => !x.closest('.libcell')), grids = () => body.querySelectorAll('.libgrid');
+    const place = cell ? [at(grids(), cell.parentNode), at(cell.parentNode.children, cell)] : had ? at(buttons(), had) : 0;
     swap(body, kids);
-    if (had != null) { const same = Array.prototype.filter.call(body.querySelectorAll('.f'), x => x.textContent === had)[0]; TV.focus(same || body.querySelector('.f')); }
+    if (!had) return;
+    const grid = cell && near(grids(), place[0]), to = grid ? near(grid.children, place[1]).firstChild : near(buttons(), cell ? 0 : place);
+    if (to) TV.focus(to);
   }
   paint();
-  return { el, first: () => el.querySelector('.libcard') || el.querySelector('.f'), repaint: paint };
+  return { el, first: () => el.querySelector('.libcard') || el.querySelector('.f'), onShow: paint };
 }
 
 /* ---------- Notifications ---------- */
