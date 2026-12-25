@@ -1,5 +1,6 @@
 package com.torrentviewer.core
 
+import org.json.JSONArray
 import org.json.JSONObject
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -168,6 +169,23 @@ class StremioTest {
         assertEquals(Ep(1, 5), epOfVideo("kitsu:123:1:5"))
         assertNull(epOfVideo("tt0944947"))
         assertNull(epOfVideo(null))
+    }
+
+    @Test fun aChangeThatWaitedForTheNetwork() {
+        val at = isoMs("2026-11-05T12:00:00Z")!!
+        fun row(vararg also: Pair<String, Any>) = JSONObject().put("id", "tt1").put("name", "Coco").put("type", "movie").put("at", at).also { r -> also.forEach { (k, v) -> r.put(k, v) } }
+        fun old(watched: String) = JSONObject("""{"_id":"tt1","removed":false,"temp":false,"state":{"lastWatched":"$watched","video_id":"tt1:1:2","timesWatched":1,"timeOffset":9}}""")
+        val spot = "state" to JSONObject().put("timeOffset", 5)
+        val hour = 3600_000L
+        // Off My List, however late it goes.
+        assertTrue(changed(old("2026-11-05T12:30:00.000Z"), row("inLibrary" to false), at + hour).getBoolean("removed"))
+        // The spot: only if the title wasn't watched since elsewhere.
+        assertEquals(5, changed(old("2026-11-05T11:00:00.000Z"), row(spot, "played" to true), at + hour).getJSONObject("state").getInt("timeOffset"))
+        assertEquals(2, changed(old("2026-11-05T11:00:00.000Z"), row(spot, "played" to true), at + hour).getJSONObject("state").getInt("timesWatched"))
+        assertEquals(9, changed(old("2026-11-05T12:30:00.000Z"), row(spot), at + hour).getJSONObject("state").getInt("timeOffset"))
+        // Unticking an episode that isn't the one last played there leaves it.
+        assertEquals(9, changed(old("2026-11-05T11:00:00.000Z"), row(spot, "only" to JSONArray().put("tt1:1:1")), at).getJSONObject("state").getInt("timeOffset"))
+        assertEquals(5, changed(old("2026-11-05T11:00:00.000Z"), row(spot, "only" to JSONArray().put("tt1:1:2")), at).getJSONObject("state").getInt("timeOffset"))
     }
 
     @Test fun libraryItemsWrittenWhole() {
