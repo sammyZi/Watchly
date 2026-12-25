@@ -267,18 +267,42 @@ public static class Stremio
     };
 
     /// <summary>
-    /// The account's collection made to match <paramref name="mine"/>, in its order: what <see cref="StremioKeeps"/>
-    /// stays first and as it was; an addon the account already had keeps its entry exactly as Stremio sent it; one
-    /// it hadn't is added; the rest — removed here — go.
+    /// What was added, removed or moved here that the account hasn't been told of yet. By <see cref="Mark"/>, not by
+    /// link: this is kept in plain text, and an addon's link can carry a debrid key.
     /// </summary>
-    public static List<JsonObject> Mirrored(IReadOnlyList<JsonObject> collection, IEnumerable<Addon> mine)
+    public sealed record AddonChanges(List<string> Added, List<string> Removed, bool Moved)
     {
-        var kept = collection.Where(StremioKeeps).ToList();
-        var keptBases = kept.Select(e => Addons.Base(Str(e["transportUrl"]) ?? "")).Where(b => b is not null).ToHashSet();
-        var theirs = new Dictionary<string, JsonObject>();
-        foreach (var e in collection.Where(e => !StremioKeeps(e)))
-            if (Addons.Base(Str(e["transportUrl"]) ?? "") is { } b) theirs.TryAdd(b, e);
-        return kept.Concat(mine.Where(a => !keptBases.Contains(a.Url)).Select(a => theirs.TryGetValue(a.Url, out var e) ? e : Descriptor(a))).ToList();
+        public static readonly AddonChanges None = new(new(), new(), false);
+
+        /// <summary>These, and what turned <paramref name="before"/> into <paramref name="now"/>.</summary>
+        public AddonChanges With(IEnumerable<Addon> before, IEnumerable<Addon> now)
+        {
+            var (was, are) = (before.Select(a => Mark(a.Url)).ToList(), now.Select(a => Mark(a.Url)).ToList());
+            return new(Added.Union(are.Except(was)).Intersect(are).ToList(), Removed.Union(was.Except(are)).Except(are).ToList(),
+                Moved || !was.Intersect(are).SequenceEqual(are.Intersect(was)));
+        }
+    }
+
+    public static string Mark(string url) => Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(Encoding.UTF8.GetBytes(url)))[..16];
+
+    /// <summary>
+    /// The account's collection with this PC's <paramref name="changes"/>: only what was removed here goes, only what was
+    /// added here comes, at the end; every other entry stays where and as Stremio sent it — one this PC never had was
+    /// added elsewhere, and is not ours to take. Moved here, the addons both have take <paramref name="mine"/>'s order
+    /// in the places they already held.
+    /// </summary>
+    public static List<JsonObject> Mirrored(IReadOnlyList<JsonObject> collection, IReadOnlyList<Addon> mine, AddonChanges changes)
+    {
+        static string? Url(JsonObject e) => Addons.Base(Str(e["transportUrl"]) ?? "");
+        var left = collection.Where(e => StremioKeeps(e) || Url(e) is not { } u || !changes.Removed.Contains(Mark(u))).ToList();
+        var had = left.Select(Url).ToHashSet();
+        if (changes.Moved)
+        {
+            int At(JsonObject e) => StremioKeeps(e) ? -1 : mine.ToList().FindIndex(a => a.Url == Url(e));
+            var ours = new Queue<JsonObject>(left.Where(e => At(e) >= 0).OrderBy(At));
+            left = left.Select(e => At(e) >= 0 ? ours.Dequeue() : e).ToList();
+        }
+        return left.Concat(mine.Where(a => !had.Contains(a.Url) && changes.Added.Contains(Mark(a.Url))).Select(Descriptor)).ToList();
     }
 
     /// <summary>
@@ -312,6 +336,8 @@ public static class Stremio
         Library = StremioLibrary.Empty;
         Changed?.Invoke();
         _ = Pull();
+        // Addons changed while offline, or just before the app closed.
+        SendAddons();
     }
 
     public static void Forget(string id)
@@ -354,7 +380,12 @@ public static class Stremio
         if (owner != profile) return;
         key = next;
         Email = email;
-        if (next is null) Library = StremioLibrary.Empty;
+        if (next is null)
+        {
+            Library = StremioLibrary.Empty;
+            // The next account signed in to was never this one's to take addons from.
+            Store.RemoveOwn(ChangesKey);
+        }
         Changed?.Invoke();
     }
 
@@ -446,7 +477,13 @@ public static class Stremio
             if (owner == profile)
             {
                 await Pull().ConfigureAwait(false);
-                try { await ImportAddons().ConfigureAwait(false); } catch (Exception e) { Log.Warn("stremio", $"import addons: {e.Message}"); }
+                // Both ways: signing in leaves the account and this PC with everything either had.
+                try
+                {
+                    await ImportAddons().ConfigureAwait(false);
+                    await PushAddons().ConfigureAwait(false);
+                }
+                catch (Exception e) { Log.Warn("stremio", $"import addons: {e.Message}"); }
             }
             return true;
         }
@@ -461,8 +498,7 @@ public static class Stremio
 
     /// <summary>
     /// The account's installed addons, added here (one already here is left be) — less what <see cref="StremioKeeps"/>.
-    /// Adding them changes this list, so the account then gets this PC's too (<see cref="AddonsChanged"/>): signing in
-    /// leaves both sides with everything either had. How many came across.
+    /// How many came across.
     /// </summary>
     public static async Task<int> ImportAddons()
     {
@@ -474,32 +510,56 @@ public static class Stremio
     }
 
     /// <summary>
-    /// The account's collection made to match this PC's addons (<see cref="Mirrored"/>) — the button, and every change
-    /// here. Only what differs is written. How many of this PC's addons the account now has.
+    /// Every addon of this PC's into the account, in this PC's order (<see cref="Mirrored"/>) — the button, and signing
+    /// in. How many of this PC's addons the account now has.
     /// </summary>
-    public static async Task<int> PushAddons(string? owner = null)
+    public static async Task<int> PushAddons()
     {
-        owner ??= profile;
-        var all = await Collection(owner).ConfigureAwait(false);
         var mine = Addons.List;
-        var next = Mirrored(all, mine);
+        await Push(profile, Changes() with { Added = mine.Select(a => Mark(a.Url)).ToList(), Moved = true }).ConfigureAwait(false);
+        return mine.Count;
+    }
+
+    /// <summary>The account's collection read, <paramref name="changes"/> made to it, and written back if that changed anything. Unread, it is never written.</summary>
+    static async Task Push(string owner, AddonChanges changes)
+    {
+        var all = await Collection(owner).ConfigureAwait(false);
+        var next = Mirrored(all, Addons.List, changes);
         if (!next.Select(e => Str(e["transportUrl"])).SequenceEqual(all.Select(e => Str(e["transportUrl"]))))
         {
             await Call("addonCollectionSet", new JsonObject { ["type"] = "AddonCollectionSet", ["addons"] = new JsonArray(next.Select(e => (JsonNode)e.DeepClone()).ToArray()) }, owner).ConfigureAwait(false);
-            Log.Info("stremio", $"account addons now {next.Count}, {mine.Count} of them this PC's");
+            Log.Info("stremio", $"account addons now {next.Count}, were {all.Count}");
         }
-        return mine.Count;
+        if (owner != profile) return;
+        // Told; what changed while this was being sent waits for the next.
+        lock (ChangesGate)
+        {
+            var now = Changes();
+            Store.SaveOwn(ChangesKey, new AddonChanges(now.Added.Except(changes.Added).ToList(), now.Removed.Except(changes.Removed).ToList(), now.Moved && !changes.Moved));
+        }
     }
+
+    /// <summary>Per profile: the <see cref="AddonChanges"/> the account hasn't been told of yet.</summary>
+    const string ChangesKey = "stremio-addon-changes";
+    static readonly object ChangesGate = new();
+    static AddonChanges Changes() => Store.LoadOwn(ChangesKey, AddonChanges.None);
 
     static CancellationTokenSource? addonsCts;
 
     /// <summary>
-    /// This PC's list changed — added, removed, moved: the account follows, a moment later, so a burst of changes (an
-    /// import) is one write. Not on open: then whichever device opened last would overwrite the rest.
+    /// This PC's list changed — added, removed, moved: the account gets that change, and only that, a moment later, so
+    /// a burst of changes (an import) is one write. Remembered until it has been told, so one made offline still arrives.
     /// </summary>
-    public static void AddonsChanged()
+    public static void AddonsChanged(IReadOnlyList<Addon> before, IReadOnlyList<Addon> now)
     {
         if (key is null) return;
+        lock (ChangesGate) Store.SaveOwn(ChangesKey, Changes().With(before, now));
+        SendAddons();
+    }
+
+    static void SendAddons()
+    {
+        if (key is null || Changes() is { Added.Count: 0, Removed.Count: 0, Moved: false }) return;
         var owner = profile;
         addonsCts?.Cancel();
         var cts = addonsCts = new CancellationTokenSource();
@@ -508,7 +568,8 @@ public static class Stremio
             try
             {
                 await Task.Delay(1500, cts.Token);
-                await PushAddons(owner);
+                // Switched meanwhile: that profile's changes wait for it.
+                if (owner == profile) await Push(owner, Changes());
             }
             catch (OperationCanceledException) { }
             catch (Exception e)

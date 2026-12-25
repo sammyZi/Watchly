@@ -156,8 +156,10 @@ public static class Addons
 
     static void Save(List<Addon> next)
     {
+        List<Addon> before;
         lock (Gate)
         {
+            before = list ??= Load();
             list = next;
             try
             {
@@ -170,8 +172,8 @@ public static class Addons
             }
         }
         Changed?.Invoke();
-        // Added, removed or moved here: the signed-in Stremio account follows, so other devices get the same list.
-        if (!unreadable) Stremio.AddonsChanged();
+        // Added, removed or moved here: the signed-in Stremio account gets the change, and other devices with it.
+        if (!unreadable) Stremio.AddonsChanged(before, next);
     }
 
     /// <summary>Fetches the manifest and keeps the addon; one already here is refreshed in place. Throws with a message to show.</summary>

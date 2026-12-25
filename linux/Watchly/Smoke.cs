@@ -221,15 +221,20 @@ static class Smoke
         Ok(fresh["temp"]!.GetValue<bool>() && fresh["_mtime"]!.GetValue<string>() == "1970-01-01T00:00:00.000Z" && fresh["state"]!["video_id"] is null, "library item written whole");
         var collection = new[]
         {
-            (JsonObject)JsonNode.Parse("""{"transportUrl":"https://own.example.org/manifest.json","flags":{"protected":true},"manifest":{"id":"c"}}""")!,
+            (JsonObject)JsonNode.Parse("""{"transportUrl":"https://own.example.org/cfg/manifest.json","flags":{"protected":true},"manifest":{"id":"c"}}""")!,
             (JsonObject)JsonNode.Parse("""{"transportUrl":"https://a.example.org/cfg/manifest.json","manifest":{"id":"a"}}""")!,
         };
-        // The account follows this PC: a removed one goes, a new one is added whole, Stremio's own stays.
-        var t = Addons.ToAddon("https://t.example.org/c=1", JsonNode.Parse("""{"id":"t","name":"T","resources":["stream"],"types":["movie"]}"""))!;
-        var mirrored = Stremio.Mirrored(collection, new[] { t });
-        Eq(string.Join(" ", mirrored.Select(e => e["transportUrl"]!.GetValue<string>())), "https://own.example.org/manifest.json https://t.example.org/c=1/manifest.json", "account addons follow this PC");
-        Eq(mirrored[1]["transportName"]!.GetValue<string>(), "http", "a new addon is a whole entry");
-        Eq(Stremio.Mirrored(collection, Array.Empty<Addon>()).Count, 1, "a protected addon stays");
+        // The account gets this PC's changes and no more: a removed one goes, a new one is added whole, and one this PC never had stays.
+        static Addon Ad(string id) => Addons.ToAddon($"https://{id}.example.org/cfg", JsonNode.Parse("""{"id":"x","name":"X","resources":["stream"],"types":["movie"]}"""))!;
+        static string Hosts(IEnumerable<JsonObject> all) => string.Join(" ", all.Select(e => new Uri(e["transportUrl"]!.GetValue<string>()).Host.Split('.')[0]));
+        var unsent = Stremio.AddonChanges.None;
+        Eq(Hosts(Stremio.Mirrored(collection, new[] { Ad("t") }, unsent)), "own a", "nothing changed here: the account stays as it is");
+        var added = Stremio.Mirrored(collection, new[] { Ad("t") }, unsent.With(Array.Empty<Addon>(), new[] { Ad("t") }));
+        Eq(Hosts(added), "own a t", "an addon added here joins the account's own");
+        Eq(added[2]["transportName"]!.GetValue<string>(), "http", "a new addon is a whole entry");
+        Eq(Hosts(Stremio.Mirrored(added, new[] { Ad("t") }, unsent.With(new[] { Ad("a"), Ad("own"), Ad("t") }, new[] { Ad("t") }))), "own t", "an addon removed here goes, a protected one stays");
+        Eq(Hosts(Stremio.Mirrored(added, new[] { Ad("t"), Ad("a") }, unsent.With(new[] { Ad("a"), Ad("t") }, new[] { Ad("t"), Ad("a") }))), "own t a", "addons moved here move there");
+        Eq(unsent.With(new[] { Ad("a") }, Array.Empty<Addon>()).With(Array.Empty<Addon>(), new[] { Ad("a") }).Removed.Count, 0, "an addon put back is no longer a removal");
 
         // One resume spot per title on this PC, whichever release opens it.
         var older = new HistoryItem { Uri = "a", Title = "Film.720p", Imdb = "tt9", Files = new() { F(0, "Film.720p.mkv", 1) }, LastFileIndex = 0, Positions = new() { [0] = 600 }, Durations = new() { [0] = 6000 }, Played = new() { [0] = 100 } };
