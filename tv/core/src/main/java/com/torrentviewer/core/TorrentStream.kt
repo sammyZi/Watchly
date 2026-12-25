@@ -1593,7 +1593,15 @@ class TorrentStream(
         }
         // Piece deadlines do the ordering; sequential mode hands piece 0 to the slowest peer.
         h.unsetFlags(TorrentFlags.SEQUENTIAL_DOWNLOAD)
-        handle = h
+        synchronized(stopLock) {
+            // Stopped while it was being added: that stop had no torrent to take away, and this one would go on
+            // downloading with nothing playing. A newer play's is left to it, as it may be this same torrent.
+            if (gen != playGen) {
+                if (asked == playAsked.get()) runCatching { session.remove(h, SessionHandle.DELETE_FILES) }
+                return
+            }
+            handle = h
+        }
         warm = null
 
         askAround(h, uri)
@@ -1621,6 +1629,7 @@ class TorrentStream(
         readyAt = System.currentTimeMillis()
         lastDataAt = readyAt
         lastShakeAt = 0L
+        if (gen != playGen) return
         startPolling()
     }
 
