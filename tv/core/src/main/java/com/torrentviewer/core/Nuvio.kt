@@ -104,7 +104,7 @@ fun nuvioBacklog(items: List<Item>, there: StremioLibrary): Pair<List<JSONObject
         } else {
             if (there.paused.any { it.imdb == id && it.ep == ep && it.at >= played - NUVIO_SLACK_MS }) continue
             // Finished on another device since: this one's old spot would put it back in Continue Watching.
-            if (ep == null && (there.finishedAt[id] ?: 0L) >= played) continue
+            if ((ep == null || ep in there.episodes[id].orEmpty()) && (there.finishedAt[id] ?: 0L) >= played) continue
             progress += row.put("video_id", if (ep == null) id else "$id:${ep.season}:${ep.episode}")
                 .put("position", (at * 1000).toLong()).put("duration", (of * 1000).toLong()).put("last_watched", played)
         }

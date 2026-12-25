@@ -61,6 +61,8 @@ class NuvioTest {
         assertEquals(listOf("tt2"), progress.map { it.getString("content_id") })
         assertEquals("tt2:2:3", progress[0].getString("video_id"))
         assertEquals(600_000L, progress[0].getLong("position"))
+        // The episode left part-way here was finished on another device since: its old spot stays here.
+        assertTrue(nuvioBacklog(items, there.copy(episodes = mapOf("tt2" to setOf(Ep(2, 3))), finishedAt = mapOf("tt2" to t + 1))).second.isEmpty())
         // Sent once: pulled again with it there, nothing more goes.
         assertTrue(nuvioBacklog(items.take(1), StremioLibrary(films = setOf("tt1"))).first.isEmpty())
     }
