@@ -62,7 +62,9 @@ class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         Services.init(applicationContext)
-        incoming.value = intent?.data
+        // Only a link just opened: the activity remade, or the app picked from the recent apps, hands over its
+        // first one again, and that film started once more.
+        incoming.value = intent?.takeIf { savedInstanceState == null && it.flags and Intent.FLAG_ACTIVITY_LAUNCHED_FROM_HISTORY == 0 }?.data
         setContent {
             androidx.compose.foundation.layout.Box {
                 App(Services.watch, incoming)

@@ -114,8 +114,11 @@ class MainActivity : FragmentActivity() {
         // Android's own blank screen before this one: the app's theme's colour from the next launch on
         // (it remembers), so a light theme no longer opens on black and then turns to paper.
         if (Build.VERSION.SDK_INT >= 33) splashScreen.setSplashScreenTheme(if (dark) R.style.Theme_Watchly else R.style.Theme_Watchly_Light)
+        // Only a link just opened: the activity remade, or the app picked from the recent apps, hands over its
+        // first one again, and that film started once more.
+        val link = intent?.takeIf { savedInstanceState == null && it.flags and Intent.FLAG_ACTIVITY_LAUNCHED_FROM_HISTORY == 0 }
         // AniList's sign-in coming back is not something to open.
-        if (!com.torrentviewer.core.AniList.signIn(intent?.dataString)) incoming.value = intent?.data
+        if (!com.torrentviewer.core.AniList.signIn(link?.dataString)) incoming.value = link?.data
         setContent {
             androidx.compose.foundation.layout.Box {
                 App(Services.watch, incoming)
