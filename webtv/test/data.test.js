@@ -94,6 +94,10 @@ deep(run('slim')({ metas: [{ id: 'tt1', name: 'A', type: 'series', links: [1], v
   Object.keys(mem).forEach(k => { delete mem[k]; });
 }
 
+// The day streak: nothing watched yet today doesn't break it, a whole day without does.
+const streak = (...on) => run('streakOf')(on.reduce((o, n) => { o[new Date(2026, 11, n).toDateString()] = 1; return o; }, {}), new Date(2026, 11, 25));
+deep([streak(23, 24, 25), streak(23, 24), streak(22, 23), streak(22, 24, 25), streak()], [3, 2, 0, 2, 0]);
+
 // The episode a party's file is, by its name: the file's own before its folder's, and none rather than a guess.
 deep(['Show.S01E03.1080p.mkv', 'Show S01E01/Show s2e07v2.mkv', 'Show.1x04.mkv', 'Show.S01E05/video.mkv', 'Show.S01/Extra.1080p.mkv', null].map(run('epOfName')),
   [{ season: 1, episode: 3 }, { season: 2, episode: 7 }, { season: 1, episode: 4 }, { season: 1, episode: 5 }, null, null]);

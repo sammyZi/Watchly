@@ -535,6 +535,13 @@ function arrangeRows(keys, order) {
   return out;
 }
 function resumeStamp(e) { return [e.season != null ? epCode(e.season, e.episode) : null, leftLabel(e.d - e.t)].filter(Boolean).join('  ·  '); }
+// Days in a row watched, up to today — or yesterday, with today still to come. [days] by toDateString().
+function streakOf(days, d) {
+  let n = 0;
+  if (!days[d.toDateString()]) d.setDate(d.getDate() - 1);
+  for (; days[d.toDateString()]; d.setDate(d.getDate() - 1)) n++;
+  return n;
+}
 function clearHistory() { pstore.set('history', {}); }
 function dropTitle(id) { const all = history(); Object.keys(all).forEach(k => { if (all[k].id === id) delete all[k]; }); pstore.set('history', all); }
 

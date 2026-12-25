@@ -1364,8 +1364,7 @@ function settingsPage() {
       if (e.t / e.d >= WATCHED_AT) { if (e.type === 'movie') films++; else eps++; }
       days[new Date(e.at).toDateString()] = 1;
     });
-    let streak = 0;
-    for (let d = new Date(); days[d.toDateString()]; d.setDate(d.getDate() - 1)) streak++;
+    const streak = streakOf(days, new Date());
     const titles = latestPerTitle().length;
     const stat = (big, label) => h('button.f.fx.stat', { style: 'text-align:left' }, [h('div.big', { text: big }), h('div.t-meta', { text: label })]);
     return h('div.stats', null, [stat(Math.round(secs / 3600) + ' h', 'Watched'), stat(String(titles), 'Titles played'), stat(String(films), 'Films finished'),
