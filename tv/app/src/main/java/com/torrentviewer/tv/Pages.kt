@@ -1576,11 +1576,17 @@ private fun Picker(
         Text(if (managing) "Manage profiles" else "Who's watching?", style = Type.hero.copy(fontSize = 44.sp))
         Spacer(Modifier.height(44.dp))
         // Back up from the buttons under them: the profile the remote was on, not the one in the middle.
-        Row(if (profiles.isNotEmpty() || !managing) Modifier.focusRow(first) else Modifier, horizontalArrangement = Arrangement.spacedBy(28.dp)) {
-            profiles.forEachIndexed { i, p -> Tile(p.name, { open(p) }, if (i == 0) first else null) { Avatar(p, 130.dp); if (managing || p.pin != null) Badge(if (managing) L.drawable.lucide_ic_pencil else L.drawable.lucide_ic_lock) } }
-            if (!managing) Tile("Guest", onGuest, if (profiles.isEmpty()) first else null) { Avatar(GUEST, 130.dp) }
-            if (!managing && profiles.size < 6) Tile("Add profile", onAdd) {
-                Box(Modifier.size(130.dp).background(Ink.surface, RoundedCornerShape(16.dp)), contentAlignment = Alignment.Center) { Lc(L.drawable.lucide_ic_plus, tint = Ink.muted, size = 48.dp) }
+        val adding = !managing && profiles.size < 6
+        val count = profiles.size + (if (managing) 0 else 1) + (if (adding) 1 else 0)
+        val gap = if (count > 5) 16.dp else 28.dp
+        // As big as fits: with five profiles and more the row was wider than the screen.
+        val width = ((androidx.compose.ui.platform.LocalConfiguration.current.screenWidthDp.dp - Safe.x * 2 - gap * (count - 1)) / count.coerceAtLeast(1)).coerceAtMost(140.dp)
+        val face = width - 10.dp
+        Row(if (profiles.isNotEmpty() || !managing) Modifier.focusRow(first) else Modifier, horizontalArrangement = Arrangement.spacedBy(gap)) {
+            profiles.forEachIndexed { i, p -> Tile(p.name, width, { open(p) }, if (i == 0) first else null) { Avatar(p, face); if (managing || p.pin != null) Badge(if (managing) L.drawable.lucide_ic_pencil else L.drawable.lucide_ic_lock) } }
+            if (!managing) Tile("Guest", width, onGuest, if (profiles.isEmpty()) first else null) { Avatar(GUEST, face) }
+            if (adding) Tile("Add profile", width, onAdd) {
+                Box(Modifier.size(face).background(Ink.surface, RoundedCornerShape(16.dp)), contentAlignment = Alignment.Center) { Lc(L.drawable.lucide_ic_plus, tint = Ink.muted, size = 48.dp) }
             }
         }
         Spacer(Modifier.height(48.dp))
@@ -1636,9 +1642,9 @@ private fun androidx.compose.foundation.layout.BoxScope.Badge(icon: Int) {
 }
 
 @Composable
-private fun Tile(name: String, onClick: () -> Unit, requester: FocusRequester? = null, face: @Composable androidx.compose.foundation.layout.BoxScope.() -> Unit) {
+private fun Tile(name: String, width: androidx.compose.ui.unit.Dp, onClick: () -> Unit, requester: FocusRequester? = null, face: @Composable androidx.compose.foundation.layout.BoxScope.() -> Unit) {
     var focused by remember { mutableStateOf(false) }
-    Column(horizontalAlignment = Alignment.CenterHorizontally, modifier = Modifier.width(140.dp)) {
+    Column(horizontalAlignment = Alignment.CenterHorizontally, modifier = Modifier.width(width)) {
         Focusable(onClick, Modifier, RoundedCornerShape(16.dp), 1.1f, requester = requester, onFocus = { focused = true }) { f ->
             LaunchedEffect(f) { focused = f }
             Box { face() }
