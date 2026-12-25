@@ -94,6 +94,8 @@ public sealed partial class ActiveDownload : ObservableObject
     internal string SaveDir { get; set; } = "";
     /// <summary>A finished file couldn't be copied from the stream cache to the downloads folder (a full disk): <see cref="Error"/> says so.</summary>
     internal bool CopyFailed { get; set; }
+    /// <summary>More asked for out of this torrent before it had started: each joins it, by its own season or tag, once it has.</summary>
+    internal List<DownloadJob> Waiting { get; } = new();
 
     public ActiveDownload(DownloadJob job)
     {
@@ -175,18 +177,20 @@ public sealed class Downloads
         else Store.Save(Key, list);
     }
 
-    void Persist() => WriteQueue(Live.Select(l => l.Job with
+    void Persist() => WriteQueue(Live.SelectMany(l => l.Waiting.Prepend(l.Job with
     {
         FileIndices = l.Wanted.Count > 0 || l.Meta is not null ? l.Wanted.ToList() : l.Job.FileIndices,
         SavedIndices = l.SavedSet.ToList(),
         Paused = l.Paused,
         InOrder = l.InOrder,
-    }));
+    })));
 
     /// <summary>Pick up whatever was running when the app last closed.</summary>
     public void Restore()
     {
         foreach (var job in ReadQueue()) Start(job, persist: false);
+        // One joining another writes the list down, short of those not started yet.
+        Persist();
     }
 
     static string HashKey(string uri) => TitleText.HashOf(uri) ?? uri;
@@ -290,6 +294,12 @@ public sealed class Downloads
             await ApplyOrder(row);
             if (!row.Paused && manager.State is TorrentState.Stopped or TorrentState.Paused or TorrentState.Error)
                 await manager.StartAsync();
+            while (row.Waiting.Count > 0 && Live.Contains(row))
+            {
+                var more = row.Waiting[0];
+                row.Waiting.RemoveAt(0);
+                await Widen(row, more);
+            }
             Persist();
             Update(row);
         }
@@ -312,16 +322,10 @@ public sealed class Downloads
     /// </summary>
     async Task Widen(ActiveDownload row, DownloadJob job)
     {
-        if (row.Meta is not { } meta)
+        if (row.Meta is not { } meta || row.Manager is null)
         {
-            // Still reading the file list: Begin picks these up with the rest.
-            row.Job = row.Job with
-            {
-                FileIndices = row.Job.FileIndices.Union(job.FileIndices).ToList(),
-                Season = row.Job.Season ?? job.Season,
-                Auto = row.Job.Auto ?? job.Auto,
-                All = row.Job.All || job.All,
-            };
+            // Still reading the file list, or starting: Begin picks it up once it has.
+            row.Waiting.Add(job);
             Persist();
             return;
         }
@@ -442,7 +446,7 @@ public sealed class Downloads
             await ApplyOrder(row);
         }
 
-        if (row.Wanted.Count == 0 || !row.Wanted.All(row.SavedSet.Contains) || row.Seeding) return;
+        if (row.Wanted.Count == 0 || row.Waiting.Count > 0 || !row.Wanted.All(row.SavedSet.Contains) || row.Seeding) return;
         var skipped = (row.Job.QueueIndices ?? new()).Any(i => !row.Wanted.Contains(i) && !row.SavedSet.Contains(i));
         if (skipped)
         {
