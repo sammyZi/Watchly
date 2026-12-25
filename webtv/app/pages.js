@@ -802,7 +802,7 @@ function libraryPage() {
     const acct = stremioAccount();
     const kids = [h('div.head', null, [
       h('div.grow', null, [h('div.t-display', { text: 'Library' }), h('div.t-meta', { text: 'Everything you have played, with where you stopped.' })]),
-      items.length ? tvButton('Clear all', () => { clearHistory(); paint(); }, { icon: 'trash-2' }) : null
+      items.length ? tvButton('Clear all', () => sheet('Clear watch history?', [{ value: 'no', label: 'Cancel' }, { value: 'yes', label: 'Clear all' }], undefined, v => { if (v === 'yes') { clearHistory(); paint(); } }), { icon: 'trash-2' }) : null
     ])];
     if (films + seriesN > 0) {
       const r = h('div.chiprow', { 'data-row': '1', style: 'gap:12rem;margin:10rem 0 16rem' }, [
