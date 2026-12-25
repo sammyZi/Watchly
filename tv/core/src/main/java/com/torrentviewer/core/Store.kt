@@ -119,7 +119,7 @@ object Kv {
     internal val OWN = setOf(
         "torrent-history", "saved", "searches", "episodes", "intros", "marked-watched", "watch-log",
         "aired-counts", "alerted-counts", "inbox", "inbox-read", GENRES_KEY, HOME_ORDER_KEY, HOME_HIDDEN_KEY,
-        "stremio:later", "stremio-list-sent", "stremio-addons-removed",
+        "stremio:later", "stremio-list-sent", "stremio-addons-removed", "stremio-queue", "nuvio-queue",
         "anilist-queue", "anilist-library", "anilist-caught-up",
         "simkl-queue", "simkl-library", "simkl-activities2", "mdblist-queue", "mdblist-library", "mdblist-activities2",
     )

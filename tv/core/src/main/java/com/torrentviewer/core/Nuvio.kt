@@ -194,7 +194,25 @@ object Nuvio {
         session = if (isGuest) null else stored(id)
         show(session)
         _library.value = StremioLibrary()
+        if (isGuest) outbox.clear(id)
         pull()
+        if (listening) return
+        listening = true
+        // Back online: what couldn't be sent goes.
+        AppScope.launch { Net.online.collect { if (it) flush() } }
+    }
+
+    private var listening = false
+
+    private val outbox = Outbox("nuvio-queue") { row, owner ->
+        // Null with the session still there: it couldn't be renewed just now.
+        if (rpc(row.getString("name"), row.getJSONObject("body"), owner) == null && current(owner) != null) throw java.io.IOException("not now")
+    }
+
+    private fun flush() {
+        if (session == null) return
+        val owner = profile
+        AppScope.launch { runCatching { outbox.flush(owner) }.onFailure { Log.w("nuvio", "waiting to be sent: ${it.message}") } }
     }
 
     private fun show(s: NuvioSession?) {
@@ -208,6 +226,8 @@ object Nuvio {
             JSONObject().put("access", it.access).put("refresh", it.refresh).put("expires", it.expires).put("email", it.email)
                 .put("profile", it.profile).put("addons", it.addons).put("profileName", it.profileName).toString()
         })
+        // The next account signed in to is not the one these were for.
+        if (next == null) outbox.clear(owner)
         if (owner == profile) {
             session = next
             show(next)
@@ -306,7 +326,8 @@ object Nuvio {
 
     /** One RPC; [profiled] ones are about the chosen Nuvio profile. */
     private suspend fun rpc(name: String, body: JSONObject, owner: String = profile, profiled: Boolean = true): String? = authed(owner) { h, s ->
-        if (profiled) body.put("p_profile_id", s.profile)
+        // One that waited says whose it is: another of the account's profiles may have been chosen since.
+        if (profiled && !body.has("p_profile_id")) body.put("p_profile_id", s.profile)
         Net.postJson("$API/rest/v1/rpc/$name", body.toString(), 30_000, quiet = true, headers = h)
     }
 
@@ -320,6 +341,8 @@ object Nuvio {
         val owner = profile
         AppScope.launch {
             runCatching {
+                // First, or what comes back undoes what was changed here with no network.
+                outbox.flush(owner)
                 val progress = rpc("sync_pull_watch_progress", JSONObject().put("p_limit", 200), owner) ?: return@runCatching
                 val watched = allPages(PAGE) { i -> rpc("sync_pull_watched_items", JSONObject().put("p_page", i + 1).put("p_page_size", PAGE), owner) } ?: return@runCatching
                 val library = allPages(PAGE) { i -> rpc("sync_pull_library", JSONObject().put("p_limit", PAGE).put("p_offset", i * PAGE), owner) } ?: return@runCatching
@@ -361,17 +384,22 @@ object Nuvio {
     }
 
     /** Watched rows, [PAGE] to a call as Nuvio's own clients send them, and each no longer part-way there either. */
-    private suspend fun pushWatched(rows: List<JSONObject>, owner: String) = rows.chunked(PAGE).forEach { some ->
-        rpc("sync_push_watched_items", JSONObject().put("p_items", JSONArray(some)), owner)
+    private suspend fun pushWatched(rows: List<JSONObject>, owner: String) =
+        rows.chunked(PAGE).forEach { some -> watchedCalls(some).forEach { (name, body) -> rpc(name, body, owner) } }
+
+    private fun watchedCalls(some: List<JSONObject>): List<Pair<String, JSONObject>> {
         val keys = some.map { nuvioKey(it.getString("content_id"), if (it.has("season")) Ep(it.getInt("season"), it.getInt("episode")) else null) }
-        rpc("sync_delete_watch_progress", JSONObject().put("p_keys", JSONArray(keys)), owner)
+        return listOf(
+            "sync_push_watched_items" to JSONObject().put("p_items", JSONArray(some)),
+            "sync_delete_watch_progress" to JSONObject().put("p_keys", JSONArray(keys)),
+        )
     }
 
-    /** Fire and forget, so Nuvio being down never troubles playback. */
+    /** In the background, so Nuvio being down never troubles playback; what doesn't go through waits in the [outbox]. */
     private fun send(name: String, body: JSONObject) {
-        if (session == null) return
-        val owner = profile
-        AppScope.launch { runCatching { rpc(name, body, owner) }.onFailure { Log.w("nuvio", "$name: ${it.message}") } }
+        val s = session ?: return
+        outbox.add(profile, JSONObject().put("name", name).put("body", body.put("p_profile_id", s.profile)))
+        flush()
     }
 
     private fun typeOf(kind: String?) = if (kind == "movie") "movie" else "series"
@@ -386,7 +414,9 @@ object Nuvio {
             .put("video_id", if (ep == null) imdb else "$imdb:${ep.season}:${ep.episode}")
             .put("position", (seconds * 1000).toLong()).put("duration", (duration * 1000).toLong()).put("last_watched", now)
         if (ep != null) entry.put("season", ep.season).put("episode", ep.episode)
-        send("sync_push_watch_progress", JSONObject().put("p_entries", JSONArray().put(entry)))
+        // Not kept if it can't go: [pull] sends this device's spots itself, and only where Nuvio has no newer one.
+        val owner = profile
+        AppScope.launch { runCatching { rpc("sync_push_watch_progress", JSONObject().put("p_entries", JSONArray().put(entry)), owner) }.onFailure { Log.w("nuvio", "spot: ${it.message}") } }
     }
 
     /** A film or an episode finished: watched there, and no longer part-way. */
@@ -394,7 +424,7 @@ object Nuvio {
 
     /**
      * Several at once — a season, or the whole series from the Watched button: [PAGE] to a call. One call each
-     * was a thousand for One Piece, and the rate limit let through 60. Whatever still fails, [pull] sends again.
+     * was a thousand for One Piece, and the rate limit let through 60.
      */
     fun watchedAll(at: Item, eps: List<Ep?>) {
         val imdb = at.imdb ?: return
@@ -412,8 +442,7 @@ object Nuvio {
             JSONObject().put("content_id", imdb).put("content_type", typeOf(at.kind)).put("title", at.label.substringBefore(" · ")).put("watched_at", now)
                 .also { if (ep != null) it.put("season", ep.season).put("episode", ep.episode) }
         }
-        val owner = profile
-        AppScope.launch { runCatching { pushWatched(rows, owner) }.onFailure { Log.w("nuvio", "watched: ${it.message}") } }
+        rows.chunked(PAGE).forEach { some -> watchedCalls(some).forEach { (name, body) -> send(name, body) } }
     }
 
     /** Unticked here: no longer watched there. */
