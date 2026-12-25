@@ -50,7 +50,7 @@ function lookup(s, rpc, id, hash, port, onPeer) {
 
   // Closest to the film first, as Kademlia walks; a cap on queries stands in for its stop rule.
   function next() {
-    if (ended) return;
+    if (ended || s.over) return; // over: the film was left, and sending on a closed socket throws
     nodes.sort(function (a, b) { return Buffer.compare(a.d, b.d); });
     for (var i = 0; i < nodes.length && flying < IN_FLIGHT && asked < QUERIES; i++) {
       if (nodes[i].asked) continue;
@@ -93,5 +93,5 @@ module.exports = function (hashHex, port, onPeer) {
   var run = function () { lookup(s, rpc, id, hash, port, onPeer); };
   s.bind(0, run);
   var timer = setInterval(run, EVERY);
-  return function () { clearInterval(timer); try { s.close(); } catch (e) { /* closed */ } };
+  return function () { s.over = true; clearInterval(timer); try { s.close(); } catch (e) { /* closed */ } };
 };
