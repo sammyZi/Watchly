@@ -14,7 +14,7 @@
     <LangVersion>latest</LangVersion>
     <RootNamespace>Watchly</RootNamespace>
     <AssemblyName>Watchly</AssemblyName>
-    <Version>2.5.0</Version>
+    <Version>2.5.1</Version>
     <Product>Watchly</Product>
     <RuntimeIdentifier Condition="'$(RuntimeIdentifier)' == ''">linux-x64</RuntimeIdentifier>
     <SelfContained>true</SelfContained>
