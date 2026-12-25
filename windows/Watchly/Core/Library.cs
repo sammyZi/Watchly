@@ -657,7 +657,8 @@ public static class SavedDownloads
     {
         lock (Gate)
         {
-            var rest = Load().Where(d => d.Path != entry.Path);
+            // Not Load's: a file on a drive that is unplugged now is back when the drive is.
+            var rest = Store.Load(Key, new List<SavedDownload>()).Where(d => d.Path != entry.Path);
             Store.Save(Key, rest.Prepend(entry).ToList());
         }
         Changed?.Invoke();
