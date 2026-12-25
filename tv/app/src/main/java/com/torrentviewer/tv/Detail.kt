@@ -2,6 +2,8 @@ package com.torrentviewer.tv
 
 import com.torrentviewer.core.*
 import androidx.compose.foundation.background
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -322,21 +324,31 @@ fun DetailScreen(initial: Title, watch: Watch, onBack: () -> Unit, onOrder: (Wat
         // Room below the last section, so any section can snap to the top of the screen.
         LazyColumn(state = list, contentPadding = PaddingValues(top = Safe.y + 72.dp, bottom = 420.dp), modifier = Modifier.fillMaxSize()) {
             item(key = "head") {
-                Column(Modifier.onFocusEnter { pin(0) }.padding(start = Safe.x + 12.dp, end = Safe.x).widthIn(max = 600.dp)) {
-                    TitleMark(title, Modifier.widthIn(max = 440.dp), maxHeight = 110.dp)
-                    Facts(title, Modifier.padding(top = 16.dp))
-                    val finished = history.filter { it.imdb == title.imdb && it.ratio >= WATCHED_AT }.maxOfOrNull { it.at }
-                    val seen = !title.isSeries && (finished != null || title.imdb in stremio.films)
-                    if (seen || certificate != null) Row(Modifier.padding(top = 12.dp), horizontalArrangement = Arrangement.spacedBy(10.dp), verticalAlignment = Alignment.CenterVertically) {
-                        certificate?.let { CertificateBadge(it) }
-                        if (seen) WatchedBadge(finished)
+                Column(Modifier.onFocusEnter { pin(0) }) {
+                    Column(Modifier.padding(start = Safe.x + 12.dp, end = Safe.x).widthIn(max = 600.dp)) {
+                        TitleMark(title, Modifier.widthIn(max = 440.dp), maxHeight = 110.dp)
+                        Facts(title, Modifier.padding(top = 16.dp))
+                        val finished = history.filter { it.imdb == title.imdb && it.ratio >= WATCHED_AT }.maxOfOrNull { it.at }
+                        val seen = !title.isSeries && (finished != null || title.imdb in stremio.films)
+                        if (seen || certificate != null) Row(Modifier.padding(top = 12.dp), horizontalArrangement = Arrangement.spacedBy(10.dp), verticalAlignment = Alignment.CenterVertically) {
+                            certificate?.let { CertificateBadge(it) }
+                            if (seen) WatchedBadge(finished)
+                        }
+                        title.plot?.let { Text(it, Modifier.padding(top = 12.dp), style = Type.body.copy(color = Ink.text.copy(alpha = 0.82f)), maxLines = 4, overflow = TextOverflow.Ellipsis) }
+                        if (title.cast.isNotEmpty()) People("Starring", title.cast.take(4).joinToString(", "))
+                        if (title.directors.isNotEmpty()) Crew(if (title.isSeries) "Creators" else "Director", title.directors.take(2), tmdb?.directors.orEmpty(), onPerson.takeUnless { Kids.on })
+                        title.awards?.let { People("Awards", it) }
                     }
-                    title.plot?.let { Text(it, Modifier.padding(top = 12.dp), style = Type.body.copy(color = Ink.text.copy(alpha = 0.82f)), maxLines = 4, overflow = TextOverflow.Ellipsis) }
-                    if (title.cast.isNotEmpty()) People("Starring", title.cast.take(4).joinToString(", "))
-                    if (title.directors.isNotEmpty()) Crew(if (title.isSeries) "Creators" else "Director", title.directors.take(2), tmdb?.directors.orEmpty(), onPerson.takeUnless { Kids.on })
-                    title.awards?.let { People("Awards", it) }
                     // Back up from the seasons or the cast: the button the remote left, or Play — not whichever sits above.
-                    Row(Modifier.padding(top = 24.dp).focusRow(play), horizontalArrangement = Arrangement.spacedBy(14.dp)) {
+                    Row(
+                        // Not held to the text's width, and scrolls past the screen's: with a resume there are five buttons,
+                        // and a row out of room squeezed its last ones over each other, Mark watched and Language as one.
+                        // Safe.y of the lead is inside the scroll: the page's scroll keeps that much by the focused
+                        // button, so back on Play the row is back in line with the text.
+                        Modifier.padding(start = Safe.x + 12.dp - Safe.y, top = 24.dp).focusRow(play)
+                            .horizontalScroll(rememberScrollState()).padding(start = Safe.y, end = Safe.x),
+                        horizontalArrangement = Arrangement.spacedBy(14.dp),
+                    ) {
                         if (!title.isSeries) {
                             // Never disabled: a disabled view cannot hold focus, and the remote would open elsewhere.
                             TvButton(
