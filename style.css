@@ -231,7 +231,6 @@ legend{padding:0;font-weight:600;font-size:14px;margin-bottom:10px}
 .else+p{margin-top:8px}
 .else~.files{margin-top:22px}
 .get .fine{max-width:56em;margin-top:20px}
-.how{margin-top:36px}
 details{border-top:1px solid var(--line)}
 details:last-child{border-bottom:1px solid var(--line)}
 details::details-content{block-size:0;overflow:clip;transition:block-size .4s var(--rise),content-visibility .4s allow-discrete}
@@ -246,11 +245,12 @@ details ol,details ul{margin:0;padding-left:1.3em}
 details ul{list-style:disc}
 details li{margin-bottom:6px}
 /* Older files, folded: no growing under the pointer, as the fold would cut it off */
-.how .files{max-width:none;margin-top:4px;padding-bottom:24px;color:#fff}
+.how .files{grid-template-columns:1fr 1fr;max-width:none;margin-top:4px;padding-bottom:24px;color:#fff}
 .how .files a:hover,.how .files a:focus-visible{scale:1}
 .how .files a:focus-visible{outline-offset:-3px}
-.faq{background:#121212}
+/* A heading beside its list: installing, what's new, previous versions, questions */
 .faq .wrap{display:grid;grid-template-columns:1fr 1.700fr;gap:24px 6vw}
+.faq h2+p{margin-top:12px}
 
 footer{padding-block:42px 50px;font-size:13px}
 footer .wrap{display:grid;grid-template-columns:1fr 1.700fr;gap:26px 6vw}
