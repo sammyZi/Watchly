@@ -7,6 +7,7 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.withLock
 import org.json.JSONArray
 import org.json.JSONObject
 import java.io.IOException
@@ -267,10 +268,15 @@ class Tracker(
         AppScope.launch { runCatching { Net.postForm(url(revokePath), mapOf("token" to gone.access, "client_id" to clientId)) } }
     }
 
+    private val renewing = kotlinx.coroutines.sync.Mutex()
+
     /** Tokens expire: a refused refresh means the viewer took the app away there, so it signs out here too. */
-    private suspend fun refreshed(): TrackerTokens? {
-        val old = tokens ?: return null
-        val owner = profile
+    private suspend fun refreshed(used: TrackerTokens, owner: String): TrackerTokens? = renewing.withLock {
+        // Switched while waiting: the tokens held now are another profile's.
+        val old = tokens?.takeIf { owner == profile } ?: return null
+        // Another call renewed them while this one waited. The refresh token [used] is spent, and asking with it
+        // again was refused, which signed the viewer out.
+        if (old.access != used.access) return old
         val asGuest = guest
         val refresh = old.refresh ?: return null.also { save(null) }
         val next = try {
@@ -292,13 +298,13 @@ class Tracker(
     private suspend fun <T> authed(call: suspend (TrackerTokens) -> T): T? {
         val now = tokens ?: return null
         val owner = profile
-        val t = (if (now.expires - System.currentTimeMillis() < DAY_MS) refreshed() else now) ?: return null
+        val t = (if (now.expires - System.currentTimeMillis() < DAY_MS) refreshed(now, owner) else now) ?: return null
         return try {
             call(t)
         } catch (e: HttpException) {
             // Refused after a switch: the tokens held now are another profile's.
             if (e.code != 401 || owner != profile) throw e
-            call(refreshed() ?: return null)
+            call(refreshed(t, owner) ?: return null)
         }
     }
 

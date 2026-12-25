@@ -4,6 +4,7 @@ import android.util.Log
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.withLock
 import org.json.JSONArray
 import org.json.JSONObject
 import java.io.IOException
@@ -274,9 +275,13 @@ object Nuvio {
         AppScope.launch { runCatching { Net.postJson("$API/auth/v1/logout", "{}", quiet = true, headers = headers(gone)) } }
     }
 
+    private val renewing = kotlinx.coroutines.sync.Mutex()
+
     /** A refused refresh means the session was ended there: signed out here too. */
-    private suspend fun refreshed(owner: String): NuvioSession? {
+    private suspend fun refreshed(owner: String, used: NuvioSession): NuvioSession? = renewing.withLock {
         val old = current(owner) ?: return null
+        // Another call renewed it while this one waited: the refresh token [used] is spent, and refused it signs out.
+        if (old.access != used.access) return old
         val next = try {
             parseNuvioSession(Net.postJson("$API/auth/v1/token?grant_type=refresh_token", JSONObject().put("refresh_token", old.refresh).toString(), 20_000, quiet = true, headers = headers(null)))
         } catch (e: HttpException) {
@@ -289,12 +294,12 @@ object Nuvio {
     /** [call] with a live token, renewed first if nearly out or refused. Null once signed out. */
     private suspend fun <T> authed(owner: String = profile, call: suspend (Map<String, String>, NuvioSession) -> T): T? {
         val now = current(owner) ?: return null
-        val s = (if (now.expires - System.currentTimeMillis() < 60_000) refreshed(owner) else now) ?: return null
+        val s = (if (now.expires - System.currentTimeMillis() < 60_000) refreshed(owner, now) else now) ?: return null
         return try {
             call(headers(s), s)
         } catch (e: HttpException) {
             if (e.code != 401) throw e
-            val again = refreshed(owner) ?: return null
+            val again = refreshed(owner, s) ?: return null
             call(headers(again), again)
         }
     }
