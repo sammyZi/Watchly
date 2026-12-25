@@ -330,7 +330,9 @@ private fun Shell(watch: Watch, incoming: MutableState<Uri?>, barHaze: dev.chris
     var tab by rememberSaveable { mutableStateOf(Tab.HOME) }
     val pages = remember { mutableStateListOf<Page>() }
     val holder = rememberSaveableStateHolder()
-    val home = remember { HomeState() }
+    // A new one for another profile, and as kids mode is switched: a kids profile must not inherit a grown-up's
+    // rows and hero, nor the reverse.
+    val home = remember(who?.id, Kids.on) { HomeState() }
 
     fun pop() {
         val i = pages.lastIndex
@@ -345,8 +347,6 @@ private fun Shell(watch: Watch, incoming: MutableState<Uri?>, barHaze: dev.chris
 
     fun enter(profile: Profile) {
         watch.dropOpening()
-        // Rows loaded for the last profile: a kids profile must not inherit a grown-up's, nor the reverse.
-        if (who?.kids != profile.kids) home.loaded.clear()
         open(profile)
         who = profile
         switching = false
@@ -611,7 +611,9 @@ private fun Shell(watch: Watch, incoming: MutableState<Uri?>, barHaze: dev.chris
             ) { t ->
                 holder.SaveableStateProvider(t.name) {
                     when (t) {
-                        Tab.HOME -> HomeScreen(home, watch, me, onOpen = openTitle, onShelf = { pages.add(Page.Catalog(it)) }, onTop = { pages.add(Page.Top(it)) }, onProfile = { switching = true }, onNotifications = { pages.add(Page.Notifications) })
+                        Tab.HOME -> androidx.compose.runtime.key(home) {
+                            HomeScreen(home, watch, me, onOpen = openTitle, onShelf = { pages.add(Page.Catalog(it)) }, onTop = { pages.add(Page.Top(it)) }, onProfile = { switching = true }, onNotifications = { pages.add(Page.Notifications) })
+                        }
                         Tab.SEARCH -> SearchScreen(watch, onOpen = openTitle)
                         Tab.LIBRARY -> LibraryScreen(watch, me, onOpen = openTitle, onDownloads = { pages.add(Page.Downloads) })
                         Tab.SETTINGS -> SettingsScreen(watch, me, onSwitchProfile = { switching = true }, onEditHome = { home.editing = true; tab = Tab.HOME })

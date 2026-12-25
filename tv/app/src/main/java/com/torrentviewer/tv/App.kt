@@ -205,7 +205,9 @@ private fun Shell(watch: Watch, incoming: MutableState<Uri?>) {
     val back = { stops = stops.dropLast(1) }
     // A detail page keeps its season and episode while the player is up, and when gone back to.
     val pages = rememberSaveableStateHolder()
-    val home = remember { HomeState() }
+    // A new one for another profile, and as kids mode is switched: a kids profile must not inherit a grown-up's
+    // rows and hero, nor the reverse.
+    val home = remember(who?.id, Kids.on) { HomeState() }
 
     fun enter(profile: Profile) {
         watch.dropOpening()
@@ -222,11 +224,6 @@ private fun Shell(watch: Watch, incoming: MutableState<Uri?>) {
         com.torrentviewer.core.WATCH_TRACKERS.forEach { it.load(profile.id, profile.isGuest) }
         com.torrentviewer.core.AniList.load(profile.id, profile.isGuest)
         Kids.use(profile)
-        // Rows loaded for the last profile: a kids profile must not inherit a grown-up's, nor the reverse.
-        if (who?.kids != profile.kids) {
-            home.loaded.clear()
-            home.hero = null
-        }
         who = profile
         switching = false
     }
@@ -453,7 +450,7 @@ private fun Shell(watch: Watch, incoming: MutableState<Uri?>) {
                     }
                 } else {
                     when (tab) {
-                        Tab.HOME -> HomeScreen(home, watch, onOpen = openTitle, onTop = { open(Stop.Top(it)) })
+                        Tab.HOME -> androidx.compose.runtime.key(home) { HomeScreen(home, watch, onOpen = openTitle, onTop = { open(Stop.Top(it)) }) }
                         Tab.SEARCH -> SearchScreen(watch, onOpen = openTitle)
                         Tab.LIBRARY -> LibraryScreen(watch, who!!, onOpen = openTitle)
                         Tab.NOTIFICATIONS -> NotificationsScreen(onOpen = openTitle)
