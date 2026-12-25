@@ -799,6 +799,23 @@ private fun Player(watch: Watch, sleepState: MutableState<Int>, sleepEndsState: 
         manager?.addSessionManagerListener(listener, CastSession::class.java)
         onDispose { manager?.removeSessionManagerListener(listener, CastSession::class.java) }
     }
+    // The film goes to the TV through this phone: its processor and Wi-Fi stay up with the screen off, or it stops a few minutes in.
+    val casting = castSession != null
+    DisposableEffect(casting) {
+        val locks = if (!casting) null else runCatching {
+            val app = context.applicationContext
+            val wake = (app.getSystemService(android.content.Context.POWER_SERVICE) as android.os.PowerManager)
+                .newWakeLock(android.os.PowerManager.PARTIAL_WAKE_LOCK, "watchly:cast").apply { acquire(6 * 60 * 60 * 1000L) }
+            @Suppress("DEPRECATION")
+            val wifi = (app.getSystemService(android.content.Context.WIFI_SERVICE) as android.net.wifi.WifiManager)
+                .createWifiLock(android.net.wifi.WifiManager.WIFI_MODE_FULL_HIGH_PERF, "watchly:cast").apply { acquire() }
+            wake to wifi
+        }.getOrNull()
+        onDispose {
+            runCatching { locks?.first?.release() }
+            runCatching { locks?.second?.release() }
+        }
+    }
     // A finished download has no network address: serve it while it is on the TV.
     val fileServer = remember { mutableStateOf<LocalFileServer?>(null) }
     DisposableEffect(Unit) { onDispose { fileServer.value?.stop() } }
