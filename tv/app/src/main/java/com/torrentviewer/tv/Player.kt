@@ -638,9 +638,17 @@ private fun Player(watch: Watch, sleepState: MutableState<Int>, sleepEndsState: 
     // the switch to VLC: Media3's failed attempt used 4–6 s of VLC's time.
     LaunchedEffect(watch.via, vlc) {
         if (watch.via == null) return@LaunchedEffect
-        val from = at
-        delay(TORBOX_STALL_MS)
-        if (watch.via != null && !paused && at < from + 1) watch.leaveTorBox(at, TORBOX_STALL_NOTE)
+        // Time played, not how far on it is: a rewind in these seconds looked like a stream that never moved.
+        var last = at
+        var played = 0.0
+        kotlinx.coroutines.withTimeoutOrNull(TORBOX_STALL_MS) {
+            snapshotFlow { at }.first {
+                if (it - last in 0.0..3.0) played += it - last
+                last = it
+                played >= 1
+            }
+        }
+        if (watch.via != null && !paused && played < 1) watch.leaveTorBox(at, TORBOX_STALL_NOTE)
     }
 
     /* ----------------------------------------------------------------- back */
