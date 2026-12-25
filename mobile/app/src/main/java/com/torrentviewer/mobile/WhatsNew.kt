@@ -50,6 +50,14 @@ private class Feature(@DrawableRes val icon: Int, val title: String, val text: S
  * add its notes when it ships.
  */
 private val NOTES = mapOf(
+    "2.5.1" to listOf(
+        Feature(L.drawable.lucide_ic_move_horizontal, "Swipe to seek", "Swipe sideways over the picture to move through the film."),
+        Feature(L.drawable.lucide_ic_play, "Steadier playback", "Fewer freezes and sudden stops, live channels open, and each episode remembers where you left it."),
+        Feature(L.drawable.lucide_ic_download, "Better downloads", "Several episodes from one pack download together, and a paused download lets the phone sleep."),
+        Feature(L.drawable.lucide_ic_captions, "Subtitles", "Older subtitle files show every letter, and moving the timing no longer turns them off."),
+        Feature(L.drawable.lucide_ic_link, "Accounts in step", "Changing addons keeps the others on your Stremio account, and changes made offline are sent later."),
+        Feature(L.drawable.lucide_ic_lock, "Safer profiles", "Deleting a profile asks first, and a locked one needs its PIN to be changed."),
+    ),
     "2.5.0" to listOf(
         Feature(L.drawable.lucide_ic_users, "Watch party", "Watch together with friends on phone, TV or Windows. Share a code, and everyone stays in step — no account needed."),
         Feature(L.drawable.lucide_ic_link, "Nuvio and AniList", "Sign in to Nuvio for your library and Continue Watching, and to AniList to track the anime you watch."),
