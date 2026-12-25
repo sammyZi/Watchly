@@ -2017,6 +2017,7 @@ public sealed partial class PlayerView : UserControl, IDisposable, IPartyPlayer
     /// <summary>Where the window sat before picture-in-picture, and its minimum size (the mini window is smaller).</summary>
     RECT pipRect;
     Size pipMin;
+    bool pipMaximised;
 
     void TogglePip()
     {
@@ -2036,6 +2037,9 @@ public sealed partial class PlayerView : UserControl, IDisposable, IPartyPlayer
         pip = on;
         if (on)
         {
+            // Out of maximised, which it still was at this size: Windows won't let a maximised window be dragged.
+            pipMaximised = window.WindowState == WindowState.Maximized;
+            if (pipMaximised) window.WindowState = WindowState.Normal;
             GetWindowRect(hwnd, out pipRect);
             pipMin = new Size(window.MinWidth, window.MinHeight);
             var info = new MONITORINFO { Size = System.Runtime.InteropServices.Marshal.SizeOf<MONITORINFO>() };
@@ -2062,6 +2066,7 @@ public sealed partial class PlayerView : UserControl, IDisposable, IPartyPlayer
             var r = pipRect;
             if (r.Right > r.Left)
                 SetWindowPos(hwnd, IntPtr.Zero, r.Left, r.Top, r.Right - r.Left, r.Bottom - r.Top, SWP_NOZORDER | SWP_NOACTIVATE | SWP_FRAMECHANGED);
+            if (pipMaximised) window.WindowState = WindowState.Maximized;
         }
     }
 
