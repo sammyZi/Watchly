@@ -145,13 +145,32 @@ public static class Store
         lock (Gate) Memory.Remove(Own(key));
     }
 
+    /// <summary>
+    /// Every key kept with <see cref="SaveOwn"/>. The first profile's are bare, side by side with the whole app's
+    /// (settings, profiles, downloads, caches), so wiping it goes by name: a new per-profile key belongs here too.
+    /// </summary>
+    static readonly string[] OwnKeys =
+    {
+        "torrent-history", "saved", "searches", "episodes", "genres", "marked-watched", "watch-log",
+        "homeOrder", "homeHidden", "home-taste", "inbox", "inbox-read", "alerted-counts",
+        "stremio-list-sent", "stremio-addon-changes", "stremio-later",
+        "simkl-queue", "simkl-library", "simkl-activities", "mdblist-queue", "mdblist-library", "mdblist-activities",
+        "anilist-queue", "anilist-library", "anilist-caught-up",
+    };
+
     /// <summary>Everything a deleted profile kept ("key@id", which is "key_id" on disk).</summary>
     public static void WipeProfile(string id)
     {
-        if (id.Length == 0) return;
         lock (Gate)
         {
             if (!Directory.Exists(Root)) return;
+            if (id.Length == 0)
+            {
+                foreach (var key in OwnKeys) Remove(key);
+                // Said to be none, not absent: absent, the first profile takes the settings' list from before profiles.
+                Save("genres", new List<string>());
+                return;
+            }
             foreach (var file in Directory.GetFiles(Root, $"*_{id}.json"))
             {
                 try { File.Delete(file); } catch { }
