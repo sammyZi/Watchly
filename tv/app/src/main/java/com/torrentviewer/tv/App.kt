@@ -451,7 +451,8 @@ private fun Shell(watch: Watch, incoming: MutableState<Uri?>) {
                 } else {
                     when (tab) {
                         Tab.HOME -> androidx.compose.runtime.key(home) { HomeScreen(home, watch, onOpen = openTitle, onTop = { open(Stop.Top(it)) }) }
-                        Tab.SEARCH -> SearchScreen(watch, onOpen = openTitle)
+                        // Kept while a title found by it is open, and gone back to.
+                        Tab.SEARCH -> pages.SaveableStateProvider("search:${who?.id}") { SearchScreen(watch, onOpen = openTitle) }
                         Tab.LIBRARY -> LibraryScreen(watch, who!!, onOpen = openTitle)
                         Tab.NOTIFICATIONS -> NotificationsScreen(onOpen = openTitle)
                         Tab.SETTINGS -> SettingsScreen(who!!, onSwitchProfile = { switching = true })

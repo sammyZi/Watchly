@@ -40,6 +40,7 @@ import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -153,28 +154,39 @@ fun Field(
 
 /* --------------------------------------------------------------- search */
 
+/** The last search and what it found, for coming back from a title: the same cards at once, the remote on the one opened. */
+private object LastSearch {
+    var key: List<Any?>? = null
+    var results: List<Title>? = null
+    var hits: List<Hit>? = null
+    var opened: String? = null
+}
+
 /**
  * Results arrive as the letters do — the remote's keyboard is slow — and both films
  * and series are searched at once. The Torrents switch searches release names instead.
  */
 @Composable
 fun SearchScreen(watch: Watch, onOpen: (Title) -> Unit) {
-    var query by remember { mutableStateOf("") }
+    var query by rememberSaveable { mutableStateOf("") }
     // Off again whenever kids mode changes, so a kids profile never lands on the torrent list.
-    var torrents by remember(Kids.on) { mutableStateOf(false) }
-    var results by remember { mutableStateOf<List<Title>?>(null) }
-    var hits by remember { mutableStateOf<List<Hit>?>(null) }
+    var torrents by rememberSaveable(Kids.on) { mutableStateOf(false) }
+    val searchKey = listOf<Any?>(query.trim(), torrents, Kids.on)
+    var results by remember { mutableStateOf(LastSearch.results.takeIf { LastSearch.key == searchKey }) }
+    var hits by remember { mutableStateOf(LastSearch.hits.takeIf { LastSearch.key == searchKey }) }
+    /** Back from this one, which is among what was found: the remote goes to its card, not to the search box. */
+    val opened = remember { LastSearch.opened.takeIf { id -> id != null && results?.any { it.imdb == id } == true }.also { LastSearch.opened = null } }
     var busy by remember { mutableStateOf(false) }
     var recents by remember { mutableStateOf(Searches.load()) }
     val field = remember { FocusRequester() }
-    field.claim()
+    if (opened == null) field.claim()
     val keyboard = androidx.compose.ui.platform.LocalSoftwareKeyboardController.current
     /** On the first card or release in the results, when there are any. */
     val firstResult = remember { FocusRequester() }
     /** Search pressed: to the first result when it is in, which may be a moment after. */
-    var toResults by remember { mutableStateOf(false) }
+    var toResults by remember { mutableStateOf(opened != null) }
     /** What the results shown were searched for. */
-    var resultsFor by remember { mutableStateOf<Pair<String, Boolean>?>(null) }
+    var resultsFor by remember { mutableStateOf((query.trim() to torrents).takeIf { results != null || hits != null }) }
     LaunchedEffect(toResults, resultsFor, busy) {
         if (!toResults || busy) return@LaunchedEffect
         if (query.trim().length < 2) return@LaunchedEffect run { toResults = false }
@@ -192,6 +204,10 @@ fun SearchScreen(watch: Watch, onOpen: (Title) -> Unit) {
 
     LaunchedEffect(query, torrents) {
         val q = query.trim()
+        if (LastSearch.key == searchKey && (results != null || hits != null)) {
+            busy = false
+            return@LaunchedEffect
+        }
         if (q.length < 2) {
             results = null
             hits = null
@@ -209,6 +225,9 @@ fun SearchScreen(watch: Watch, onOpen: (Title) -> Unit) {
         }
         resultsFor = q to torrents
         busy = false
+        LastSearch.key = searchKey
+        LastSearch.results = results
+        LastSearch.hits = hits
     }
 
     // The page holds still while focus moves between cards already on screen, and scrolls
@@ -277,11 +296,13 @@ fun SearchScreen(watch: Watch, onOpen: (Title) -> Unit) {
                 }
             }
         } else {
+            val lead = opened?.takeIf { id -> results?.any { it.imdb == id } == true } ?: results?.firstOrNull()?.imdb
             items(results.orEmpty(), key = { it.imdb }) { t ->
                 PosterCard(t, onClick = {
                     recents = Searches.remember(query)
+                    LastSearch.opened = t.imdb
                     onOpen(t)
-                }, sub = listOfNotNull(if (t.isSeries) "Series" else "Film", t.year?.take(4)).joinToString("  ·  "), requester = firstResult.takeIf { t.imdb == results?.firstOrNull()?.imdb })
+                }, sub = listOfNotNull(if (t.isSeries) "Series" else "Film", t.year?.take(4)).joinToString("  ·  "), requester = firstResult.takeIf { t.imdb == lead })
             }
         }
     }
