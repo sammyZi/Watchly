@@ -427,7 +427,8 @@ function partyDriver(P, box, parent) {
       else if (s.playing !== before.playing) P.say(s.playing ? who + ' pressed play' : who + ' paused');
       else if (Math.abs(s.pos - posAt(before, s.stamp)) > 3) P.say(who + ' jumped to ' + clock(s.pos));
     }
-    if (s.playing !== leaderPlaying) { leaderPlaying = s.playing; if (!detached) P.setPaused(!s.playing); }
+    // Not on a film still loading, which starts by itself as it is ready: watch() says it again then.
+    if (s.playing !== leaderPlaying && P.loaded()) { leaderPlaying = s.playing; if (!detached) P.setPaused(!s.playing); }
     paintCards();
   }
   // Guest, once a second: a small gap closed by speed, a big one by a jump — never mid-load, never twice in ten seconds.
@@ -451,7 +452,7 @@ function partyDriver(P, box, parent) {
   function watch() {
     const r = room();
     if (!r || !P.loaded()) return;
-    if (!wasLoaded) { wasLoaded = true; if (!r.leader) r.hello(); }
+    if (!wasLoaded) { wasLoaded = true; if (!r.leader) { if (r.lastState) follow(r.lastState); r.hello(); } }
     if (P.starved()) { if (!starvedAt) starvedAt = Date.now(); } else starvedAt = 0;
     const nowStuck = !!starvedAt && Date.now() - starvedAt > PARTY.STUCK_MS;
     if (nowStuck !== stuck) { stuck = nowStuck; if (!r.leader) r.stuck(stuck && !detached); else tell(); }

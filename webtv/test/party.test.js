@@ -46,5 +46,20 @@ assert.strictEqual(api.magnetHash('magnet:?xt=urn:btih:' + b32('08ada5a7a6183aae
   const ct = Buffer.concat([c.update('{"t":"chat"}'), c.final()]);
   assert.strictEqual(await api.unseal(key, Buffer.concat([iv, ct, c.getAuthTag()]).toString('hex')), '{"t":"chat"}');
   assert.strictEqual(await api.unseal(key, nodeCrypto.randomBytes(40).toString('hex')), null);
-  console.log('ok: codes, room id and key, sealing both ways');
+
+  // A guest whose film loads while the leader is paused: paused as it is ready, not started and left playing.
+  Object.assign(ctx, { setInterval, clearInterval, h: () => ({}), add() {}, swap() {}, settings: () => ({}) });
+  const film = { loaded: false, did: [] };
+  const state = { playing: false, pos: 9, rate: 1, stamp: 0, wait: [], media: { file: 'Show.S01E03.mkv' } };
+  Object.assign(ctx, { film, state });
+  vm.runInContext(`Party.room = { leader: false, accepted: true, ownSource: true, lastState: null, hello() {}, setStatus() {}, now: () => 0, myName: () => 'me' };
+    this.drv = partyDriver({ loaded: () => film.loaded, starved: () => false, paused: () => false, time: () => 9, rate: () => 1, fileName: () => 'Show.S01E03.mkv', imdb: () => null,
+      setPaused: on => film.did.push(on), say() {}, showRate() {}, steerRate() {}, jump() {}, repaint() {} });
+    Party.room.lastState = state; Party.emit('state', state);`, ctx);
+  assert.deepStrictEqual(film.did, [], 'a film still loading is let load');
+  film.loaded = true;
+  await new Promise(r => setTimeout(r, 700));
+  assert.deepStrictEqual(film.did, [true]);
+  ctx.drv.stop();
+  console.log('ok: codes, room id and key, sealing both ways, and a guest that loads while the leader is paused');
 })().catch(e => { console.error(e); process.exit(1); });
