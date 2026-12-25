@@ -311,18 +311,23 @@ object Downloads {
 
     /** Another episode out of a torrent already downloading widens it rather than starting it twice. */
     fun add(job: DownloadJob) {
-        val existing = _live.value.find { it.job.uri == job.uri }
+        // By the torrent, not the link: a pack's link carries the name of the episode it was listed for, and a second
+        // one started the same torrent again, over the first.
+        val hash = hashOf(job.uri)?.toHex()
+        val existing = _live.value.find { it.job.uri == job.uri || (hash != null && hashOf(it.job.uri)?.toHex() == hash) }
         if (existing != null) {
-            update(job.uri) { it.copy(job = it.job.copy(tags = (it.job.tags + job.tags).distinct(), season = it.job.season ?: job.season)) }
+            val uri = existing.job.uri
+            update(uri) { it.copy(job = it.job.copy(tags = (it.job.tags + job.tags).distinct(), season = it.job.season ?: job.season)) }
+            if (existing.state == DlState.FAILED) return resume(uri)
             scope.launch {
-                val h = synchronized(lock) { handles[job.uri] } ?: return@launch
+                val h = synchronized(lock) { handles[uri] } ?: return@launch
                 // Asked for again from its page: an episode skipped earlier is wanted after all.
                 runCatching { h.torrentFile() }.getOrNull()?.let { ti ->
                     val files = filesOf(ti)
                     val asked = (job.tags.mapNotNull { pickFile(files, it) } + seasonVideos(job, files)).toSet()
-                    update(job.uri) { it.copy(job = it.job.copy(skipped = it.job.skipped - asked)) }
+                    update(uri) { it.copy(job = it.job.copy(skipped = it.job.skipped - asked)) }
                 }
-                choose(job.uri, h)
+                choose(uri, h)
             }
             return
         }
