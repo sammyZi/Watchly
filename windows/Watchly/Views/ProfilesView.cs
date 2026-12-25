@@ -130,8 +130,17 @@ public sealed class ProfilesView : UserControl
 
     void Open(Profile p)
     {
-        if (mode == Mode.Manage) Go(Mode.Edit, p);
-        else if (p.Pin is not null) Go(Mode.Pin, p);
+        toEdit = mode == Mode.Manage;
+        if (p.Pin is not null) Go(Mode.Pin, p);
+        else Unlocked(p);
+    }
+
+    /// <summary>Picked under Manage profiles: a locked one is changed or deleted only with its PIN too.</summary>
+    bool toEdit;
+
+    void Unlocked(Profile p)
+    {
+        if (toEdit) Go(Mode.Edit, p);
         else onPick(p);
     }
 
@@ -272,12 +281,12 @@ public sealed class ProfilesView : UserControl
         buttons.Children.Add(Ui.Action("Save", "check", Save, primary: true));
         if (profiles.Count > 0) buttons.Children.Add(Spaced(Ui.Action("Cancel", "x", () => Go(Mode.Pick))));
         if (editing is not null)
-            buttons.Children.Add(Spaced(Ui.Action("Delete profile", "trash-2", () =>
+            buttons.Children.Add(Spaced(Ui.Action("Delete profile", "trash-2", () => MainWindow.Shell.Confirm($"Delete {editing.Name}?", null, "Delete", () =>
             {
                 Profiles.Remove(editing.Id);
                 onRemoved(editing);
                 Go(Mode.Pick);
-            })));
+            }))));
 
         var heading = Ui.Text(editing is null ? "Add a profile" : "Edit profile", "Display", "Text", 32, FontWeights.Bold);
         var hint = Ui.Text(editing is null ? "Its own library, My List and resume points." : "Change the name, the face or the colour.", "Meta", "Faint", 14);
@@ -305,7 +314,7 @@ public sealed class ProfilesView : UserControl
             if (box.Password.Length < 4) return;
             if (box.Password == p.Pin)
             {
-                onPick(p);
+                Unlocked(p);
                 return;
             }
             hint.Text = "That's not the PIN. Try again.";

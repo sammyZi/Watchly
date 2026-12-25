@@ -70,8 +70,8 @@
       </DockPanel>
     </Border>
 
-    <!-- src/components/ConfirmModal.tsx -->
-    <Grid x:Name="ConfirmLayer" Grid.ColumnSpan="2" Visibility="Collapsed" Background="{DynamicResource Scrim}" MouseDown="OnConfirmBackdrop">
+    <!-- src/components/ConfirmModal.tsx. Over Who's watching (50) and the party's screens (150) too. -->
+    <Grid x:Name="ConfirmLayer" Grid.ColumnSpan="2" Panel.ZIndex="200" Visibility="Collapsed" Background="{DynamicResource Scrim}" MouseDown="OnConfirmBackdrop">
       <Border x:Name="ConfirmCard" Width="360" CornerRadius="12" Background="{DynamicResource Surface}" BorderBrush="{DynamicResource Stroke}" BorderThickness="1"
               Padding="24" VerticalAlignment="Center" HorizontalAlignment="Center" MouseDown="OnSwallow">
         <Border.Effect>

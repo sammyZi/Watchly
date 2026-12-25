@@ -623,6 +623,12 @@ public sealed class MainWindow : Window
 
     void OnKey(object? sender, KeyEventArgs e)
     {
+        if (picker is not null && e.Key == Key.Escape && ConfirmLayer.IsVisible)
+        {
+            TurnDown();
+            e.Handled = true;
+            return;
+        }
         if (picker is not null || agreement is not null) return;
         if (Playing is { } player)
         {

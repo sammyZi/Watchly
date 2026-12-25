@@ -618,7 +618,13 @@ public partial class MainWindow : Window
 
     void OnKey(object sender, KeyEventArgs e)
     {
-        // Who's watching takes its own keys: Escape steps back through it.
+        // Who's watching takes its own keys: Escape steps back through it, once a question over it is closed.
+        if (picker is not null && e.Key == Key.Escape && ConfirmLayer.Visibility == Visibility.Visible)
+        {
+            TurnDown();
+            e.Handled = true;
+            return;
+        }
         if (picker is not null || agreement is not null) return;
         if (Playing is { } player)
         {
