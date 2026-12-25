@@ -1,6 +1,6 @@
 # Architecture
 
-How Watchly's seven apps fit together, as of version 2.5.0. The same story for everyone is on the
+How Watchly's seven apps fit together, as of version 2.5.1. The same story for everyone is on the
 [website](https://sammyzi.github.io/Watchly/tech.html) (`landing-site/tech.html`): change both together.
 
 Two parts have documents of their own:
