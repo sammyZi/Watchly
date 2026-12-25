@@ -609,6 +609,8 @@ public sealed class Downloads
     /// </summary>
     static void MarkFromInternet(string path)
     {
+        // Anywhere else the mark is a file of its own beside the film, by that odd name.
+        if (!OperatingSystem.IsWindows()) return;
         try { File.WriteAllText(path + ":Zone.Identifier", "[ZoneTransfer]\r\nZoneId=3\r\n"); } catch { }
     }
 
