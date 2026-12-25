@@ -528,6 +528,8 @@ object Downloads {
 
     /** Skip an episode of a pack, or put it back. A saved one stays saved either way. */
     fun setWanted(uri: String, index: Int, on: Boolean) {
+        val before = _live.value.find { it.job.uri == uri }?.job
+        fun nothingLeft(j: DownloadJob?) = j != null && j.files.all { it in j.saved }
         // The tick shows at once; the next poll would otherwise be up to two seconds away.
         update(uri) {
             it.copy(
@@ -544,6 +546,10 @@ object Downloads {
             val ti = runCatching { h.torrentFile() }.getOrNull() ?: return@launch
             prioritize(h, job, filesOf(ti))
         }
+        // Everything still to come unticked: paused, not finished, or the row went with the episodes to pick from.
+        val now = _live.value.find { it.job.uri == uri }?.job
+        if (!on && now?.paused == false && nothingLeft(now)) pause(uri)
+        if (on && before?.paused == true && nothingLeft(before)) resume(uri)
     }
 
     /** Which files this job wants, now the torrent has said what it holds. */
@@ -663,7 +669,7 @@ object Downloads {
             // it. One just added is only a tag until [choose] has found its file, so the next tick decides.
             val finished = synchronized(lock) {
                 val now = _live.value.find { it.job.uri == uri }?.job
-                (now != null && now.tags == job.tags && now.season == job.season && now.files.isNotEmpty() && now.files.all { it in saved }).also {
+                (now != null && !now.paused && now.tags == job.tags && now.season == job.season && now.files.isNotEmpty() && now.files.all { it in saved }).also {
                     if (it) {
                         handles.remove(uri)
                         _live.value = _live.value.filter { row -> row.job.uri != uri }
