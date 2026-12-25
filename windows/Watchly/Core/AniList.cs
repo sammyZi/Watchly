@@ -35,7 +35,7 @@ public static class AniList
 
     static readonly string clientId = typeof(AniList).Assembly.GetCustomAttributes<AssemblyMetadataAttribute>().FirstOrDefault(a => a.Key == "AnilistClientId")?.Value?.Trim() ?? "";
     public static bool Available => clientId.Length > 0;
-    public static string AuthorizeUrl => $"https://anilist.co/api/v2/oauth/authorize?client_id={Uri.EscapeDataString(clientId)}&response_type=token";
+    static string AuthorizeUrl =>$"https://anilist.co/api/v2/oauth/authorize?client_id={Uri.EscapeDataString(clientId)}&response_type=token";
 
     sealed record Sign(string Access, long Expires, int User, string? Name);
     sealed record Entry(string Imdb, int Id, int Season, string Type)
@@ -48,11 +48,11 @@ public static class AniList
     sealed record SavedLibrary(List<string> Films, Dictionary<string, List<string>> Episodes);
 
     static string profile = "";
-    /// <summary>A profile is in: a sign-in link before one (the link opened Watchly) waits for it.</summary>
-    static bool loaded;
     static bool guest, flushing;
     static Sign? sign;
-    static string? pending;
+    /// <summary>When Connect was pressed here; 0 once a link has come back for it. <see cref="SignInMs"/> to approve.</summary>
+    static long asked;
+    const long SignInMs = 15 * 60_000;
 
     public static bool Connected => sign is not null;
     public static string? User => sign?.Name;
@@ -71,7 +71,7 @@ public static class AniList
     {
         profile = id;
         guest = isGuest;
-        loaded = true;
+        asked = 0;
         sign = null;
         if (!isGuest && Secrets.Get(Slot(id)) is { } saved)
         {
@@ -84,11 +84,6 @@ public static class AniList
         CatchUp(); // a sign-in from before this existed
         Flush();
         Pull();
-        if (pending is { } link)
-        {
-            pending = null;
-            SignIn(link);
-        }
     }
 
     static void Save(Sign? next)
@@ -116,16 +111,29 @@ public static class AniList
         return (access, now + seconds * 1000);
     }
 
-    /// <summary>A watchly://anilist#access_token=… link, back from AniList's approval page: signs in with it. False for any other link.</summary>
+    /// <summary>The viewer pressed Connect: AniList's approval page to open, whose link back <see cref="SignIn"/> then takes.</summary>
+    public static string StartSignIn()
+    {
+        asked = Store.Now;
+        return AuthorizeUrl;
+    }
+
+    public static bool IsSignIn(string link) => link.StartsWith("watchly://anilist", StringComparison.OrdinalIgnoreCase);
+
+    /// <summary>
+    /// A watchly://anilist#access_token=… link, back from AniList's approval page: signs in with it. False when none was
+    /// asked for here just now: any web page can send such a link, with a stranger's account in it.
+    /// </summary>
+    // ponytail: AniList doesn't document a state parameter; if it echoes one, matching it is stronger than the time.
     public static bool SignIn(string link)
     {
-        if (!link.StartsWith("watchly://anilist", StringComparison.OrdinalIgnoreCase)) return false;
-        if (TokenFromRedirect(link, Store.Now) is not { } t)
+        var wanted = Store.Now - asked < SignInMs;
+        asked = 0;
+        if (!wanted || TokenFromRedirect(link, Store.Now) is not { } t)
         {
-            Log.Warn("anilist", "sign-in: no token in the link back");
-            return true;
+            Log.Warn("anilist", wanted ? "sign-in: no token in the link back" : "sign-in: a link nobody here asked for");
+            return false;
         }
-        if (!loaded) { pending = link; return true; }
         var owner = profile;
         _ = Task.Run(async () =>
         {

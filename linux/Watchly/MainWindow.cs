@@ -801,7 +801,12 @@ public sealed class MainWindow : Window
 
     void OpenIncoming(string source)
     {
-        if (AniList.SignIn(source)) { Toast("Signing in to AniList…"); return; }
+        if (AniList.IsSignIn(source))
+        {
+            if (AniList.SignIn(source)) Toast("Signing in to AniList…");
+            else Toast("That code ran out — sign in again for a new one.", true);
+            return;
+        }
         if (KidsMode.On) { Toast("A kids profile can't open torrents or addons from other apps.", true); return; }
         if (source.StartsWith("watchly://party", StringComparison.OrdinalIgnoreCase))
         {

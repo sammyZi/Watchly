@@ -321,7 +321,7 @@ public sealed class SettingsView : UserControl
         DockPanel.SetDock(logo, Dock.Left);
         Control? action = !AniList.Available ? null
             : AniList.Connected ? Ui.Action("Disconnect", "x", () => { AniList.Disconnect(); Render(); })
-            : Ui.Action("Connect", "link", () => { Ui.Open(AniList.AuthorizeUrl); shell.Toast("Approve Watchly on AniList's page — it brings you back here."); }, primary: true);
+            : Ui.Action("Connect", "link", () => { Ui.Open(AniList.StartSignIn()); shell.Toast("Approve Watchly on AniList's page — it brings you back here."); }, primary: true);
         var row = Row(AniList.Name, !AniList.Available ? "Not set up in this build" : AniList.Connected ? (AniList.User is { } u ? $"Connected as {u}" : "Connected") : "Anime only · not connected", action);
         return new DockPanel { Children = { logo, row } };
     }
