@@ -9,7 +9,7 @@ let tabName = 'Home', tabLayer = null, rail = null;
 function viewFirst(l) {
   const v = l.view;
   const t = v && v.first ? v.first() : null;
-  if (t) return TV.focus(t);
+  if (t) { l.at = t; return TV.focus(t); }
   if (v && v.waits) { if (document.activeElement) document.activeElement.blur(); return; } // Home: the first card, once a row has one
   focusFirst(l);
 }
@@ -218,7 +218,11 @@ function enterProfile(p) {
   pstore.who = p;
   applyAccent();
   trackersLoad();
-  Promise.all([stremioLoad(), nuvioLoad()]).then(() => { if (tabLayer && tabName === 'Home' && topLayer() === tabLayer) refreshTab(); });
+  Promise.all([stremioLoad(), nuvioLoad()]).then(() => {
+    if (pstore.who !== p || !tabLayer || tabName !== 'Home' || topLayer() !== tabLayer) return;
+    // Built again only while focus is where it began: moved on from there, the place is kept and Continue Watching filled in.
+    if (document.activeElement === (tabLayer.at || document.body)) refreshTab(); else tabLayer.onShow();
+  });
   if (p.kids) loadFamily();
   setTimeout(() => episodeAlerts(toast), 8000);
   if (!store.get('toured', false) && !p.guest) return welcome(() => { store.set('toured', true); showTab('Home'); });

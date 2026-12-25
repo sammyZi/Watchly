@@ -299,6 +299,7 @@ function homePage() {
   }
   // Back on Home, from a film or a page over it: what was just watched is in Continue Watching, or gone from it.
   function onShow() {
+    const was = resumeBox && cw.concat(paused)[Array.prototype.indexOf.call(resumeBox.children, document.activeElement)];
     if (!resumeBox || leftOff() === resumeShown) return;
     const had = resumeBox.contains(document.activeElement);
     clear(resumeBox);
@@ -306,7 +307,8 @@ function homePage() {
     byKey.resume.fill(resumeBox);
     const first = resumeBox.querySelector('.f');
     resumeBox.closest('.trow').style.display = first ? '' : 'none';
-    if (had) { if (first) TV.focus(first); else viewFirst(view.layer); }
+    // On the same title's card, wherever it is now.
+    if (had) { if (first) TV.focus(resumeBox.children[was ? cw.concat(paused).findIndex(x => x.id === was.id) : 0] || first); else viewFirst(view.layer); }
     else if (rowsBox.contains(document.activeElement)) TV.reveal(document.activeElement);
   }
   const view = { el, first: () => list.querySelector('.lcard, .seeall'), waits: true, onShow, edit: editHome };
