@@ -20,7 +20,7 @@ public sealed record ResumeTile(Title Title, HistoryItem Item, int Index, double
 /// then Continue watching, the saved lists, and genre shelves — chosen in
 /// Settings first, inferred from history next, the stock charts last.
 /// </summary>
-public sealed class HomeView : UserControl
+public sealed class HomeView : UserControl, IDisposable
 {
     static readonly Shelf[] Fixed =
     {
@@ -156,21 +156,35 @@ public sealed class HomeView : UserControl
         foreach (var s in AllShelves())
             if (Meta.PeekCatalog(s.Kind, s.Genre) is { } ready) loaded[s.Key] = KidsMode.Only(ready);
         // A kids profile's rows filtered again once the family list is in.
-        KidsMode.Changed += () => Dispatcher.UIThread.Post(() =>
-        {
-            if (!KidsMode.On) return;
-            loaded.Clear();
-            shelfControls.Clear();
-            Refresh();
-        });
-
+        KidsMode.Changed += OnKids;
         shell.LibraryChanged += Refresh;
         shell.SettingsChanged += Refresh;
-        Net.OnlineChanged += () => Dispatcher.UIThread.Post(() => { if (Net.IsOnline) Refresh(); });
+        Net.OnlineChanged += OnOnline;
         // The player checkpoints history every few seconds; a hidden page must not
         // rebuild seven shelves each time. It catches up when it is shown again.
         this.OnShown(() => { if (IsEffectivelyVisible && dirty) Refresh(); });
         Refresh();
+    }
+
+    void OnKids() => Dispatcher.UIThread.Post(() =>
+    {
+        if (!KidsMode.On) return;
+        loaded.Clear();
+        shelfControls.Clear();
+        Refresh();
+    });
+
+    void OnOnline() => Dispatcher.UIThread.Post(() => { if (Net.IsOnline) Refresh(); });
+
+    /// <summary>Another profile's Home takes over: left listening, this one went on being rebuilt behind it.</summary>
+    public void Dispose()
+    {
+        Watchly.Theme.Changed -= PaintHeader;
+        KidsMode.Changed -= OnKids;
+        shell.LibraryChanged -= Refresh;
+        shell.SettingsChanged -= Refresh;
+        Net.OnlineChanged -= OnOnline;
+        heroTimer?.Stop();
     }
 
     /// <summary>The wordmark's fade: from black on a dark page, from the page's own colour on a light one (black read as a dirty band).</summary>

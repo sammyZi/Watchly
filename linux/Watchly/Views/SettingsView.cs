@@ -15,7 +15,7 @@ using Watchly.Core;
 namespace Watchly.Views;
 
 /// <summary>windows/Watchly/Views/SettingsView.cs: src/screens/SettingsScreen.tsx, plus what a desktop download client needs.</summary>
-public sealed class SettingsView : UserControl
+public sealed class SettingsView : UserControl, IDisposable
 {
     readonly MainWindow shell = MainWindow.Shell;
     readonly StackPanel page = new() { Margin = new Thickness(24, 8, 24, 32) };
@@ -34,12 +34,32 @@ public sealed class SettingsView : UserControl
         search = input;
         search.TextChanged += (_, _) => RenderList();
         // Hidden, it is drawn when it is shown: the volume alone, turned in the player, drew it at every step.
-        shell.SettingsChanged += () => { if (IsVisible) Render(); };
-        // Not while something is being typed here: a sync landing mid-word drew the page again under the viewer.
-        shell.LibraryChanged += () => { if (IsVisible && !Typing) Render(); };
+        shell.SettingsChanged += OnSettings;
+        shell.LibraryChanged += OnLibrary;
         PropertyChanged += (_, e) => { if (e.Property == IsVisibleProperty && IsVisible) Render(); };
-        Updates.Changed += () => Avalonia.Threading.Dispatcher.UIThread.Post(() => { if (IsVisible && !Typing) Render(); });
+        this.OnShown(() => { if (dirty) OnSettings(); });
+        Updates.Changed += OnUpdate;
         Render();
+    }
+
+    /// <summary>Something changed while the player or another page was over this one.</summary>
+    bool dirty;
+
+    void OnSettings()
+    {
+        if (IsEffectivelyVisible) Render(); else dirty = true;
+    }
+
+    // Not while something is being typed here: a sync landing mid-word drew the page again under the viewer.
+    void OnLibrary() { if (!Typing) OnSettings(); }
+
+    void OnUpdate() => Avalonia.Threading.Dispatcher.UIThread.Post(OnLibrary);
+
+    public void Dispose()
+    {
+        shell.SettingsChanged -= OnSettings;
+        shell.LibraryChanged -= OnLibrary;
+        Updates.Changed -= OnUpdate;
     }
 
     readonly ScrollViewer scroller;
@@ -148,6 +168,7 @@ public sealed class SettingsView : UserControl
 
     void Render()
     {
+        dirty = false;
         page.Children.Clear();
         if (current is null)
         {

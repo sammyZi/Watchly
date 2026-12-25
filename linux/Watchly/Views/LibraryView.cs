@@ -14,7 +14,7 @@ namespace Watchly.Views;
 /// history row is a torrent that expands to its episodes, so a season pack can
 /// be resumed at any of them.
 /// </summary>
-public sealed class LibraryView : UserControl
+public sealed class LibraryView : UserControl, IDisposable
 {
     readonly MainWindow shell = MainWindow.Shell;
     readonly StackPanel actions;
@@ -63,10 +63,18 @@ public sealed class LibraryView : UserControl
         body.Content = dock;
         Content = root;
 
-        shell.LibraryChanged += () => { if (IsVisible) Render(); else dirty = true; };
-        PropertyChanged += (_, e) => { if (e.Property == IsVisibleProperty && IsVisible && dirty) Render(); };
+        shell.LibraryChanged += OnLibrary;
+        this.OnShown(() => { if (dirty) OnLibrary(); });
         Render();
     }
+
+    /// <summary>Under the player or another page it waits: a film saves its place every few seconds.</summary>
+    void OnLibrary()
+    {
+        if (IsEffectivelyVisible) Render(); else dirty = true;
+    }
+
+    public void Dispose() => shell.LibraryChanged -= OnLibrary;
 
     void Render()
     {
