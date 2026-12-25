@@ -25,11 +25,14 @@ public static class I18n
 
     public static string Language { get; private set; } = "en";
 
-    /// <summary>The picked language; "" follows Windows' own, where there is a translation, else English.</summary>
+    /// <summary>The computer's own language, two letters. The Linux and Mac app sets its own: built without cultures, .NET can't say there.</summary>
+    public static Func<string> Device = () => CultureInfo.CurrentUICulture.TwoLetterISOLanguageName;
+
+    /// <summary>The picked language; "" follows the computer's own, where there is a translation, else English.</summary>
     public static string Resolve(string picked)
     {
         if (picked != "") return picked;
-        var system = CultureInfo.CurrentUICulture.TwoLetterISOLanguageName;
+        var system = Device();
         return Languages.Any(l => l.Tag == system) ? system : "en";
     }
 

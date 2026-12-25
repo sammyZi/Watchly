@@ -15,7 +15,22 @@ public partial class App : Application
     public override void Initialize()
     {
         AvaloniaXamlLoader.Load(this);
+        I18n.Device = DeviceLanguage;
         Mac.AppMenu(this);
+    }
+
+    /// <summary>"de" for LANG=de_DE.UTF-8. A Mac app isn't given LANG; its list of languages is asked for instead.</summary>
+    static string DeviceLanguage()
+    {
+        if (OperatingSystem.IsMacOS())
+            try
+            {
+                using var ask = System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo("/usr/bin/defaults", "read -g AppleLanguages") { RedirectStandardOutput = true })!;
+                return System.Text.RegularExpressions.Regex.Match(ask.StandardOutput.ReadToEnd(), "[a-z]{2,3}").Value;
+            }
+            catch (Exception e) { Log.Warn("app", $"device language: {e.Message}"); }
+        var said = new[] { "LC_ALL", "LC_MESSAGES", "LANG" }.Select(Environment.GetEnvironmentVariable).FirstOrDefault(v => !string.IsNullOrEmpty(v));
+        return (said ?? "").Split('_', '.', '-', '@')[0].ToLowerInvariant();
     }
 
     public override void OnFrameworkInitializationCompleted()
@@ -26,7 +41,9 @@ public partial class App : Application
         Theme.Apply(settings.ThemeMode);
         Theme.SetAmoled(settings.Amoled);
         Theme.SetAccent(settings.Accent);
+        // The words, before the first window: every TextBlock is translated as it is given its text.
         I18n.Use(settings.Language ?? "");
+        Controls.Words.Start();
 
         Dispatcher.UIThread.UnhandledException += (_, args) =>
         {

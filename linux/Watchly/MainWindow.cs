@@ -664,7 +664,11 @@ public sealed class MainWindow : Window
         Settings = next;
         next.Save();
         if (themeChanged) Watchly.Theme.Apply(next.ThemeMode);
-        if (languageChanged) I18n.Use(next.Language ?? "");
+        if (languageChanged)
+        {
+            I18n.Use(next.Language ?? "");
+            Words.Again(this);
+        }
         if (limitsChanged && TorrentEngine.Started) _ = TorrentEngine.Instance.ApplyLimits(next);
         ShowJoinTab();
         SettingsChanged?.Invoke();
