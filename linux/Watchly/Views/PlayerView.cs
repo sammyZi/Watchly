@@ -1312,6 +1312,10 @@ public sealed partial class PlayerView : UserControl, IDisposable, IPartyPlayer
         carrySleep = true;
         if (session is { } s) s.GoesOn = true;
         var wasFullscreen = fullscreen;
+        // A Mac slides in and out of full screen, and drops being asked back in while still sliding out: the window
+        // stays as it is for the next player, and is given back below when there is none.
+        var stays = wasFullscreen && OperatingSystem.IsMacOS();
+        if (stays) fullscreen = false;
         // Hand the screen back first: if the next episode has to be searched for
         // and nothing turns up, the page underneath is where that is said.
         // As soon as the picture is off, not when the swarm has been said goodbye to: that was seconds more of black.
@@ -1320,7 +1324,12 @@ public sealed partial class PlayerView : UserControl, IDisposable, IPartyPlayer
             Exited?.Invoke();
             // Only for the player this opens; a search that finds nothing leaves no flag behind.
             nextFullscreen = wasFullscreen;
-            try { await go(); } finally { nextFullscreen = false; }
+            try { await go(); }
+            finally
+            {
+                nextFullscreen = false;
+                if (stays && !shell.PlayerOpen) shell.WindowState = windowedState;
+            }
         }));
     }
 
@@ -2007,8 +2016,8 @@ public sealed partial class PlayerView : UserControl, IDisposable, IPartyPlayer
         appliedScale = want;
     }
 
-    /// <summary>The window's state before fullscreen, to put it back.</summary>
-    WindowState windowedState = WindowState.Maximized;
+    /// <summary>The window's state before fullscreen, to put it back — by the next episode's player, when it takes the fullscreen over.</summary>
+    static WindowState windowedState = WindowState.Maximized;
 
     /// <summary>
     /// Linux: the window manager's own fullscreen (WindowState.FullScreen) — Windows sized the window
@@ -2102,7 +2111,7 @@ public sealed partial class PlayerView : UserControl, IDisposable, IPartyPlayer
         fullscreen = on;
         if (on)
         {
-            windowedState = window.WindowState == WindowState.FullScreen ? WindowState.Maximized : window.WindowState;
+            if (window.WindowState != WindowState.FullScreen) windowedState = window.WindowState;
             window.WindowState = WindowState.FullScreen;
         }
         else window.WindowState = windowedState;
