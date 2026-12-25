@@ -529,7 +529,12 @@ fun LibraryScreen(watch: Watch, me: Profile, onOpen: (Title) -> Unit, onDownload
 
     val grid = rememberLazyGridState()
     // Movies or Series picked: from the top of it.
-    LaunchedEffect(kind) { grid.scrollToItem(0) }
+    var shownKind by rememberSaveable { mutableStateOf(kind) }
+    LaunchedEffect(kind) {
+        // Not on coming back from a title, which this runs for too.
+        if (kind != shownKind) grid.scrollToItem(0)
+        shownKind = kind
+    }
     val haze = dev.chrisbanes.haze.rememberHazeState()
     // The heading and the shelf chips stay put at the top, on frost, and the shelf runs on under them.
     var pinned by remember { androidx.compose.runtime.mutableIntStateOf(0) }
