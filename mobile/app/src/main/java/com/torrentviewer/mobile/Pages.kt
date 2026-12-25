@@ -255,7 +255,11 @@ fun SearchScreen(watch: Watch, onOpen: (Title) -> Unit) {
     }
 
     LaunchedEffect(query, torrents, genre, kind, byRating) {
-        if (LastSearch.key == searchKey && (results != null || hits != null)) return@LaunchedEffect
+        if (LastSearch.key == searchKey && (results != null || hits != null)) {
+            // The search this one cut short had turned it on.
+            busy = false
+            return@LaunchedEffect
+        }
         val q = query.trim()
         if (q.length < 2) {
             hits = null
