@@ -208,6 +208,7 @@ private fun Shell(watch: Watch, incoming: MutableState<Uri?>) {
     val home = remember { HomeState() }
 
     fun enter(profile: Profile) {
+        watch.dropOpening()
         // Before anything is read: every store call below goes through this profile.
         Kv.useProfile(profile.id, profile.isGuest)
         Party.profileName = profile.name
@@ -246,6 +247,8 @@ private fun Shell(watch: Watch, incoming: MutableState<Uri?>) {
                         stops = emptyList()
                         tab = Tab.HOME
                         switching = false
+                        // Nor on a film still opening for whoever left.
+                        watch.dropOpening()
                         who = null
                     }
                 }

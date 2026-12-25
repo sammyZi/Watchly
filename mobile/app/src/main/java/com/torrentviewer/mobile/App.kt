@@ -343,6 +343,7 @@ private fun Shell(watch: Watch, incoming: MutableState<Uri?>, barHaze: dev.chris
     }
 
     fun enter(profile: Profile) {
+        watch.dropOpening()
         // Rows loaded for the last profile: a kids profile must not inherit a grown-up's, nor the reverse.
         if (who?.kids != profile.kids) home.loaded.clear()
         open(profile)

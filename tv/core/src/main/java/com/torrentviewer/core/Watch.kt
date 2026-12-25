@@ -716,4 +716,12 @@ class Watch(val engine: TorrentStream) {
     fun cancel() {
         if (phase == Phase.INSPECTING) exit()
     }
+
+    /** Another profile is taking over: whatever was still being opened belongs to the last one. */
+    fun dropOpening() {
+        if (phase == Phase.PLAYING) return
+        cancel()
+        gen++
+        dismissChoice()
+    }
 }
