@@ -47,6 +47,9 @@ public sealed class TorrentEngine
         var jobs = Store.Load("torrent-active-download", new List<DownloadJob>());
         var kept = StartKits.Hashes();
         kept.UnionWith(jobs.Select(j => j.InCache).OfType<string>());
+        // "Delete files after stopping" is off: what was watched stays, to watch again. Turned on again, the next launch clears it.
+        if (!AppSettings.Load().RemoveFilesAfterStop && Directory.Exists(Paths.StreamCache))
+            kept.UnionWith(Directory.EnumerateFileSystemEntries(Paths.StreamCache).Select(e => Path.GetFileName(e).ToLowerInvariant()));
         long freed = 0;
         var gone = 0;
         if (Directory.Exists(Paths.StreamCache))
