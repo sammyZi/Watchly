@@ -489,6 +489,8 @@ class LibTest {
         )
         // English only, one per release, the release that matches the file first.
         assertEquals(listOf("Show.S01E01.720p.BluRay.x264-GROUP", "Show.S01E01.1080p.WEB-OTHER"), ranked.map { it.release })
+        // No release named: each stays, as nothing says two of them are the same.
+        assertEquals(2, rankSubtitles(listOf(sub("").copy(url = "a"), sub("").copy(url = "b")), "en", "Film.mkv").size)
         // None in the chosen language: every language, rather than nothing.
         assertEquals(listOf("FR", "EN"), rankSubtitles(listOf(sub("Film.WEB", "EN"), sub("Film.1080p.BluRay", "FR")), "HI", "Film.1080p.BluRay.mkv").map { it.language })
     }

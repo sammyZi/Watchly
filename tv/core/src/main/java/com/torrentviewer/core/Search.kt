@@ -773,6 +773,7 @@ fun rankSubtitles(subs: List<Sub>, language: String, fileName: String): List<Sub
     val playing = words(fileName)
     val mine = subs.filter { it.language.equals(language, ignoreCase = true) }
     return mine.ifEmpty { subs }
-        .distinctBy { (it.language + it.release).lowercase().ifEmpty { it.url } }
+        // One that names no release is no copy of the others that name none.
+        .distinctBy { if (it.release.isBlank()) it.url else (it.language + it.release).lowercase() }
         .sortedByDescending { (words(it.release) intersect playing).size }
 }

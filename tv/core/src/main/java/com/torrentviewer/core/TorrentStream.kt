@@ -943,6 +943,8 @@ class TorrentStream(
      */
     fun saveSubtitle(url: String, name: String): String {
         val safe = name.replace(Regex("[^A-Za-z0-9._-]"), "_").take(60).ifBlank { "sub" }
+        // A folder for each address: two subtitles by one name ("EN_") were one file, and a film showed another's.
+        val home = File(subsDir, url.hashCode().toUInt().toString(16)).apply { mkdirs() }
         val connection = URL(url).openConnection().apply {
             connectTimeout = 15_000
             readTimeout = 30_000
@@ -959,7 +961,7 @@ class TorrentStream(
                 head.contains("[Script Info]", ignoreCase = true) -> "ass"
                 else -> "srt"
             }
-            return File(subsDir, "$safe.$ext").also { it.writeBytes(bytes) }.absolutePath
+            return File(home, "$safe.$ext").also { it.writeBytes(bytes) }.absolutePath
         }
         ZipInputStream(bytes.inputStream()).use { zip ->
             var entry = zip.nextEntry
@@ -970,7 +972,7 @@ class TorrentStream(
                 if (!entry.isDirectory && ext in SUBTITLE) {
                     val body = zip.readCapped(MAX_SUBTITLE_BYTES)
                         ?: throw TorrentException("That subtitle unpacks to something far too big")
-                    val dest = File(subsDir, "$safe.$ext")
+                    val dest = File(home, "$safe.$ext")
                     dest.writeBytes(body)
                     log("subtitle: ${entry.name} → ${dest.name} (${body.size}B)")
                     return dest.absolutePath
@@ -984,7 +986,11 @@ class TorrentStream(
     /** Drop downloaded subtitles when their library row goes. Paths outside subs/ are ignored. */
     fun deleteSubtitles(paths: List<String>) {
         val dir = subsDir.absolutePath + File.separator
-        for (path in paths) File(path).takeIf { it.absolutePath.startsWith(dir) }?.delete()
+        for (path in paths) File(path).takeIf { it.absolutePath.startsWith(dir) }?.let {
+            it.delete()
+            // Its own folder, now empty; one that isn't stays.
+            it.parentFile?.delete()
+        }
     }
 
     /* ------------------------------------------------------------- session */
