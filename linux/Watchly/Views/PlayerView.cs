@@ -309,6 +309,7 @@ public sealed partial class PlayerView : UserControl, IDisposable, IPartyPlayer
         // Over the controls and never rebuilt with them, so a reaction rises on through a redraw.
         overlay.Children.Add(floatLayer);
         shell.PropertyChanged += FollowWindow;
+        shell.Deactivated += OnWindowLeft;
         overlay.PointerMoved += OnOverlayMouseMove;
         overlay.PointerExited += OnOverlayMouseLeave;
         overlay.PointerPressed += OnPictureDown;
@@ -323,7 +324,11 @@ public sealed partial class PlayerView : UserControl, IDisposable, IPartyPlayer
             overlayTop?.RemoveHandler(KeyUpEvent, OnOverlayKeyUp);
             overlayTop = top;
             // A Mac shows the menus of the window with the keyboard: this one needs them too.
-            if (top is Window over) Mac.Menus(over, shell);
+            if (top is Window over)
+            {
+                Mac.Menus(over, shell);
+                over.Deactivated += OnWindowLeft;
+            }
             top.AddHandler(KeyDownEvent, OnOverlayKey, RoutingStrategies.Tunnel);
             top.AddHandler(KeyUpEvent, OnOverlayKeyUp, RoutingStrategies.Tunnel);
         };
@@ -1534,17 +1539,27 @@ public sealed partial class PlayerView : UserControl, IDisposable, IPartyPlayer
     public void HandleKeyUp(KeyEventArgs e)
     {
         if (e.Key != Key.Space || !spaceDown || disposed) return;
-        spaceDown = false;
         e.Handled = true;
-        if (boosting)
-        {
-            boosting = false;
-            player.SetRate((float)rate);
-            ShowHud($"Speed {rate}x", 900);
-            Render();
-        }
-        else if (!spaceHeld && !locked) TogglePlay();
+        if (!boosting && !spaceHeld && !locked) TogglePlay();
+        LetGoOfSpace();
     }
+
+    /// <summary>Back to the film's own speed. Also when another app takes the keyboard: that one is told of the release, not this.</summary>
+    void LetGoOfSpace()
+    {
+        spaceDown = false;
+        if (!boosting) return;
+        boosting = false;
+        player.SetRate((float)rate);
+        ShowHud($"Speed {rate}x", 900);
+        Render();
+    }
+
+    /// <summary>The keyboard left the window or the controls' own: to the other of the two, or to another app.</summary>
+    void OnWindowLeft(object? sender, EventArgs e) => Dispatcher.UIThread.Post(() =>
+    {
+        if (!disposed && !shell.IsActive && overlayTop is not Window { IsActive: true }) LetGoOfSpace();
+    });
 
     void OnOverlayKeyUp(object? sender, KeyEventArgs e) => HandleKeyUp(e);
 
@@ -2331,6 +2346,7 @@ public sealed partial class PlayerView : UserControl, IDisposable, IPartyPlayer
         disposed = true;
         Mac.StayAwake(false);
         shell.PropertyChanged -= FollowWindow;
+        shell.Deactivated -= OnWindowLeft;
         try { party.Dispose(); } catch { }
         try { overlayTop?.RemoveHandler(KeyDownEvent, OnOverlayKey); } catch { }
         try { overlayTop?.RemoveHandler(KeyUpEvent, OnOverlayKeyUp); } catch { }

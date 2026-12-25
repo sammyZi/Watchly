@@ -1504,16 +1504,20 @@ public sealed partial class PlayerView : UserControl, IDisposable, IPartyPlayer
     public void HandleKeyUp(KeyEventArgs e)
     {
         if (e.Key != Key.Space || !spaceDown || disposed) return;
-        spaceDown = false;
         e.Handled = true;
-        if (boosting)
-        {
-            boosting = false;
-            player.SetRate((float)rate);
-            ShowHud($"Speed {rate}x", 900);
-            Render();
-        }
-        else if (!spaceHeld && !locked) TogglePlay();
+        if (!boosting && !spaceHeld && !locked) TogglePlay();
+        LetGoOfSpace();
+    }
+
+    /// <summary>Back to the film's own speed. Also when another app takes the keyboard: that one is told of the release, not this.</summary>
+    void LetGoOfSpace()
+    {
+        spaceDown = false;
+        if (!boosting) return;
+        boosting = false;
+        player.SetRate((float)rate);
+        ShowHud($"Speed {rate}x", 900);
+        Render();
     }
 
     void CycleAudio()
@@ -2112,7 +2116,9 @@ public sealed partial class PlayerView : UserControl, IDisposable, IPartyPlayer
     /// </summary>
     void OnAppLeft(object? sender, EventArgs e) => Dispatcher.BeginInvoke(() =>
     {
-        if (disposed || !fullscreen || AppActive || Window.GetWindow(this) is not { } window) return;
+        if (disposed || AppActive) return;
+        LetGoOfSpace();
+        if (!fullscreen || Window.GetWindow(this) is not { } window) return;
         Log.Player("another app has the keyboard: full screen no longer stays above it");
         window.Topmost = false;
         // No longer pinned it is still in front of every ordinary window: behind the one in use now.
