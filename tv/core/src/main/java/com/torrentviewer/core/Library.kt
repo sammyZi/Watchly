@@ -92,14 +92,14 @@ fun sameTrack(was: List<Track>, id: Int, now: List<Track>): Track? {
  */
 object Backup {
     /** Per profile; settings are the device's. */
-    private val PROFILE_KEYS = listOf("torrent-history", "saved", "searches", "episodes", "intros", "aired-counts", GENRES_KEY)
+    private val PROFILE_KEYS = listOf("torrent-history", "marked-watched", "saved", "searches", "episodes", "intros", "aired-counts", GENRES_KEY, HOME_ORDER_KEY, HOME_HIDDEN_KEY)
     private const val SETTINGS = "settings"
 
     /** What a phone can pick to send to a TV: a label, and the keys it covers. */
     val GROUPS = linkedMapOf(
         "Settings and addons" to setOf(SETTINGS),
-        "History and resume points" to setOf("torrent-history", "intros"),
-        "My List, searches and home genres" to setOf("saved", "searches", "episodes", "aired-counts", GENRES_KEY),
+        "History and resume points" to setOf("torrent-history", "marked-watched", "intros"),
+        "My List, searches and home genres" to setOf("saved", "searches", "episodes", "aired-counts", GENRES_KEY, HOME_ORDER_KEY, HOME_HIDDEN_KEY),
     )
 
     /** [only]: just those keys; null is everything. */
@@ -129,6 +129,7 @@ object Backup {
         val pairs = parse(text)
         pairs.forEach { (k, v) -> if (k == SETTINGS) Kv.setGlobal(k, v) else Kv.set(k, v) }
         History.load()
+        Marks.load()
         SavedStore.load()
         SettingsStore.load()
         // The addons live inside the settings JSON.

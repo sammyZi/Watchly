@@ -581,6 +581,8 @@ class LibTest {
     @Test fun backupFiles() {
         val good = """{"app":"watchly","version":1,"data":{"saved":"[]","settings":"{\"prepareMb\":4}","intros":"not json","bogus":"[]"}}"""
         assertEquals(listOf("saved" to "[]", "settings" to "{\"prepareMb\":4}"), Backup.parse(good))
+        // What was ticked watched, and Home's own order, come along too.
+        assertEquals(3, Backup.parse("""{"app":"watchly","data":{"marked-watched":"{}","homeOrder":"[]","homeHidden":"[]"}}""").size)
         for (bad in listOf("nope", """{"app":"other","data":{}}""", """{"app":"watchly","data":{"intros":"x"}}""")) {
             assertTrue(runCatching { Backup.parse(bad) }.isFailure)
         }
