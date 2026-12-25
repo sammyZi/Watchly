@@ -597,7 +597,9 @@ public sealed class MainWindow : Window
         if (PlayerHost.Content is null || !PlayerHost.IsVisible) Tabs.IsVisible = count == 0;
     }
 
-    public Title? CurrentDetail => Layers.Children.OfType<DetailView>().LastOrDefault()?.Current;
+    /// <summary>What is about to play, as its title page has it — for up-next and saved art — or null: the page on top can be another title's.</summary>
+    Title? DetailOf(string uri) => HistoryList.FirstOrDefault(h => h.Uri == uri)?.Imdb is { } imdb
+        && Layers.Children.OfType<DetailView>().LastOrDefault()?.Current is { } open && open.Imdb == imdb ? open : null;
 
     public void OpenShelfPage(Shelf shelf) => PushLayer(new CatalogView(shelf));
 
@@ -1002,15 +1004,7 @@ public sealed class MainWindow : Window
     {
         opening?.Cancel();
         playTurn++;
-        var detail = CurrentDetail;
-        HistoryList = History.Put(next with
-        {
-            At = Store.Now,
-            Poster = next.Poster ?? detail?.Poster,
-            Imdb = next.Imdb ?? detail?.Imdb,
-            Kind = next.Kind ?? detail?.Kind,
-            TitleName = next.TitleName ?? detail?.Name,
-        });
+        HistoryList = History.Put(next with { At = Store.Now });
         var fresh = HistoryList.First(h => h.Uri == next.Uri);
         if (Search.IsDirectLink(fresh.Uri))
         {
@@ -1172,7 +1166,7 @@ public sealed class MainWindow : Window
     {
         var turn = ++playTurn;
         StopOpening();
-        var detail = CurrentDetail;
+        var detail = DetailOf(uri);
         string? remote = null;
         if (torbox && TorBox.On && TorBox.HashOf(uri) is not null)
         {
@@ -1214,7 +1208,7 @@ public sealed class MainWindow : Window
 
     void PlayLink(HistoryItem target, bool startOver, Dictionary<string, string>? headers = null)
     {
-        var detail = CurrentDetail;
+        var detail = DetailOf(target.Uri);
         var name = target.TorrentName ?? target.Title;
         var file = new TorrentFileInfo { Index = 0, Name = name, Path = name, IsVideo = true };
         HistoryList = History.Patch(target.Uri, x => x with { TorrentName = name, LastFileIndex = 0, Files = new() { file } });
