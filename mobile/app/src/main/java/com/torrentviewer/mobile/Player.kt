@@ -271,8 +271,10 @@ fun PlayerScreen(watch: Watch) {
     // Survives the next episode starting: "pause in 30 minutes" means from when it was set.
     val sleep = remember { mutableIntStateOf(0) }
     val sleepEnds = remember { mutableLongStateOf(0L) }
+    // The lock too: whoever it keeps off the screen is still there when the next episode starts.
+    val lock = remember { mutableStateOf(false) }
     // Everything else resets per file — a new episode is a new player.
-    key(watch.playId) { Player(watch, sleep, sleepEnds) }
+    key(watch.playId) { Player(watch, sleep, sleepEnds, lock) }
 }
 
 /**
@@ -321,7 +323,7 @@ private fun brightnessOf(activity: android.app.Activity): Float {
 }
 
 @Composable
-private fun Player(watch: Watch, sleepState: MutableState<Int>, sleepEndsState: MutableState<Long>) {
+private fun Player(watch: Watch, sleepState: MutableState<Int>, sleepEndsState: MutableState<Long>, lock: MutableState<Boolean>) {
     var sleep by sleepState
     var sleepEnds by sleepEndsState
     val engine = watch.engine
@@ -398,7 +400,7 @@ private fun Player(watch: Watch, sleepState: MutableState<Int>, sleepEndsState: 
     var finding by remember { mutableStateOf(false) }
     var advanced by remember { mutableStateOf(false) }
     val openedAt = remember { android.os.SystemClock.elapsedRealtime() }
-    var locked by remember { mutableStateOf(false) }
+    var locked by lock
     /** Fetch the whole file, or only the next few minutes past the playhead; remembered for the next video. */
     var wholeFile by remember { mutableStateOf(SettingsStore.value.value.wholeFile.also { engine.wholeFile = it }) }
     /** Locked, with the lock icon up in its corner. */
