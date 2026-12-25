@@ -297,6 +297,7 @@ private fun Shell(watch: Watch, incoming: MutableState<Uri?>) {
     // The tour, once, on a fresh install — after the profile, so its genres belong to someone.
     // Anyone with a profile or a library already knows the app.
     var toured by remember { mutableStateOf(Kv.global(TOURED) != null || Profiles.list.value.isNotEmpty() || History.items.value.isNotEmpty()) }
+    var whatsNew by remember { mutableStateOf(whatsNewDue(existing = toured)) }
 
     // Who is watching, decided before anything else — even with one profile, since
     // whoever picked up the remote is not necessarily whoever put it down.
@@ -364,6 +365,16 @@ private fun Shell(watch: Watch, incoming: MutableState<Uri?>) {
 
     if (watch.phase == Phase.PLAYING) {
         PlayerScreen(watch)
+        return
+    }
+
+    // After an update, or asked for again from Settings.
+    if (whatsNew || whatsNewAgain) {
+        WhatsNew {
+            whatsNewSeen()
+            whatsNew = false
+            whatsNewAgain = false
+        }
         return
     }
 
