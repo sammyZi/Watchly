@@ -1626,6 +1626,7 @@ class TorrentStream(
         log("play: pieces $firstPiece..$lastPiece, tail from $tailPiece, start $startPiece — setup ${System.currentTimeMillis() - startedAt}ms")
 
         wantOnly(h, ti, wantedFiles)
+        if (running != null) runCatching { letGoOthers(h, ti, wantedFiles) }.onFailure { log("pack: earlier files kept — ${it.message}") }
         readyAt = System.currentTimeMillis()
         lastDataAt = readyAt
         lastShakeAt = 0L
@@ -2209,7 +2210,7 @@ class TorrentStream(
      *
      * @return false when the torrent kept them, or the space could not be freed.
      */
-    private fun letGo(h: TorrentHandle, ti: TorrentInfo, cuts: List<Cut>): Boolean {
+    private fun letGo(h: TorrentHandle, ti: TorrentInfo, cuts: List<Cut>, index: Int = fileIndex): Boolean {
         fun have() = h.status(TorrentHandle.QUERY_PIECES).pieces().let { bits -> { p: Int -> p < bits.size() && bits.getBit(p) } }
         val held = have().let { has -> cuts.flatMap { it.pieces }.filter(has) }
         if (held.isEmpty()) return true
@@ -2225,8 +2226,8 @@ class TorrentStream(
         if (gone.isEmpty()) return false
         deadlined.removeAll(gone)
         Thread.sleep(LET_GO_MS)
-        val file = File(saveDir, ti.files().filePath(fileIndex))
-        val err = heldCuts(cuts, gone, ti.files().fileOffset(fileIndex), ti.pieceLength().toLong())
+        val file = File(saveDir, ti.files().filePath(index))
+        val err = heldCuts(cuts, gone, ti.files().fileOffset(index), ti.pieceLength().toLong())
             .firstNotNullOfOrNull { c -> Holes.punch(file, c.from, c.to - c.from).takeIf { it != 0 } } ?: 0
         if (err != 0) {
             log("roll: could not free in place (error $err)")
@@ -2234,6 +2235,25 @@ class TorrentStream(
         }
         log("roll: let go of ${gone.size} piece(s), ${(saveDir.usableSpace - freeBefore) / 1024 / 1024}MB freed, still connected to ${h.status().numPeers()} peers")
         return true
+    }
+
+    /**
+     * The pack's other files, the episodes already played: a roll only frees the one playing, and an evening of
+     * Next filled the disk. The pieces they share with the files now [wanted] stay.
+     */
+    private fun letGoOthers(h: TorrentHandle, ti: TorrentInfo, wanted: IntArray) {
+        val files = ti.files()
+        fun pieces(i: Int) = ti.mapFile(i, 0, 1).piece()..ti.mapFile(i, files.fileSize(i) - 1, 1).piece()
+        val keep = wanted.filter { files.fileSize(it) > 0 }.map(::pieces)
+        for (i in 0 until files.numFiles()) {
+            val size = files.fileSize(i)
+            if (i in wanted || size <= 0 || !File(saveDir, files.filePath(i)).exists()) continue
+            val all = pieces(i)
+            // Shared pieces are at its two ends only.
+            val from = all.firstOrNull { p -> keep.none { p in it } } ?: continue
+            val to = all.last { p -> keep.none { p in it } }
+            if (!letGo(h, ti, listOf(Cut(0, size, from..to)), i)) return
+        }
     }
 
     /**
