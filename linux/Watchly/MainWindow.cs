@@ -807,10 +807,14 @@ public sealed class MainWindow : Window
         {
             if (!Party.Enabled) { Toast("This build of Watchly has no watch party.", true); return; }
             if (!Settings.PartyOn) { Toast("Watch party is turned off — turn it on in Settings → Watch party.", true); return; }
-            if (Party.Join(source) is null) { Toast("That watch party link is incomplete.", true); return; }
+            if (Party.ParseInvite(source) is not { } invite) { Toast("That watch party link is incomplete.", true); return; }
+            // The film on screen would hide what this asks. Left first: leaving it leaves its party. A link to that very party changes nothing.
+            if (invite.Id != Party.Room?.Id) Playing?.RequestExit();
+            Party.Join(source);
             Toast("Joining the watch party…");
             return;
         }
+        Playing?.RequestExit();
         if (source.StartsWith("stremio://", StringComparison.OrdinalIgnoreCase))
         {
             Confirm("Add this addon?", $"{AddonHost(source) ?? "This addon"}. Only add addons you trust: it chooses what you are offered to play.",
