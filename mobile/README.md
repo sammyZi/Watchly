@@ -103,7 +103,8 @@ only).
 **The player.** The TV's loading screen (backdrop, logo, a ring that fills) and
 its "You're watching" card when paused; Up Next over the last 30 seconds, with
 the next file in the pack or the show's next episode found online. Double-tap
-the sides to skip (taps add up), hold for 2×, brightness from the slider on the
+the sides to skip (taps add up), swipe sideways to seek (a short swipe moves
+seconds, a long one minutes), hold for 2×, brightness from the slider on the
 left of the controls or a swipe down the left edge (volume stays with the
 phone's own keys), lock the screen. Audio and subtitle tracks
 side by side, subtitles from your subtitle addons and SubDL, subtitle delay; speed and picture fit, remembered

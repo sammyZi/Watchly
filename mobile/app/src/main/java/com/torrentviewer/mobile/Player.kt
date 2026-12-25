@@ -183,6 +183,7 @@ import com.torrentviewer.core.OnHits
 import com.torrentviewer.core.searchableName
 import com.torrentviewer.core.trackForLang
 import com.torrentviewer.core.speed
+import com.torrentviewer.core.swipeSeconds
 import com.torrentviewer.core.startPercent
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -842,8 +843,9 @@ private fun Player(watch: Watch, sleepState: MutableState<Int>, sleepEndsState: 
         delay(HIDE_MS)
         controls = false
     }
-    LaunchedEffect(hud) {
-        if (hud != null) {
+    // Stays up under a finger held still mid-swipe.
+    LaunchedEffect(hud, scrub == null) {
+        if (hud != null && scrub == null) {
             delay(1800)
             hud = null
         }
@@ -1006,7 +1008,7 @@ private fun Player(watch: Watch, sleepState: MutableState<Int>, sleepEndsState: 
                             else -> "none"
                         }
                     }
-                    if (abs(dx) > slop) return@withTimeoutOrNull "none"
+                    if (abs(dx) > slop) return@withTimeoutOrNull if (locked || duration <= 0) "none" else "seek"
                 }
             } ?: "hold"
             when (kind) {
@@ -1032,6 +1034,26 @@ private fun Player(watch: Watch, sleepState: MutableState<Int>, sleepEndsState: 
                         setBrightness(from - (c.position.y - y0) / (h * 0.7f))
                         say("${(brightness * 100).roundToInt()}%", L.drawable.lucide_ic_sun)
                     }
+                }
+                "seek" -> {
+                    // Shown while the finger moves, sought once when it lifts: each seek costs a torrent a wait.
+                    val from = at
+                    var lifted = false
+                    while (true) {
+                        val c = awaitPointerEvent().changes.firstOrNull { it.id == down.id } ?: break
+                        if (!c.pressed) {
+                            // Already consumed: the system took the touch, for its back gesture.
+                            lifted = !c.isConsumed
+                            break
+                        }
+                        c.consume()
+                        val to = (from + swipeSeconds((c.position.x - x0) / w, duration)).coerceIn(0.0, maxOf(0.0, duration - 1))
+                        scrub = to
+                        say("${delta(to - from)}  (${clock(to)})", if (to < from) L.drawable.lucide_ic_chevrons_left else L.drawable.lucide_ic_chevrons_right)
+                    }
+                    // Barely moved, or brought back to where it began: no seek.
+                    scrub?.let { if (lifted && abs(it - from) >= 2) seekTo(it) else hud = null }
+                    scrub = null
                 }
                 else -> do {
                     val e = awaitPointerEvent()

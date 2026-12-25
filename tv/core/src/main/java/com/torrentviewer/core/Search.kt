@@ -635,6 +635,16 @@ fun clock(seconds: Double): String {
     return if (t >= 3600) "%d:%02d:%02d".format(t / 3600, t / 60 % 60, t % 60) else "%d:%02d".format(t / 60, t % 60)
 }
 
+/**
+ * How far a sideways swipe over the picture seeks, for [across] of its width (negative: back). Even and
+ * fine for a short one, as Nuvio has it, climbing steeply for a long one, as VLC does: over a film, a
+ * quarter of the screen is half a minute and all of it ten.
+ */
+fun swipeSeconds(across: Float, duration: Double): Double {
+    val fine = if (duration >= 3600) 120 else if (duration >= 1800) 90 else 60
+    return fine * (across + 4.0 * across * across * across * kotlin.math.abs(across))
+}
+
 fun speed(bytes: Int): String = if (bytes > 1_000_000) "%.1f MB/s".format(bytes / 1e6) else "${(bytes / 1e3).toInt()} kB/s"
 
 /** Coarse "how much is left" — seconds are noise next to a progress bar. */

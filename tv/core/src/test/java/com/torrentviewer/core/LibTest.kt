@@ -15,6 +15,14 @@ class LibTest {
 
     private fun f(index: Int, name: String, size: Long, video: Boolean = true) = TorrentFile(index, name, name, size, video, false)
 
+    @Test fun aSwipeSeeksFinelyThenFar() {
+        assertEquals(0.0, swipeSeconds(0f, 7200.0), 0.0)
+        assertEquals(31.9, swipeSeconds(0.25f, 7200.0), 0.1)
+        assertEquals(600.0, swipeSeconds(1f, 7200.0), 0.1)
+        assertEquals(-600.0, swipeSeconds(-1f, 7200.0), 0.1)
+        assertEquals(300.0, swipeSeconds(1f, 1200.0), 0.1)
+    }
+
     @Test fun addonManifests() {
         assertEquals("https://a.example/x", addonBase("stremio://a.example/x/manifest.json"))
         assertEquals("https://a.example/x", addonBase("  https://a.example/x/  "))
