@@ -1485,6 +1485,8 @@ class TorrentStream(
             log("cache cap ${if (cacheCapBytes <= 0L) "auto" else "${cacheCapBytes / 1024 / 1024}MB"} — using the free space, ${room / 1024 / 1024}MB")
             cacheCapBytes = room
         }
+        // Too little room for a cap at all: at least no more ahead than half of what is left to fill.
+        if (room <= 0) readaheadBytes = minOf(readaheadBytes, maxOf(ti.pieceLength().toLong() * 4, (room + FREE_SPACE_MIN * 2) / 2))
         // A roll deletes the readahead too; never fetch further ahead than the cap keeps.
         if (cacheCapBytes > 0L && readaheadBytes > cacheCapBytes / 2) {
             readaheadBytes = maxOf(ti.pieceLength().toLong() * 4, cacheCapBytes / 2)
@@ -1693,6 +1695,8 @@ class TorrentStream(
             if (h != null && ti != null && h.isValid) {
                 lastRollTick = -1000
                 if (runCatching { rollCache(h, ti) }.getOrDefault(false)) return
+                // Room made with the torrent left running answers false too: the space itself says whether it worked.
+                if (saveDir.usableSpace >= FREE_SPACE_MIN) return
             }
             failStream("Out of storage space. The stream has been stopped and its files cleared.")
             return
