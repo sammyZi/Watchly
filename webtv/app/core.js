@@ -16,12 +16,14 @@ function languageTag() {
   const own = String(navigator.language || 'en').slice(0, 2).toLowerCase();
   return pickedLanguage() || (LANGUAGES[own] ? own : 'en');
 }
+// The list has most apostrophes straight, the code has them curly: a phrase is looked up as if all were straight.
+function straight(s) { return s.replace(/’/g, '\''); }
 function useLanguage(en, to) {
   const exact = {}, forms = [];
   // A file a line short would shift every word after it: then nothing is translated rather than wrongly.
   if (to.length === en.length) en.forEach((e, i) => {
-    if (e.indexOf('{}') >= 0) forms.push([new RegExp('^' + e.split('{}').map(p => p.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')).join('(.+?)') + '$'), to[i], e.replace(/\{\}/g, '').length]);
-    else exact[e] = to[i];
+    if (e.indexOf('{}') >= 0) forms.push([new RegExp('^' + e.split('{}').map(p => p.replace(/[.*+?^${}()|[\]\\]/g, '\\$&').replace(/['’]/g, '[\'’]')).join('(.+?)') + '$'), to[i], e.replace(/\{\}/g, '').length]);
+    else exact[straight(e)] = to[i];
   });
   forms.sort((a, b) => b[2] - a[2]); // most words first: "{} of {} watched" before "{} watched"
   I18N.exact = exact; I18N.forms = forms; I18N.seen = {}; I18N.size = 0;
@@ -35,14 +37,15 @@ function loadLanguage() {
 function tr(s) {
   if (!I18N.exact || typeof s !== 'string' || !s.trim()) return s;
   if (s in I18N.seen) return I18N.seen[s];
-  let out = I18N.exact[s];
-  if (out == null) { const t = s.trim(); if (I18N.exact[t] != null) out = s.replace(t, I18N.exact[t]); }
+  const word = x => I18N.exact[straight(x)];
+  let out = word(s);
+  if (out == null) { const t = s.trim(); if (word(t) != null) out = s.replace(t, word(t)); }
   if (out == null && s.length <= 200) { // overviews are long; no phrase with a gap is
     for (const f of I18N.forms) {
       const m = f[0].exec(s);
       if (!m) continue;
       out = f[1];
-      for (let i = 1; i < m.length; i++) out = out.split('{' + i + '}').join(I18N.exact[m[i]] != null ? I18N.exact[m[i]] : m[i]);
+      for (let i = 1; i < m.length; i++) out = out.split('{' + i + '}').join(word(m[i]) != null ? word(m[i]) : m[i]);
       break;
     }
   }
