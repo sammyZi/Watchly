@@ -24,7 +24,7 @@ ctx.window = ctx;
 const read = f => fs.readFileSync(path.join(__dirname, '..', 'app', f), 'utf8');
 vm.runInContext(read('core.js') + '\n' + read('data.js') + '\nthis.pstore = pstore; this.store = store;', ctx);
 const run = js => vm.runInContext(js, ctx);
-run('pstore.who = { id: "p1", name: "Sam" }; function syncedList() { return []; } function stremioWatched() {} function syncAll() {} function syncedEp() { return false; }');
+run('pstore.who = { id: "p1", name: "Sam" }; function syncedList() { return []; } function syncAll() {} function syncedEp() { return false; }');
 
 // Search (Meta.kt): place + match + popularity, films and series alternating.
 const m = (id, name) => ({ id, name });

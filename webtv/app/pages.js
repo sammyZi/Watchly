@@ -453,7 +453,7 @@ function detailPage(preview) {
       if (at) buttons.appendChild(tvButton('Start over', () => playBest(resumeVid, 0), { icon: 'rotate-ccw' }));
       const listed = inList(m.id);
       buttons.appendChild(tvButton(listed ? 'In My List' : 'My List', () => { toggleList(m); paintHead(); TV.focus(head.querySelector('.tvbtn:nth-child(' + (at ? 3 : 2) + ')')); }, { icon: listed ? 'check' : 'plus' }));
-      if (!series) buttons.appendChild(tvButton(watched ? 'Watched' : 'Mark watched', () => { setMarked([m.id], !watched); paintHead(); }, { icon: watched ? 'circle-check' : 'circle' }));
+      if (!series) buttons.appendChild(tvButton(watched ? 'Watched' : 'Mark watched', () => { setMarked(m, [m.id], !watched); paintHead(); }, { icon: watched ? 'circle-check' : 'circle' }));
       buttons.appendChild(tvButton('Language: ' + (lang ? langName(lang) : 'Any'), () => {
         sheet('Language', [{ value: '', label: 'Any' }].concat(LANGS.map(l => ({ value: l[0], label: l[1] }))), lang, v => { lang = v; paintHead(); paintSources(); });
       }, { icon: 'languages' }));
@@ -553,7 +553,7 @@ function detailPage(preview) {
           { value: 'yes', label: done ? 'Unmark ' + ids.length + ' episodes' : 'Mark ' + ids.length + ' episodes watched', hint: 'Stremio, Nuvio, AniList, Simkl and MDBList too' },
           { value: 'no', label: 'Cancel' }], undefined, v => {
           if (v !== 'yes') return;
-          setMarked(ids, !done);
+          setMarked(m, ids, !done);
           toast(ids.length + (done ? ' episodes unmarked' : ' episodes marked watched'));
           paintSection();
           paintHead();

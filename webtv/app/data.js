@@ -495,10 +495,7 @@ function saveSpot(ctx, t, d) {
   };
   Object.keys(all).sort((a, b) => all[b].at - all[a].at).slice(400).forEach(k => { delete all[k]; });
   pstore.set('history', all);
-  if (t / d >= WATCHED_AT) {
-    stremioWatched(m, ctx);
-    if (!ctx.told) { ctx.told = true; syncAll('watched', [partsOf(ctx.videoId, m.type)], m.name); }
-  }
+  if (t / d >= WATCHED_AT && !ctx.told) { ctx.told = true; syncAll('watched', [partsOf(ctx.videoId, m.type)], m); }
 }
 function spotOf(videoId) { return history()[videoId] || null; }
 function ratioOf(videoId) {
@@ -507,11 +504,11 @@ function ratioOf(videoId) {
   return e ? e.t / e.d : 0;
 }
 function marks() { return pstore.get('marks', {}); }
-function setMarked(ids, on) {
+function setMarked(title, ids, on) {
   const m = marks();
   ids.forEach(id => { if (on) m[id] = Date.now(); else delete m[id]; });
   pstore.set('marks', m);
-  syncAll(on ? 'watched' : 'unwatched', ids.map(id => partsOf(id)));
+  syncAll(on ? 'watched' : 'unwatched', ids.map(id => partsOf(id)), title);
 }
 function entries() { const all = history(); return Object.keys(all).map(k => all[k]).sort((a, b) => b.at - a.at); }
 // One card per title: its latest spot.
@@ -543,9 +540,7 @@ function toggleList(m) {
   if (was) l = l.filter(x => x.id !== m.id);
   else l.unshift({ id: m.id, type: m.type, name: m.name, poster: posterOf(m), background: wideOf(m), year: m.releaseInfo || m.year || '', at: Date.now() });
   pstore.set('list', l);
-  stremioSaveLibrary(m, !was);
   syncAll('list', m, !was);
-  if (was) stremioLib.list = stremioLib.list.filter(x => x.id !== m.id);
   return !was;
 }
 
@@ -562,8 +557,8 @@ function rememberSearch(q) {
 /* ---------- Stremio: link sign-in, addons, library both ways ---------- */
 const stremioLib = { list: [], paused: [], films: {} };
 function stremioAccount() { return pstore.get('stremio', null); }
-function stremioCall(method, body) {
-  const acct = stremioAccount();
+function stremioCall(method, body, acct) {
+  acct = acct || stremioAccount();
   if (!acct) return Promise.reject(new Error('Not signed in'));
   body.authKey = acct.authKey;
   body.type = body.type || method.charAt(0).toUpperCase() + method.slice(1);
@@ -590,13 +585,27 @@ function stremioLoad() {
     stremioLib.paused.sort((a, b) => b.mtime - a.mtime);
   }, () => {});
 }
-function stremioSaveLibrary(m, keep) {
-  if (!stremioAccount()) return;
+// Stremio.kt's libraryItem: the item as stored with [change] made to its state, or a new one with every field there and
+// typed, as Stremio's own apps need. A new one is temp (in Continue Watching only) unless [keep] says it is in the library.
+function stremioItem(old, m, change, keep) {
   const now = new Date().toISOString();
-  stremioCall('datastorePut', { collection: 'libraryItem', changes: [{ _id: m.id, name: m.name, type: m.type, poster: posterOf(m), posterShape: 'poster', removed: !keep, temp: false, _ctime: now, _mtime: now, state: {}, behaviorHints: { defaultVideoId: null } }] }).catch(() => {});
+  const o = Object.assign({}, old || { _id: m.id, name: m.name, type: m.type, poster: posterOf(m) || null, posterShape: 'poster', removed: false, temp: true, _ctime: now,
+    behaviorHints: { defaultVideoId: null, featuredVideoId: null, hasScheduledVideos: false } }, { _mtime: now });
+  o.state = Object.assign({ timeWatched: 0, timeOffset: 0, overallTimeWatched: 0, timesWatched: 0, flaggedWatched: 0, duration: 0, lastWatched: null, video_id: null, watched: null, noNotif: false }, o.state);
+  if (change) change(o.state);
+  if (keep != null) { o.removed = !keep; o.temp = false; }
+  return o;
 }
-function stremioWatched(m) {
-  if (m.type === 'movie') stremioLib.films[m.id] = 1;
+let stremioWrites = Promise.resolve();
+// Read, changed and written back, one at a time: two reads before either write lost one of them. A read that failed
+// writes nothing, as a new item would take the title's progress away.
+function stremioUpdate(m, change, keep) {
+  const acct = stremioAccount(); // now: the profile may be another's by the time it is written
+  stremioWrites = stremioWrites.then(() => stremioCall('datastoreGet', { collection: 'libraryItem', ids: [m.id], all: false }, acct)).then(items => {
+    if (!Array.isArray(items)) throw new Error('Stremio sent no items');
+    return stremioCall('datastorePut', { collection: 'libraryItem', changes: [stremioItem(items.filter(x => x && x._id === m.id)[0], m, change, keep)] }, acct);
+  }).catch(() => {});
+  return stremioWrites;
 }
 function stremioImportAddons() {
   return stremioCall('addonCollectionGet', { update: true }).then(r => {

@@ -21,7 +21,7 @@ function partsOf(videoId, type) {
   const p = /^(tt\d+):(\d+):(\d+)$/.exec(videoId || '');
   return p ? { imdb: p[1], type: 'series', ep: { season: Number(p[2]), episode: Number(p[3]) } } : { imdb: videoId, type: type || 'movie', ep: null };
 }
-const syncers = []; // { spot(ctx, t, d), watched(items, name), unwatched(items), list(m, on) }
+const syncers = []; // { spot(ctx, t, d), watched(items, m), unwatched(items, m), list(m, on) }
 function syncAll(what, a, b, c) { syncers.forEach(s => { try { if (s[what]) s[what](a, b, c); } catch (e) { /* one account down never troubles the rest */ } }); }
 
 function timed(p, ms) { return Promise.race([p, new Promise((_, no) => setTimeout(() => no(new Error('Timed out')), ms || 30000))]); }
@@ -666,6 +666,34 @@ function mergeTrackers() {
 function trackersLoad() { TRACKERS.forEach(t => t.load()); aniLoad(); }
 TRACKERS.forEach(t => syncers.push(t.syncer));
 
+// Stremio (Stremio.kt's pause, watchedAll, unwatchedAll and setInLibrary). It keeps one item a title, with the episode last
+// played: several at once are one write, for the last of them.
+syncers.push({
+  spot(ctx, t, d) {
+    const m = ctx.meta, ep = partsOf(ctx.videoId).ep;
+    if (!stremioAccount() || !isImdb(m.id) || !(t / d >= 0.02 && t / d < WATCHED_AT) || (m.type === 'series' && !ep)) return;
+    stremioLib.paused = [{ id: m.id, type: m.type, name: m.name, poster: posterOf(m), background: m.background, year: m.releaseInfo || m.year || '', progress: t / d * 100, ep, mtime: Date.now() }].concat(stremioLib.paused.filter(p => p.id !== m.id));
+    stremioUpdate(m, s => { s.timeOffset = Math.round(t * 1000); s.duration = Math.round(d * 1000); s.lastWatched = new Date().toISOString(); if (ep) s.video_id = ctx.videoId; });
+  },
+  watched(items, m) {
+    const ep = items.length && items[items.length - 1].ep;
+    if (!stremioAccount() || !items.length || !isImdb(m.id) || (m.type === 'series' && !ep)) return;
+    if (!ep) stremioLib.films[m.id] = 1;
+    stremioLib.paused = stremioLib.paused.filter(p => p.id !== m.id);
+    stremioUpdate(m, s => { s.timesWatched = (s.timesWatched || 0) + 1; s.flaggedWatched = 1; s.timeOffset = 0; s.lastWatched = new Date().toISOString(); if (ep) s.video_id = m.id + ':' + ep.season + ':' + ep.episode; });
+  },
+  unwatched(items, m) {
+    if (!stremioAccount() || !isImdb(m.id)) return;
+    delete stremioLib.films[m.id];
+    stremioUpdate(m, s => { if (items.some(x => !x.ep || s.video_id === m.id + ':' + x.ep.season + ':' + x.ep.episode)) s.timesWatched = s.flaggedWatched = s.timeOffset = 0; });
+  },
+  list(m, on) {
+    if (!stremioAccount()) return;
+    if (!on) stremioLib.list = stremioLib.list.filter(x => x.id !== m.id);
+    stremioUpdate(m, null, on);
+  }
+});
+
 syncers.push({
   spot(ctx, t, d) {
     if (!nuvioSession() || !d || t < 5 || t / d >= WATCHED_AT || !isImdb(ctx.meta.id)) return;
@@ -675,12 +703,12 @@ syncers.push({
     nuvioLib.paused = [{ id: x.imdb, type: e.content_type, name: ctx.meta.name, progress: t / d * 100, ep: x.ep, mtime: Date.now(), t }].concat(nuvioLib.paused.filter(p => p.id !== x.imdb));
     nuvioRpc('sync_push_watch_progress', { p_entries: [e] }).catch(() => {});
   },
-  watched(items, name) {
+  watched(items, m) {
     if (!nuvioSession()) return;
     const rows = items.filter(x => isImdb(x.imdb)).map(x => {
       if (x.ep) (nuvioLib.episodes[x.imdb] = nuvioLib.episodes[x.imdb] || {})[x.ep.season + ':' + x.ep.episode] = 1; else nuvioLib.films[x.imdb] = 1;
       nuvioLib.paused = nuvioLib.paused.filter(p => p.id !== x.imdb);
-      const r = { content_id: x.imdb, content_type: x.ep ? 'series' : 'movie', title: name || x.imdb, watched_at: Date.now() };
+      const r = { content_id: x.imdb, content_type: x.ep ? 'series' : 'movie', title: m.name || x.imdb, watched_at: Date.now() };
       if (x.ep) { r.season = x.ep.season; r.episode = x.ep.episode; }
       return r;
     });
