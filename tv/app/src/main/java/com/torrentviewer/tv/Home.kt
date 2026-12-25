@@ -232,7 +232,7 @@ fun HomeScreen(state: HomeState, watch: Watch, onOpen: (Title) -> Unit, onTop: (
     val known = remember(watched, history, saved) { watched + history.mapNotNull { it.imdb } + saved.map { it.imdb } }
     val picks = state.forYou.picks.filter { it.title.imdb !in known }.take(FOR_YOU_PICKS)
     val why = picks.associate { it.title.imdb to "Because you watched ${it.because}" }
-    val because = state.forYou.rails.map { (name, titles) -> name to titles.filter { it.imdb !in known } }.filter { it.second.size >= 3 }
+    val because = state.forYou.rails.map { (name, titles) -> name to titles.filter { it.imdb !in known } }.filter { it.second.size >= 3 }.distinctBy { it.first }
     val charts = tops.groupBy { it.kind }.map { (kind, parts) ->
         val word = if (kind == "tv") "series" else "movies"
         val heading = if (settings.genres.isEmpty()) "Top $word on IMDb" else "Top IMDb $word in your genres"
