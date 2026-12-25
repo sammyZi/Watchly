@@ -283,7 +283,8 @@ fun DetailScreen(initial: Title, watch: Watch, onOrder: (com.torrentviewer.core.
 
     /** An episode's Download: its releases to pick from, as a film's. */
     fun downloadEpisode(ep: Episode) {
-        if (episode?.id != ep.id) findSources(ep)
+        // The one just watched is the episode already, with no releases looked for: an empty sheet.
+        if (episode?.id != ep.id || hits == null) findSources(ep)
         downloadSheet = true
     }
 
