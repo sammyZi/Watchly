@@ -346,6 +346,8 @@ public sealed class MainWindow : Window
         _ = BackfillPosters();
         RefreshNotificationsBadge();
         _ = CheckNotifications();
+        // After an update, unless a link opened Watchly: then at the next launch.
+        if (WhatsNew.Due(freshInstall) && waitingToOpen is null) ShowWhatsNew();
         if (freshInstall && !profile.IsGuest)
         {
             freshInstall = false;
@@ -630,6 +632,25 @@ public sealed class MainWindow : Window
     /// <summary>The player on screen: one that has been left stays in place, hidden, until libVLC lets go, and took the keys until then.</summary>
     PlayerView? Playing => PlayerHost.IsVisible ? PlayerHost.Content as PlayerView : null;
 
+    WhatsNewView? whatsNew;
+
+    /// <summary>What this version brings: after an update, and from Settings.</summary>
+    public void ShowWhatsNew()
+    {
+        if (whatsNew is not null) return;
+        var view = whatsNew = new WhatsNewView(CloseWhatsNew);
+        view.ZIndex = 60;
+        Root.Children.Add(view);
+    }
+
+    void CloseWhatsNew()
+    {
+        if (whatsNew is null) return;
+        Root.Children.Remove(whatsNew);
+        whatsNew = null;
+        WhatsNew.Seen();
+    }
+
     void OnKey(object? sender, KeyEventArgs e)
     {
         if (picker is not null && e.Key == Key.Escape && ConfirmLayer.IsVisible)
@@ -642,6 +663,11 @@ public sealed class MainWindow : Window
         if (Playing is { } player)
         {
             player.HandleKey(e);
+            return;
+        }
+        if (whatsNew is not null)
+        {
+            if (e.Key == Key.Escape) { CloseWhatsNew(); e.Handled = true; }
             return;
         }
         if (e.Key == Key.Escape || (e.Key == Key.Left && e.KeyModifiers == KeyModifiers.Alt) || e.Key == Key.BrowserBack)

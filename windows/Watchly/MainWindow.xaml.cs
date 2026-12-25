@@ -299,6 +299,8 @@ public partial class MainWindow : Window
         RefreshNotificationsBadge();
         _ = CheckNotifications();
         // The tour, once, on a fresh install — after the profile, so its genres belong to someone.
+        // After an update, unless a link opened Watchly: then at the next launch.
+        if (WhatsNew.Due(freshInstall) && waitingToOpen is null) ShowWhatsNew();
         if (freshInstall && !profile.IsGuest)
         {
             freshInstall = false;
@@ -623,6 +625,25 @@ public partial class MainWindow : Window
     /// <summary>The player on screen: one that has been left stays in place, hidden, until libVLC lets go, and took the keys until then.</summary>
     PlayerView? Playing => PlayerHost.Visibility == Visibility.Visible ? PlayerHost.Content as PlayerView : null;
 
+    WhatsNewView? whatsNew;
+
+    /// <summary>What this version brings: after an update, and from Settings.</summary>
+    public void ShowWhatsNew()
+    {
+        if (whatsNew is not null) return;
+        var view = whatsNew = new WhatsNewView(CloseWhatsNew);
+        Grid.SetColumnSpan(view, 2);
+        Root.Children.Add(view);
+    }
+
+    void CloseWhatsNew()
+    {
+        if (whatsNew is null) return;
+        Root.Children.Remove(whatsNew);
+        whatsNew = null;
+        WhatsNew.Seen();
+    }
+
     void OnKey(object sender, KeyEventArgs e)
     {
         // Who's watching takes its own keys: Escape steps back through it, once a question over it is closed.
@@ -636,6 +657,11 @@ public partial class MainWindow : Window
         if (Playing is { } player)
         {
             player.HandleKey(e);
+            return;
+        }
+        if (whatsNew is not null)
+        {
+            if (e.Key == Key.Escape) { CloseWhatsNew(); e.Handled = true; }
             return;
         }
         if (e.Key == Key.Escape || (e.Key == Key.Left && Keyboard.Modifiers == ModifierKeys.Alt) || e.Key == Key.BrowserBack)

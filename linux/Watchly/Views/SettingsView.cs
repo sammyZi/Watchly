@@ -127,6 +127,7 @@ public sealed class SettingsView : UserControl, IDisposable
             new("lock", "Privacy policy", "What stays here and what is sent", "data", () => Go("Privacy policy")),
             new("file", "Terms and conditions", "The rules for using Watchly", "agreement licence", () => Go("Terms and conditions")),
         });
+        if (WhatsNew.Now.Count > 0) groups.Add(new() { new("award", "What's new", $"New in version {Updates.Version}", "update changelog release notes features", shell.ShowWhatsNew) });
         return groups;
     }
 

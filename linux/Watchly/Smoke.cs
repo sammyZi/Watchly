@@ -547,6 +547,7 @@ static class Smoke
                 Episodes = Enumerable.Range(1, 230).Select(i => new Episode { Id = $"tt0000001:{1 + i / 100}:{i}", Season = 1 + i / 100, Number = i, Name = $"Episode {i}" }).ToList(),
             })),
             ("profiles", () => new ProfilesView(_ => { }, () => { }, _ => { })),
+            ("what's new", () => WhatsNew.Now.Count > 0 ? new WhatsNewView(() => { }) : throw new Exception($"no notes for {Updates.Version}")),
             ("catalog", () => new CatalogView(new Shelf("Trending films", "movie"))),
             ("files", () => new FilesView(new TorrentMeta("Some.Show.S01.1080p", new() { F(0, "Some.Show.S01E01.mkv", 1_000_000), F(1, "Some.Show.S01E02.mkv", 1_000_000), F(2, "info.nfo", 10, false) }), "stream", _ => { }, _ => { }, () => { }, () => { })),
             ("mode picker", () => new ModePickerView(new TorrentMeta("x", new() { F(0, "a.mkv", 1) }), () => { }, () => { }, () => { })),
