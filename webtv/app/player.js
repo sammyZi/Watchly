@@ -336,7 +336,9 @@ function playHit(ctx, hit, allHits) {
     if (kind === 'playing') el.classList.remove('stalled');
     if (kind === 'ended') {
       save();
-      if (!nextEp() || SLEEP[sleepStep] < 0) { if (SLEEP[sleepStep] < 0) sleepStep = 0; close(); } else goNext();
+      if (SLEEP[sleepStep] < 0) { sleepStep = 0; close(); }
+      else if (drv.guest()) closeLayer(layer); // still in the party: what comes next is the leader's to open (party.js)
+      else if (nextEp()) goNext(); else close();
     }
     if (kind === 'error') fail(detail);
     if (kind === 'subtitle' && subOn && subOn.native != null && p) {
@@ -473,7 +475,7 @@ function playHit(ctx, hit, allHits) {
     if (pics.length || picOn) showPic(live);
     const cue = cues.filter(c => c.s <= live && c.e >= live).map(c => c.text).join('\n');
     if (subsEl.textContent !== cue) swap(subsEl, cue ? h('span', { text: cue, style: 'font-size:' + SUB_SIZES[settings().subtitles.size] + 'rem' }) : null);
-    if (series && d > 60 && d - p.time() <= 10 && !upNext && !upCancelled && SLEEP[sleepStep] >= 0 && nextEp() && !p.paused()) showUpNext();
+    if (series && !drv.guest() && d > 60 && d - p.time() <= 10 && !upNext && !upCancelled && SLEEP[sleepStep] >= 0 && nextEp() && !p.paused()) showUpNext();
     if (showStats) paintStats();
     if (series && !nextFound && nextEp() && d > 60 && (p.time() / d >= NEXT_FINISHES || d - p.time() <= 600)) readyNext();
     if (intro) {
