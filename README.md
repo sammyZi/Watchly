@@ -87,6 +87,14 @@ or TV. Watchly needs Android 7 or newer.
   <a href="https://github.com/sammyZi/Watchly/releases/download/v2.5.1/Watchly-tv-v2.5.1-arm64-v8a.apk"><picture><source media="(max-width: 600px)" srcset="https://raw.githubusercontent.com/sammyZi/Watchly/main/docs/readme/m-d-tv-box.webp 3x"><source srcset="https://raw.githubusercontent.com/sammyZi/Watchly/main/docs/readme/d-tv-box.webp 2x"><img src="docs/readme/d-tv-box.webp" alt="64-bit TV box, such as NVIDIA Shield"></picture></a>
 </p>
 
+**Use [Obtainium](https://github.com/ImranR98/Obtainium)?** It installs apps straight from their developers and keeps them up to date.
+Open this page on the device with Obtainium and choose one.
+
+<p align="center">
+  <a href="https://apps.obtainium.imranr.dev/redirect?r=obtainium://app/%7B%22id%22%3A%22com.torrentviewer.app%22%2C%22url%22%3A%22https%3A%2F%2Fgithub.com%2FsammyZi%2FWatchly%22%2C%22author%22%3A%22sammyZi%22%2C%22name%22%3A%22Watchly%22%2C%22additionalSettings%22%3A%22%7B%5C%22apkFilterRegEx%5C%22%3A%5C%22%5EWatchly-phone-%5C%22%2C%5C%22autoApkFilterByArch%5C%22%3Atrue%7D%22%7D"><img src="docs/readme/b-obtainium-phone.webp" alt="Add the phone app to Obtainium" height="48"></a>
+  <a href="https://apps.obtainium.imranr.dev/redirect?r=obtainium://app/%7B%22id%22%3A%22com.torrentviewer.tv%22%2C%22url%22%3A%22https%3A%2F%2Fgithub.com%2FsammyZi%2FWatchly%22%2C%22author%22%3A%22sammyZi%22%2C%22name%22%3A%22Watchly%20TV%22%2C%22additionalSettings%22%3A%22%7B%5C%22apkFilterRegEx%5C%22%3A%5C%22%5EWatchly-tv-%5C%22%2C%5C%22autoApkFilterByArch%5C%22%3Atrue%7D%22%7D"><img src="docs/readme/b-obtainium-tv.webp" alt="Add the Android TV app to Obtainium" height="48"></a>
+</p>
+
 LG, Samsung, Mac and Linux are in **beta**, so some things may not work yet.
 
 <details>

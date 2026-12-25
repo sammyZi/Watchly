@@ -40,6 +40,8 @@ for name, text in {
 pieces["b-download"] = f'<div class="btn">{icon("down")}Download</div>'
 pieces["b-install"] = '<div class="btn quiet">How to install</div>'
 pieces["b-tech"] = '<div class="btn quiet">How it’s built</div>'
+pieces["b-obtainium-phone"] = f'<div class="btn quiet">{icon("ph")}Add the phone app</div>'
+pieces["b-obtainium-tv"] = f'<div class="btn quiet">{icon("tv")}Add the Android TV app</div>'
 
 for name, i, title, text in [
     ("addons", "plus", "Any Stremio addon", "Catalogues, titles, streams and subtitles from the addons you add. Tap Install on an addon’s site and pick Watchly."),
