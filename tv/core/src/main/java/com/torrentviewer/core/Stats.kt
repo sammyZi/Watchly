@@ -147,8 +147,9 @@ data class WatchStats(
                 if (total <= 0) continue
                 val at = runCatching { fmt.parse(d)?.time }.getOrNull() ?: continue
                 all += total
-                active += at / DAY
                 val c = Calendar.getInstance().apply { timeInMillis = at }
+                // By this place's own days, as today is below: its midnight east of London is still yesterday in UTC.
+                active += (at + c.get(Calendar.ZONE_OFFSET) + c.get(Calendar.DST_OFFSET)) / DAY
                 weekday[c.get(Calendar.DAY_OF_WEEK) - 1] += total
                 if (c.get(Calendar.YEAR) == year) {
                     byMonth[c.get(Calendar.MONTH)] += total

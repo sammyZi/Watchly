@@ -689,6 +689,20 @@ class LibTest {
         assertEquals(s.activeDays, all.activeDays)
     }
 
+    @Test fun aStreakIsTheSameEastAndWestOfLondon() {
+        val was = java.util.TimeZone.getDefault()
+        try {
+            for (zone in listOf("Asia/Kolkata", "America/New_York", "UTC")) {
+                java.util.TimeZone.setDefault(java.util.TimeZone.getTimeZone(zone))
+                val now = java.text.SimpleDateFormat("yyyy-MM-dd").parse("2026-11-14")!!.time + 12 * 3600_000L
+                val log = WatchLog.Log(0.0, mapOf("2026-11-13" to mapOf("tt1" to 3600.0), "2026-11-14" to mapOf("tt1" to 3600.0)), mapOf("tt1" to WatchLog.Seen("A", "tv")))
+                assertEquals(zone, 2, WatchStats.of(log, now).streak)
+            }
+        } finally {
+            java.util.TimeZone.setDefault(was)
+        }
+    }
+
     @Test fun localVideos() {
         assertTrue(isLocalVideo("/storage/emulated/0/Movies/Watchly/Show/a.mkv"))
         assertTrue(isLocalVideo("file:///storage/x.MP4"))
