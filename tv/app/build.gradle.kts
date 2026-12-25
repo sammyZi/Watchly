@@ -3,6 +3,9 @@ plugins {
     id("org.jetbrains.kotlin.plugin.compose")
 }
 
+// The release key.
+apply(from = "../signing.gradle")
+
 /** From tv/.env, then the phone's mobile/.env, so keys stay out of git: the first of [names] set. */
 fun env(vararg names: String): String = listOf(".env", "../mobile/.env").map(rootProject::file).filter { it.exists() }.flatMap { it.readLines() }
     .map { it.trim() }
@@ -43,7 +46,7 @@ android {
         }
     }
 
-    // The Expo build's key, so this installs over it in place.
+    // The Expo build's key: releases change over from it in signing.gradle.
     signingConfigs {
         getByName("debug") {
             storeFile = file("debug.keystore")

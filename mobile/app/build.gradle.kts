@@ -3,6 +3,9 @@ plugins {
     id("org.jetbrains.kotlin.plugin.compose")
 }
 
+// The release key.
+apply(from = "../../tv/signing.gradle")
+
 /** From mobile/.env, so keys stay out of git: the first of [names] set. */
 fun env(vararg names: String): String = rootProject.file(".env").takeIf { it.exists() }?.readLines().orEmpty()
     .map { it.trim() }
@@ -17,7 +20,7 @@ android {
     compileSdk = 37
 
     defaultConfig {
-        // The Expo build's id and key (debug.keystore): a release installs over it in place
+        // The Expo build's id and key (debug.keystore; see tv/signing.gradle): a release installs over it in place
         // and imports its AsyncStorage on first launch.
         applicationId = "com.torrentviewer.app"
         minSdk = 24

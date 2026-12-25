@@ -1,0 +1,37 @@
+// Signs the finished release APKs with Watchly's private key. Applied by the phone and the TV app.
+//
+// Up to 2.5.1 both were signed with app/debug.keystore, a key everyone has. The private one lives outside the repo, in
+// ~/watchly-key: watchly.jks, password.txt, and lineage, the old key's proof that the new one takes over, which is what
+// lets Android 9 and up update in place. Android 7 and 8 don't know such proofs and go on with the old key.
+// Gradle can't sign with a lineage, so apksigner does it once the APKs are built.
+// In Groovy: Android's lint crashes on an applied .kts.
+def key = new File(System.getProperty('user.home'), 'watchly-key')
+
+tasks.matching { it.name == 'assembleRelease' }.configureEach {
+    doLast {
+        if (!new File(key, 'watchly.jks').exists()) {
+            // Someone else's build, or GitHub's: fine to try out, but it can't update a real Watchly.
+            if (project.hasProperty('needKey')) throw new GradleException("No signing key in $key: these can't be released.")
+            logger.warn("No signing key in $key: signed with the public debug key, not for release.")
+            return
+        }
+        def local = new Properties()
+        def file = rootProject.file('local.properties')
+        if (file.exists()) file.withInputStream { local.load(it) }
+        def sdk = local['sdk.dir'] ?: System.getenv('ANDROID_HOME')
+        if (!sdk) throw new GradleException('No Android SDK: set sdk.dir in local.properties')
+        def tools = new File(sdk, 'build-tools').listFiles().max { (it.name.tokenize('.')[0] =~ /^\d+$/) ? it.name.tokenize('.')[0].toInteger() : 0 }
+        layout.buildDirectory.dir('outputs/apk/release').get().asFile.listFiles().findAll { it.name.endsWith('.apk') }.each { apk ->
+            def sign = new ProcessBuilder([
+                "${System.getProperty('java.home')}/bin/java", '-jar', "$tools/lib/apksigner.jar", 'sign',
+                '--v4-signing-enabled', 'false',
+                '--lineage', "$key/lineage", '--rotation-min-sdk-version', '28',
+                '--ks', project.file('debug.keystore').path, '--ks-key-alias', 'androiddebugkey', '--ks-pass', 'pass:android',
+                '--next-signer', '--ks', "$key/watchly.jks", '--ks-key-alias', 'watchly', '--ks-pass', "file:$key/password.txt",
+                apk.path,
+            ]*.toString()).redirectErrorStream(true).start()
+            def said = sign.inputStream.text
+            if (sign.waitFor() != 0) throw new GradleException("Signing $apk.name failed: $said")
+        }
+    }
+}

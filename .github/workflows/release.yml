@@ -47,7 +47,7 @@ jobs:
 
       - name: Build release APKs
         working-directory: ${{ matrix.dir }}
-        run: ./gradlew --no-daemon -PuniversalApk assembleRelease
+        run: ./gradlew --no-daemon -PuniversalApk -PneedKey assembleRelease
 
       - name: Name the APKs
         shell: bash

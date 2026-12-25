@@ -11,8 +11,8 @@ service or media server you add (see the [disclaimer](../README.md#disclaimer)).
 cd tv && ./gradlew compileDebugKotlin testDebugUnitTest
 ```
 
-`applicationId` is `com.torrentviewer.tv`, signed with the same debug keystore
-as the old Expo build, so it installs over it in place. On first launch the old
+`applicationId` is `com.torrentviewer.tv`, signed so that it installs over
+the old Expo build in place (`signing.gradle`). On first launch the old
 build's AsyncStorage database (`RKStorage`) is imported once, so profiles,
 history, My List, recent searches and settings carry over.
 
