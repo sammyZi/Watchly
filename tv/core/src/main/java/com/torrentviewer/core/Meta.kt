@@ -496,7 +496,9 @@ fun topGenres(titles: List<Title>, limit: Int = 3): List<Pair<String, String>> {
         .map { (g, at) -> g to if (at[1] * 2 >= at[0]) "movie" else "tv" }
 }
 
-private fun norm(s: String) = s.lowercase().replace(rx("[^a-z0-9]+"), " ").trim()
+/** Words alone, without accents: "Amélie" is found by "amelie". Any alphabet's letters are letters. */
+private fun norm(s: String) = java.text.Normalizer.normalize(s.lowercase(), java.text.Normalizer.Form.NFD)
+    .replace(rx("\\p{Mn}+"), "").replace(rx("[^\\p{L}\\p{N}]+"), " ").trim()
 
 /** How far down Cinemeta's popular lists [Meta.popularIds] reads: 50 to a page. */
 const val POPULAR_PAGES = 4

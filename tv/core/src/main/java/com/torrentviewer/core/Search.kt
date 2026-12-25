@@ -35,12 +35,19 @@ fun searchableName(name: String): String = name
     .replace(rx("""\.[a-z0-9]{2,4}$""", RegexOption.IGNORE_CASE), "")
     .replace(rx("""\[[^\]]*]"""), " ")
     .replace(rx("[._]+"), " ")
-    .split(SCAFFOLD)[0]
+    .let { s -> SCAFFOLD.findAll(s).firstOrNull { !it.value.matches(YEAR) || isReleaseYear(s, it) }?.let { s.take(it.range.first) } ?: s }
     .replace(rx("""[(\[{].*$"""), "")
     .replace(rx("""\s+"""), " ")
     .trim()
 
-fun yearOf(name: String): String? = rx("""\b(19\d{2}|20\d{2})\b""").find(name)?.groupValues?.get(1)
+fun yearOf(name: String): String? = rx("""\b(19\d{2}|20\d{2})\b""").findAll(name).firstOrNull { isReleaseYear(name, it) }?.value
+
+private val YEAR = Regex("""19\d{2}|20\d{2}""")
+
+/** A year that opens the name, or has another right after it, is the title's own: "2012 (2009)", "Blade Runner 2049 2017". */
+private fun isReleaseYear(name: String, year: MatchResult): Boolean =
+    name.take(year.range.first).any(Char::isLetterOrDigit) &&
+        rx("""^[\s._(\[]+(19\d{2}|20\d{2})\b""").find(name.substring(year.range.last + 1))?.groupValues?.get(1).let { it == null || it == year.value }
 
 fun isSeries(name: String) =
     rx("""\bs\d{1,2}\s?e\d{1,2}\b|\b\d{1,2}x\d{2}\b|\bseason\b|\bcomplete series\b""", RegexOption.IGNORE_CASE).containsMatchIn(name)

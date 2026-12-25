@@ -337,6 +337,10 @@ class LibTest {
         assertEquals("Arrival", searchableName("Arrival"))
         assertEquals("Attack On Titan - 01", searchableName("[Some Group] Attack On Titan - 01.mkv"))
         assertEquals("1999", yearOf("The.Matrix.1999.1080p"))
+        // A year that is the title, or part of it.
+        assertEquals("2012" to "2009", searchableName("2012.(2009).1080p.mkv") to yearOf("2012.(2009).1080p.mkv"))
+        assertEquals("Blade Runner 2049" to "2017", searchableName("Blade.Runner.2049.2017.1080p") to yearOf("Blade.Runner.2049.2017.1080p"))
+        assertEquals("1923" to null, searchableName("1923.S01E01.1080p") to yearOf("1923.S01E01.1080p"))
         assertNull(yearOf("Ted Lasso S01E02"))
         assertTrue(isSeries("Ted Lasso S01E02 1080p"))
         assertTrue(isSeries("Show Season 2 Complete"))
@@ -377,6 +381,8 @@ class LibTest {
         assertEquals("Dune", bestMatch(listOf(t("Dune", "movie", "1984"), t("Dune", "movie", "2021")), "Dune", "2021")?.year?.let { "Dune" })
         assertEquals("2021", bestMatch(listOf(t("Dune", "movie", "1984"), t("Dune", "movie", "2021")), "Dune", "2021")?.year)
         assertNull(bestMatch(listOf(t("Arrival of the Fittest", "movie", null)), "Arrival Day", null))
+        assertEquals("Amélie", bestMatch(listOf(t("Amélie", "movie", "2001")), "Amelie", "2001")?.title)
+        assertEquals("Дюна", bestMatch(listOf(t("Дюна", "movie", "2021")), "дюна", null)?.title)
         val toGenres = topGenres(listOf(Title("a", "tv", "A", genres = listOf("Drama")), Title("b", "movie", "B", genres = listOf("Drama", "Crime"))))
         assertEquals("Drama", toGenres.first().first)
     }
