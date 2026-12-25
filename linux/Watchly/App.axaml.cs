@@ -142,7 +142,8 @@ public partial class App : Application
     /// <summary>False when another Watchly is open and took the link: this one quits.</summary>
     public static bool First(string[] args)
     {
-        single = new Mutex(true, Pipe, out var first);
+        // Global: without it, it is per terminal session here, and each launch is one of its own.
+        single = new Mutex(true, @"Global\" + Pipe, out var first);
         if (first) return true;
         try
         {
