@@ -49,7 +49,6 @@ object Marks {
             .put("films", JSONArray(_library.value.films.toList()))
             .put("episodes", JSONObject(_library.value.episodes.filterValues { it.isNotEmpty() }.mapValues { (_, e) -> JSONArray(e.map { "${it.season}:${it.episode}" }) }))
             .toString())
-        val perSeason = sorted.groupBy { it?.season }.values.map { if (watched) it.last() else it.first() }
         if (!watched) {
             // This device's own plays of them: back to the start, so nothing here says they were seen.
             History.items.value.filter { it.imdb == imdb }.forEach { item ->
@@ -59,7 +58,7 @@ object Marks {
             Stremio.unwatchedAll(title, sorted)
             Nuvio.unwatchedAll(imdb, sorted)
             WATCH_TRACKERS.forEach { it.unwatchedAll(imdb, sorted) }
-            perSeason.forEach { AniList.unwatched(imdb, it) }
+            AniList.unwatchedAll(imdb, sorted)
             return
         }
         // What the accounts are told on finishing them, from plays that never happened here. All of them in a few

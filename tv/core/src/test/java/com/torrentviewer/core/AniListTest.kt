@@ -17,6 +17,10 @@ class AniListTest {
         assertEquals(2 to 13, courOf(split, 25))
         assertEquals(7 to 30, courOf(listOf(Cour(7, null)), 30))
         assertNull(courOf(emptyList(), 3))
+        // Unticked whole: the later parts go too; one episode of the second part is that part's alone.
+        assertEquals(listOf(2), partsAfter(split, 1, 22))
+        assertEquals(emptyList<Int>(), partsAfter(split, 13, 13))
+        assertEquals(emptyList<Int>(), partsAfter(emptyList(), 1, 5))
     }
 
     @Test fun aPartsProgressIsTheSeasonsEpisodes() {

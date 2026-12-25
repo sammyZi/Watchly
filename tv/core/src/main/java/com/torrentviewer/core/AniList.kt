@@ -46,6 +46,13 @@ internal fun courOf(cours: List<Cour>, episode: Int): Pair<Int, Int>? {
     return null
 }
 
+/** The parts after [first]'s own, up to the one [last] is in. */
+internal fun partsAfter(cours: List<Cour>, first: Int, last: Int): List<Int> {
+    val from = cours.indexOfFirst { it.id == courOf(cours, first)?.first }
+    val to = cours.indexOfFirst { it.id == courOf(cours, last)?.first }
+    return if (from < 0) emptyList() else cours.filterIndexed { i, _ -> i in from + 1..to }.map { it.id }
+}
+
 /** The season's episodes a part's progress covers: its own, counted on from the parts before it. */
 internal fun episodesOf(cours: List<Cour>, id: Int, progress: Int): List<Int> {
     var offset = 0
@@ -390,11 +397,14 @@ object AniList {
         setQueue(keep + queued().drop(q.size))
     }
 
-    /** Unticked here: taken back off AniList, in turn after any watch still waiting to go. */
-    fun unwatched(imdb: String, ep: Ep?) {
-        if (tokens == null) return
-        _library.value = _library.value - (if (ep == null) StremioLibrary(films = setOf(imdb)) else StremioLibrary(episodes = mapOf(imdb to setOf(ep))))
-        setQueue(queued() + JSONObject().put("imdb", imdb).put("season", ep?.season ?: -1).put("episode", ep?.episode ?: -1).put("undo", true).toString())
+    /** Unticked here: taken back off AniList, in turn after any watch still waiting to go. Once a season, from its first to its last. */
+    fun unwatchedAll(imdb: String, eps: List<Ep?>) {
+        if (tokens == null || eps.isEmpty()) return
+        _library.value = _library.value - StremioLibrary(films = if (null in eps) setOf(imdb) else emptySet(), episodes = mapOf(imdb to eps.filterNotNull().toSet()))
+        val undo = eps.groupBy { it?.season }.map { (season, of) ->
+            JSONObject().put("imdb", imdb).put("season", season ?: -1).put("episode", of.minOf { it?.episode ?: -1 }).put("last", of.maxOf { it?.episode ?: -1 }).put("undo", true).toString()
+        }
+        setQueue(queued() + undo)
         flush()
     }
 
@@ -435,7 +445,7 @@ object AniList {
                     val raw = queued().firstOrNull() ?: break
                     val o = runCatching { JSONObject(raw) }.getOrNull()
                     if (o != null) try {
-                        if (o.optBoolean("undo")) unsend(o.getString("imdb"), o.optInt("season", -1), o.optInt("episode", -1))
+                        if (o.optBoolean("undo")) unsend(o.getString("imdb"), o.optInt("season", -1), o.optInt("episode", -1), o.optInt("last", -1))
                         else send(o.getString("imdb"), o.optInt("season", -1), o.optInt("episode", -1))
                         infos.clear()
                     } catch (e: HttpException) {
@@ -478,9 +488,17 @@ object AniList {
         byImdb[imdb].orEmpty().let { all -> all.firstOrNull { it.isFilm } ?: all.singleOrNull() }?.let { it.id to 1 }
     } else courOf(coursOf(imdb, season), episode)
 
-    /** Unticked here: a film comes off the list; a series' progress goes back to before the episode, if it was past it. */
-    private suspend fun unsend(imdb: String, season: Int, episode: Int) {
+    /**
+     * Unticked here: a film comes off the list; a series' progress goes back to before the [episode], if it was past
+     * it, and the season's later parts up to the [last] one's, each an entry of its own there, come off with it.
+     */
+    private suspend fun unsend(imdb: String, season: Int, episode: Int, last: Int) {
         val (id, progress) = target(imdb, season, episode) ?: return
+        takeBack(id, episode, progress)
+        if (episode >= 0) partsAfter(coursOf(imdb, season), episode, last).forEach { takeBack(it, episode, 1) }
+    }
+
+    private suspend fun takeBack(id: Int, episode: Int, progress: Int) {
         val entry = gql("query(\$id:Int){Media(id:\$id){mediaListEntry{id progress}}}", JSONObject().put("id", id))
             .getJSONObject("Media").optJSONObject("mediaListEntry") ?: return
         if (episode >= 0 && entry.optInt("progress") < progress) return
