@@ -45,5 +45,20 @@ const signedIn = id => run('pstore.who = { id: "' + id + '" }; pstore.set("nuvio
   run('pstore.who = { id: "p2" }; nuvioLoad()');
   await late;
   deep(run('nuvioLib'), none);
+
+  // Unticked, what was played to the end here is back at its start, in every release it was played from; the account is
+  // told, and isn't sent it again as watched on the next open.
+  nuvio.library = []; nuvio.progress = []; nuvio.watched = [];
+  signedIn('p3');
+  run('var show = { id: "tt5", type: "series", name: "Show" }; var play = (n, t) => saveSpot({ meta: show, videoId: "tt5:1:" + n, season: 1, episode: n, stream: { infoHash: "a" }, hit: { id: "a", name: "A" } }, t, 1000)');
+  run('play(1, 990); play(2, 980)');
+  run('setMarked(show, ["tt5:1:2"], false)');
+  deep([run('ratioOf("tt5:1:1")'), run('ratioOf("tt5:1:2")')], [1, 0]);
+  deep([run('spotOf("tt5:1:2").releases.a.t'), run('spotOf("tt5:1:2").episode')], [0, 2]);
+  await wait(30);
+  deep(told('sync_delete_watched_items').map(b => b.p_keys), [[{ content_id: 'tt5', season: 1, episode: 2 }]]);
+  nuvio.calls.length = 0;
+  await run('nuvioLoad()');
+  deep(told('sync_push_watched_items').filter(b => b.p_items.some(x => x.episode === 2)), []);
   console.log('accounts ok');
 })().catch(e => { console.error(e); process.exit(1); });

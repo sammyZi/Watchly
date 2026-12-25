@@ -522,6 +522,12 @@ function setMarked(title, ids, on) {
   const m = marks();
   ids.forEach(id => { if (on) m[id] = Date.now(); else delete m[id]; });
   pstore.set('marks', m);
+  if (!on) {
+    // This TV's own plays of them: back to the start, so nothing here says they were seen (Marks.kt's setAll).
+    const all = history();
+    ids.forEach(id => { const e = all[id]; if (e) [e].concat(Object.values(e.releases || {})).forEach(x => { x.t = 0; }); });
+    pstore.set('history', all);
+  }
   syncAll(on ? 'watched' : 'unwatched', ids.map(id => partsOf(id)), title);
 }
 function entries() { const all = history(); return Object.keys(all).map(k => all[k]).sort((a, b) => b.at - a.at); }
