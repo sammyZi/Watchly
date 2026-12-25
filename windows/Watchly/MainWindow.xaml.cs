@@ -1521,7 +1521,7 @@ public partial class MainWindow : Window
         playTurn++;
         LookUp();
         StopOpening();
-        if (PlayerHost.Content is PlayerView old) _ = old.Shutdown();
+        if (PlayerHost.Content is PlayerView old) Retire(old);
         PlayerHost.Visibility = Visibility.Visible;
         var player = new PlayerView(request);
         player.Exited += async () =>
@@ -1542,6 +1542,24 @@ public partial class MainWindow : Window
         Tabs.Visibility = Layers.Visibility = TabDock.Visibility = Visibility.Hidden;
         PlayerHost.Content = player;
         return player;
+    }
+
+    /// <summary>
+    /// The next film gets a host of its own while the last one closes: the last one's video window stays, hidden, until
+    /// libVLC has let go of it, as on the way out. Replaced at once, it was taken away while still drawn into.
+    /// </summary>
+    async void Retire(PlayerView old)
+    {
+        var host = PlayerHost;
+        PlayerHost = new ContentControl { Focusable = false, Background = System.Windows.Media.Brushes.Black };
+        Grid.SetColumnSpan(PlayerHost, 2);
+        Panel.SetZIndex(PlayerHost, 100);
+        Root.Children.Add(PlayerHost);
+        var closed = old.Shutdown();
+        host.Visibility = Visibility.Collapsed;
+        await closed;
+        host.Content = null;
+        Root.Children.Remove(host);
     }
 
     /// <summary>A backup was restored: read everything again, and repaint for its settings.</summary>

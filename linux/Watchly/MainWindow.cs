@@ -87,7 +87,8 @@ public sealed class MainWindow : Window
     readonly Border TabDock = new() { Width = 76, Margin = new Thickness(8), HorizontalAlignment = HorizontalAlignment.Left, Background = Brushes.Transparent };
     readonly Button ProfileButton;
     readonly StackPanel TabButtons = new() { VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(0, 0, 0, 40) };
-    readonly ContentControl PlayerHost = new() { Focusable = false, Background = Brushes.Black, ZIndex = 100, IsVisible = false };
+    ContentControl PlayerHost = NewPlayerHost();
+    static ContentControl NewPlayerHost() => new() { Focusable = false, Background = Brushes.Black, ZIndex = 100, IsVisible = false };
     readonly Border BusyCard;
     readonly TextBlock BusyText;
     readonly Border Offline;
@@ -1359,7 +1360,7 @@ public sealed class MainWindow : Window
         playTurn++;
         LookUp();
         StopOpening();
-        if (PlayerHost.Content is PlayerView old) _ = old.Shutdown();
+        if (PlayerHost.Content is PlayerView old) Retire(old);
         PlayerHost.IsVisible = true;
         var player = new PlayerView(request);
         player.Exited += async () =>
@@ -1376,6 +1377,22 @@ public sealed class MainWindow : Window
         Tabs.IsVisible = Layers.IsVisible = TabDock.IsVisible = false;
         PlayerHost.Content = player;
         return player;
+    }
+
+    /// <summary>
+    /// The next film gets a host of its own while the last one closes: the last one's video window stays, hidden, until
+    /// libVLC has let go of it, as on the way out. Replaced at once, it was taken away while still drawn into.
+    /// </summary>
+    async void Retire(PlayerView old)
+    {
+        var host = PlayerHost;
+        PlayerHost = NewPlayerHost();
+        Root.Children.Add(PlayerHost);
+        var closed = old.Shutdown();
+        host.IsVisible = false;
+        await closed;
+        host.Content = null;
+        Root.Children.Remove(host);
     }
 
     public void AfterRestore()
