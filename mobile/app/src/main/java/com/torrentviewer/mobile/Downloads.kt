@@ -318,7 +318,11 @@ object Downloads {
         if (existing != null) {
             val uri = existing.job.uri
             update(uri) { it.copy(job = it.job.copy(tags = (it.job.tags + job.tags).distinct(), season = it.job.season ?: job.season)) }
-            if (existing.state == DlState.FAILED) return resume(uri)
+            if (existing.state == DlState.FAILED) {
+                val begun = synchronized(lock) { uri in handles }
+                resume(uri)
+                if (!begun) return
+            }
             scope.launch {
                 val h = synchronized(lock) { handles[uri] } ?: return@launch
                 // Asked for again from its page: an episode skipped earlier is wanted after all.
@@ -593,7 +597,8 @@ object Downloads {
         val metered = wifiOnly && onMetered()
         for ((uri, h) in synchronized(lock) { handles.toMap() }) {
             val row = _live.value.find { it.job.uri == uri } ?: continue
-            if (!h.isValid) continue
+            // Its copy failed: it waits for Resume.
+            if (!h.isValid || row.state == DlState.FAILED) continue
             val ti = runCatching { h.torrentFile() }.getOrNull() ?: continue
             val job = row.job
 
@@ -628,11 +633,10 @@ object Downloads {
                     break
                 }
             }
-            // Said, and let go of: tried again at every tick, a full phone copied the same film for ever. What
-            // was fetched stays, for Resume.
+            // Said, and stopped: tried again at every tick, a full phone copied the same film for ever. What was
+            // fetched stays, for Resume; and so does the torrent, for Cancel to delete that with.
             failed?.let { why ->
-                synchronized(lock) { handles.remove(uri) }
-                runCatching { session?.remove(h) }
+                runCatching { h.pause() }
                 update(uri) { it.copy(job = it.job.copy(saved = saved), state = DlState.FAILED, error = why, speed = 0) }
                 continue
             }
