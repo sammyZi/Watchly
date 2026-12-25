@@ -245,6 +245,10 @@ details>:not(summary){color:var(--muted);max-width:46em;padding-bottom:18px;font
 details ol,details ul{margin:0;padding-left:1.3em}
 details ul{list-style:disc}
 details li{margin-bottom:6px}
+/* Older files, folded: no growing under the pointer, as the fold would cut it off */
+.how .files{max-width:none;margin-top:4px;padding-bottom:24px;color:#fff}
+.how .files a:hover,.how .files a:focus-visible{scale:1}
+.how .files a:focus-visible{outline-offset:-3px}
 .faq{background:#121212}
 .faq .wrap{display:grid;grid-template-columns:1fr 1.700fr;gap:24px 6vw}
 
