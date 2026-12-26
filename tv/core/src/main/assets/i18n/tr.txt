@@ -1330,3 +1330,8 @@ O depo güncellenemedi
 O deponun plugin'leri alınamadı
 Telefonunla giriş yap
 Telefonunun kamerasıyla tara ve Plex'in kendi sayfasında giriş yap.
+Plugin'ler bu TV'de çalışmaz
+depo bağlantısı
+Kendi sunucundaki filmler ve diziler, bir yapımın diğer kaynaklarının yanında doğrudan oradan oynar; kitaplıkları da Ana Sayfa'da satır olur. Giriş bilgilerin bu TV'de kalır.
+Telefonunun kamerasıyla tara ve açılan sayfada giriş yap — telefonunda kayıtlı parola orada çalışır. Telefonun TV ile aynı Wi-Fi'da olmalı.
+{1} TV'ye eklendi. Bu sayfayı kapatabilirsin.

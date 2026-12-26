@@ -1330,3 +1330,8 @@ Impossibile aggiornare quel repository
 Impossibile scaricare i plugin di quel repository
 Accedi con il telefono
 Scansiona con la fotocamera del telefono e accedi sulla pagina di Plex.
+I plugin non possono funzionare su questa TV
+link del repository
+Film e serie sul tuo server si riproducono direttamente da lì, tra le altre fonti di un titolo, e le sue librerie sono righe nella Home. Il tuo accesso resta su questa TV.
+Scansiona con la fotocamera del telefono e accedi nella pagina che si apre — lì funziona la password salvata sul telefono. Il telefono deve essere sulla stessa Wi-Fi della TV.
+{1} aggiunto sulla TV. Puoi chiudere questa pagina.

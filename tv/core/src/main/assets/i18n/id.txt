@@ -1330,3 +1330,8 @@ Tidak bisa memperbarui repositori itu
 Tidak bisa mengambil plugin repositori itu
 Masuk dengan ponselmu
 Pindai dengan kamera ponselmu dan masuk di halaman Plex sendiri.
+Plugin tidak bisa berjalan di TV ini
+tautan repositori
+Film dan serial di servermu sendiri diputar langsung dari sana, di antara sumber lain sebuah judul, dan pustakanya menjadi baris di Beranda. Data masukmu tetap di TV ini.
+Pindai dengan kamera ponsel dan masuk di halaman yang terbuka — kata sandi yang tersimpan di ponselmu bisa dipakai di sana. Ponselmu harus di Wi-Fi yang sama dengan TV.
+{1} ditambahkan di TV. Kamu bisa menutup halaman ini.

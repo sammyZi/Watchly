@@ -1330,3 +1330,8 @@ Não foi possível atualizar esse repositório
 Não foi possível buscar os plugins desse repositório
 Entre com seu telefone
 Escaneie com a câmera do telefone e entre na própria página do Plex.
+Plugins não podem ser executados nesta TV
+link do repositório
+Filmes e séries do seu próprio servidor são reproduzidos direto dele, entre as outras fontes de um título, e suas bibliotecas são linhas no Início. Seu login fica nesta TV.
+Escaneie com a câmera do celular e entre na página que abrir — a senha salva no celular funciona lá. Seu celular precisa estar no mesmo Wi-Fi da TV.
+{1} adicionado na TV. Você pode fechar esta página.

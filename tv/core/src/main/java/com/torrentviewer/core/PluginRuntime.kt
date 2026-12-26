@@ -13,6 +13,7 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.runInterruptible
 import kotlinx.coroutines.withContext
+import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
 import okhttp3.MediaType.Companion.toMediaTypeOrNull
 import okhttp3.OkHttpClient
 import okhttp3.Request
@@ -25,14 +26,35 @@ import org.jsoup.Jsoup
 import org.jsoup.nodes.Document
 import org.jsoup.nodes.Element
 import java.io.IOException
+import java.net.Inet6Address
 import java.net.InetAddress
+import java.net.NetworkInterface
 import java.util.concurrent.Executors
 import java.util.concurrent.TimeUnit
 
 /** The viewer's own network, or this phone: not a plugin's to reach. */
-internal fun isHomeAddress(a: InetAddress) = a.isLoopbackAddress || a.isSiteLocalAddress || a.isLinkLocalAddress || a.isAnyLocalAddress ||
-    // IPv6's private range, fc00::/7, which Java's own checks don't count.
-    (a.address.size == 16 && a.address[0].toInt() and 0xfe == 0xfc)
+internal fun isHomeAddress(a: InetAddress): Boolean {
+    if (a.isLoopbackAddress || a.isSiteLocalAddress || a.isLinkLocalAddress || a.isAnyLocalAddress || a.isMulticastAddress) return true
+    val b = a.address.map { it.toInt() and 0xff }
+    // 100.64.0.0/10: a provider's own network, or a VPN's.
+    if (b.size == 4) return b[0] == 0 || (b[0] == 100 && b[1] in 64..127)
+    // An IPv4 address inside an IPv6 one: NAT64's and 6to4's.
+    fun inside(at: Int) = isHomeAddress(InetAddress.getByAddress(a.address.copyOfRange(at, at + 4)))
+    if (b[0] and 0xfe == 0xfc) return true
+    if (b.take(4) == listOf(0, 0x64, 0xff, 0x9b)) return inside(12)
+    if (b[0] == 0x20 && b[1] == 0x02) return inside(2)
+    // What shares this device's own network has a public address too.
+    return runCatching { NetworkInterface.getNetworkInterfaces().toList() }.getOrDefault(emptyList())
+        .any { n -> n.inetAddresses.toList().any { it is Inet6Address && !it.isLinkLocalAddress && it.address.take(8) == a.address.take(8) } }
+}
+
+/** A link to the home network by its own host. ponytail: a name or a redirect that leads there is the player's to follow, as any addon's is. */
+internal fun isHomeLink(url: String): Boolean {
+    val host = url.toHttpUrlOrNull()?.host ?: return false
+    return host == "localhost" || host.endsWith(".localhost") || host.endsWith(".local") ||
+        // An address as it is, which getByName reads without asking a name server.
+        ((':' in host || host.all { it.isDigit() || it == '.' }) && runCatching { isHomeAddress(InetAddress.getByName(host)) }.getOrDefault(true))
+}
 
 /**
  * Runs one Nuvio plugin: somebody's JavaScript, alone in a QuickJS of its own that is thrown away after. It has the

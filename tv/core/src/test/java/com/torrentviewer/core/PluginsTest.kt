@@ -99,8 +99,11 @@ class PluginsTest {
     }
 
     @Test fun theHomeNetworkIsOutOfReach() {
-        for (a in listOf("127.0.0.1", "10.0.0.1", "192.168.1.1", "172.16.0.1", "169.254.1.1", "0.0.0.0", "::1", "fd00::1", "fe80::1")) assertTrue(a, isHomeAddress(InetAddress.getByName(a)))
-        for (a in listOf("1.1.1.1", "172.32.0.1", "2606:4700::1111")) assertFalse(a, isHomeAddress(InetAddress.getByName(a)))
+        for (a in listOf("127.0.0.1", "10.0.0.1", "192.168.1.1", "172.16.0.1", "169.254.1.1", "0.0.0.0", "100.64.0.1", "::1", "fd00::1", "fe80::1", "::ffff:192.168.1.1", "64:ff9b::192.168.1.1", "2002:c0a8:101::1")) assertTrue(a, isHomeAddress(InetAddress.getByName(a)))
+        for (a in listOf("1.1.1.1", "172.32.0.1", "100.128.0.1", "2606:4700::1111", "64:ff9b::1.1.1.1")) assertFalse(a, isHomeAddress(InetAddress.getByName(a)))
+        for (l in listOf("http://localhost:8096/x", "http://nas.local/x", "http://192.168.1.2/x", "http://[::1]/x")) assertTrue(l, isHomeLink(l))
+        for (l in listOf("https://host.example/x", "https://1.1.1.1/x", "https://localhost.example/x")) assertFalse(l, isHomeLink(l))
+        assertEquals(1, pluginStreams(JSONArray("""[{"url":"http://192.168.1.1/a.mp4"},{"url":"https://host.example/a.mp4"}]""")).length())
         java.net.ServerSocket(0, 5, InetAddress.getByName("127.0.0.1")).use { s ->
             val got = run("module.exports.getStreams = async () => [{ status: (await fetch('http://127.0.0.1:${s.localPort}/')).status }]")
             assertEquals(0, got.getJSONObject(0).getInt("status"))

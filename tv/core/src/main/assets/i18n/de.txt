@@ -1330,3 +1330,8 @@ Dieses Repository konnte nicht aktualisiert werden
 Die Plugins dieses Repositorys konnten nicht geladen werden
 Mit dem Handy anmelden
 Scanne mit der Kamera deines Handys und melde dich auf der Seite von Plex an.
+Plugins laufen auf diesem Fernseher nicht
+Repository-Link
+Filme und Serien auf deinem eigenen Server werden direkt von dort abgespielt, neben den anderen Quellen eines Titels, und seine Bibliotheken sind Reihen auf der Startseite. Deine Anmeldung bleibt auf diesem Fernseher.
+Scanne mit der Handykamera und melde dich auf der geöffneten Seite an — dort funktioniert das auf dem Handy gespeicherte Passwort. Dein Handy muss im selben WLAN sein wie der Fernseher.
+{1} auf dem Fernseher hinzugefügt. Du kannst diese Seite schließen.

@@ -1330,3 +1330,8 @@ Couldn't update that repository
 Couldn't fetch that repository's plugins
 Sign in with your phone
 Scan with your phone's camera and sign in on Plex's own page.
+Plugins can't run on this TV
+repository link
+Films and series on your own server play straight from it, among a title's other sources, and its libraries are rows on Home. Your sign-in stays on this TV.
+Scan with your phone's camera and sign in on the page that opens — your phone's saved password works there. Your phone needs to be on the same Wi-Fi as the TV.
+Added {} on the TV. You can close this page.

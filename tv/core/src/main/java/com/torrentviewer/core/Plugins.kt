@@ -48,7 +48,8 @@ internal fun pluginStreams(answer: JSONArray): JSONArray = JSONArray(
         // Some give { url: { url: … } }.
         val url = r.optJSONObject("url")?.str("url") ?: r.str("url")
         val hash = r.str("infoHash") ?: url?.let(::magnetHash)
-        if (url == null && hash == null) return@mapNotNull null
+        // Nor is the player to ask the home network for a plugin.
+        if (hash == null && (url == null || isHomeLink(url))) return@mapNotNull null
         val headers = r.optJSONObject("headers")?.let { h -> h.keys().asSequence().filter { !it.equals("Range", ignoreCase = true) && h.str(it) != null }.associateWith { h.getString(it) } }.orEmpty()
         val title = (r.str("title") ?: r.str("name") ?: "Stream").replace('\n', ' ')
         JSONObject()

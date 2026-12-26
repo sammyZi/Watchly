@@ -68,6 +68,10 @@ The AppImage also carries the Ubuntu 22.04 libraries VLC and Avalonia need, each
 | [matroska-subtitles](https://github.com/mathiasvr/matroska-subtitles), on LG | [MIT](https://opensource.org/license/mit) |
 | The sound converter from [NuvioTVSmart](https://github.com/NuvioMedia/NuvioTVSmart) 1.8.1, with [Watchly's changes](webtv/service/audio/README.md) | [GPL 3.0](LICENSE) |
 | [FFmpeg](https://ffmpeg.org) 5.1.4, inside it, built through [ffmpeg.wasm](https://github.com/ffmpegwasm/ffmpeg.wasm) | [LGPL 2.1+](webtv/service/audio/dts/COPYING.LGPLv2.1) · ffmpeg.wasm: [MIT](webtv/service/audio/dts/ffmpeg-wasm.LICENSE) |
+| The [plugin world](tv/core/src/main/resources/plugins/world.js) from [NuvioMobile](https://github.com/NuvioMedia/NuvioMobile), and [crypto-js](https://github.com/brix/crypto-js) 4.2.0 | [GPL 3.0](LICENSE) · crypto-js: [MIT](tv/core/src/main/resources/plugins/crypto-js.LICENSE) |
+| [htmlparser2](https://github.com/fb55/htmlparser2) and [dom-serializer](https://github.com/cheeriojs/dom-serializer), which read pages for plugins | [MIT](https://opensource.org/license/mit) |
+| [css-select](https://github.com/fb55/css-select), [css-what](https://github.com/fb55/css-what), [nth-check](https://github.com/fb55/nth-check), [domutils](https://github.com/fb55/domutils), [domhandler](https://github.com/fb55/domhandler), [domelementtype](https://github.com/fb55/domelementtype) and [entities](https://github.com/fb55/entities), for the same | [BSD 2-Clause](https://opensource.org/license/bsd-2-clause) |
+| [boolbase](https://github.com/fb55/boolbase) | [ISC](https://opensource.org/license/isc-license-txt) |
 | [QR Code generator](https://www.nayuki.io/page/qr-code-generator-library) by Project Nayuki, which `qr.js` follows | [MIT](https://opensource.org/license/mit) |
 | [Lucide icons](https://lucide.dev) | [ISC](https://lucide.dev/license) |
 | [Simple Icons](https://simpleicons.org), the logos on the download cards | [CC0 1.0](https://github.com/simple-icons/simple-icons/blob/develop/LICENSE.md) |

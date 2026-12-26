@@ -1330,3 +1330,8 @@ No se pudo actualizar ese repositorio
 No se pudieron obtener los plugins de ese repositorio
 Inicia sesión con tu teléfono
 Escanea con la cámara del teléfono e inicia sesión en la propia página de Plex.
+Los plugins no pueden ejecutarse en esta TV
+enlace de repositorio
+Las películas y series de tu propio servidor se reproducen directamente desde él, entre las demás fuentes de un título, y sus bibliotecas son filas en Inicio. Tu inicio de sesión se queda en esta TV.
+Escanea con la cámara de tu teléfono e inicia sesión en la página que se abre — ahí funciona la contraseña guardada en el teléfono. Tu teléfono debe estar en la misma Wi-Fi que la TV.
+{1} añadido en la TV. Puedes cerrar esta página.
