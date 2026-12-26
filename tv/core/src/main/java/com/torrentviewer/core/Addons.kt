@@ -233,7 +233,8 @@ object Addons {
      */
     fun stillServes(link: String, manifest: String?): Boolean {
         val on = _list.value.filter { it.on }
-        if (manifest != null) return on.any { it.url == manifest }
+        // A plugin's link has its repository's.
+        if (manifest != null) return on.any { it.url == manifest } || Plugins.list.value.any { it.url == manifest }
         val uri = runCatching { java.net.URI(link) }.getOrNull() ?: return true
         val host = uri.host ?: return true
         val keys = uri.rawPath.orEmpty().split('/', '=', '|', ',', ';').filter { part ->

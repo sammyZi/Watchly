@@ -46,6 +46,10 @@ are at the links.
 | [QRCoder](https://github.com/codebude/QRCoder) | [MIT](https://github.com/codebude/QRCoder/blob/master/LICENSE.txt) |
 | [CommunityToolkit.Mvvm](https://github.com/CommunityToolkit/dotnet) | [MIT](https://github.com/CommunityToolkit/dotnet/blob/main/License.md) |
 | [.NET](https://github.com/dotnet/runtime) | [MIT](https://github.com/dotnet/runtime/blob/main/LICENSE.TXT) |
+| [Jint](https://github.com/sebastienros/jint), which runs plugins | [BSD 2-Clause](https://github.com/sebastienros/jint/blob/main/LICENSE.txt) |
+| [Acornima](https://github.com/adams85/acornima), inside Jint | [BSD 3-Clause](https://github.com/adams85/acornima/blob/master/LICENSE) |
+| [AngleSharp](https://github.com/AngleSharp/AngleSharp), which reads pages for plugins | [MIT](https://github.com/AngleSharp/AngleSharp/blob/main/LICENSE) |
+| The [plugin world](tv/core/src/main/resources/plugins/world.js) from [NuvioMobile](https://github.com/NuvioMedia/NuvioMobile), and [crypto-js](https://github.com/brix/crypto-js) 4.2.0 | [GPL 3.0](LICENSE) · crypto-js: [MIT](tv/core/src/main/resources/plugins/crypto-js.LICENSE) |
 | [Poppins](https://github.com/itfoundry/Poppins) font | [SIL Open Font License 1.1](windows/Watchly/Assets/Fonts/OFL.txt) |
 | [Fluent Emoji](https://github.com/microsoft/fluentui-emoji) watch party reactions | [MIT](windows/Watchly/Assets/Reactions/LICENSE) |
 

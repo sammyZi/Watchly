@@ -150,11 +150,11 @@ object Plugins {
     fun sources(id: String): List<Source> {
         val (imdb, ep) = videoId(id) ?: return emptyList()
         val series = ep != null
-        return _list.value.flatMap { it.plugins }.filter { p -> p.id !in _off.value && p.types.any { if (series) it in SERIES else it == "movie" } }.map { p ->
+        return _list.value.flatMap { r -> r.plugins.map { r.url to it } }.filter { (_, p) -> p.id !in _off.value && p.types.any { if (series) it in SERIES else it == "movie" } }.map { (repo, p) ->
             Source(p.name, RUN_MS) {
                 // Plugins know titles by TMDB's number.
                 val tmdb = Tmdb.idOf(imdb, if (series) "tv" else "movie") ?: error("no TMDB id")
-                toStreamHits(pluginStreams(PluginRuntime.streams(p.name, file(p).readText(), tmdb, series, ep)), if (series) "tv" else "movie", p.name)
+                toStreamHits(pluginStreams(PluginRuntime.streams(p.name, file(p).readText(), tmdb, series, ep)), if (series) "tv" else "movie", p.name, repo)
             }
         }
     }
