@@ -1316,6 +1316,7 @@ public sealed partial class PlayerView : UserControl, IDisposable, IPartyPlayer
 
     void Bump()
     {
+        if (boosting) return; // nothing over the film while space holds it at 2×, a nudged mouse or not
         overlay.Cursor = null;
         if (!showUi) { showUi = true; Render(); }
         hideTimer.Stop();
@@ -1327,6 +1328,7 @@ public sealed partial class PlayerView : UserControl, IDisposable, IPartyPlayer
     {
         if (locked) { Bump(); return; }
         if (SheetOpen) { CloseSheets(); Render(); return; }
+        if (boosting) return;
         showUi = !showUi;
         if (showUi) Bump();
         Render();
@@ -1365,8 +1367,9 @@ public sealed partial class PlayerView : UserControl, IDisposable, IPartyPlayer
         {
             // Space pauses on its release: held, it plays at 2× instead (HandleKeyUp).
             case Key.Space:
-                if (SpaceDown()) { e.Handled = true; return; }
-                break;
+                SpaceDown();
+                e.Handled = true;
+                return;
             case Key.K or Key.MediaPlayPause:
                 TogglePlay();
                 break;
@@ -1483,30 +1486,29 @@ public sealed partial class PlayerView : UserControl, IDisposable, IPartyPlayer
 
     /// <summary>
     /// Space went down. The press itself waits for its release (a tap pauses or plays); the keyboard's repeats
-    /// mean it is held, and a playing film runs at 2× until it is let go. True for a repeat.
+    /// mean it is held, and a playing film runs at 2× until it is let go, with no controls over it.
     /// </summary>
-    bool SpaceDown()
+    void SpaceDown()
     {
-        if (!spaceDown) { spaceDown = true; spaceHeld = false; return false; }
-        if (spaceHeld) return true;
+        if (!spaceDown) { spaceDown = true; spaceHeld = false; return; }
+        if (spaceHeld) return;
         spaceHeld = true;
         if (!IsPlayingSafe) spaceHeld = false; // paused: held or tapped, its release plays
         else if (!party.CanPickSpeed) ShowHud("The leader sets the speed in a watch party", 2200);
         else
         {
             boosting = true;
+            showUi = false;
             player.SetRate(2f);
             ShowHud("2×", 600_000, "fast-forward");
-            Render();
         }
-        return true;
     }
 
     public void HandleKeyUp(KeyEventArgs e)
     {
         if (e.Key != Key.Space || !spaceDown || disposed) return;
         e.Handled = true;
-        if (!boosting && !spaceHeld && !locked) TogglePlay();
+        if (!boosting && !spaceHeld && !locked) { TogglePlay(); Bump(); }
         LetGoOfSpace();
     }
 
