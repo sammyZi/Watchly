@@ -62,10 +62,10 @@ fun serverAddresses(raw: String): List<String> {
         .filter { u -> rx("^https?://", RegexOption.IGNORE_CASE).containsMatchIn(u) && runCatching { java.net.URI(u) }.getOrNull()?.let { it.host != null && it.userInfo == null } == true }
 }
 
-/** Is this the title asked for? By its IMDb id; one the server has none for, by its exact name and year. */
+/** Is this the title asked for? By its IMDb id; one the server has none for, by its exact name, or its folder's "Name (2012)", and year. */
 internal fun isTitle(imdbHere: String?, nameHere: String?, yearHere: Int, imdb: String, title: Title): Boolean =
     if (imdbHere != null) imdbHere == imdb
-    else nameHere.equals(title.title, ignoreCase = true) && yearHere > 0 && yearHere.toString() == title.year?.take(4)
+    else nameHere?.removeSuffix(" ($yearHere)").equals(title.title, ignoreCase = true) && yearHere > 0 && yearHere.toString() == title.year?.take(4)
 
 private fun jellyImdb(o: JSONObject): String? = o.optJSONObject("ProviderIds")?.let { p ->
     p.keys().asSequence().firstOrNull { it.equals("imdb", ignoreCase = true) }?.let(p::str)
@@ -320,10 +320,11 @@ object MediaServers {
             items.flatMap { plexHits(s, it, kind, imdb) }
         } else {
             // Emby finds by the id itself; Jellyfin only by name.
-            val by = if (s.kind == ServerKind.EMBY) "AnyProviderIdEquals=imdb.$imdb" else "searchTerm=${enc(title.title)}"
-            val found = jellyItems(s, "$by&Recursive=true&IncludeItemTypes=${if (ep != null) "Series" else "Movie"}&Fields=ProviderIds,ProductionYear,MediaSources&Limit=50")
+            suspend fun by(query: String) = jellyItems(s, "$query&Recursive=true&IncludeItemTypes=${if (ep != null) "Series" else "Movie"}&Fields=ProviderIds,ProductionYear,MediaSources&Limit=50")
                 .filter { isTitle(jellyImdb(it), it.str("Name"), it.optInt("ProductionYear"), imdb, title) }
-            val items = if (ep == null) found else found.flatMap { show ->
+            val found = (if (s.kind == ServerKind.EMBY) by("AnyProviderIdEquals=imdb.$imdb") else emptyList())
+                .ifEmpty { by("SearchTerm=${enc(title.title)}") }
+            val listed = if (ep == null) found else found.flatMap { show ->
                 ask(s, "/Shows/${enc(show.getString("Id"))}/Episodes?userId=${enc(s.userId)}&season=${ep.season}&Fields=MediaSources").optJSONArray("Items")?.objects().orEmpty()
                     .filter { e ->
                         val first = e.optInt("IndexNumber", -1)
@@ -331,6 +332,8 @@ object MediaServers {
                         e.optInt("ParentIndexNumber", -1) == ep.season && ep.episode in first..maxOf(first, e.optInt("IndexNumberEnd", first))
                     }
             }
+            // In a list Emby gives one version of each; asked for by itself, an item has them all.
+            val items = if (s.kind == ServerKind.EMBY) listed.map { ask(s, "/Users/${enc(s.userId)}/Items/${enc(it.getString("Id"))}") } else listed
             items.flatMap { jellyHits(s, it, kind, imdb) }
         }
     }

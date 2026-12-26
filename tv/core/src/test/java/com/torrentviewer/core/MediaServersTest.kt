@@ -29,6 +29,7 @@ class MediaServersTest {
         assertTrue(isTitle("tt0133093", "Matrix", 0, "tt0133093", t))
         assertFalse(isTitle("tt0234215", "The Matrix", 1999, "tt0133093", t))
         assertTrue(isTitle(null, "the matrix", 1999, "tt0133093", t))
+        assertTrue(isTitle(null, "The Matrix (1999)", 1999, "tt0133093", t))
         assertFalse(isTitle(null, "The Matrix", 2021, "tt0133093", t))
         assertFalse(isTitle(null, "The Matrix", 0, "tt0133093", t.copy(year = null)))
     }
