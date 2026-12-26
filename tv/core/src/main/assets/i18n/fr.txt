@@ -1299,7 +1299,7 @@ Serveurs multimédias
 Plugins
 Lire depuis votre propre Jellyfin, Emby ou Plex
 Trouver des flux avec les plugins Nuvio
-Les films et séries de votre propre serveur sont lus directement depuis celui-ci, parmi les autres sources d'un titre, et ses bibliothèques sont des rangées sur l'accueil. Votre connexion reste chiffrée sur ce téléphone.
+Les films et séries de votre propre serveur sont lus directement depuis celui-ci, parmi les autres sources d'un titre, et ses bibliothèques sont des rangées sur l'accueil. Votre connexion reste chiffrée sur cet appareil.
 Retirer le serveur
 Adresse du serveur
 Nom d'utilisateur
@@ -1328,3 +1328,5 @@ Ce n'est pas un dépôt de plugins
 Impossible d'ajouter ce dépôt
 Impossible de mettre à jour ce dépôt
 Impossible de récupérer les plugins de ce dépôt
+Se connecter avec votre téléphone
+Scannez avec l'appareil photo de votre téléphone et connectez-vous sur la page de Plex.

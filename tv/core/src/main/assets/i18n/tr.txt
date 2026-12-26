@@ -1299,7 +1299,7 @@ Medya sunucuları
 Plugin'ler
 Kendi Jellyfin, Emby veya Plex'inden oynat
 Nuvio plugin'leriyle yayın bul
-Kendi sunucundaki filmler ve diziler, bir yapımın diğer kaynaklarının yanında doğrudan oradan oynar; kitaplıkları da Ana Sayfa'da satır olur. Giriş bilgilerin bu telefonda şifreli kalır.
+Kendi sunucundaki filmler ve diziler, bir yapımın diğer kaynaklarının yanında doğrudan oradan oynar; kitaplıkları da Ana Sayfa'da satır olur. Giriş bilgilerin bu cihazda şifreli kalır.
 Sunucuyu kaldır
 Sunucu adresi
 Kullanıcı adı
@@ -1328,3 +1328,5 @@ Bu bir plugin deposu değil
 O depo eklenemedi
 O depo güncellenemedi
 O deponun plugin'leri alınamadı
+Telefonunla giriş yap
+Telefonunun kamerasıyla tara ve Plex'in kendi sayfasında giriş yap.

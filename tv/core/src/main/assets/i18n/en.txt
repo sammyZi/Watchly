@@ -1299,7 +1299,7 @@ Media servers
 Plugins
 Play from your own Jellyfin, Emby or Plex
 Find streams with Nuvio plugins
-Films and series on your own server play straight from it, among a title's other sources, and its libraries are rows on Home. Your sign-in stays encrypted on this phone.
+Films and series on your own server play straight from it, among a title's other sources, and its libraries are rows on Home. Your sign-in stays encrypted on this device.
 Remove server
 Server address
 Username
@@ -1328,3 +1328,5 @@ Not a plugin repository
 Couldn't add that repository
 Couldn't update that repository
 Couldn't fetch that repository's plugins
+Sign in with your phone
+Scan with your phone's camera and sign in on Plex's own page.

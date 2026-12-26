@@ -1299,7 +1299,7 @@ Servidores multimedia
 Plugins
 Reproduce desde tu propio Jellyfin, Emby o Plex
 Encuentra streams con plugins de Nuvio
-Las películas y series de tu propio servidor se reproducen directamente desde él, entre las demás fuentes de un título, y sus bibliotecas son filas en Inicio. Tu inicio de sesión queda cifrado en este teléfono.
+Las películas y series de tu propio servidor se reproducen directamente desde él, entre las demás fuentes de un título, y sus bibliotecas son filas en Inicio. Tu inicio de sesión queda cifrado en este dispositivo.
 Quitar servidor
 Dirección del servidor
 Nombre de usuario
@@ -1328,3 +1328,5 @@ No es un repositorio de plugins
 No se pudo añadir ese repositorio
 No se pudo actualizar ese repositorio
 No se pudieron obtener los plugins de ese repositorio
+Inicia sesión con tu teléfono
+Escanea con la cámara del teléfono e inicia sesión en la propia página de Plex.

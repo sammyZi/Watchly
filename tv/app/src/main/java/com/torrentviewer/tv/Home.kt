@@ -172,10 +172,11 @@ fun HomeScreen(state: HomeState, watch: Watch, onOpen: (Title) -> Unit, onTop: (
     val chosen = settings.genres.map { Shelf(if (it == ANIME_GENRE) "Anime" else it, kindOfGenre(it), it) }
     val addons by Addons.list.collectAsState()
     val personal = state.forYou.picks.isNotEmpty()
-    val shelves = remember(chosen, state.picks, Kids.on, addons, personal) {
+    val servers by MediaServers.list.collectAsState()
+    val shelves = remember(chosen, state.picks, Kids.on, addons, servers, personal) {
         if (Kids.on) return@remember KIDS_SHELVES.map { (title, kind, genre) -> Shelf(title, kind, genre) }
-        // The viewer's addons' own lists lead, as on Stremio's board.
-        val mine = Addons.shelves().map { (title, kind, key) -> Shelf(title, kind, key) }
+        // The viewer's media servers' libraries and addons' own lists lead, as on Stremio's board.
+        val mine = (MediaServers.shelves() + Addons.shelves()).map { (title, kind, key) -> Shelf(title, kind, key) }
         val taken = chosen.map { it.key }.toMutableSet()
         // A genre's popular list is no suggestion: it's what TMDB's rows replace, with no key or nothing played.
         val rest = if (personal) emptyList() else state.picks.filter { taken.add(it.key) }

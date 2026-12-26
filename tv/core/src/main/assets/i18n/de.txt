@@ -1299,7 +1299,7 @@ Medienserver
 Plugins
 Von deinem eigenen Jellyfin, Emby oder Plex abspielen
 Streams mit Nuvio-Plugins finden
-Filme und Serien auf deinem eigenen Server werden direkt von dort abgespielt, neben den anderen Quellen eines Titels, und seine Bibliotheken sind Reihen auf der Startseite. Deine Anmeldung bleibt verschlüsselt auf diesem Handy.
+Filme und Serien auf deinem eigenen Server werden direkt von dort abgespielt, neben den anderen Quellen eines Titels, und seine Bibliotheken sind Reihen auf der Startseite. Deine Anmeldung bleibt verschlüsselt auf diesem Gerät.
 Server entfernen
 Serveradresse
 Benutzername
@@ -1328,3 +1328,5 @@ Kein Plugin-Repository
 Dieses Repository konnte nicht hinzugefügt werden
 Dieses Repository konnte nicht aktualisiert werden
 Die Plugins dieses Repositorys konnten nicht geladen werden
+Mit dem Handy anmelden
+Scanne mit der Kamera deines Handys und melde dich auf der Seite von Plex an.

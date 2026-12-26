@@ -1299,7 +1299,7 @@ Server media
 Plugin
 Putar dari Jellyfin, Emby, atau Plex milikmu
 Cari stream dengan plugin Nuvio
-Film dan serial di servermu sendiri diputar langsung dari sana, di antara sumber lain sebuah judul, dan pustakanya menjadi baris di Beranda. Data masukmu tetap terenkripsi di ponsel ini.
+Film dan serial di servermu sendiri diputar langsung dari sana, di antara sumber lain sebuah judul, dan pustakanya menjadi baris di Beranda. Data masukmu tetap terenkripsi di perangkat ini.
 Hapus server
 Alamat server
 Nama pengguna
@@ -1328,3 +1328,5 @@ Bukan repositori plugin
 Tidak bisa menambahkan repositori itu
 Tidak bisa memperbarui repositori itu
 Tidak bisa mengambil plugin repositori itu
+Masuk dengan ponselmu
+Pindai dengan kamera ponselmu dan masuk di halaman Plex sendiri.

@@ -545,6 +545,8 @@ fun SettingsScreen(who: Profile, onSwitchProfile: () -> Unit) {
     var query by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf("") }
     val update by Updates.release.collectAsState()
     val downloading by Updates.progress.collectAsState()
+    val servers by MediaServers.list.collectAsState()
+    val repos by Plugins.list.collectAsState()
     val context = androidx.compose.ui.platform.LocalContext.current
     fun say(note: String) = Services.watch.notes.tryEmit(note)
     androidx.activity.compose.BackHandler(page != null) { page = null }
@@ -615,6 +617,8 @@ fun SettingsScreen(who: Profile, onSwitchProfile: () -> Unit) {
                         if (Party.available && !Kids.on) Entry(L.drawable.lucide_ic_popcorn, "Watch party", "Join one, and how yours runs", "together friends group sync invite") { page = "Watch party" } else null,
                         // A kids profile plays what it can browse to; where streams come from is the grown-ups' call.
                         if (Kids.on) null else Entry(L.drawable.lucide_ic_puzzle, "Addons", "Where streams and subtitles come from", "stremio debrid") { page = "Addons" },
+                        if (Kids.on) null else Entry(L.drawable.lucide_ic_server, "Media servers", if (servers.isEmpty()) "Play from your own Jellyfin, Emby or Plex" else servers.joinToString(" · ") { it.name }, "jellyfin emby plex library nas home") { page = "Media servers" },
+                        if (Kids.on) null else Entry(L.drawable.lucide_ic_blocks, "Plugins", if (repos.isEmpty()) "Find streams with Nuvio plugins" else repos.joinToString(" · ") { it.name }, "nuvio repository scrapers providers streams") { page = "Plugins" },
                     ),
                     listOfNotNull(
                         Entry(L.drawable.lucide_ic_link, "Integrations", "Simkl, MDBList and AniList", "tracking watched sync anime anilist") { page = "Integrations" },
@@ -717,6 +721,8 @@ fun SettingsScreen(who: Profile, onSwitchProfile: () -> Unit) {
             "Your addons",
             "Add an addon by its link — a public one, your debrid service's, or your own media server's. Watchly comes with none.",
         ) { AddonsList() }
+        if (page == "Media servers") MediaServersPage()
+        if (page == "Plugins") PluginsPage()
 
         if (page == "Streaming") {
         Section(
@@ -1173,10 +1179,12 @@ private const val STREMIO_LATER = "stremio:later"
  * page's button that has the phone app send what it has instead.
  */
 @Composable
-private fun PhoneKey(
+internal fun PhoneKey(
     what: String, several: Boolean = false, label: String = "Paste from phone", fromApp: String? = null, everything: Boolean = false, asks: String? = null,
     /** A sign-in on the phone instead of a pasted key: see KeyDrop.onLogin. */
     onLogin: (suspend (String, String) -> String)? = null,
+    /** And one to a media server: KeyDrop.onServer. */
+    onServer: (suspend (String, String, String) -> String)? = null,
     onKey: suspend (String) -> String = { "" },
 ) {
     var open by remember { mutableStateOf(false) }
@@ -1190,7 +1198,7 @@ private fun PhoneKey(
     var tried by remember { mutableStateOf(false) }
     DisposableEffect(Unit) {
         // A sign-in that worked shuts the QR, as a key that was taken does; one that failed leaves it up to try again.
-        val drop = KeyDrop(what, fromApp, everything, asks, onLogin?.let { login -> { e: String, p: String -> login(e, p).also { if (!several) open = false } } }) {
+        val drop = KeyDrop(what, fromApp, everything, asks, onLogin?.let { login -> { e: String, p: String -> login(e, p).also { if (!several) open = false } } }, onServer?.let { login -> { a: String, u: String, p: String -> login(a, u, p).also { open = false } } }) {
             onKey(it).also { if (!several) open = false }
         }
         address = drop.open()
@@ -1203,7 +1211,7 @@ private fun PhoneKey(
         Column(Modifier.widthIn(max = 520.dp)) {
             Text(
                 when {
-                    address != null && onLogin != null -> "Scan with your phone's camera and sign in on the page that opens — your phone's saved password works there. Your phone needs to be on the same Wi-Fi as the TV."
+                    address != null && (onLogin != null || onServer != null) -> "Scan with your phone's camera and sign in on the page that opens — your phone's saved password works there. Your phone needs to be on the same Wi-Fi as the TV."
                     address != null && fromApp != null -> "Scan with your phone's camera and tap \"$fromApp\" on the page that opens — or paste one $what there. Your phone needs to be on the same Wi-Fi as the TV."
                     address != null -> "Scan with your phone's camera, paste your $what on the page that opens, and tap Save. Your phone needs to be on the same Wi-Fi as the TV."
                     tried -> "The TV isn't on a network a phone can reach."
@@ -1476,7 +1484,7 @@ private fun AccentRow(current: Int, onPick: (Int) -> Unit) {
 
 /** [logo]: a service's domain, for its logo beside the title — an account's section. */
 @Composable
-private fun Section(title: String, hint: String, logo: String? = null, content: @Composable () -> Unit) {
+internal fun Section(title: String, hint: String, logo: String? = null, content: @Composable () -> Unit) {
     Column(Modifier.padding(bottom = 34.dp)) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             logo?.let {

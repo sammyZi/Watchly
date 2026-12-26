@@ -186,6 +186,7 @@ private fun Shell(watch: Watch, incoming: MutableState<Uri?>) {
     }
     // Subtitles from OpenSubtitles out of the box, through Stremio's addon.
     LaunchedEffect(Unit) { Addons.seedSubtitles() }
+    LaunchedEffect(Unit) { Plugins.refreshIfStale() }
 
     val profiles by Profiles.list.collectAsState()
     var who by remember { mutableStateOf<Profile?>(null) }

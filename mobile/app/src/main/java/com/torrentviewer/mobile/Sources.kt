@@ -85,7 +85,7 @@ internal fun MediaServersPage(watch: Watch) {
     }
 
     Column {
-        Hint("Films and series on your own server play straight from it, among a title's other sources, and its libraries are rows on Home. Your sign-in stays encrypted on this phone.")
+        Hint("Films and series on your own server play straight from it, among a title's other sources, and its libraries are rows on Home. Your sign-in stays encrypted on this device.")
         servers.forEach { s ->
             Card {
                 Row(verticalAlignment = Alignment.CenterVertically) {

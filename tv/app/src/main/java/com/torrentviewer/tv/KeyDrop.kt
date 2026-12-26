@@ -34,6 +34,8 @@ class KeyDrop(
      * password manager can fill it) and hands both here. The password is never written back into the page.
      */
     private val onLogin: (suspend (email: String, password: String) -> String)? = null,
+    /** The same for the viewer's own media server: its address too, and a username rather than an email. */
+    private val onServer: (suspend (address: String, user: String, password: String) -> String)? = null,
     private val onKey: suspend (String) -> String = { "" },
 ) {
     private val token = ByteArray(12).also(SecureRandom()::nextBytes).joinToString("") { "%02x".format(it) }
@@ -83,6 +85,12 @@ class KeyDrop(
                 val body = String(readBody(input, minOf(length, if (everything) 8 shl 20 else 65_536)))
                 fun field(name: String) = body.split('&').firstOrNull { it.startsWith("$name=") }?.substringAfter('=')
                     ?.let { runCatching { URLDecoder.decode(it, "UTF-8") }.getOrNull() }.orEmpty()
+                onServer?.let { login ->
+                    val address = field("address").trim()
+                    val user = field("email").trim()
+                    val said = runCatching { runBlocking(Dispatchers.Main) { login(address, user, field("password")) } }.getOrElse { it.message ?: "That didn't work." }
+                    return reply("200 OK", form(said, user, address))
+                }
                 onLogin?.let { login ->
                     val email = field("email").trim()
                     val password = field("password")
@@ -100,13 +108,14 @@ class KeyDrop(
         }
     }
 
-    private fun form(note: String?, email: String = "") = if (onLogin != null) page(
+    private fun form(note: String?, email: String = "", server: String = "") = if (onLogin != null || onServer != null) page(
         what.replaceFirstChar { it.uppercase() },
         (note?.let { "<p class=note>${escape(it)}</p>" } ?: "") +
             """<form method=post action="/$token"><label for=e>Sign in here and the TV signs in. It goes from this phone to the TV, and from the TV only to the service.</label>""" +
             // ponytail: plain HTTP on the LAN, so it says so; encrypting the form with a key in the QR's fragment is the upgrade.
             "<p><small>This page talks to the TV over your home Wi-Fi without encryption. Use it on your own network, not on public or shared Wi-Fi.</small></p>" +
-            """<input id=e name=email type=email autocomplete=username autocapitalize=off spellcheck=false placeholder=Email value="${escape(email).replace("\"", "&quot;")}" autofocus>""" +
+            (if (onServer == null) "" else """<input name=address autocomplete=off autocapitalize=off spellcheck=false placeholder="Server address" value="${escape(server).replace("\"", "&quot;")}" style="margin-bottom:10px">""") +
+            """<input id=e name=email ${if (onServer == null) "type=email placeholder=Email" else "placeholder=Username"} autocomplete=username autocapitalize=off spellcheck=false value="${escape(email).replace("\"", "&quot;")}" autofocus>""" +
             """<input id=p name=password type=password autocomplete=current-password placeholder=Password style="margin-top:10px"><button>Sign in</button></form>""",
     ) else page(
         what.replaceFirstChar { it.uppercase() },

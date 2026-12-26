@@ -1299,7 +1299,7 @@ Server multimediali
 Plugin
 Riproduci dal tuo Jellyfin, Emby o Plex
 Trova stream con i plugin di Nuvio
-Film e serie sul tuo server si riproducono direttamente da lì, tra le altre fonti di un titolo, e le sue librerie sono righe nella Home. Il tuo accesso resta cifrato su questo telefono.
+Film e serie sul tuo server si riproducono direttamente da lì, tra le altre fonti di un titolo, e le sue librerie sono righe nella Home. Il tuo accesso resta cifrato su questo dispositivo.
 Rimuovi server
 Indirizzo del server
 Nome utente
@@ -1328,3 +1328,5 @@ Non è un repository di plugin
 Impossibile aggiungere quel repository
 Impossibile aggiornare quel repository
 Impossibile scaricare i plugin di quel repository
+Accedi con il telefono
+Scansiona con la fotocamera del telefono e accedi sulla pagina di Plex.
