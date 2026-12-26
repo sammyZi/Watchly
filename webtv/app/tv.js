@@ -444,6 +444,9 @@ var TV = (function () {
         if (dir === 'down' ? b.top < cy || b.bottom <= r.bottom + 1 : b.bottom > cy || b.top >= r.top - 1) return;
         primary = dir === 'down' ? b.top - r.bottom : r.top - b.bottom;
         off = el.classList.contains('track') ? Math.max(0, b.left - cx, cx - b.right) : Math.abs((b.left + b.right) / 2 - cx);
+        // A row this lies over or under is straight ahead, wherever its buttons are: On and Off are at a page's far edge.
+        var line = el.closest('[data-row]'), box = line && !line.contains(cur) && line.getBoundingClientRect();
+        if (box && box.left <= cx && box.right >= cx) off = 0;
       }
       var score = Math.max(0, primary) * 2 + off;
       if (score < bestScore) { bestScore = score; best = el; }

@@ -220,6 +220,6 @@ function parseCues(b, scale) {
 }
 
 module.exports = {
-  createRangeRequestContext: createRangeRequestContext, cancelRequestContext: cancelRequestContext, requestRange: requestRange, open: open, isOwn: isOwn,
+  createRangeRequestContext: createRangeRequestContext, cancelRequestContext: cancelRequestContext, requestRange: requestRange, open: open, isOwn: isOwn, ca: ca,
   readElement: readElement, parseHeader: parseHeader, parseCues: parseCues, parseTracks: parseTracks, headOf: headOf
 };

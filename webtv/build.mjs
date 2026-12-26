@@ -26,6 +26,22 @@ NAMES.forEach(n => { const l = lines.find(x => x.startsWith(n + '=')); if (l) ke
 const version = JSON.parse(readFileSync('package.json', 'utf8')).version;
 writeFileSync('app/keys.js', '// Written by build.mjs from the .env files; never committed.\nvar KEYS = ' + JSON.stringify(Object.assign({ VERSION: version }, keys)) + ';\n');
 console.log('keys: ' + (Object.keys(keys).join(', ') || 'none found'));
+
+// app/plugins.html, which Git ignores too: the page plugins run behind (sandbox/), whole in one file as its own origin can
+// load no other. Its script is frame.js; what a plugin's worker is made of goes in as text: worker.js with its HTML parser,
+// and the Android apps' own world.js and crypto-js.js. The CSP: scripts of its own, and no connection to anywhere.
+const ANDROID_PLUGINS = '../tv/core/src/main/resources/plugins/', text = f => readFileSync(f, 'utf8');
+const bundled = await build({ entryPoints: ['sandbox/worker.js'], bundle: true, write: false, format: 'iife', target: 'chrome56', minify: true, legalComments: 'none', logLevel: 'warning' });
+const parts = { worker: bundled.outputFiles[0].text, world: transformSync(text(ANDROID_PLUGINS + 'world.js'), { target: 'chrome56', minifyWhitespace: true }).code, crypto: transformSync(text(ANDROID_PLUGINS + 'crypto-js.js'), { target: 'chrome56', minifyWhitespace: true }).code };
+writeFileSync('app/plugins.html', `<!DOCTYPE html>
+<!-- Written by build.mjs; never committed. world.js is from NuvioMobile (GPL-3.0). htmlparser2 and dom-serializer: MIT;
+css-select, domutils, domhandler, css-what, nth-check, entities, domelementtype: BSD-2-Clause; boolbase: ISC. crypto-js:
+${text(ANDROID_PLUGINS + 'crypto-js.LICENSE').replace(/--+/g, '')}-->
+<html><head><meta charset="utf-8">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline' 'unsafe-eval' blob:; worker-src blob:; child-src blob:">
+<script>${transformSync('const PARTS = ' + JSON.stringify(parts) + ';\n' + text('sandbox/frame.js'), { target: 'chrome56', charset: 'utf8' }).code.replace(/<\/(script)/gi, '<\\/$1').replace(/<!--/g, '<\\!--')}</script>
+</head><body></body></html>
+`);
 if (process.argv[2] === 'keys') process.exit(0);
 
 rmSync('dist', { recursive: true, force: true });

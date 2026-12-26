@@ -14,7 +14,9 @@
     "torrent-stream": "^1.2.1"
   },
   "devDependencies": {
+    "css-select": "^5.2.2",
     "esbuild": "^0.25.10",
+    "htmlparser2": "^10.1.0",
     "typescript": "^5.9.3"
   },
   "overrides": {

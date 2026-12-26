@@ -1,3 +1,4 @@
 node_modules/
 dist/
 app/keys.js
+app/plugins.html

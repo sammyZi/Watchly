@@ -1163,6 +1163,41 @@ function serversPage() {
     section('Plex', 'You sign in on Plex\'s own page, and come back here.', plex)
   ];
 }
+/* ---------- Settings → Plugins (Sources.kt) ---------- */
+function pluginsPage() {
+  const repos = h('div'), note = h('div.t-meta', { style: 'margin-top:10rem' });
+  const link = field('https://…/manifest.json', { width: 420, onSubmit: () => addIt() });
+  const go = tvButton('Add repository', () => addIt(), { icon: 'plus' });
+  let busy = false;
+  function say(text, wait) { busy = !!wait; note.textContent = tr(text); go.querySelector('span').textContent = tr(busy ? 'One moment…' : 'Add repository'); }
+  function work(job, done) {
+    if (busy) return;
+    say('One moment…', true);
+    job().then(r => { say(done(r)); paint(); }, e => say(e.message));
+  }
+  function addIt() { work(() => addPlugins(link.input.value), r => { link.input.value = ''; return 'Added ' + r.name; }); }
+  function paint() {
+    const at = repos.contains(document.activeElement) ? Array.prototype.indexOf.call(repos.querySelectorAll('.f'), document.activeElement) : -1;
+    swap(repos, pluginSaved.repos.map(r => section(r.name, [r.version && 'v' + r.version, host(r.url)].filter(Boolean).join('   ·   '), r.plugins.map(p => {
+      const on = pluginSaved.off.indexOf(p.id) < 0;
+      return h('div.addon', { 'data-row': '1' }, [
+        h('div.info', null, [h('div.t-label.semi.one' + (on ? '' : '.faint'), { text: p.name }), p.about ? h('div.t-meta.faint.one', { text: p.about }) : null]),
+        tvButton(on ? 'On' : 'Off', () => { togglePlugin(p.id); paint(); }, { icon: on ? 'circle-check' : 'circle' })
+      ]);
+    }).concat([h('div.row', { 'data-row': '1' }, [
+      tvButton('Update', () => work(() => addPlugins(r.url), x => 'Updated ' + x.name), { icon: 'refresh-cw' }),
+      tvButton('Remove', () => { removePlugins(r.url); paint(); }, { icon: 'trash-2' })
+    ])]))));
+    if (at >= 0) { const all = repos.querySelectorAll('.f'); TV.focus(all[Math.min(at, all.length - 1)] || link); }
+  }
+  paint();
+  return [
+    section('Add a repository', 'Plugins made for Nuvio find streams too, beside your addons. Watchly comes with none. They are other people\'s code: add only repositories you trust.', [
+      h('div.row', { 'data-row': '1', style: 'gap:14rem' }, [link, go]),
+      phoneKey('repository link', t => addPlugins(t).then(r => { say('Added ' + r.name); paint(); return 'Added ' + r.name; }), { several: true }), note]),
+    repos
+  ];
+}
 function siteLogo(domain) { return h('div', { bg: 'https://www.google.com/s2/favicons?sz=64&domain=' + domain, style: 'width:40rem;height:40rem;flex:none;border-radius:10rem;background-size:contain;background-repeat:no-repeat;background-position:center' }); }
 
 function trackerCard(t) {
@@ -1221,7 +1256,8 @@ function settingsPage() {
         entry('play', 'Playback', 'Languages and subtitle style', 'subtitles audio', () => open('Playback')),
         Party.available() && !kidsOn() ? entry('popcorn', 'Watch party', 'Join one, and how yours runs', 'together friends group sync invite', () => open('Watch party')) : null,
         kidsOn() ? null : entry('puzzle', 'Addons', 'Where streams and subtitles come from', 'stremio debrid', () => open('Addons')),
-        kidsOn() ? null : entry('server', 'Media servers', servers.map(s => s.name).join(' · ') || 'Play from your own Jellyfin, Emby or Plex', 'jellyfin emby plex library nas home', () => open('Media servers'))].filter(Boolean),
+        kidsOn() ? null : entry('server', 'Media servers', servers.map(s => s.name).join(' · ') || 'Play from your own Jellyfin, Emby or Plex', 'jellyfin emby plex library nas home', () => open('Media servers')),
+        kidsOn() ? null : entry('blocks', 'Plugins', pluginSaved.repos.map(r => r.name).join(' · ') || 'Find streams with Nuvio plugins', 'nuvio repository scrapers providers streams', () => open('Plugins'))].filter(Boolean),
       [entry('link', 'Integrations', 'Simkl, MDBList and AniList', 'tracking watched sync anime', () => open('Integrations')),
         kidsOn() ? null : entry('key', 'Services', 'SubDL and TorBox keys', 'debrid subtitles api key', () => open('Services')),
         pstore.who.guest ? null : entry('smartphone', 'Copy from phone', 'Settings, lists and history from Watchly on your phone', 'backup restore import transfer', () => open('Copy from phone'))].filter(Boolean),
@@ -1342,6 +1378,7 @@ function settingsPage() {
             { label: 'Copy addons from phone', app: 'Copy all addons from Watchly on this phone', several: true, done: paint })));
       }
       if (page === 'Media servers') serversPage().forEach(k => kids.push(k));
+      if (page === 'Plugins') pluginsPage().forEach(k => kids.push(k));
       if (page === 'Services') {
         kids.push(keySection('SubDL', subdlKey, setSubdlKey, 'Your SubDL API key', 'SubDL key',
           'A free key from subdl.com adds its subtitles to Find subtitles. It stays on this TV.',

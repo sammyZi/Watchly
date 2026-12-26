@@ -633,6 +633,7 @@ var server = http.createServer(function (req, res) {
     if (parts[1] === 'open') return sound.createSession({ url: u.query.url, track: Number(u.query.track), convert: u.query.convert === '1', ahead: u.query.ahead }).then(function (s) { json(res, 200, s); }, no);
   }
   if (u.pathname === '/link') return require('./link').serve(req, res, u.query);
+  if (u.pathname === '/plugin/fetch') return require('./relay').serve(req, res);
   // /subfile?url=  →  { text }: a subtitle file found online, unzipped.
   if (u.pathname === '/subfile') {
     if (!/^https?:\/\//.test(u.query.url || '')) return json(res, 400, { error: 'no url' });
