@@ -184,8 +184,9 @@ public partial class MainWindow : Window
             Root.Children.Add(agreement);
         }
         if (openOnStart is null) Splash();
-        // New addons bring new home rows, and new answers for every page.
+        // New addons, media servers and plugins bring new home rows, and new answers for every page.
         Addons.Changed += LibraryMoved;
+        _ = Task.Run(Plugins.RefreshIfStale);
         // The Instant tag on a release, once TorBox has answered which it has cached.
         TorBox.Changed += LibraryMoved;
         Net.OnlineChanged += () => Dispatcher.BeginInvoke(() => Offline.Visibility = Net.IsOnline ? Visibility.Collapsed : Visibility.Visible);
@@ -1151,6 +1152,7 @@ public partial class MainWindow : Window
             Poster = opts.Poster,
             TitleName = opts.TitleName,
             Addon = opts.AddonUrl,
+            Headers = opts.Headers,
         }, null, opts);
         return ok ? uri : null;
     }
@@ -1187,7 +1189,7 @@ public partial class MainWindow : Window
                     AddonUrl = null,
                 });
             }
-            PlayLink(fresh, opts.KeepProgress, opts.Headers);
+            await PlayLink(fresh, opts.KeepProgress);
             return true;
         }
 
@@ -1375,10 +1377,12 @@ public partial class MainWindow : Window
     /// A link that plays as it is — an addon's debrid stream, a file on the viewer's own server: one
     /// file, no torrent, kept as a one-file entry so Continue Watching and resume points work as ever.
     /// </summary>
-    // ponytail: headers aren't kept in History, so a link that needs them may not resume from Continue
-    // Watching; keep them on the entry if an addon that needs them gets common.
-    void PlayLink(HistoryItem target, bool startOver, Dictionary<string, string>? headers = null)
+    async Task PlayLink(HistoryItem target, bool startOver)
     {
+        // A media server's gets its token here, and nowhere it is kept. Plex is looked for first, which can take a moment.
+        var turn = playTurn;
+        var link = await MediaServers.Signed(target.Uri);
+        if (turn != playTurn) return;
         var detail = DetailOf(target.Uri);
         var name = target.TorrentName ?? target.Title;
         var file = new TorrentFileInfo { Index = 0, Name = name, Path = name, IsVideo = true };
@@ -1400,8 +1404,8 @@ public partial class MainWindow : Window
             GoEpisode = FindEpisode,
             Streams = linkHooks.Streams,
             ChangeStream = linkHooks.Change,
-            Link = target.Uri,
-            Headers = headers,
+            Link = link,
+            Headers = target.Headers,
         });
     }
 

@@ -10,7 +10,7 @@ using Watchly.Core;
 namespace Watchly.Views;
 
 /// <summary>src/screens/SettingsScreen.tsx, plus what a desktop download client needs.</summary>
-public sealed class SettingsView : UserControl
+public sealed partial class SettingsView : UserControl
 {
     readonly MainWindow shell = MainWindow.Shell;
     readonly StackPanel page = new() { Margin = new Thickness(24, 8, 24, 32) };
@@ -90,6 +90,8 @@ public sealed class SettingsView : UserControl
             new("users", "Watch party", "Join one, and how yours runs", "together friends group sync invite", () => Go("Watch party")),
             new("download", "Downloads", "Folder, speed limits and seeding", "upload", () => Go("Downloads")),
         });
+        // A kids profile has no say in where streams come from.
+        if (!KidsMode.On) groups.Add(SourceEntries());
         groups.Add(new()
         {
             new("link", "Integrations", "Simkl, MDBList and AniList", "tracking watched sync anime anilist", () => Go("Integrations")),
@@ -207,6 +209,8 @@ public sealed class SettingsView : UserControl
                 break;
             case "Watch party": PartyPage(); break;
             case "Downloads": DownloadsPage(); break;
+            case "Media servers": MediaServersPage(); break;
+            case "Plugins": PluginsPage(); break;
             case "Integrations": Integrations(); break;
             case "Services":
                 page.Children.Add(SubdlGroup());
