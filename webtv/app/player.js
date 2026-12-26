@@ -32,7 +32,8 @@ function resolveStream(ctx, hit) {
   if (hit.direct) {
     const hints = hit.stream.behaviorHints || {}, want = hints.proxyHeaders && hints.proxyHeaders.request, name = hints.filename || hit.stream.url.split(/[?#]/)[0];
     // Headers its server wants with every request: the service sends them, as a TV's player can't.
-    if (!want || !Object.keys(want).length) return Promise.resolve({ url: hit.stream.url, name });
+    // A media server's gets its address of now, and the sign-in (servers.js).
+    if (!want || !Object.keys(want).length) return signed(hit.stream.url).then(url => ({ url, name }));
     return TV.service().then(base => ({ url: base + '/link?h=' + enc(JSON.stringify(want)) + '&url=' + enc(hit.stream.url), name }));
   }
   if (hit.external) return Promise.reject(new Error('This one opens in another app.'));

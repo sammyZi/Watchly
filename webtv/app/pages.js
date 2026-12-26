@@ -180,7 +180,7 @@ function homePage() {
   }));
   const shelves = kids ? KIDS_SHELVES.map(x => ({ key: 'shelf:' + x[1] + ':' + x[2], title: x[0], url: shelfUrl(x[1], x[2]) }))
     : s.genres.map(g => ({ key: 'shelf:' + (g === ANIME_GENRE ? 'series' : 'movie') + ':' + g, title: g, url: shelfUrl(g === ANIME_GENRE ? 'series' : 'movie', g) }))
-      .concat(addonShelves())
+      .concat(serverShelves(), addonShelves())
       .concat(SHELVES.map(x => ({ key: 'shelf:' + x[1] + ':' + (x[2] || ''), title: x[0], url: x[0] === 'Trending Movies' ? TRENDING : shelfUrl(x[1], x[2]) })));
   const taken = {};
   shelves.forEach(sh => {
@@ -1039,7 +1039,8 @@ function nuvioCard() {
 
 // A watch-tracking account (Pages.kt TrackerSection): one button that changes its label, and the code to approve.
 // PhoneKey (KeyDrop.kt): a QR the phone scans to send a key — or a backup, or addons — to this TV over the Wi-Fi.
-// onKey(text) → the line the phone is shown (or a Promise of it; a throw's message). o: { label, app, all, asks, several, done }.
+// onKey(text) → the line the phone is shown (or a Promise of it; a throw's message). o: { label, app, all, asks, several, done,
+// login: a media server's address, username and password asked for instead, as JSON; one that fails leaves the page up }.
 function phoneKey(what, onKey, o) {
   o = o || {};
   const box = h('div', { style: 'margin-top:14rem' });
@@ -1051,9 +1052,10 @@ function phoneKey(what, onKey, o) {
       if (mine !== run) return;
       if (r.closed) { url = null; return paint(); }
       if (!r.key) return wait(mine);
-      Promise.resolve().then(() => onKey(r.key)).then(said => said, e => (e && e.message) || 'That didn\'t work.').then(said => {
+      let failed = false;
+      Promise.resolve().then(() => onKey(r.key)).then(said => said, e => { failed = true; return (e && e.message) || 'That didn\'t work.'; }).then(said => {
         const told = call('/drop/answer?id=' + r.id + '&said=' + enc(tr(said)));
-        if (o.several) return wait(mine);
+        if (o.several || (o.login && failed)) return wait(mine);
         told.then(stop, stop).then(() => { paint(); if (o.done) o.done(); });
       });
     }, () => { if (mine === run) setTimeout(() => wait(mine), 2000); });
@@ -1061,7 +1063,7 @@ function phoneKey(what, onKey, o) {
   function start() {
     const mine = ++run;
     note = '';
-    call('/drop/open?what=' + enc(what) + (o.app ? '&app=' + enc(o.app) : '') + (o.all ? '&all=1' : '') + (o.asks ? '&asks=' + enc(o.asks) : '')).then(r => {
+    call('/drop/open?what=' + enc(what) + (o.app ? '&app=' + enc(o.app) : '') + (o.all ? '&all=1' : '') + (o.asks ? '&asks=' + enc(o.asks) : '') + (o.login ? '&login=1' : '')).then(r => {
       if (mine !== run) return;
       if (!r.url) { note = 'The TV isn\'t on a network a phone can reach.'; return paint(); }
       url = r.url; paint(); wait(mine);
@@ -1071,7 +1073,8 @@ function phoneKey(what, onKey, o) {
     const had = box.contains(document.activeElement);
     swap(box, [
       h('div.row', { 'data-row': '1' }, tvButton(url ? (o.several ? 'Done' : 'Cancel') : o.label || 'Show QR code', () => { if (url) { stop(); paint(); } else start(); }, { icon: url ? (o.several ? 'check' : 'x') : 'smartphone' })),
-      url ? h('div.qrbox', { style: 'margin-top:16rem' }, [QR.canvas(url, 168), h('div.t-meta.faint', { style: 'max-width:480rem;margin-left:24rem', text: o.app
+      url ? h('div.qrbox', { style: 'margin-top:16rem' }, [QR.canvas(url, 168), h('div.t-meta.faint', { style: 'max-width:480rem;margin-left:24rem', text: o.login
+        ? 'Scan with your phone\'s camera and sign in on the page that opens — your phone\'s saved password works there. Your phone needs to be on the same Wi-Fi as the TV.' : o.app
         ? 'Scan with your phone\'s camera and tap "' + o.app + '" on the page that opens — or paste one ' + what + ' there. Your phone needs to be on the same Wi-Fi as the TV.'
         : 'Scan with your phone\'s camera, paste your ' + what + ' on the page that opens, and tap Save. Your phone needs to be on the same Wi-Fi as the TV.' })]) : null,
       note ? h('div.t-meta.faint', { text: note, style: 'margin-top:10rem' }) : null
@@ -1097,6 +1100,70 @@ function aniListCard(repaint) {
     me ? null : phoneKey('AniList sign-in', aniSignInFrom, { label: 'Sign in with phone', app: 'Send AniList sign-in from Watchly on this phone', asks: 'anilist', done: repaint })
   ]);
 }
+
+/* ---------- Settings → Media servers (Sources.kt): beside Addons, another place streams come from ---------- */
+function serversPage() {
+  const list = h('div'), form = h('div'), plex = h('div');
+  const address = field('Server address', { icon: 'server' }), user = field('Username', { icon: 'user' }), password = field('Password', { icon: 'lock', secret: true, onSubmit: signIn });
+  address.style.flex = '1.3'; user.style.flex = password.style.flex = '1';
+  address.style.minWidth = user.style.minWidth = password.style.minWidth = '0';
+  const go = tvButton('Add server', signIn, { icon: 'plus' });
+  const note = h('div.t-meta', { style: 'margin-top:10rem' });
+  let busy = false, pin = null, run = 0, plexNote = '';
+  function paintList() {
+    // As addonsList: the same button is in focus after, or the last one left when its row has gone.
+    const at = list.contains(document.activeElement) ? Array.prototype.indexOf.call(list.querySelectorAll('.f'), document.activeElement) : -1;
+    swap(list, servers.map(s => h('div.addon', { 'data-row': '1' }, [
+      siteLogo(SERVER_KINDS[s.kind][1]),
+      h('div.info', null, [h('div.t-label.semi.one' + (s.on ? '' : '.faint'), { text: s.name }), h('div.t-meta.faint.one', { text: [SERVER_KINDS[s.kind][0], s.user].filter(Boolean).join('   ·   ') })]),
+      tvButton(s.on ? 'On' : 'Off', () => { saveServers(servers.map(x => x.id === s.id ? Object.assign({}, x, { on: !x.on }) : x)); paintList(); }, { icon: s.on ? 'circle-check' : 'circle' }),
+      tvButton('Remove', () => { s.libraries.forEach(l => store.set('k.server:' + s.id + '|' + l.id, null)); saveServers(servers.filter(x => x.id !== s.id)); paintList(); }, { icon: 'trash-2' })
+    ])));
+    if (at >= 0) { const all = list.querySelectorAll('.f'); TV.focus(all[Math.min(at, all.length - 1)] || address); }
+  }
+  function say(text, wait) { busy = !!wait; note.textContent = tr(text); go.querySelector('span').textContent = tr(busy ? 'Signing in…' : 'Add server'); }
+  function signIn() {
+    if (busy) return;
+    say('', true);
+    serverSignIn(address.input.value, user.input.value, password.input.value).then(s => {
+      address.input.value = user.input.value = password.input.value = '';
+      say('Added ' + s.name); paintList();
+    }, e => say(e.message));
+  }
+  function stop() { run++; pin = null; }
+  function signInToPlex() {
+    plexNote = ''; stop();
+    const mine = run, over = e => { if (mine === run) { stop(); plexNote = e.message; paintPlex(); } };
+    pin = {}; paintPlex();
+    startPlex().then(p => {
+      if (mine !== run) return;
+      pin = p; paintPlex();
+      return awaitPlex(p, () => mine === run).then(l => { if (l) { paintList(); over({ message: 'Added ' + l.map(s => s.name).join(', ') }); } });
+    }).catch(over);
+  }
+  function paintPlex() {
+    const had = plex.contains(document.activeElement);
+    swap(plex, [
+      h('div.row', { 'data-row': '1' }, tvButton(pin ? 'Cancel' : 'Sign in with Plex', () => { if (pin) { stop(); paintPlex(); } else signInToPlex(); }, { icon: pin ? 'x' : 'smartphone' })),
+      pin && pin.page ? h('div.qrbox', { style: 'margin-top:16rem' }, [QR.canvas(pin.page, 208), h('div', { style: 'max-width:520rem;margin-left:24rem' }, [
+        h('div.t-meta.muted', { text: 'Scan with your phone\'s camera and sign in on Plex\'s own page.' }), h('div.t-meta.faint', { text: 'Waiting for your approval…', style: 'margin-top:8rem' })])]) : null,
+      plexNote ? h('div.t-meta', { text: plexNote, style: 'margin-top:10rem' }) : null
+    ]);
+    if (had) TV.focus(plex.querySelector('.tvbtn'));
+    if (pin && pin.page) TV.reveal(plex);
+  }
+  add(form, [h('div.row', { 'data-row': '1', style: 'gap:12rem;max-width:860rem;margin-bottom:14rem' }, [address, user, password]), h('div.row', { 'data-row': '1' }, go),
+    phoneKey('media server sign-in', t => { const o = JSON.parse(t); return serverSignIn(o.address, o.user, o.password).then(s => { say('Added ' + s.name); paintList(); return 'Added ' + s.name + ' on the TV. You can close this page.'; }); },
+      { label: 'Sign in with your phone', login: true }), note]);
+  paintList(); paintPlex();
+  plex._stop = stop;
+  return [
+    section('Media servers', 'Films and series on your own server play straight from it, among a title\'s other sources, and its libraries are rows on Home. Your sign-in stays on this TV.', list),
+    section('Jellyfin or Emby', '', form),
+    section('Plex', 'You sign in on Plex\'s own page, and come back here.', plex)
+  ];
+}
+function siteLogo(domain) { return h('div', { bg: 'https://www.google.com/s2/favicons?sz=64&domain=' + domain, style: 'width:40rem;height:40rem;flex:none;border-radius:10rem;background-size:contain;background-repeat:no-repeat;background-position:center' }); }
 
 function trackerCard(t) {
   const box = h('div', { style: 'margin-bottom:30rem' });
@@ -1153,7 +1220,8 @@ function settingsPage() {
       [entry('radio', 'Streaming', 'Buffer and trackers', 'cache magnet torrent engine', () => open('Streaming')),
         entry('play', 'Playback', 'Languages and subtitle style', 'subtitles audio', () => open('Playback')),
         Party.available() && !kidsOn() ? entry('popcorn', 'Watch party', 'Join one, and how yours runs', 'together friends group sync invite', () => open('Watch party')) : null,
-        kidsOn() ? null : entry('puzzle', 'Addons', 'Where streams and subtitles come from', 'stremio debrid', () => open('Addons'))].filter(Boolean),
+        kidsOn() ? null : entry('puzzle', 'Addons', 'Where streams and subtitles come from', 'stremio debrid', () => open('Addons')),
+        kidsOn() ? null : entry('server', 'Media servers', servers.map(s => s.name).join(' · ') || 'Play from your own Jellyfin, Emby or Plex', 'jellyfin emby plex library nas home', () => open('Media servers'))].filter(Boolean),
       [entry('link', 'Integrations', 'Simkl, MDBList and AniList', 'tracking watched sync anime', () => open('Integrations')),
         kidsOn() ? null : entry('key', 'Services', 'SubDL and TorBox keys', 'debrid subtitles api key', () => open('Services')),
         pstore.who.guest ? null : entry('smartphone', 'Copy from phone', 'Settings, lists and history from Watchly on your phone', 'backup restore import transfer', () => open('Copy from phone'))].filter(Boolean),
@@ -1273,6 +1341,7 @@ function settingsPage() {
           phoneKey('addon link', t => /^\s*\[/.test(t) ? importAddonLinks(t) : addAddon(t).then(a => 'Added ' + a.name + '.'),
             { label: 'Copy addons from phone', app: 'Copy all addons from Watchly on this phone', several: true, done: paint })));
       }
+      if (page === 'Media servers') serversPage().forEach(k => kids.push(k));
       if (page === 'Services') {
         kids.push(keySection('SubDL', subdlKey, setSubdlKey, 'Your SubDL API key', 'SubDL key',
           'A free key from subdl.com adds its subtitles to Find subtitles. It stays on this TV.',

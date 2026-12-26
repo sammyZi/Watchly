@@ -62,11 +62,31 @@ server.start(function (err) {
           get(url, 'key=abc+def%20', function (c4, reply) {
             assert.strictEqual(c4, 200);
             assert.ok(/Connected as sam/.test(reply));
-            get(api + '/drop/close', null, function () { done(); });
+            signIn(done);
           });
         }, 100);
       });
     });
   });
 });
+// A media server's sign-in: three fields, handed to the app as JSON; refused, they are there to try again but the password.
+function signIn(then) {
+  get(api + '/drop/open?what=media%20server%20sign-in&login=1', null, function (code, s) {
+    var url = JSON.parse(s).url;
+    get(url, null, function (c1, page) {
+      assert.ok(/name=address/.test(page) && /type=password/.test(page) && !/name=key/.test(page));
+      get(api + '/drop/next', null, function (c2, next) {
+        var got = JSON.parse(next);
+        assert.deepStrictEqual(JSON.parse(got.key), { address: 'nas:8096', user: '"sam', password: ' p&w+' });
+        get(api + '/drop/answer?id=' + got.id + '&said=Wrong', null, function () {});
+      });
+      setTimeout(function () {
+        get(url, 'address=nas%3A8096+&user=%22sam&password=+p%26w%2B', function (c3, reply) {
+          assert.ok(/Wrong/.test(reply) && /value="nas:8096"/.test(reply) && /value="&quot;sam"/.test(reply) && !/p&amp;w/.test(reply));
+          get(api + '/drop/close', null, function () { then(); });
+        });
+      }, 100);
+    });
+  });
+}
 function done() { console.log('drop ok'); process.exit(0); }

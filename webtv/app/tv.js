@@ -43,7 +43,7 @@ var TV = (function () {
   function ask(url, ms, opts) {
     return Promise.race([
       fetch(url, opts).then(function (r) {
-        if (!r.ok) return r.json().catch(function () { return {}; }).then(function (b) { throw new Error(b.error || ('HTTP ' + r.status)); });
+        if (!r.ok) return r.json().catch(function () { return {}; }).then(function (b) { throw Object.assign(new Error(b.error || ('HTTP ' + r.status)), { status: r.status }); });
         return r.json();
       }),
       new Promise(function (_, reject) { setTimeout(function () { reject(new Error('Timed out')); }, ms || 15000); })

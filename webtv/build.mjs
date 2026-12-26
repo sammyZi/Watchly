@@ -61,8 +61,21 @@ const html = readFileSync('app/index.html', 'utf8');
 const TAG = /[ \t]*<script src="([^"]+)"><\/script>\r?\n/g;
 const js = small("'use strict';\n" + [...html.matchAll(TAG)].map(m => readFileSync('app/' + m[1], 'utf8')).join('\n;'), 'js');
 const css = small(readFileSync('app/style.css', 'utf8'), 'css');
+// The words: app/i18n's, and after them the phrases only the Android apps' lists have, so one added there is not translated
+// twice. A line of any list is the same line of en.txt's; served from app/ (a PC) the added ones show in English.
+const words = (dir, tag) => readFileSync(`${dir}/${tag}.txt`, 'utf8').replace(/\r/g, '').replace(/\n$/, '').split('\n');
+const ANDROID_WORDS = '../tv/core/src/main/assets/i18n', straight = s => s.replace(/’/g, '\'');
+const known = new Set(words('app/i18n', 'en').map(straight)), added = words(ANDROID_WORDS, 'en').map((s, i) => known.has(straight(s)) ? -1 : i).filter(i => i >= 0);
+function i18n(to) {
+  readdirSync('app/i18n').map(f => f.replace(/\.txt$/, '')).forEach(tag => {
+    const theirs = words(ANDROID_WORDS, tag);
+    if (theirs.length !== words(ANDROID_WORDS, 'en').length) throw new Error(`${ANDROID_WORDS}/${tag}.txt is not line for line en.txt`);
+    writeFileSync(`${to}/i18n/${tag}.txt`, words('app/i18n', tag).concat(added.map(i => theirs[i])).join('\n') + '\n');
+  });
+}
 function app(to) {
   cpSync('app', to, appOnly);
+  i18n(to);
   writeFileSync(to + '/index.html', html.replace(TAG, '').replace('</body>', '  <script src="app.js"></script>\n</body>'));
   writeFileSync(to + '/app.js', js);
   writeFileSync(to + '/style.css', css);

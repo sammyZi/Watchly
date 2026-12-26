@@ -149,10 +149,12 @@ function byImdb(url, metas) {
 function catalog(url) {
   // No key, no answer: Cinemeta's popular list stands in, as on Android.
   if (url === TRENDING) return tmdbTrending().catch(() => (store.get('k.trending', null) || { v: [] }).v).then(l => l.length ? kidsOnly(l) : catalog(shelfUrl('movie')));
+  if (/^server:/.test(url)) return serverCatalog(url).then(kidsOnly);
   return cached(url).then(r => kidsOnly(byImdb(url, metasOf(r))));
 }
 function peekCatalog(url) {
   if (url === TRENDING) { const o = store.get('k.trending', null); return o ? kidsOnly(o.v) : null; }
+  if (/^server:/.test(url)) return kidsOnly(peekServer(url) || []);
   const r = peek(url);
   return r ? kidsOnly(byImdb(url, metasOf(r))) : null;
 }
@@ -262,14 +264,18 @@ function rankHits(hits) {
 }
 // How long Play waits for the slower addons once one has answered (Search.kt). Calibration knob.
 const PLAY_GRACE_MS = 1000;
+// What finds streams besides addons (servers.js): each takes (type, videoId) and gives functions, one to a source,
+// that answer a Promise of hits.
+const sourceFinders = [];
 // Its answer once every addon has; .soon is the same as soon as it is good enough to play from (Search.kt's quickest).
 function findSources(type, videoId, onSome) {
-  const from = serving('stream', type, videoId);
+  const from = serving('stream', type, videoId).map(a => () => TV.getJSON(a.url + '/stream/' + type + '/' + enc(videoId) + '.json', 30000).then(r => toHits(r.streams, type, a)))
+    .concat([].concat.apply([], sourceFinders.map(f => f(type, videoId))));
   let all = [], enough, timer = 0;
   const answer = () => ({ hits: rankHits(all), addons: from.length });
   const soon = new Promise(r => { enough = r; });
-  const whole = Promise.all(from.map(a => TV.getJSON(a.url + '/stream/' + type + '/' + enc(videoId) + '.json', 30000).then(r => {
-    all = all.concat(toHits(r.streams, type, a));
+  const whole = Promise.all(from.map(ask => ask().then(hits => {
+    all = all.concat(hits);
     if (onSome) onSome(rankHits(all));
     if (!timer && all.some(x => !x.external)) timer = setTimeout(enough, PLAY_GRACE_MS);
   }, () => {}))).then(() => { clearTimeout(timer); enough(); return answer(); });

@@ -539,6 +539,14 @@ function dropPage(title, body) {
 }
 function dropForm(d, note) {
   var what = d.what.charAt(0).toUpperCase() + d.what.slice(1);
+  // A sign-in to the viewer's media server, typed on the phone, whose password manager can fill it. The password is never
+  // written back into the page.
+  if (d.login) return dropPage(what, (note ? '<p class=note>' + esc(note) + '</p>' : '') +
+    '<form method=post action="/' + d.token + '"><label for=e>Sign in here and the TV signs in. It goes from this phone to the TV, and from the TV only to the service.</label>' +
+    '<p><small>This page talks to the TV over your home Wi-Fi without encryption. Use it on your own network, not on public or shared Wi-Fi.</small></p>' +
+    '<input name=address autocomplete=off autocapitalize=off spellcheck=false placeholder="Server address" value="' + esc(d.login.address) + '" style="margin-bottom:10px">' +
+    '<input id=e name=user autocomplete=username autocapitalize=off spellcheck=false placeholder=Username value="' + esc(d.login.user) + '" autofocus>' +
+    '<input name=password type=password autocomplete=current-password placeholder=Password style="margin-top:10px"><button>Sign in</button></form>');
   return dropPage(what, (note ? '<p class=note>' + esc(note) + '</p>' : '') +
     (d.app ? '<a class=app href="watchly://tv-addons?to=' + encodeURIComponent(d.address) + (d.all ? '&all=1' : '') + (d.asks ? '&what=' + encodeURIComponent(d.asks) : '') + '">' + esc(d.app) + '</a>' +
       '<p><small>Opens Watchly on this phone, which asks before it sends anything.</small></p>' : '') +
@@ -568,7 +576,7 @@ function dropOpen(q, cb) {
   dropClose();
   var ip = lanAddress();
   if (!ip) return cb(new Error('The TV isn’t on a home network'));
-  var d = { token: require('crypto').randomBytes(12).toString('hex'), what: String(q.what || 'key'), app: q.app || null, all: q.all === '1', asks: q.asks || null, queue: [], waiting: [], seq: 0 };
+  var d = { token: require('crypto').randomBytes(12).toString('hex'), what: String(q.what || 'key'), app: q.app || null, all: q.all === '1', asks: q.asks || null, login: q.login === '1' ? { address: '', user: '' } : null, queue: [], waiting: [], seq: 0 };
   d.server = http.createServer(function (req, res) {
     if (req.url.split('?')[0] !== '/' + d.token) return dropAnswer(res, dropPage('Nothing here', '<p>This link isn’t open on the TV any more. Scan the code on the TV again.</p>'), 404);
     if (req.method === 'GET') return dropAnswer(res, dropForm(d));
@@ -579,9 +587,9 @@ function dropOpen(q, cb) {
     req.on('end', function () {
       if (drop !== d) return dropAnswer(res, dropForm(d, 'The TV closed this. Scan the code on the TV again.'));
       if (over) return dropAnswer(res, dropForm(d, 'That’s too much to send.'));
-      var body = Buffer.concat(parts).toString('utf8'), key = '';
-      body.split('&').forEach(function (p) { if (p.indexOf('key=') === 0) { try { key = decodeURIComponent(p.slice(4).replace(/\+/g, ' ')); } catch (e) { key = ''; } } });
-      key = key.trim();
+      var sent = require('querystring').parse(Buffer.concat(parts).toString('utf8')), of = function (k) { return typeof sent[k] === 'string' ? sent[k] : ''; };
+      if (d.login) d.login = { address: of('address').trim(), user: of('user').trim() };
+      var key = d.login ? JSON.stringify({ address: d.login.address, user: d.login.user, password: of('password') }) : of('key').trim();
       if (!key) return dropAnswer(res, dropForm(d, 'Paste it first.'));
       var item = { id: ++d.seq, key: key, res: res };
       d.queue.push(item);
@@ -636,7 +644,7 @@ var server = http.createServer(function (req, res) {
       json(res, 200, { text: subText(file) });
     });
   }
-  // The phone page: /drop/open?what=&app=&all=1&asks=  →  { url } for the QR; /drop/next  →  { id, key }, or {}
+  // The phone page: /drop/open?what=&app=&all=1&asks=&login=1  →  { url } for the QR; /drop/next  →  { id, key }, or {}
   // after 25 s (ask again); /drop/answer?id=&said=  tells the phone; /drop/close.
   if (u.pathname === '/drop/open') return dropOpen(u.query, function (err, url) { json(res, err ? 503 : 200, err ? { error: err.message } : { url: url }); });
   if (u.pathname === '/drop/close') { dropClose(); return json(res, 200, { ok: true }); }

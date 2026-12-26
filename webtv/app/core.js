@@ -67,7 +67,7 @@ function h(tag, props, kids) {
     if (k === 'text') el.textContent = tr(String(v));
     else if (k === 'placeholder') el.setAttribute(k, tr(v));
     else if (k === 'bg') { if (v) el.style.backgroundImage = 'url(' + JSON.stringify(v) + ')'; }
-    else if (k === 'style') el.style.cssText = v;
+    else if (k === 'style') el.style.cssText += ';' + v; // added: a [bg] given before it was wiped, and the services' logos with it
     else if (k.indexOf('on') === 0) el[k] = v;
     else el.setAttribute(k, v === true ? '' : v);
   }
