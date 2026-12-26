@@ -119,6 +119,8 @@ public static class Plugins
             var url = r["url"] is JsonObject inner ? inner.Str("url") : r.Str("url");
             var hash = r.Str("infoHash") ?? (url is not null && url.StartsWith("magnet:", StringComparison.OrdinalIgnoreCase) ? TitleText.HashOf(url) : null);
             if (url is null && hash is null) continue;
+            // The player would ask the home network for a plugin that may not itself.
+            if (url is not null && PluginRuntime.LeadsHome(url)) continue;
             var numbers = new[] { r.Num("seeders") is > 0 and var n ? $"👤 {n}" : null, r.Str("size") is { } size ? $"💾 {size}" : null }.OfType<string>();
             var s = new JsonObject
             {

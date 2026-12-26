@@ -114,9 +114,15 @@ static class SourcesCheck
         Eq(Run("const f = () => f() + 1; f()").Contains("recursion"), true, "plugin: endless recursion");
 
         // The home network is out of reach, by address and by asking.
-        foreach (var a in new[] { "127.0.0.1", "10.0.0.1", "192.168.1.1", "172.16.0.1", "169.254.1.1", "0.0.0.0", "::1", "fd00::1", "fe80::1", "::ffff:192.168.1.1" })
+        foreach (var a in new[] { "127.0.0.1", "10.0.0.1", "192.168.1.1", "172.16.0.1", "169.254.1.1", "0.0.0.0", "::1", "fd00::1", "fe80::1", "::ffff:192.168.1.1", "100.64.0.1", "100.127.255.1", "64:ff9b::192.168.1.1", "::ffff:100.64.0.1" })
             Eq(PluginRuntime.IsHome(IPAddress.Parse(a)), true, $"home address {a}");
-        foreach (var a in new[] { "1.1.1.1", "172.32.0.1", "2606:4700::1111" }) Eq(PluginRuntime.IsHome(IPAddress.Parse(a)), false, $"address {a}");
+        foreach (var a in new[] { "1.1.1.1", "172.32.0.1", "2606:4700::1111", "100.63.0.1", "100.128.0.1", "64:ff9b::1.1.1.1", "::ffff:1.1.1.1" }) Eq(PluginRuntime.IsHome(IPAddress.Parse(a)), false, $"address {a}");
+        bool Near(string a, string b, int length) => PluginRuntime.SamePrefix(IPAddress.Parse(a).GetAddressBytes(), IPAddress.Parse(b).GetAddressBytes(), length);
+        Eq((Near("2001:db8:1:2::9", "2001:db8:1:2:a::1", 64), Near("2001:db8:1:2::9", "2001:db8:1:2:a::1", 128), Near("2001:db8:1:3::9", "2001:db8:1:2::1", 64), Near("2001:db8:1:3::9", "2001:db8:1:2::1", 60)), (true, true, false, true), "own IPv6 network");
+        foreach (var l in new[] { "http://localhost:1/a", "http://LOCALHOST./a", "http://nas.local/a", "http://192.168.1.2:8096/a", "http://0x7f.1/a", "http://2130706433/a", "http://[::1]/a", "http://[::ffff:10.0.0.1]/a", "not a link" })
+            Eq(PluginRuntime.LeadsHome(l), true, $"link home {l}");
+        foreach (var l in new[] { "https://cdn.example/a", "https://1.1.1.1/a", "https://local.example/a", "magnet:?xt=urn:btih:" + hash }) Eq(PluginRuntime.LeadsHome(l), false, $"link {l}");
+        Eq(Plugins.ToStreams((JsonArray)JsonNode.Parse("""[{"url":"http://192.168.1.1/x.mp4"},{"url":{"url":"http://nas.local/x.mp4"}},{"url":"https://cdn/x.mp4"}]""")!).Count, 1, "plugins: a stream on the home network is left out");
         using var home = new System.Net.Sockets.TcpListener(IPAddress.Loopback, 0);
         home.Start();
         Eq(Run($"module.exports.getStreams = async () => [(await fetch('http://localhost:{((IPEndPoint)home.LocalEndpoint).Port}/')).status]"), "[0]", "plugin: asks this computer");

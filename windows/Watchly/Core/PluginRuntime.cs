@@ -2,6 +2,7 @@ using System.Collections.Concurrent;
 using System.IO;
 using System.Net;
 using System.Net.Http;
+using System.Net.NetworkInformation;
 using System.Net.Sockets;
 using System.Text;
 using System.Text.Json;
@@ -176,10 +177,41 @@ static class PluginRuntime
     /// <summary>The viewer's own network, or this computer: not a plugin's to reach.</summary>
     internal static bool IsHome(IPAddress a)
     {
-        if (a.IsIPv4MappedToIPv6) a = a.MapToIPv4();
         var b = a.GetAddressBytes();
-        return IPAddress.IsLoopback(a) || a.Equals(IPAddress.Any) || a.Equals(IPAddress.IPv6Any) || a.IsIPv6LinkLocal || a.IsIPv6SiteLocal
-            || (b.Length == 16 ? (b[0] & 0xfe) == 0xfc : b[0] == 10 || (b[0] == 172 && b[1] is >= 16 and < 32) || (b[0] == 192 && b[1] == 168) || (b[0] == 169 && b[1] == 254));
+        // An IPv4 address inside an IPv6 one, mapped (::ffff:0:0/96) or NAT64's (64:ff9b::/96), leads where the inner one does.
+        if (a.IsIPv4MappedToIPv6 || (b.Length == 16 && b.AsSpan(0, 12).SequenceEqual(Nat64)))
+        {
+            b = b[12..];
+            a = new IPAddress(b);
+        }
+        if (IPAddress.IsLoopback(a) || a.Equals(IPAddress.Any) || a.Equals(IPAddress.IPv6Any) || a.IsIPv6LinkLocal || a.IsIPv6SiteLocal) return true;
+        // 100.64.0.0/10 is a provider's or a VPN's own network. At home every IPv6 device has a public address: those are told by this computer's own.
+        return b.Length == 16
+            ? (b[0] & 0xfe) == 0xfc || OwnIPv6().Any(own => SamePrefix(b, own.Address.GetAddressBytes(), own.PrefixLength))
+            : b[0] == 10 || (b[0] == 172 && b[1] is >= 16 and < 32) || (b[0] == 192 && b[1] == 168) || (b[0] == 169 && b[1] == 254) || (b[0] == 100 && b[1] is >= 64 and < 128);
+    }
+
+    static readonly byte[] Nat64 = { 0, 0x64, 0xff, 0x9b, 0, 0, 0, 0, 0, 0, 0, 0 };
+
+    static IEnumerable<UnicastIPAddressInformation> OwnIPv6() => NetworkInterface.GetAllNetworkInterfaces()
+        .SelectMany(n => n.GetIPProperties().UnicastAddresses).Where(u => u.Address.AddressFamily == AddressFamily.InterNetworkV6);
+
+    /// <summary>Alike for as long as <paramref name="length"/> says, but never by more than 64 bits: a temporary address is listed as a network of one (/128) while its neighbours share those 64.</summary>
+    internal static bool SamePrefix(byte[] a, byte[] b, int length)
+    {
+        var bits = length is > 0 and < 64 ? length : 64;
+        for (var i = 0; i < bits; i++)
+            if (((a[i / 8] ^ b[i / 8]) & (0x80 >> (i % 8))) != 0) return false;
+        return true;
+    }
+
+    /// <summary>A link that names the viewer's own network outright, which the player would open for a plugin. One that can't be read counts too.</summary>
+    internal static bool LeadsHome(string link)
+    {
+        if (!Uri.TryCreate(link, UriKind.Absolute, out var uri)) return true;
+        // Uri has already turned 0x7f.1, 2130706433 and the like into a plain address.
+        var host = uri.DnsSafeHost.TrimEnd('.').ToLowerInvariant();
+        return host == "localhost" || host.EndsWith(".localhost") || host.EndsWith(".local") || (IPAddress.TryParse(host, out var a) && IsHome(a));
     }
 
     static HttpClient Client(bool follow) => new(new SocketsHttpHandler
