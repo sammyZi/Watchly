@@ -141,6 +141,8 @@ const store = {
     return old.length > 0;
   }
 };
+// TMDB's terms: nothing of theirs is kept longer than six months.
+try { Object.keys(localStorage).forEach(k => { const at = /^watchly\.[ck]\./.test(k) && store.at(k.slice(8)); if (at && Date.now() - at > 180 * 864e5) localStorage.removeItem(k); }); } catch (e) { /* no storage at all */ }
 const guestMemory = {};
 const pstore = {
   who: null,

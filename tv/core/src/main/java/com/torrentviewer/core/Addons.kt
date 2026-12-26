@@ -262,5 +262,5 @@ object Addons {
     val hasStreams get() = _list.value.any { a -> a.on && a.resources.any { it.name == "stream" } } || MediaServers.any || Plugins.any
 
     /** What to say while [hasStreams] is false. */
-    const val NONE_YET = "No add-ons found yet. Search Google for popular Stremio add-ons to discover available streaming sources."
+    const val NONE_YET = "No addons to ask yet. Add one under Settings → Addons, or paste a link."
 }

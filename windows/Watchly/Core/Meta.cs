@@ -101,6 +101,8 @@ public static class Meta
     static readonly ConcurrentDictionary<string, Task<object?>> Cache = new();
     static readonly TimeSpan Ttl = TimeSpan.FromDays(1);
     const string StorePrefix = "meta4-";
+    /// <summary>TMDB's terms: nothing of theirs is kept longer than six months.</summary>
+    static readonly Task OldGone = Task.Run(() => Store.RemovePrefix("meta", days: 180));
 
     sealed record Stored<T>(long At, T Value);
 

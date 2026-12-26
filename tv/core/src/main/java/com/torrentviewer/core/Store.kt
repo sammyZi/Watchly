@@ -44,6 +44,8 @@ object Kv {
         if (::prefs.isInitialized) return
         prefs = context.getSharedPreferences("watchly", Context.MODE_PRIVATE)
         cacheDir = java.io.File(context.filesDir, "meta-cache").apply { mkdirs() }
+        // TMDB's terms: nothing of theirs is kept longer than six months.
+        cacheDir.listFiles()?.filter { System.currentTimeMillis() - it.lastModified() > 180 * 24 * 3600_000L }?.forEach { it.delete() }
         // What older builds kept here. Once gone this finds nothing.
         prefs.all.keys.filter { it.startsWith("meta:") }.takeIf { it.isNotEmpty() }?.let { old ->
             prefs.edit().apply { old.forEach(::remove) }.apply()

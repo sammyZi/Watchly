@@ -98,6 +98,12 @@
     <EmbeddedResource Include="..\..\tv\core\src\main\assets\animals\*.png" LogicalName="animals/%(Filename).png" />
   </ItemGroup>
 
+  <!-- The GPL asks that a copy of it goes with the program. -->
+  <ItemGroup>
+    <None Include="..\..\LICENSE" Link="LICENSE.txt" CopyToOutputDirectory="PreserveNewest" />
+    <None Include="..\..\THIRD_PARTY_NOTICES.md" Link="THIRD_PARTY_NOTICES.md" CopyToOutputDirectory="PreserveNewest" />
+  </ItemGroup>
+
   <ItemGroup>
     <PackageReference Include="AngleSharp" Version="1.11.4" />
     <PackageReference Include="CommunityToolkit.Mvvm" Version="8.4.2" />

@@ -25,7 +25,8 @@ subprocess.run(["dotnet", "publish", str(project), "-c", "Release", "-r", f"osx-
 
 contents, resources = app / "Contents", app / "Contents" / "Resources"
 resources.mkdir(parents=True)
-shutil.move(published / "libvlc", resources / "libvlc")
+for name in ("libvlc", "LICENSE.txt", "THIRD_PARTY_NOTICES.md"):  # beside the program, each would need a signature of its own
+    shutil.move(published / name, resources / name)
 shutil.move(published, contents / "MacOS")
 vlc = resources / "libvlc" / f"osx-{arch}" / "lib" / "vlc"
 shutil.rmtree(vlc / "share" / "lua")  # Watchly runs libVLC with --no-lua.

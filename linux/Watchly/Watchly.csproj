@@ -79,6 +79,12 @@
     <EmbeddedResource Include="$(TvCore)\assets\animals\*.png" LogicalName="animals/%(Filename).png" />
   </ItemGroup>
 
+  <!-- The GPL asks that a copy of it goes with the program. Loose files, on a Mac too, where build-app.py moves them. -->
+  <ItemGroup>
+    <None Include="..\..\LICENSE" Link="LICENSE.txt" CopyToOutputDirectory="PreserveNewest" ExcludeFromSingleFile="true" />
+    <None Include="..\..\THIRD_PARTY_NOTICES.md" Link="THIRD_PARTY_NOTICES.md" CopyToOutputDirectory="PreserveNewest" ExcludeFromSingleFile="true" />
+  </ItemGroup>
+
   <ItemGroup>
     <PackageReference Include="AngleSharp" Version="1.11.4" />
     <PackageReference Include="Avalonia" Version="11.3.13" />

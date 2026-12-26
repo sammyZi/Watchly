@@ -307,13 +307,15 @@ domain in the United States.
 <a name="disclaimer"></a>
 <h3><img src="docs/readme/h-disclaimer.webp" alt="Disclaimer" height="46"></h3>
 
-Watchly is only a media player. It does not host, upload, share, index or own any content, and it
-ships with no sources: what it plays comes from addons, links and servers you add yourself. Watchly
-does not run, endorse or control any of them. You are responsible for what you add and play, and for
-following the copyright laws where you live. Please only watch what you have the right to.
+Watchly is only a media player. The project does not host, index or own any films or series, and the
+apps ship with no sources for them: what they play comes from addons, plugins, links and servers you
+add yourself. Watchly does not run, endorse or control any of them. When a source is a torrent, your
+device also sends pieces of it to other people while it plays or downloads. You are responsible for
+what you add, play and share, and for following the copyright laws where you live. Please only watch
+and share what you have the right to.
 
 Watchly is an independent project. It is not affiliated with, endorsed by or sponsored by Stremio,
-Nuvio, Simkl, MDBList, any addon, debrid service or metadata provider, Google, Microsoft, Apple, LG,
+Nuvio, Simkl, MDBList, AniList, Jellyfin, Emby, Plex, any addon, plugin, debrid service or metadata provider, Google, Microsoft, Apple, LG,
 Samsung or any studio. Names and logos of those products are trademarks of their owners and are used
 here only to describe compatibility. Titles, posters, artwork and other metadata shown inside the apps
 come from the services you use and belong to their respective owners.

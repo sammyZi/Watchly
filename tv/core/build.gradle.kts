@@ -23,9 +23,18 @@ android {
     ndkVersion = "27.1.12297006"
     externalNativeBuild { cmake { path = file("src/main/cpp/CMakeLists.txt"); version = "3.22.1" } }
 
+    sourceSets { getByName("main").resources.directories.add("build/notices") } // filled by the notices task below
+
     // android.util.Log in shared code answers quietly on the JVM.
     testOptions { unitTests.isReturnDefaultValues = true }
 }
+
+// The GPL asks that a copy of it goes with the program: both files travel in each APK, under legal/.
+val notices by tasks.registering(Sync::class) {
+    from("../../LICENSE", "../../THIRD_PARTY_NOTICES.md")
+    into(layout.buildDirectory.dir("notices/legal"))
+}
+tasks.matching { it.name.startsWith("process") && it.name.endsWith("JavaRes") }.configureEach { dependsOn(notices) }
 
 dependencies {
     // The Java classes, and x86 for the emulator. On a phone or a TV the engine itself is our own build of

@@ -91,6 +91,9 @@ function i18n(to) {
 }
 function app(to) {
   cpSync('app', to, appOnly);
+  // The GPL asks that a copy of it goes with the program.
+  cpSync('../LICENSE', to + '/LICENSE.txt');
+  cpSync('../THIRD_PARTY_NOTICES.md', to + '/THIRD_PARTY_NOTICES.md');
   i18n(to);
   writeFileSync(to + '/index.html', html.replace(TAG, '').replace('</body>', '  <script src="app.js"></script>\n</body>'));
   writeFileSync(to + '/app.js', js);

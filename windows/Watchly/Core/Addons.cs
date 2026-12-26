@@ -273,5 +273,5 @@ public static class Addons
     public static bool HasStreams => List.Any(a => a.On && a.Resources.Any(r => r.Name == "stream")) || MediaServers.Any || Plugins.Any;
 
     /// <summary>What to say while <see cref="HasStreams"/> is false.</summary>
-    public const string NoneYet = "No add-ons found yet. Search Google for popular Stremio add-ons to discover available streaming sources.";
+    public const string NoneYet = "No addons to ask yet. Add one under Settings → Addons, or paste a link.";
 }

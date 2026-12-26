@@ -77,8 +77,8 @@ public static class Store
         }
     }
 
-    /// <summary>Every stored key starting with <paramref name="prefix"/> (file-name form).</summary>
-    public static void RemovePrefix(string prefix)
+    /// <summary>Every stored key starting with <paramref name="prefix"/> (file-name form), or only those not written for <paramref name="days"/>.</summary>
+    public static void RemovePrefix(string prefix, int days = 0)
     {
         lock (Gate)
         {
@@ -86,7 +86,7 @@ public static class Store
             var safe = Path.GetFileNameWithoutExtension(PathOf(prefix));
             foreach (var file in Directory.GetFiles(Root, safe + "*.json"))
             {
-                try { File.Delete(file); } catch { }
+                try { if (days == 0 || DateTime.UtcNow - File.GetLastWriteTimeUtc(file) > TimeSpan.FromDays(days)) File.Delete(file); } catch { }
             }
         }
     }
