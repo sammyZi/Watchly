@@ -34,6 +34,9 @@ public sealed class AgreementView : UserControl
         foreach (var section in sections)
         {
             page.Children.Add(Ui.Text(section.Heading, "Label", "Text", 15, FontWeights.SemiBold));
+            // TMDB's terms ask for its logo, as it is, beside the words.
+            if (section.Heading == "Credits")
+                page.Children.Add(new Image { Source = new System.Windows.Media.Imaging.BitmapImage(new Uri("pack://application:,,,/Assets/tmdb.png")), Width = 130, HorizontalAlignment = HorizontalAlignment.Left, Margin = new Thickness(0, 8, 0, 4) });
             page.Children.Add(Wrapped(section.Text, "Muted", 14, new Thickness(0, 4, 0, 16)));
         }
         return page;

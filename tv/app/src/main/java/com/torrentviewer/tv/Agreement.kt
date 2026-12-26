@@ -40,6 +40,10 @@ fun LegalText(sections: List<Pair<String, String>>) {
         Focusable({}, Modifier.widthIn(max = 860.dp).padding(bottom = 8.dp), RoundedCornerShape(8.dp), 1f) {
             Column(Modifier.padding(12.dp)) {
                 Text(heading, style = Type.label.copy(fontSize = 17.sp, fontWeight = FontWeight.SemiBold))
+                // TMDB's terms ask for its logo, as it is, beside the words.
+                if (heading == "Credits") androidx.compose.foundation.Image(
+                    androidx.compose.ui.res.painterResource(com.torrentviewer.core.R.drawable.tmdb), "TMDB", Modifier.padding(top = 8.dp, bottom = 4.dp).width(150.dp),
+                )
                 Text(text, Modifier.padding(top = 4.dp), style = Type.body.copy(color = Ink.muted, fontSize = 15.sp, lineHeight = 22.sp))
             }
         }

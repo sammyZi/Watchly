@@ -1413,7 +1413,7 @@ function settingsPage() {
         kids.push(box);
         loadLegal().then(j => {
           const key = page === 'Legal notice' ? 'notice' : page === 'Privacy policy' ? 'privacy' : 'terms';
-          swap(box, [h('div.t-meta.faint', { text: j.updated, style: 'margin-bottom:14rem' })].concat(j[key].map(sct => h('button.f.sec', { style: 'display:block;text-align:left' }, [h('div.t-label', { text: sct.heading }), h('div.t-body', { text: sct.text })]))));
+          swap(box, legalText(j, key));
         });
       }
     }

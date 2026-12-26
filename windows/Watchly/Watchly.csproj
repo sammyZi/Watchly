@@ -82,6 +82,7 @@
     <!-- Noto Sans is under the SIL Open Font License, which travels with the fonts. -->
     <Resource Include="Assets\Fonts\OFL.txt" />
     <Resource Include="Assets\app.ico" />
+    <Resource Include="..\..\tv\core\src\main\res\drawable-nodpi\tmdb.png" Link="Assets\tmdb.png" />
     <!-- The watch party's reactions in colour: WPF draws emoji fonts in black and white. Fluent Emoji, MIT (Assets\Reactions\LICENSE). -->
     <Resource Include="Assets\Reactions\*.png" />
     <!-- The profile faces, drawn from the same file as the phone's and the TV's. -->

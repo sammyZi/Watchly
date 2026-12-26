@@ -75,6 +75,10 @@ fun LegalText(sections: List<Pair<String, String>>) {
     Text(com.torrentviewer.core.Legal.UPDATED, Modifier.padding(bottom = 14.dp), style = Type.meta.copy(color = Ink.faint))
     sections.forEach { (heading, text) ->
         Text(heading, style = Type.label.copy(fontSize = 15.sp, fontWeight = FontWeight.SemiBold))
+        // TMDB's terms ask for its logo, as it is, beside the words.
+        if (heading == "Credits") androidx.compose.foundation.Image(
+            androidx.compose.ui.res.painterResource(com.torrentviewer.core.R.drawable.tmdb), "TMDB", Modifier.padding(top = 8.dp, bottom = 4.dp).width(130.dp),
+        )
         Text(text, Modifier.padding(top = 4.dp, bottom = 16.dp), style = Type.body.copy(color = Ink.muted, fontSize = 14.sp, lineHeight = 20.sp))
     }
 }

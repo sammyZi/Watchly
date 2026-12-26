@@ -68,6 +68,7 @@
     <AvaloniaResource Include="$(Shared)\Assets\Fonts\*.ttf" Link="Assets\Fonts\%(Filename)%(Extension)" />
     <AvaloniaResource Include="$(Shared)\Assets\Reactions\*.png" Link="Assets\Reactions\%(Filename)%(Extension)" />
     <AvaloniaResource Include="$(Shared)\Assets\app.ico" Link="Assets\app.ico" />
+    <AvaloniaResource Include="$(TvCore)\res\drawable-nodpi\tmdb.png" Link="Assets\tmdb.png" />
     <!-- The icon table, read by Controls/Icon.cs from the Windows app's own file. -->
     <EmbeddedResource Include="$(Shared)\Controls\Icon.cs" LogicalName="Icon.cs" />
     <EmbeddedResource Include="$(TvCore)\resources\avatars.json" LogicalName="avatars.json" />

@@ -309,7 +309,7 @@ function agreement(done) {
     function paint() {
       if (reading) {
         swap(inner, [h('div.row', { style: 'gap:18rem;margin-bottom:24rem' }, [tvButton('Back', () => { reading = null; paint(); }, { icon: 'arrow-left', first: true }), h('div.t-display', { text: reading[0] })]),
-          h('div.legal', null, [h('div.t-meta.faint', { text: j.updated, style: 'margin-bottom:14rem' })].concat(j[reading[1]].map(s => h('button.f.sec', { style: 'display:block;text-align:left' }, [h('div.t-label', { text: s.heading }), h('div.t-body', { text: s.text })]))))]);
+          h('div.legal', null, legalText(j, reading[1]))]);
       } else {
         swap(inner, [h('div.t-display', { text: agreed ? 'Our terms have changed' : 'Before you start' }),
           h('div.lead', { text: j.summary, style: 'margin-top:14rem' }), h('div.lead', { text: j.accept, style: 'margin-top:12rem' }),

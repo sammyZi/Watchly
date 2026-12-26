@@ -707,6 +707,13 @@ function episodeAlerts(onNew) {
 /* ---------- Legal ---------- */
 let legal = null;
 function loadLegal() { return legal ? Promise.resolve(legal) : fetch('data/legal.json').then(r => r.json()).then(j => (legal = j)); }
+// A legal page's sections. TMDB's terms ask for its logo, as it is, beside the words.
+function legalText(j, key) {
+  return [h('div.t-meta.faint', { text: j.updated, style: 'margin-bottom:14rem' })].concat(j[key].map(s => h('button.f.sec', { style: 'display:block;text-align:left' }, [
+    h('div.t-label', { text: s.heading }),
+    s.heading === 'Credits' ? h('img', { src: 'img/tmdb.svg', alt: 'TMDB', style: 'display:block;width:150rem;height:19.5rem;margin:8rem 0 4rem' }) : null,
+    h('div.t-body', { text: s.text })])));
+}
 
 /* ---------- The daily count (DailyCount.kt) ---------- */
 // Once a day the TV says which app and version it is to the project's own server (party/count.js), which adds one to a
