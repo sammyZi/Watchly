@@ -74,15 +74,18 @@
     <EmbeddedResource Include="$(TvCore)\assets\i18n\*.txt" LogicalName="i18n/%(Filename).txt" />
     <EmbeddedResource Include="$(TvCore)\resources\watch-orders.json" LogicalName="watch-orders.json" />
     <EmbeddedResource Include="$(TvCore)\resources\legal.json" LogicalName="legal.json" />
+    <EmbeddedResource Include="$(TvCore)\resources\plugins\*.js" LogicalName="plugins/%(Filename).js" />
     <EmbeddedResource Include="$(TvCore)\assets\people\*.png" LogicalName="people/%(Filename).png" />
     <EmbeddedResource Include="$(TvCore)\assets\animals\*.png" LogicalName="animals/%(Filename).png" />
   </ItemGroup>
 
   <ItemGroup>
+    <PackageReference Include="AngleSharp" Version="1.11.4" />
     <PackageReference Include="Avalonia" Version="11.3.13" />
     <PackageReference Include="Avalonia.Desktop" Version="11.3.13" />
     <PackageReference Include="Avalonia.Themes.Fluent" Version="11.3.13" />
     <PackageReference Include="CommunityToolkit.Mvvm" Version="8.4.2" />
+    <PackageReference Include="Jint" Version="4.18.2" />
     <PackageReference Include="LibVLCSharp" Version="3.10.2" />
     <PackageReference Include="LibVLCSharp.Avalonia" Version="3.10.2" />
     <!-- Mac (-r osx-arm64, see macos/): there is no system libVLC, so VideoLAN's own build goes in the app. -->

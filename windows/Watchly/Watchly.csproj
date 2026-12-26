@@ -90,6 +90,8 @@
     <EmbeddedResource Include="..\..\tv\core\src\main\assets\i18n\*.txt" LogicalName="i18n/%(Filename).txt" />
     <EmbeddedResource Include="..\..\tv\core\src\main\resources\watch-orders.json" LogicalName="watch-orders.json" />
     <EmbeddedResource Include="..\..\tv\core\src\main\resources\legal.json" LogicalName="legal.json" />
+    <!-- What a plugin finds in its JavaScript world: Core\PluginRuntime.cs. -->
+    <EmbeddedResource Include="..\..\tv\core\src\main\resources\plugins\*.js" LogicalName="plugins/%(Filename).js" />
     <!-- Hand-drawn people, Open Peeps. CC0, see assets/people/LICENSE. -->
     <EmbeddedResource Include="..\..\tv\core\src\main\assets\people\*.png" LogicalName="people/%(Filename).png" />
     <!-- Dressed animals, drawn for Watchly. See assets/animals/LICENSE. -->
@@ -97,7 +99,9 @@
   </ItemGroup>
 
   <ItemGroup>
+    <PackageReference Include="AngleSharp" Version="1.11.4" />
     <PackageReference Include="CommunityToolkit.Mvvm" Version="8.4.2" />
+    <PackageReference Include="Jint" Version="4.18.2" />
     <PackageReference Include="LibVLCSharp.WPF" Version="3.10.1" />
     <PackageReference Include="MonoTorrent" Version="3.0.2" />
     <PackageReference Include="QRCoder" Version="1.6.0" />

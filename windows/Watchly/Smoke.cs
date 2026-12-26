@@ -38,6 +38,7 @@ static class Smoke
         {
             try { _ = Engine.TorrentEngine.Instance; } catch (Exception ex) { Failures.Add($"torrent engine: {ex}"); }
             Logic();
+            Failures.AddRange(SourcesCheck.Failures());
             Screens();
         }
         catch (Exception e)
@@ -125,7 +126,7 @@ static class Smoke
              {"name":"Nothing to play","title":"x"}]
             """)!;
         var hits = Search.ToStreamHits(streams, "movie", "Mine");
-        Eq(hits.Count, 2, "streams: a torrent and a link, nothing proxied or empty");
+        Eq(hits.Count, 3, "streams: a torrent and two links, nothing empty");
         Eq(hits[0].Id, "aa0fd381c944a72cabb3e962d5f727c8694d7dd6", "streams: torrent keyed by info hash");
         Ok(hits[0].Uri.StartsWith("magnet:?xt=urn:btih:aa0fd381c944a72cabb3e962d5f727c8694d7dd6&dn=") && hits[0].Uri.Contains("&tr="), "magnet carries hash and trackers");
         Eq(hits[0].Seeders, 84, "streams: seeders from 👤");

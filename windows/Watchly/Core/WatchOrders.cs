@@ -235,6 +235,10 @@ public static class Tmdb
         return Squash(a).Length > 0 && Squash(a) == Squash(b);
     }
 
+    /// <summary>TMDB's own number for a title, which plugins know it by; null when it has none. Throws when it can't be asked.</summary>
+    public static async Task<int?> IdOf(string imdb, string kind) => Key.Length == 0 ? null
+        : Rows((await Get($"/find/{imdb}?external_source=imdb_id"))[kind == "tv" ? "tv_results" : "movie_results"]).Select(r => (int?)Int(r["id"])).FirstOrDefault();
+
     /// <summary>A title's rating, cast and recommendations.</summary>
     public static async Task<TmdbTitle?> Title(string imdb, string kind)
     {

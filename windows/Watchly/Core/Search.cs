@@ -5,6 +5,9 @@ using System.Text.RegularExpressions;
 namespace Watchly.Core;
 
 /// <summary>One stream an addon offered: a torrent, or a link that plays as it is (tv/core Search.kt).</summary>
+/// <summary>One place a search asks, and how long it gets: an addon, a media server, a plugin.</summary>
+public sealed record Source(string Name, Func<CancellationToken, Task<List<Hit>>> Find, int Ms = Search.SourceMs);
+
 public sealed record Hit
 {
     /// <summary>The info hash for a torrent, so two addons' copies are one row; else the link.</summary>
@@ -492,36 +495,32 @@ public static class Search
     }
 
     /// <summary>How long one addon gets in a search before it is left out of the answer.</summary>
-    const int SourceMs = 12000;
+    internal const int SourceMs = 12000;
 
-    /// <summary>The job's answer, or <paramref name="fallback"/> if it fails or takes longer than <paramref name="ms"/>.</summary>
-    static async Task<T> Limited<T>(Task<T> job, int ms, T fallback)
-    {
-        try
-        {
-            var done = await Task.WhenAny(job, Task.Delay(ms));
-            return done == job ? await job : fallback;
-        }
-        catch
-        {
-            return fallback;
-        }
-    }
+    /// <summary>"tt0133093" → the film; "tt0944947:1:2" → the series and its episode. Null for an id that isn't IMDb's.</summary>
+    internal static (string Imdb, (int Season, int Number)? Episode)? VideoId(string id) =>
+        Regex.Match(id, @"^(tt\d+)(?::(\d{1,6}):(\d{1,6}))?$") is not { Success: true } m ? null
+            : (m.Groups[1].Value, m.Groups[2].Success ? (int.Parse(m.Groups[2].Value), int.Parse(m.Groups[3].Value)) : null);
 
-    static async Task<List<Hit>> Timed(string name, Task<List<Hit>> job)
+    /// <summary>What <paramref name="s"/> finds in its time; nothing if it fails or takes longer, and then it is told to stop.</summary>
+    static async Task<List<Hit>> Answer(Source s, CancellationToken ct)
     {
         var sw = Stopwatch.StartNew();
-        var @out = await job;
-        Log($"{name} {sw.ElapsedMilliseconds}ms n={@out.Count}");
-        return @out;
+        using var stop = CancellationTokenSource.CreateLinkedTokenSource(ct);
+        stop.CancelAfter(s.Ms);
+        List<Hit>? found = null;
+        try { found = await s.Find(stop.Token).WaitAsync(stop.Token); } catch { }
+        Log($"{s.Name} {sw.ElapsedMilliseconds}ms n={found?.Count.ToString() ?? "FAIL"}");
+        return found ?? new();
     }
 
     /// <summary>
-    /// Every enabled addon that streams <paramref name="type"/> for <paramref name="id"/>, at once;
+    /// Every enabled addon that streams <paramref name="type"/> for <paramref name="id"/>, and unless
+    /// <paramref name="addonsOnly"/> the viewer's media servers and plugins, at once;
     /// <paramref name="progress"/>, if given, hears the merged, ranked list each time another answers.
     /// One addon being unreachable is the normal case.
     /// </summary>
-    static async Task<List<Hit>> FromAddons(string type, string id, CancellationToken ct, Lang? lang, Action<List<Hit>>? progress, Func<List<Hit>, List<Hit>> order)
+    static async Task<List<Hit>> FromAddons(string type, string id, CancellationToken ct, Lang? lang, Action<List<Hit>>? progress, Func<List<Hit>, List<Hit>> order, bool addonsOnly = false)
     {
         // Off the caller's thread, the window's: ranking a few hundred releases froze it for a moment per addon.
         await Task.CompletedTask.ConfigureAwait(ConfigureAwaitOptions.ForceYielding);
@@ -533,16 +532,17 @@ public static class Search
             var all = order(Merge(bags));
             return lang is null ? all : all.Where(lang.Says).ToList();
         }
-        async Task<List<Hit>> Ask(Addon a) =>
-            (await a.Get("stream", type, id, ct))?["streams"] is JsonArray streams ? ToStreamHits(streams, kind, a.Name, a.Url) : new();
+        var asked = Addons.Serving("stream", type, id).Select(a => new Source(a.Name, async stop =>
+            (await a.Get("stream", type, id, stop))?["streams"] is JsonArray streams ? ToStreamHits(streams, kind, a.Name, a.Url) : new())).ToList();
+        if (!addonsOnly) asked = asked.Concat(MediaServers.Sources(id)).Concat(Plugins.Sources(id)).ToList();
 
-        var pending = Addons.Serving("stream", type, id).Select(a => Timed(a.Name, Limited(Ask(a), SourceMs, new List<Hit>()))).ToList();
+        var pending = asked.Select(s => Answer(s, ct)).ToList();
         var arrived = new List<List<Hit>>();
         while (pending.Count > 0)
         {
             var done = await Task.WhenAny(pending);
             pending.Remove(done);
-            var hits = await done; // Limited: never throws
+            var hits = await done; // Answer: never throws
             arrived.Add(hits);
             if (progress is not null && hits.Count > 0 && pending.Count > 0 && !ct.IsCancellationRequested)
                 progress(Combine(arrived));
@@ -612,7 +612,7 @@ public static class Search
             var at = numbers.FirstOrDefault(n => n.Episode.Id == id);
             if (at.Episode is null) return await FromAddons(type, id, default, lang, progress, Order);
             var near = numbers.Where(n => n.Number == at.Number - 1 || n.Number == at.Number + 1).Select(n => n.Episode.Id).Where(n => n != id).Distinct().ToList();
-            var asked = await Task.WhenAll(new[] { id }.Concat(near).Select(each => FromAddons(type, each, default, lang, null, hits => hits)));
+            var asked = await Task.WhenAll(new[] { id }.Concat(near).Select(each => FromAddons(type, each, default, lang, null, hits => hits, addonsOnly: each != id)));
             return Order(SameEpisode(asked[0], asked.Skip(1).SelectMany(h => h), at.Episode.Season, at.Episode.Number, at.Number));
         }
     }

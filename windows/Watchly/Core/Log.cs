@@ -14,8 +14,9 @@ public static class Log
     public static void Stream(string message) =>
         Write("stream", message, ConsoleColor.Green);
 
+    /// <summary>The player's lines and libVLC's own, which name the link they open: never with a media server's token.</summary>
     public static void Player(string message) =>
-        Write("player", message, ConsoleColor.Magenta);
+        Write("player", MediaServers.Unsigned(message), ConsoleColor.Magenta);
 
     public static void Warn(string tag, string message) =>
         Write(tag, message, ConsoleColor.Yellow);

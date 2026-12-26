@@ -346,7 +346,7 @@ public static class Meta
     public static List<Title>? PeekCatalog(string kind, string? genre) =>
         Settled.TryGetValue($"shelf-{kind}-{genre}", out var v) ? v : null;
 
-    /// <summary>A <paramref name="genre"/> starting <see cref="Addons.ShelfPrefix"/> is one of the viewer's addons' catalogues, by <see cref="Addons.Shelves"/>' key.</summary>
+    /// <summary>A <paramref name="genre"/> starting <see cref="Addons.ShelfPrefix"/> is one of the viewer's addons' catalogues or media servers' libraries, by <see cref="Addons.Shelves"/>' key.</summary>
     public static Task<List<Title>> LoadCatalog(string kind, string? genre = null)
     {
         var key = $"shelf-{kind}-{genre}";
@@ -355,6 +355,7 @@ public static class Meta
             {
                 var titles = await Remember("pool-" + key, async () =>
                 {
+                    if (MediaServers.Shelf(genre) is var (server, library)) return await MediaServers.Newest(server, library);
                     var (addon, list) = Addons.Shelf(genre) ?? throw new InvalidOperationException("addon gone");
                     var body = await Net.Json($"{addon.Url}/catalog/{list.Type}/{Uri.EscapeDataString(list.Id)}.json", default, true);
                     var found = body?["metas"] is JsonArray metas ? ToTitles(metas, Addons.KindOfType(list.Type), anyId: true, type: list.Type) : new List<Title>();

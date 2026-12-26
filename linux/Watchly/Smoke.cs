@@ -41,6 +41,7 @@ static class Smoke
         {
             try { _ = Engine.TorrentEngine.Instance; } catch (Exception ex) { Failures.Add($"torrent engine: {ex}"); }
             Logic();
+            Failures.AddRange(SourcesCheck.Failures());
             Screens();
         }
         catch (Exception e)

@@ -63,8 +63,11 @@ public static class Addons
     static readonly object Gate = new();
     static List<Addon>? list;
 
-    /// <summary>Raised on whichever thread changed the list.</summary>
+    /// <summary>What streams come from changed: these, the media servers or the plugins. Raised on whichever thread changed it.</summary>
     public static event Action? Changed;
+
+    /// <summary>For <see cref="MediaServers"/> and <see cref="Plugins"/>: whoever listens to <see cref="Changed"/> cares for theirs too.</summary>
+    internal static void Moved() => Changed?.Invoke();
 
     public static List<Addon> List
     {
@@ -239,7 +242,7 @@ public static class Addons
     public static bool StillServes(string link, string? manifest)
     {
         var on = List.Where(a => a.On).ToList();
-        if (manifest is not null) return on.Any(a => a.Url == manifest);
+        if (manifest is not null) return on.Any(a => a.Url == manifest) || Plugins.List.Any(r => r.Url == manifest);
         if (!System.Uri.TryCreate(link, UriKind.Absolute, out var uri)) return true;
         var keys = uri.AbsolutePath.Split('/', '=', '|', ',', ';').Where(part =>
             part.Length >= 20 && part.Any(char.IsDigit) && part.All(c => char.IsLetterOrDigit(c) || c is '-' or '_') &&
@@ -266,8 +269,8 @@ public static class Addons
     public static List<(Addon Addon, AddonCatalog Catalog)> Searchable() =>
         List.Where(a => a.On).SelectMany(a => a.Catalogs.Where(c => c.Search).Select(c => (a, c))).ToList();
 
-    /// <summary>Any addon that can find streams at all: without one, there is nothing to play but links.</summary>
-    public static bool HasStreams => List.Any(a => a.On && a.Resources.Any(r => r.Name == "stream"));
+    /// <summary>Anything that can find streams at all, an addon, a media server or a plugin: without one, there is nothing to play but links.</summary>
+    public static bool HasStreams => List.Any(a => a.On && a.Resources.Any(r => r.Name == "stream")) || MediaServers.Any || Plugins.Any;
 
     /// <summary>What to say while <see cref="HasStreams"/> is false.</summary>
     public const string NoneYet = "No add-ons found yet. Search Google for popular Stremio add-ons to discover available streaming sources.";

@@ -33,6 +33,8 @@ public sealed record HistoryItem
     public Dictionary<int, long>? Played { get; init; }
     /// <summary>For an addon's debrid link: the manifest link of the addon it came from — see <see cref="Addons.StillServes"/>.</summary>
     public string? Addon { get; init; }
+    /// <summary>What a direct link's server wants with every request (a plugin's or an addon's), so it plays from Continue Watching too.</summary>
+    public Dictionary<string, string>? Headers { get; init; }
 
     public double? PositionOf(int index) => Positions is not null && Positions.TryGetValue(index, out var v) ? v : null;
     public double? ByteAtOf(int index) => ByteAts is not null && ByteAts.TryGetValue(index, out var v) ? v : null;
@@ -124,6 +126,7 @@ public static class History
                 Kind = item.Kind ?? prev?.Kind ?? kin?.Kind,
                 TitleName = item.TitleName ?? prev?.TitleName ?? kin?.TitleName,
                 Addon = item.Addon ?? prev?.Addon,
+                Headers = item.Headers is { Count: > 0 } ? item.Headers : prev?.Headers,
             };
             return Write(rest.Where(x => x.Uri != item.Uri).Prepend(merged).ToList());
         }
