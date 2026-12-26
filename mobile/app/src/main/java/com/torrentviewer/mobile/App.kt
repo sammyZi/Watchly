@@ -507,6 +507,7 @@ private fun Shell(watch: Watch, incoming: MutableState<Uri?>, barHaze: dev.chris
     }
     // Subtitles from OpenSubtitles out of the box, through Stremio's addon.
     LaunchedEffect(Unit) { Addons.seedSubtitles() }
+    LaunchedEffect(Unit) { com.torrentviewer.core.Plugins.refreshIfStale() }
 
     // The tour, once, on a fresh install: anyone with a library or a profile already knows the app.
     // Decided before the profile step below, which makes a profile on a fresh install.

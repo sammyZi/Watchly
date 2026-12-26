@@ -1295,3 +1295,36 @@ Acerca de Watchly
 Minimizar
 Ventana
 No se encontró ese episodio en este torrent
+Servidores multimedia
+Plugins
+Reproduce desde tu propio Jellyfin, Emby o Plex
+Encuentra streams con plugins de Nuvio
+Las películas y series de tu propio servidor se reproducen directamente desde él, entre las demás fuentes de un título, y sus bibliotecas son filas en Inicio. Tu inicio de sesión queda cifrado en este teléfono.
+Quitar servidor
+Dirección del servidor
+Nombre de usuario
+Añadir servidor
+Inicias sesión en la propia página de Plex y vuelves aquí.
+Iniciar sesión con Plex
+Jellyfin o Emby
+Los plugins hechos para Nuvio también encuentran streams, junto a tus complementos. Watchly no trae ninguno. Son código de otras personas: añade solo repositorios en los que confíes.
+Añade un repositorio
+Añadir repositorio
+Un momento…
+{1} actualizado
+Escribe la dirección de tu servidor
+Escribe tu nombre de usuario
+Ningún servidor Jellyfin o Emby respondió ahí
+Usuario o contraseña incorrectos
+No se pudo conectar con el servidor
+No se pudo iniciar sesión en ese servidor
+No se pudo iniciar sesión en Plex
+Ha tardado demasiado — inténtalo de nuevo
+Esa cuenta de Plex no tiene servidores
+Tu servidor Plex no responde — ¿está encendido?
+Eso no es un enlace de repositorio
+No hay ningún repositorio en ese enlace — revísalo
+No es un repositorio de plugins
+No se pudo añadir ese repositorio
+No se pudo actualizar ese repositorio
+No se pudieron obtener los plugins de ese repositorio

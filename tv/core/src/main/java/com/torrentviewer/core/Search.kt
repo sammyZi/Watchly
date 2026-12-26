@@ -447,6 +447,13 @@ private const val SOURCE_MS = 12000L
 /** How long Play waits for the slower addons once one has answered. Calibration knob: 2s was most of the wait. */
 private const val PLAY_GRACE_MS = 1000L
 
+/** One place to look for a title: an addon, a media server, a plugin. */
+class Source(val name: String, val ms: Long = SOURCE_MS, val find: suspend () -> List<Hit>)
+
+/** "tt0133093" → the film; "tt0944947:1:2" → the series and its episode. Null for an id that isn't IMDb's. */
+internal fun videoId(id: String): Pair<String, Ep?>? =
+    rx("""^(tt\d+)(?::(\d+):(\d+))?$""").find(id)?.groupValues?.let { (_, imdb, s, e) -> imdb to (if (s.isEmpty()) null else Ep(s.toInt(), e.toInt())) }
+
 private suspend fun source(name: String, ms: Long, job: suspend () -> List<Hit>): List<Hit> {
     val t = System.currentTimeMillis()
     val out = withTimeoutOrNull(ms) { runCatching { withContext(Dispatchers.IO) { job() } }.getOrNull() }
@@ -455,18 +462,21 @@ private suspend fun source(name: String, ms: Long, job: suspend () -> List<Hit>)
 }
 
 /**
- * Every enabled addon that streams [type] for [id], at once; [onHits] hears the merged, ranked list
+ * Every enabled addon that streams [type] for [id], and unless [addonsOnly] the viewer's media servers and plugins, at once; [onHits] hears the merged, ranked list
  * each time one answers, so the page fills as they land. One addon being unreachable is the normal case.
  */
-private suspend fun fromAddons(type: String, id: String, lang: Lang?, onHits: OnHits?, order: (List<Hit>) -> List<Hit>): List<Hit> {
+private suspend fun fromAddons(type: String, id: String, lang: Lang?, onHits: OnHits?, addonsOnly: Boolean = false, order: (List<Hit>) -> List<Hit>): List<Hit> {
     val kind = kindOfType(type)
     val bags = mutableListOf<List<Hit>>()
     // A language is picked by name ("Hindi"), and only streams that say it count.
     fun now() = synchronized(bags) { order(merge(bags.toList())) }.let { all -> if (lang == null) all else all.filter { lang.match.containsMatchIn(it.name) } }
+    val asked = Addons.serving("stream", type, id).map { a ->
+        Source(a.name) { toStreamHits(a.get("stream", type, id).optJSONArray("streams") ?: JSONArray(), kind, a.name, a.url) }
+    } + if (addonsOnly) emptyList() else MediaServers.sources(id) + Plugins.sources(id)
     // Off the main thread: ranking reruns on every addon that lands, and on a TV that froze the remote.
     withContext(Dispatchers.Default) {
-        for (a in Addons.serving("stream", type, id)) launch {
-            val hits = source(a.name, SOURCE_MS) { toStreamHits(a.get("stream", type, id).optJSONArray("streams") ?: JSONArray(), kind, a.name, a.url) }
+        for (a in asked) launch {
+            val hits = source(a.name, a.ms, a.find)
             if (hits.isEmpty()) return@launch
             synchronized(bags) { bags.add(hits) }
             onHits?.invoke(now())
@@ -526,13 +536,13 @@ suspend fun searchEpisode(title: Title, season: Int, episode: Int, onHits: OnHit
     val order: (List<Hit>) -> List<Hit> = { rankEpisode(it, title.title, season) }
     val numbers = if (own != null && title.numberedThrough) absoluteNumbers(title.episodes) else emptyMap()
     val absolute = own?.let { numbers[it] }
-    val hits = if (absolute == null) fromAddons(title.type, id, lang, onHits, order) else {
+    val hits = if (absolute == null) fromAddons(title.type, id, lang, onHits, order = order) else {
         val near = numbers.filterValues { it == absolute - 1 || it == absolute + 1 }.keys.map { it.id }.filter { it != id }.distinct()
         val bags = java.util.concurrent.ConcurrentHashMap<String, List<Hit>>()
         fun now() = order(sameEpisode(bags[id].orEmpty(), near.flatMap { bags[it].orEmpty() }, season, episode, absolute))
         coroutineScope {
             for (each in listOf(id) + near) launch {
-                bags[each] = fromAddons(title.type, each, lang, { bags[each] = it; onHits?.invoke(now()) }) { it }
+                bags[each] = fromAddons(title.type, each, lang, { bags[each] = it; onHits?.invoke(now()) }, addonsOnly = each != id) { it }
             }
         }
         withContext(Dispatchers.Default) { now() }

@@ -1295,3 +1295,36 @@ Scannez ceci avec votre téléphone, ou ouvrez cette adresse dans un navigateur
 Réduire
 Fenêtre
 Cet épisode est introuvable dans ce torrent
+Serveurs multimédias
+Plugins
+Lire depuis votre propre Jellyfin, Emby ou Plex
+Trouver des flux avec les plugins Nuvio
+Les films et séries de votre propre serveur sont lus directement depuis celui-ci, parmi les autres sources d'un titre, et ses bibliothèques sont des rangées sur l'accueil. Votre connexion reste chiffrée sur ce téléphone.
+Retirer le serveur
+Adresse du serveur
+Nom d'utilisateur
+Ajouter le serveur
+Vous vous connectez sur la page de Plex, puis revenez ici.
+Se connecter avec Plex
+Jellyfin ou Emby
+Les plugins conçus pour Nuvio trouvent aussi des flux, à côté de vos extensions. Watchly n'en fournit aucun. C'est le code d'autres personnes : n'ajoutez que des dépôts de confiance.
+Ajouter un dépôt
+Ajouter le dépôt
+Un instant…
+{1} mis à jour
+Saisissez l'adresse de votre serveur
+Saisissez votre nom d'utilisateur
+Aucun serveur Jellyfin ou Emby n'a répondu à cette adresse
+Nom d'utilisateur ou mot de passe incorrect
+Impossible de joindre le serveur
+Impossible de se connecter à ce serveur
+Impossible de se connecter à Plex
+Cela a pris trop de temps — réessayez
+Ce compte Plex n'a aucun serveur
+Votre serveur Plex ne répond pas — est-il allumé ?
+Ce n'est pas un lien de dépôt
+Aucun dépôt à cette adresse — vérifiez le lien
+Ce n'est pas un dépôt de plugins
+Impossible d'ajouter ce dépôt
+Impossible de mettre à jour ce dépôt
+Impossible de récupérer les plugins de ce dépôt

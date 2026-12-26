@@ -52,8 +52,15 @@ dependencies {
     // for the whole 10s timeout. 5 starts on IPv4 too after 250ms. See Routes.
     api("com.squareup.okhttp3:okhttp:5.5.1")
     api("androidx.core:core-ktx:1.17.0")
+    // Nuvio plugins (PluginRuntime): the JavaScript engine they run in, and the HTML parser behind their cheerio.
+    implementation("io.github.dokar3:quickjs-kt-android:1.1.4")
+    implementation("org.jsoup:jsoup:1.24.1")
 
     testImplementation("junit:junit:4.13.2")
     // org.json is an Android stub on the JVM; the real one for unit tests.
     testImplementation("org.json:json:20240303")
+    // The same engine built for a computer, so the tests run plugins for real; the phone's own is left out of them below.
+    testRuntimeOnly("io.github.dokar3:quickjs-kt-jvm:1.1.4")
 }
+
+configurations.matching { it.name.endsWith("UnitTestRuntimeClasspath") }.configureEach { exclude(group = "io.github.dokar3", module = "quickjs-kt-android") }

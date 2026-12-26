@@ -1295,3 +1295,36 @@ Tentang Watchly
 Minimalkan
 Jendela
 Episode itu tidak ditemukan di torrent ini
+Server media
+Plugin
+Putar dari Jellyfin, Emby, atau Plex milikmu
+Cari stream dengan plugin Nuvio
+Film dan serial di servermu sendiri diputar langsung dari sana, di antara sumber lain sebuah judul, dan pustakanya menjadi baris di Beranda. Data masukmu tetap terenkripsi di ponsel ini.
+Hapus server
+Alamat server
+Nama pengguna
+Tambah server
+Kamu masuk di halaman Plex sendiri, lalu kembali ke sini.
+Masuk dengan Plex
+Jellyfin atau Emby
+Plugin yang dibuat untuk Nuvio juga mencari stream, di samping add-on-mu. Watchly tidak menyertakan satu pun. Plugin adalah kode buatan orang lain: tambahkan hanya repositori yang kamu percaya.
+Tambahkan repositori
+Tambah repositori
+Sebentar…
+{1} diperbarui
+Masukkan alamat servermu
+Masukkan nama penggunamu
+Tidak ada server Jellyfin atau Emby yang menjawab di sana
+Nama pengguna atau kata sandi salah
+Tidak bisa menjangkau server
+Tidak bisa masuk ke server itu
+Tidak bisa masuk ke Plex
+Terlalu lama — coba lagi
+Akun Plex itu tidak punya server
+Server Plex-mu tidak menjawab — apakah menyala?
+Itu bukan tautan repositori
+Tidak ada repositori di tautan itu — periksa lagi
+Bukan repositori plugin
+Tidak bisa menambahkan repositori itu
+Tidak bisa memperbarui repositori itu
+Tidak bisa mengambil plugin repositori itu

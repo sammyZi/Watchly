@@ -51,6 +51,8 @@ object Kv {
         importExpo(context)
         Secrets.init(context)
         TorBox.load()
+        MediaServers.load()
+        Plugins.load(java.io.File(context.filesDir, "plugins"))
     }
 
     fun useProfile(id: String, isGuest: Boolean) {
@@ -523,6 +525,8 @@ data class Item(
     val played: Map<Int, Long> = emptyMap(),
     /** For an addon's debrid link: the manifest link of the addon it came from — see [Addons.stillServes]. */
     val addon: String? = null,
+    /** What the link's server wants with each request, as when it was first played. */
+    val headers: Map<String, String> = emptyMap(),
 ) {
     val label get() = titleName ?: title
 
@@ -570,6 +574,7 @@ data class Item(
         })
         .put("imdb", imdb).put("kind", kind).put("poster", poster).put("backdrop", backdrop).put("titleName", titleName)
         .put("seeders", seeders).put("torboxFiles", torboxFiles).put("addon", addon)
+        .put("headers", headers.takeIf { it.isNotEmpty() }?.let { JSONObject(it) })
         .put("played", JSONObject().also { o -> played.forEach { (k, v) -> o.put(k.toString(), v) } })
 
     companion object {
@@ -598,6 +603,7 @@ data class Item(
             seeders = if (o.has("seeders") && !o.isNull("seeders")) o.optInt("seeders") else null,
             torboxFiles = o.optBoolean("torboxFiles", false),
             addon = o.str("addon"),
+            headers = o.optJSONObject("headers")?.let { h -> h.keys().asSequence().associateWith { h.optString(it) } }.orEmpty(),
             played = o.optJSONObject("played")?.let { p -> p.keys().asSequence().mapNotNull { k -> k.toIntOrNull()?.let { it to p.optLong(k) } }.toMap() }.orEmpty(),
         )
     }
@@ -969,6 +975,7 @@ object History {
             titleName = item.titleName ?: prev?.titleName ?: kin?.titleName,
             seeders = item.seeders ?: prev?.seeders,
             addon = item.addon ?: prev?.addon,
+            headers = item.headers.ifEmpty { prev?.headers.orEmpty() },
         )
         write(listOf(merged) + rest.filter { it.uri != item.uri })
         return merged

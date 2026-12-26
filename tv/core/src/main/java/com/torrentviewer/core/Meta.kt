@@ -238,6 +238,7 @@ object Meta {
         if (genre == ANIME_GENRE && kind != "tv") return@runCatching emptyList()
         remember("shelf:$kind:${genre.orEmpty()}", ::titlesFrom, ::titlesJson) {
             if (genre?.startsWith(ADDON_SHELF) == true) {
+                MediaServers.shelf(genre)?.let { (server, library) -> return@remember MediaServers.newest(server, library) }
                 val (addon, list) = Addons.shelf(genre) ?: error("addon gone")
                 val metas = JSONObject(Net.get("${addon.url}/catalog/${list.type}/${enc(list.id)}.json", quiet = true)).optJSONArray("metas") ?: JSONArray()
                 return@remember toTitles(metas, kindOfType(list.type), anyId = true, type = list.type)

@@ -1295,3 +1295,36 @@ About Watchly
 Minimize
 Window
 Couldn't find that episode in this torrent
+Media servers
+Plugins
+Play from your own Jellyfin, Emby or Plex
+Find streams with Nuvio plugins
+Films and series on your own server play straight from it, among a title's other sources, and its libraries are rows on Home. Your sign-in stays encrypted on this phone.
+Remove server
+Server address
+Username
+Add server
+You sign in on Plex's own page, and come back here.
+Sign in with Plex
+Jellyfin or Emby
+Plugins made for Nuvio find streams too, beside your addons. Watchly comes with none. They are other people's code: add only repositories you trust.
+Add a repository
+Add repository
+One moment…
+Updated {}
+Enter your server's address
+Enter your username
+No Jellyfin or Emby server answered there
+Wrong username or password
+Couldn't reach the server
+Couldn't sign in to that server
+Couldn't sign in to Plex
+That took too long — try again
+That Plex account has no servers
+Your Plex server isn't answering — is it on?
+That isn't a repository link
+No repository at that link — check it
+Not a plugin repository
+Couldn't add that repository
+Couldn't update that repository
+Couldn't fetch that repository's plugins

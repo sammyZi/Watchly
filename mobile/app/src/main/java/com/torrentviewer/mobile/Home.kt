@@ -228,11 +228,12 @@ fun HomeScreen(state: HomeState, watch: Watch, who: Profile, onOpen: (Title) -> 
     val chosen = settings.genres.map { Shelf(if (it == ANIME_GENRE) "Anime" else it, kindOfGenre(it), it) }
     val kids = com.torrentviewer.core.Kids
     val addons by com.torrentviewer.core.Addons.list.collectAsState()
+    val servers by com.torrentviewer.core.MediaServers.list.collectAsState()
     val personal = state.forYou.picks.isNotEmpty()
-    val shelves = remember(chosen, state.picks, kids.on, addons, personal) {
+    val shelves = remember(chosen, state.picks, kids.on, addons, servers, personal) {
         if (kids.on) return@remember com.torrentviewer.core.KIDS_SHELVES.map { (title, kind, genre) -> Shelf(title, kind, genre) }
-        // The viewer's addons' own lists lead, as on Stremio's board.
-        val mine = com.torrentviewer.core.Addons.shelves().map { (title, kind, key) -> Shelf(title, kind, key) }
+        // The viewer's media servers' libraries and addons' own lists lead, as on Stremio's board.
+        val mine = (com.torrentviewer.core.MediaServers.shelves() + com.torrentviewer.core.Addons.shelves()).map { (title, kind, key) -> Shelf(title, kind, key) }
         val taken = chosen.map { it.key }.toMutableSet()
         // Genres picked: theirs are the only genre rows — not the watched-genre ones, nor the standard list's.
         // Trending and the addons' lists aren't genres, and stay. None picked: every genre, as before.

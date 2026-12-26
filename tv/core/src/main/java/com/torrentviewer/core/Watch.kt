@@ -237,6 +237,7 @@ class Watch(val engine: TorrentStream) {
                 titleName = if (episode != null && from != null) "${from.title} · ${episodeTag(episode.season, episode.episode)}" else from?.title,
                 seeders = hit.seeders.takeIf { !hit.direct },
                 addon = hit.addonUrl.takeIf { hit.direct && it.isNotEmpty() },
+                headers = if (hit.direct) hit.headers else emptyMap(),
             ),
         )
         if (hit.direct) return@launch playLink(fresh, hit.name, hit.size, hit.headers)
@@ -346,11 +347,11 @@ class Watch(val engine: TorrentStream) {
      * A link that plays as it is — an addon's debrid stream, a file on the viewer's own server:
      * one file, no torrent, so the engine only has to let go of whatever it was streaming.
      */
-    // ponytail: [headers] aren't kept in History, so a link that needs them may not resume from Continue
-    // Watching; keep them on the Item if an addon that needs them gets common.
     private suspend fun playLink(target: Item, name: String, size: Long, headers: Map<String, String> = emptyMap()) {
         val ticket = ++gen
         withContext(Dispatchers.IO) { engine.stop() }
+        // A media server's is kept without its token, which goes on here.
+        val link = MediaServers.signed(target.uri)
         if (ticket != gen) return
         source = null
         History.patch(target.uri) { it.copy(torrentName = name, lastFileIndex = 0, files = listOf(StoredFile(0, name, size, true, false, name))) }
@@ -362,7 +363,7 @@ class Watch(val engine: TorrentStream) {
         torboxIndexed = false
         engine.progress.value = null
         // A link that needs headers can't go to a Cast receiver, which won't send them.
-        engine.ready.value = Ready(target.uri, name, emptyList(), lanUrl = target.uri.takeIf { headers.isEmpty() }, headers = headers)
+        engine.ready.value = Ready(link, name, emptyList(), lanUrl = link.takeIf { headers.isEmpty() }, headers = headers)
         playId++
         phase = Phase.PLAYING
     }
@@ -382,7 +383,7 @@ class Watch(val engine: TorrentStream) {
         if (isDirectLink(target.uri)) {
             val hash = linkHash(target.uri)
             if (hash != null && !Addons.stillServes(target.uri, target.addon)) return@launch fromPeers(target, hash)
-            return@launch playLink(target, target.torrentName ?: target.label, target.files?.firstOrNull()?.size ?: 0)
+            return@launch playLink(target, target.torrentName ?: target.label, target.files?.firstOrNull()?.size ?: 0, target.headers)
         }
         // [want]: a watch party's file, by name — the leader's numbering may be TorBox's, not ours.
         val known = if (want != null) target.files?.find { it.name == want }?.index else target.lastFileIndex

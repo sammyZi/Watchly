@@ -1295,3 +1295,36 @@ Watchly Hakkında
 Simge durumuna küçült
 Pencere
 Bu bölüm bu torrentte bulunamadı
+Medya sunucuları
+Plugin'ler
+Kendi Jellyfin, Emby veya Plex'inden oynat
+Nuvio plugin'leriyle yayın bul
+Kendi sunucundaki filmler ve diziler, bir yapımın diğer kaynaklarının yanında doğrudan oradan oynar; kitaplıkları da Ana Sayfa'da satır olur. Giriş bilgilerin bu telefonda şifreli kalır.
+Sunucuyu kaldır
+Sunucu adresi
+Kullanıcı adı
+Sunucu ekle
+Plex'in kendi sayfasında giriş yapıp buraya dönersin.
+Plex ile giriş yap
+Jellyfin veya Emby
+Nuvio için yapılmış plugin'ler de eklentilerinin yanında yayın bulur. Watchly hiçbiriyle gelmez. Bunlar başkalarının kodudur: yalnızca güvendiğin depoları ekle.
+Bir depo ekle
+Depo ekle
+Bir saniye…
+{1} güncellendi
+Sunucunun adresini gir
+Kullanıcı adını gir
+Orada yanıt veren bir Jellyfin veya Emby sunucusu yok
+Kullanıcı adı veya parola yanlış
+Sunucuya ulaşılamadı
+O sunucuya giriş yapılamadı
+Plex'e giriş yapılamadı
+Çok uzun sürdü — tekrar dene
+Bu Plex hesabında sunucu yok
+Plex sunucun yanıt vermiyor — açık mı?
+Bu bir depo bağlantısı değil
+Bu bağlantıda depo yok — kontrol et
+Bu bir plugin deposu değil
+O depo eklenemedi
+O depo güncellenemedi
+O deponun plugin'leri alınamadı

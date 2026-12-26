@@ -13,6 +13,10 @@ are at the links.
 | [LibVLC for Android](https://code.videolan.org/videolan/vlc-android) | [LGPL 2.1](https://www.gnu.org/licenses/old-licenses/lgpl-2.1.en.html) |
 | [libtorrent4j](https://github.com/aldenml/libtorrent4j), which includes [libtorrent](https://libtorrent.org). On ARM both are built from source with [Watchly's patches](tv/core/libtorrent) | [MIT](https://opensource.org/license/mit) · libtorrent: [BSD 3-Clause](https://github.com/arvidn/libtorrent/blob/RC_2_0/LICENSE) |
 | Nuvio Engine 0.1.6 (`lib-nuvio-engine-android`), from [NuvioTV](https://github.com/NuvioMedia/NuvioTV): the phone's optional torrent engine | [GPL 3.0](https://github.com/NuvioMedia/NuvioTV/blob/dev/LICENSE) |
+| The plugin runtime follows [NuvioMobile](https://github.com/NuvioMedia/NuvioMobile)'s, with its [JavaScript polyfills](tv/core/src/main/resources/plugins/world.js) | [GPL 3.0](LICENSE) |
+| [quickjs-kt](https://github.com/dokar3/quickjs-kt), which includes [QuickJS](https://bellard.org/quickjs/): runs plugins | [Apache 2.0](https://www.apache.org/licenses/LICENSE-2.0) · QuickJS: [MIT](https://opensource.org/license/mit) |
+| [jsoup](https://github.com/jhy/jsoup) | [MIT](https://jsoup.org/license) |
+| [crypto-js](https://github.com/brix/crypto-js) 4.2.0 | [MIT](tv/core/src/main/resources/plugins/crypto-js.LICENSE) |
 | [Jetpack Compose](https://developer.android.com/jetpack/compose), AndroidX, [Kotlin](https://kotlinlang.org) | [Apache 2.0](https://www.apache.org/licenses/LICENSE-2.0) |
 | [OpenSSL](https://www.openssl.org), inside libtorrent4j | [Apache 2.0](https://www.openssl.org/source/license.html) |
 | [OkHttp](https://github.com/square/okhttp) | [Apache 2.0](https://www.apache.org/licenses/LICENSE-2.0) |

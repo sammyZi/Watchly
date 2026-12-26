@@ -810,6 +810,8 @@ fun SettingsScreen(watch: Watch, who: Profile, onSwitchProfile: () -> Unit, onEd
     var query by rememberSaveable { mutableStateOf("") }
     val update by Updates.release.collectAsState()
     val installed by Addons.list.collectAsState()
+    val servers by com.torrentviewer.core.MediaServers.list.collectAsState()
+    val repos by com.torrentviewer.core.Plugins.list.collectAsState()
     val addonsHint = if (installed.isEmpty()) "Add one to find streams — Watchly comes with none" else "${installed.size} installed · streams, subtitles and catalogues"
     val appContext = LocalContext.current
     BackHandler(page != null) { page = null }
@@ -865,6 +867,8 @@ fun SettingsScreen(watch: Watch, who: Profile, onSwitchProfile: () -> Unit, onEd
                     // A kids profile has no say in where streams come from.
                     if (!com.torrentviewer.core.Kids.on) listOf(
                         Entry(L.drawable.lucide_ic_puzzle, "Addons", addonsHint, "add-ons install manifest streams stremio") { page = "Addons" },
+                        Entry(L.drawable.lucide_ic_server, "Media servers", if (servers.isEmpty()) "Play from your own Jellyfin, Emby or Plex" else servers.joinToString(" · ") { it.name }, "jellyfin emby plex library nas home") { page = "Media servers" },
+                        Entry(L.drawable.lucide_ic_blocks, "Plugins", if (repos.isEmpty()) "Find streams with Nuvio plugins" else repos.joinToString(" · ") { it.name }, "nuvio repository scrapers providers streams") { page = "Plugins" },
                     ) else null,
                     listOf(
                         Entry(L.drawable.lucide_ic_user, "Account", "Profile, Stremio, Nuvio and PIN", "lock sign in login") { page = "Account" },
@@ -936,6 +940,8 @@ fun SettingsScreen(watch: Watch, who: Profile, onSwitchProfile: () -> Unit, onEd
         if (page == "Terms and conditions") Panel { LegalText(com.torrentviewer.core.Legal.TERMS) }
 
         if (page == "Addons") AddonsPage(watch)
+        if (page == "Media servers") MediaServersPage(watch)
+        if (page == "Plugins") PluginsPage(watch)
 
         if (page == "Integrations") Panel {
             Text("What you finish here is marked watched on your accounts, and what they have watched shows here. You sign in on each service's own page, so your password never comes to Watchly.", Modifier.padding(bottom = 18.dp), style = Type.meta.copy(color = Ink.faint))
@@ -1914,7 +1920,7 @@ private fun AddonCard(a: com.torrentviewer.core.Addon, first: Boolean, last: Boo
 
 /** A heading and a card holding the settings that belong together. */
 @Composable
-private fun Group(title: String, content: @Composable () -> Unit) {
+internal fun Group(title: String, content: @Composable () -> Unit) {
     Text(title, Modifier.padding(start = 4.dp, top = 6.dp, bottom = 10.dp), style = Type.overline.copy(color = Ink.faint))
     Panel(content)
 }
@@ -1927,7 +1933,7 @@ private fun Panel(content: @Composable () -> Unit) {
 
 /** One card of the Account page. */
 @Composable
-private fun Card(content: @Composable () -> Unit) {
+internal fun Card(content: @Composable () -> Unit) {
     Column(Modifier.padding(bottom = 12.dp).fillMaxWidth().clip(RoundedCornerShape(14.dp)).background(Ink.surface).padding(16.dp)) { content() }
 }
 
