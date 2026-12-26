@@ -251,7 +251,8 @@ public sealed class HomeView : UserControl, IDisposable
     {
         if (KidsMode.On) return KidsShelves.ToList();
         var chosen = Chosen();
-        // The viewer's addons' own lists lead, as on Stremio's board.
+        // The viewer's media servers' libraries and addons' own lists lead, as on Stremio's board.
+        chosen.AddRange(MediaServers.Shelves());
         chosen.AddRange(Addons.Shelves());
         var taken = chosen.Select(s => s.Key).ToHashSet();
         // A genre's popular list is no suggestion: it's what TMDB's rows replace, with no key or nothing played.

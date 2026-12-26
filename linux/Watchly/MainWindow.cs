@@ -261,6 +261,7 @@ public sealed class MainWindow : Window
             Root.Children.Add(agreement);
         }
         Addons.Changed += LibraryMoved;
+        _ = Task.Run(Plugins.RefreshIfStale);
         TorBox.Changed += LibraryMoved;
         Net.OnlineChanged += () => Dispatcher.UIThread.Post(() => Offline.IsVisible = !Net.IsOnline);
         Downloads.Instance.Failed += message => Dispatcher.UIThread.Post(() => Toast(message, true));
@@ -1038,6 +1039,7 @@ public sealed class MainWindow : Window
             Poster = opts.Poster,
             TitleName = opts.TitleName,
             Addon = opts.AddonUrl,
+            Headers = opts.Headers,
         }, null, opts);
         return ok ? uri : null;
     }
@@ -1071,7 +1073,7 @@ public sealed class MainWindow : Window
                     AddonUrl = null,
                 });
             }
-            PlayLink(fresh, opts.KeepProgress, opts.Headers);
+            await PlayLink(fresh, opts.KeepProgress);
             return true;
         }
 
@@ -1248,8 +1250,12 @@ public sealed class MainWindow : Window
         };
     }
 
-    void PlayLink(HistoryItem target, bool startOver, Dictionary<string, string>? headers = null)
+    async Task PlayLink(HistoryItem target, bool startOver)
     {
+        // A media server's gets its token here, and nowhere it is kept. Plex is looked for first, which can take a moment.
+        var turn = playTurn;
+        var link = await MediaServers.Signed(target.Uri);
+        if (turn != playTurn) return;
         var detail = DetailOf(target.Uri);
         var name = target.TorrentName ?? target.Title;
         var file = new TorrentFileInfo { Index = 0, Name = name, Path = name, IsVideo = true };
@@ -1271,8 +1277,8 @@ public sealed class MainWindow : Window
             GoEpisode = FindEpisode,
             Streams = linkHooks.Streams,
             ChangeStream = linkHooks.Change,
-            Link = target.Uri,
-            Headers = headers,
+            Link = link,
+            Headers = target.Headers,
         });
     }
 
