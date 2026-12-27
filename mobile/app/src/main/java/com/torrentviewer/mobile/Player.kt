@@ -14,7 +14,9 @@ import androidx.annotation.DrawableRes
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.FastOutSlowInEasing
+import androidx.compose.animation.core.LinearEasing
 import androidx.compose.animation.core.LinearOutSlowInEasing
+import androidx.compose.foundation.layout.IntrinsicSize
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
@@ -98,7 +100,10 @@ import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.SpanStyle
+import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -256,8 +261,8 @@ private class Seeking(val target: Double, val from: Double, val since: Long, val
 
 /** Episodes in a row with nobody touching the player, the one ending included, before it asks whether anyone is there. */
 private const val STILL_AFTER = 3
-/** How long what a film holds stays up as it starts. */
-private const val WARNINGS_MS = 8_000L
+/** How long what a film holds stays up as it starts, once all of it is there. */
+private const val WARNINGS_MS = 5_000L
 /** The sound's step against the picture, and how far it goes either way. */
 private const val AUDIO_STEP = 50L
 private const val AUDIO_MOST = 5_000L
@@ -975,8 +980,6 @@ private fun Player(watch: Watch, sleepState: MutableState<Int>, sleepEndsState: 
         val certificate = Tmdb.title(imdb, title?.kind ?: if (introEp != null) "tv" else "movie")?.certificate
         if (held.isEmpty() && certificate == null) return@LaunchedEffect
         warnings = certificate to held
-        delay(WARNINGS_MS)
-        warnings = null
     }
 
     // Home without PiP, the lock button, or closing the PiP window: stop, and keep the spot.
@@ -1624,27 +1627,13 @@ private fun Player(watch: Watch, sleepState: MutableState<Int>, sleepEndsState: 
             StatsPanel(stats, progressState.value, file, duration, ahead)
         }
 
-        // As Netflix opens a film: its certificate, and what it holds.
-        val held = warnings
-        val lastHeld = remember { arrayOf(held) }
-        held?.let { lastHeld[0] = it }
-        AnimatedVisibility(
-            held != null && !waiting && !info && panel == null,
-            Modifier.align(Alignment.TopStart).windowInsetsPadding(WindowInsets.safeDrawing).padding(start = 24.dp, top = if (controls) 72.dp else 24.dp),
-            enter = fadeIn(tween(400)) + slideInHorizontally { -it / 4 },
-            exit = fadeOut(tween(400)),
-        ) {
-            (held ?: lastHeld[0])?.let { (certificate, list) ->
-                Row(Modifier.height(androidx.compose.foundation.layout.IntrinsicSize.Min)) {
-                    Box(Modifier.width(3.dp).fillMaxHeight().background(Ink.accent))
-                    Column(Modifier.padding(start = 12.dp)) {
-                        certificate?.let { Text(it, style = Type.title.copy(color = Color.White, fontWeight = FontWeight.Bold)) }
-                        list.forEach { w ->
-                            Text(com.torrentviewer.core.tr(w.what) + "  ·  " + com.torrentviewer.core.tr(w.word), style = Type.label.copy(color = Color.White.copy(alpha = 0.85f)))
-                        }
-                    }
-                }
-            }
+        // As Netflix opens a film: its certificate, and what it holds. Once the controls are out of the way: the brightness rail is in the same corner.
+        warnings?.let { (certificate, list) ->
+            Warnings(
+                certificate, list, clear = !controls && !waiting && !info && panel == null && hud == null,
+                onDone = { warnings = null },
+                Modifier.align(Alignment.TopStart).windowInsetsPadding(WindowInsets.safeDrawing).padding(start = 24.dp, top = 24.dp),
+            )
         }
 
         if (askStill) StillWatching(
@@ -2200,6 +2189,50 @@ private fun FloatingReaction(f: Floater, onDone: () -> Unit) {
         ) {
             Text(f.emoji, fontSize = 34.sp)
             Text(f.from, style = Type.meta.copy(color = Color.White, fontSize = 11.sp))
+        }
+    }
+}
+
+/**
+ * What the film holds: the bar draws itself down, then the lines come one by one; they leave the same way backwards.
+ * Gone at once when something else needs the corner ([clear] false), and back after unless it had all been shown.
+ */
+@Composable
+private fun Warnings(certificate: String?, list: List<ContentWarning>, clear: Boolean, onDone: () -> Unit, modifier: Modifier = Modifier) {
+    // Up to 1 is the bar; each whole number after it, one more line.
+    val shown = remember { Animatable(0f) }
+    val all = 1f + list.size + if (certificate != null) 1 else 0
+    var read by remember { mutableStateOf(false) }
+    LaunchedEffect(clear) {
+        if (clear && !read) {
+            shown.animateTo(all, tween((all * 300).toInt(), easing = LinearEasing))
+            read = true
+            delay(WARNINGS_MS)
+            shown.animateTo(0f, tween((all * 200).toInt(), easing = LinearEasing))
+        } else shown.animateTo(0f, tween(150))
+        if (read) onDone()
+    }
+    fun line(i: Int) = Modifier.graphicsLayer { alpha = (shown.value - 1 - i).coerceIn(0f, 1f) }
+    val small = Type.meta.copy(fontSize = 11.sp, lineHeight = 17.sp, color = Color.White.copy(alpha = 0.6f))
+    val strong = SpanStyle(color = Color.White.copy(alpha = 0.9f), fontWeight = FontWeight.SemiBold)
+    Row(modifier.height(IntrinsicSize.Min)) {
+        Box(
+            Modifier.width(2.dp).fillMaxHeight().graphicsLayer {
+                scaleY = FastOutSlowInEasing.transform(shown.value.coerceIn(0f, 1f))
+                transformOrigin = TransformOrigin(0.5f, 0f)
+            }.background(Ink.accent, CircleShape),
+        )
+        Column(Modifier.padding(start = 10.dp)) {
+            certificate?.let { Text(it, line(0), style = small.copy(fontSize = 12.sp, color = Color.White, fontWeight = FontWeight.Bold)) }
+            list.forEachIndexed { i, w ->
+                Text(
+                    buildAnnotatedString {
+                        withStyle(strong) { append(com.torrentviewer.core.tr(w.what)) }
+                        append("  ·  " + com.torrentviewer.core.tr(w.word))
+                    },
+                    line(if (certificate != null) i + 1 else i), style = small,
+                )
+            }
         }
     }
 }
