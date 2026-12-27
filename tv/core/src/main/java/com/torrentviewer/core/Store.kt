@@ -229,7 +229,7 @@ data class Settings(
     /** "[door creaks]" and "JOHN:" left out of the subtitles. */
     val hideSounds: Boolean = false,
     /** After a few episodes with nobody touching the player, ask before going on. */
-    val stillWatching: Boolean = true,
+    val stillWatching: Boolean = false,
     /** What the film holds, shown for a moment as it starts: see [ContentGuide]. */
     val contentWarnings: Boolean = true,
     /** The app every video opens in, by package; empty is Watchly's own player. */
@@ -380,7 +380,8 @@ object SettingsStore {
         nightMode = o.optBoolean("nightMode", false),
         subLang2 = o.optString("subLang2", ""),
         hideSounds = o.optBoolean("hideSounds", false),
-        stillWatching = o.optBoolean("stillWatching", true),
+        // Not "stillWatching": builds that had it on unasked saved that as if it had been chosen.
+        stillWatching = o.optBoolean("askStillWatching", false),
         contentWarnings = o.optBoolean("contentWarnings", true),
         externalPlayer = o.optString("externalPlayer", ""),
         hideSpoilers = o.optBoolean("hideSpoilers", false),
@@ -402,7 +403,7 @@ object SettingsStore {
             .put("nuvioEngine", next.nuvioEngine)
             .put("nightMode", next.nightMode).put("subLang2", next.subLang2).put("hideSounds", next.hideSounds)
             .put("subEdge", next.subtitles.edge).put("subRaise", next.subtitles.raise).put("subFont", next.subtitles.font)
-            .put("stillWatching", next.stillWatching).put("contentWarnings", next.contentWarnings).put("externalPlayer", next.externalPlayer)
+            .put("askStillWatching", next.stillWatching).put("contentWarnings", next.contentWarnings).put("externalPlayer", next.externalPlayer)
             .put("hideSpoilers", next.hideSpoilers).put("localDetails", next.localDetails).put("tintPages", next.tintPages)
         Kv.setGlobal("settings", o.toString())
         Kv.set(GENRES_KEY, JSONArray(next.genres).toString())

@@ -65,8 +65,6 @@ import com.composables.icons.lucide.R as L
 import com.torrentviewer.core.logoOnDark
 import com.torrentviewer.core.DECADES
 import com.torrentviewer.core.studioGenres
-import androidx.compose.foundation.horizontalScroll
-import androidx.compose.foundation.rememberScrollState
 import androidx.compose.runtime.CompositionLocalProvider
 import com.torrentviewer.core.Artwork
 import com.torrentviewer.core.Ink
@@ -281,10 +279,8 @@ fun StudioScreen(studio: Studio, onOpen: (Title) -> Unit, onBack: () -> Unit) {
             item(span = { GridItemSpan(maxLineSpan) }, key = "head") {
                 Column(Modifier.statusBarsPadding().padding(top = 56.dp)) {
                     StudioPlate(studio, Modifier.fillMaxWidth().height(132.dp).clip(RoundedCornerShape(16.dp)), Modifier.width(180.dp).height(64.dp))
-                    Row(
-                        Modifier.padding(top = 14.dp).bleed(EDGE).horizontalScroll(rememberScrollState()).padding(horizontal = EDGE),
-                        horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically,
-                    ) {
+                    val clear = { genrePicked = null; decade = null; atLeast = null }
+                    FilterRow(clear.takeIf { genre != null || decade != null || atLeast != null }, Modifier.padding(top = 14.dp)) {
                         // A network has series alone.
                         if (!studio.network) {
                             Chip("Films", kind == "movie", onClick = { kind = "movie" })
@@ -295,7 +291,6 @@ fun StudioScreen(studio: Studio, onOpen: (Title) -> Unit, onBack: () -> Unit) {
                         Chip(DECADES.find { it.first == decade }?.second ?: "Any year", decade != null, onClick = { picking = "year" })
                         // TMDB's score, as that is what it can narrow by: the cards' own come one at a time, after.
                         Chip(atLeast?.let { "TMDB $it+" } ?: "Any rating", atLeast != null, onClick = { picking = "rating" })
-                        if (genre != null || decade != null || atLeast != null) Chip("Clear", false, icon = L.drawable.lucide_ic_x, onClick = { genrePicked = null; decade = null; atLeast = null })
                     }
                 }
             }

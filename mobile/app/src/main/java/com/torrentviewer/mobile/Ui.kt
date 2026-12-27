@@ -42,6 +42,10 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxScope
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxHeight
@@ -345,6 +349,20 @@ fun Action(
 fun RoundIcon(@DrawableRes icon: Int, onClick: () -> Unit, modifier: Modifier = Modifier, size: Dp = 40.dp) {
     Tap(onClick, modifier.size(size), CircleShape) {
         Box(Modifier.background(Color.Black.copy(alpha = 0.5f)), contentAlignment = Alignment.Center) { Lc(icon, tint = Color.White, size = size * 0.5f) }
+    }
+}
+
+/** A line of filters running to the screen's edges; [onClear], while any is on, is a cross at its end that never scrolls away. */
+@Composable
+fun FilterRow(onClear: (() -> Unit)?, modifier: Modifier = Modifier, chips: @Composable () -> Unit) {
+    Row(modifier.bleed(EDGE), verticalAlignment = Alignment.CenterVertically) {
+        Row(
+            Modifier.weight(1f).horizontalScroll(rememberScrollState()).padding(start = EDGE, end = if (onClear == null) EDGE else 8.dp),
+            horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically,
+        ) { chips() }
+        if (onClear != null) Tap(onClear, Modifier.padding(start = 8.dp, end = EDGE).size(36.dp).semantics { contentDescription = com.torrentviewer.core.tr("Clear") }, CircleShape) {
+            Box(Modifier.background(Ink.text.copy(alpha = 0.14f)), contentAlignment = Alignment.Center) { Lc(L.drawable.lucide_ic_x, tint = Ink.text, size = 18.dp) }
+        }
     }
 }
 

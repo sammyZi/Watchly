@@ -2252,22 +2252,6 @@ private fun StillWatching(name: String, onGoOn: () -> Unit, onStop: () -> Unit) 
     }
 }
 
-/** The same, from Settings, to see it without watching three episodes: on its side over a film, as the player shows it. */
-@Composable
-fun StillWatchingTest(onDone: () -> Unit) {
-    val activity = LocalActivity.current
-    DisposableEffect(Unit) {
-        activity?.requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE
-        onDispose { activity?.requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_PORTRAIT }
-    }
-    androidx.compose.ui.window.Dialog(onDone, androidx.compose.ui.window.DialogProperties(usePlatformDefaultWidth = false, decorFitsSystemWindows = false)) {
-        Box(Modifier.fillMaxSize().background(Color.Black)) {
-            Artwork("https://images.metahub.space/background/medium/tt0816692/img", "Interstellar", Modifier.fillMaxSize(), fill = false)
-            StillWatching("Interstellar", onDone, onDone)
-        }
-    }
-}
-
 /** While another app plays the film from this phone's stream. */
 @Composable
 private fun PlayingElsewhere(app: String, onHere: () -> Unit, onBack: () -> Unit) {

@@ -398,7 +398,8 @@ fun SearchScreen(watch: Watch, onOpen: (Title) -> Unit, onStudio: (com.torrentvi
         item(span = { GridItemSpan(maxLineSpan) }) {
             Column {
                 // One line for it all: what to search, then a chip per filter, red while it narrows anything.
-                Row(Modifier.padding(top = 2.dp).bleed(EDGE).horizontalScroll(rememberScrollState()).padding(horizontal = EDGE), horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+                val clear = { kind = null; genre = null; decade = null; atLeast = null; sort = Sort.POPULAR; quality = null; order = HitOrder.BEST }
+                FilterRow(clear.takeIf { filtered }, Modifier.padding(top = 2.dp)) {
                     // A kids profile searches titles only.
                     if (!Kids.on) {
                         Chip("Titles", !torrents, onClick = { torrents = false; hits = null })
@@ -415,9 +416,6 @@ fun SearchScreen(watch: Watch, onOpen: (Title) -> Unit, onStudio: (com.torrentvi
                         Chip(quality ?: "Any quality", quality != null, onClick = { picking = Picking.QUALITY })
                         Chip(order.label, order != HitOrder.BEST, onClick = { picking = Picking.ORDER })
                     }
-                    if (filtered) Chip("Clear", false, icon = L.drawable.lucide_ic_x, onClick = {
-                        kind = null; genre = null; decade = null; atLeast = null; sort = Sort.POPULAR; quality = null; order = HitOrder.BEST
-                    })
                 }
                 val head = Type.title.copy(fontSize = 17.sp, fontWeight = FontWeight.Bold)
                 if (recents.isNotEmpty() && (blank || torrents && query.isBlank())) {
@@ -928,7 +926,8 @@ fun SettingsScreen(watch: Watch, who: Profile, onSwitchProfile: () -> Unit, onEd
                 alpha = 1f - 0.8f * left
                 translationX = left * travel * (if (forward) 1f else -1f) * (if (rtl) -1f else 1f)
             }
-            .hazeSource(haze).verticalScroll(scroll).padding(horizontal = EDGE).padding(bottom = 32.dp + LocalTabBarInset.current),
+            // Ends at the keyboard, so the box being typed in (a new PIN, an address) scrolls clear of it.
+            .hazeSource(haze).imePadding().verticalScroll(scroll).padding(horizontal = EDGE).padding(bottom = 32.dp + LocalTabBarInset.current),
     ) {
         if (page == null) {
             Heading("Settings")
@@ -1153,12 +1152,7 @@ fun SettingsScreen(watch: Watch, who: Profile, onSwitchProfile: () -> Unit, onEd
         }
 
         Section("Are you still watching?", "After three episodes in a row with nobody touching the player, it asks before going on.") {
-            var showing by remember { mutableStateOf(false) }
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                OnOff(settings.stillWatching) { set(settings.copy(stillWatching = it)) }
-                Chip("Show", false, onClick = { showing = true }, icon = L.drawable.lucide_ic_eye)
-            }
-            if (showing) StillWatchingTest { showing = false }
+            OnOff(settings.stillWatching) { set(settings.copy(stillWatching = it)) }
         }
 
         Section("Content warnings", "As a film or episode starts: its age rating, and how much violence, language and the like viewers say it has.") {
