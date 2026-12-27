@@ -128,6 +128,7 @@ object Kv {
         "stremio:later", "stremio-list-sent", "stremio-addons-removed", "stremio-queue", "nuvio-queue",
         "anilist-queue", "anilist-library", "anilist-caught-up",
         "simkl-queue", "simkl-library", "simkl-activities2", "mdblist-queue", "mdblist-library", "mdblist-activities2",
+        "pinTries",
     )
 
     fun wipeProfile(id: String) {
@@ -474,8 +475,17 @@ object Secrets {
 
 /* -------------------------------------------------------------- profiles */
 
-/** [kids]: sees only family titles, and can't search torrents or open magnets itself — see [Kids]. */
-data class Profile(val id: String, val name: String, val colour: String, val icon: String? = null, val pin: String? = null, val kids: Boolean = false) {
+/** How long the [wrong]th wrong PIN in a row shuts the box: not at all for four, then 30 seconds, doubling up to 15 minutes. */
+fun pinWait(wrong: Int): Long = if (wrong < 5) 0 else minOf(30_000L shl minOf(wrong - 5, 5), 900_000L)
+
+/** What is left of that wait; never more than the whole of it, or a phone's clock set back would shut the box for days. */
+fun pinWaitLeft(wrong: Int, until: Long, now: Long): Long = (until - now).coerceIn(0, pinWait(wrong))
+
+/**
+ * [kids]: sees only family titles, and can't search torrents or open magnets itself — see [Kids].
+ * [hint]: the owner's own words, there for anyone who meets the PIN.
+ */
+data class Profile(val id: String, val name: String, val colour: String, val icon: String? = null, val pin: String? = null, val kids: Boolean = false, val hint: String? = null) {
     val isGuest get() = id == GUEST.id
 }
 
@@ -491,7 +501,7 @@ object Profiles {
     fun load() {
         _list.value = runCatching {
             JSONArray(Kv.global("profiles") ?: "[]").objects().map {
-                Profile(it.optString("id"), it.optString("name"), it.str("colour") ?: COLOURS[0], it.str("icon"), it.str("pin"), it.optBoolean("kids"))
+                Profile(it.optString("id"), it.optString("name"), it.str("colour") ?: COLOURS[0], it.str("icon"), it.str("pin"), it.optBoolean("kids"), it.str("hint"))
             }
         }.getOrDefault(emptyList())
     }
@@ -500,7 +510,7 @@ object Profiles {
         _list.value = next
         Kv.setGlobal(
             "profiles",
-            JSONArray(next.map { JSONObject().put("id", it.id).put("name", it.name).put("colour", it.colour).put("icon", it.icon).put("pin", it.pin).put("kids", it.kids) }).toString(),
+            JSONArray(next.map { JSONObject().put("id", it.id).put("name", it.name).put("colour", it.colour).put("icon", it.icon).put("pin", it.pin).put("kids", it.kids).put("hint", it.hint) }).toString(),
         )
     }
 
@@ -522,9 +532,28 @@ object Profiles {
         write(_list.value.map { if (it.id == id) it.copy(name = name.trim().ifBlank { it.name }, icon = icon, colour = colour, kids = kids) else it })
 
     /** Four digits sets a lock; anything else clears it. A lock, not security. */
-    fun setPin(id: String, pin: String) {
-        val clean = pin.filter(Char::isDigit).take(4)
-        write(_list.value.map { if (it.id == id) it.copy(pin = clean.takeIf { c -> c.length == 4 }) else it })
+    fun setPin(id: String, pin: String, hint: String = "") {
+        val clean = pin.filter(Char::isDigit).take(4).takeIf { it.length == 4 }
+        write(_list.value.map { if (it.id == id) it.copy(pin = clean, hint = hint.trim().ifEmpty { null }.takeIf { clean != null }) else it })
+    }
+
+    /** [id]'s wrong tries in a row, and when the next may be made. */
+    private fun tries(id: String): Pair<Int, Long> {
+        val kept = Kv.getFor(id, "pinTries").orEmpty().split(":")
+        return (kept[0].toIntOrNull() ?: 0) to (kept.getOrNull(1)?.toLongOrNull() ?: 0L)
+    }
+
+    /** Milliseconds until [id]'s PIN may be tried again. */
+    fun pinWaitLeft(id: String): Long = tries(id).let { (wrong, until) -> pinWaitLeft(wrong, until, System.currentTimeMillis()) }
+
+    /** Whether [pin] opens [id]. Kept on disk, so closing the app is no way round the wait. */
+    // ponytail: by the phone's clock, which can be set forward; elapsedRealtime plus the boot count if that ever matters.
+    fun tryPin(id: String, pin: String): Boolean {
+        if (pinWaitLeft(id) > 0) return false
+        val right = _list.value.find { it.id == id }?.pin == pin
+        val wrong = if (right) 0 else tries(id).first + 1
+        Kv.setFor(id, "pinTries", "$wrong:${System.currentTimeMillis() + pinWait(wrong)}")
+        return right
     }
 
     fun remove(id: String) {

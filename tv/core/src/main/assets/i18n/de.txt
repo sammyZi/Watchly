@@ -1411,3 +1411,8 @@ Ozean
 Violett
 Smaragd
 Genres
+Zu viele falsche Versuche. Versuche es in {1} erneut
+Hinweis (optional)
+Alle können ihn sehen
+Der Hinweis darf die PIN nicht enthalten
+Hinweis anzeigen

@@ -1411,3 +1411,8 @@ Samudra
 Ungu
 Zamrud
 Genre
+Terlalu banyak percobaan salah. Coba lagi dalam {1}
+Petunjuk (opsional)
+Semua orang bisa melihatnya
+Petunjuk tidak boleh memuat PIN
+Tampilkan petunjuk

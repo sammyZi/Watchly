@@ -1411,3 +1411,8 @@ Océano
 Violeta
 Esmeralda
 Géneros
+Demasiados intentos fallidos. Inténtalo de nuevo en {1}
+Pista (opcional)
+Todos pueden verla
+La pista no puede contener el PIN
+Mostrar pista

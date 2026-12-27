@@ -1411,3 +1411,8 @@ Océan
 Violet
 Émeraude
 Genres
+Trop d'essais incorrects. Réessayez dans {1}
+Indice (facultatif)
+Tout le monde peut le voir
+L'indice ne peut pas contenir le PIN
+Afficher l'indice

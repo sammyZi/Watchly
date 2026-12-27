@@ -854,6 +854,7 @@ fun SettingsScreen(watch: Watch, who: Profile, onSwitchProfile: () -> Unit, onEd
     var pin by remember { mutableStateOf("") }
     /** The PIN as it stands, typed to change or remove it. */
     var current by remember { mutableStateOf("") }
+    var pinHint by remember(me.hint) { mutableStateOf(me.hint.orEmpty()) }
     /** "audio" or "subs" while that language list is up. */
     var picking by remember { mutableStateOf<String?>(null) }
     var choosingLanguage by remember { mutableStateOf(false) }
@@ -1066,35 +1067,49 @@ fun SettingsScreen(watch: Watch, who: Profile, onSwitchProfile: () -> Unit, onEd
                 // A lock that anyone holding the phone could lift is no lock: changing or removing it
                 // asks for the PIN there is now.
                 val locked = me.pin != null
-                val unlocked = !locked || current == me.pin
+                var tries by remember { mutableStateOf(0) }
+                val wait = pinWaitSeconds(me.id, tries)
+                // One try per press, and each counts, as on the way in: or this box would be the one to guess at.
+                fun unlocked(): Boolean {
+                    if (!locked) return true
+                    if (wait > 0) return false // The line below the box says so.
+                    if (Profiles.tryPin(me.id, current)) return true
+                    tries++
+                    current = ""
+                    watch.notes.tryEmit("That's not the PIN")
+                    return false
+                }
                 if (locked) {
                     Text("Current PIN", Modifier.padding(bottom = 6.dp), style = Type.overline)
                     Field(current, { current = it.filter(Char::isDigit).take(4) }, "• • • •", Modifier.widthIn(max = 200.dp).fillMaxWidth(), secret = true, digits = true)
+                    if (wait > 0) Text(tooManyTries(wait), Modifier.padding(top = 6.dp), style = Type.meta.copy(color = Ink.danger))
                     Text("New PIN", Modifier.padding(top = 14.dp, bottom = 6.dp), style = Type.overline)
                 }
-                // The digits and Set side by side; Remove on its own line, so nothing is cut short on a narrow phone.
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    Field(pin, { pin = it.filter(Char::isDigit).take(4) }, "– – – –", Modifier.weight(1f).widthIn(max = 200.dp), secret = true, digits = true)
-                    Spacer(Modifier.width(10.dp))
-                    Button(if (locked) "Change PIN" else "Set PIN", {
-                        when {
-                            !unlocked -> watch.notes.tryEmit("Enter the current PIN first")
-                            pin.length != 4 -> watch.notes.tryEmit("Enter four digits for the new PIN")
-                            else -> {
-                                Profiles.setPin(me.id, pin)
-                                pin = ""
-                                current = ""
-                                watch.notes.tryEmit("PIN set for ${me.name}")
-                            }
+                Field(pin, { pin = it.filter(Char::isDigit).take(4) }, "– – – –", Modifier.widthIn(max = 200.dp).fillMaxWidth(), secret = true, digits = true)
+                Text("Hint (optional)", Modifier.padding(top = 14.dp, bottom = 6.dp), style = Type.overline)
+                Field(pinHint, { pinHint = it.take(60) }, "Everyone can see it", Modifier.fillMaxWidth(), action = ImeAction.Done)
+                Button(if (locked) "Change PIN" else "Set PIN", {
+                    when {
+                        locked && current.length != 4 -> watch.notes.tryEmit("Enter the current PIN first")
+                        pin.length != 4 -> watch.notes.tryEmit("Enter four digits for the new PIN")
+                        pin in pinHint -> watch.notes.tryEmit("The hint can't contain the PIN")
+                        unlocked() -> {
+                            Profiles.setPin(me.id, pin, pinHint)
+                            pin = ""
+                            current = ""
+                            watch.notes.tryEmit("PIN set for ${me.name}")
                         }
-                    }, icon = L.drawable.lucide_ic_lock)
-                }
+                    }
+                }, Modifier.padding(top = 14.dp), icon = L.drawable.lucide_ic_lock)
                 if (locked) Button("Remove PIN", {
-                    if (unlocked) {
-                        Profiles.setPin(me.id, "")
-                        current = ""
-                        watch.notes.tryEmit("PIN removed")
-                    } else watch.notes.tryEmit(if (current.length < 4) "Enter the current PIN to remove it" else "That's not the PIN")
+                    when {
+                        current.length != 4 -> watch.notes.tryEmit("Enter the current PIN to remove it")
+                        unlocked() -> {
+                            Profiles.setPin(me.id, "")
+                            current = ""
+                            watch.notes.tryEmit("PIN removed")
+                        }
+                    }
                 }, Modifier.padding(top = 10.dp), icon = L.drawable.lucide_ic_lock_open)
             }
             }
@@ -2965,26 +2980,50 @@ private fun Editor(profile: Profile?, canCancel: Boolean, onSave: (String, Strin
     )
 }
 
+/** Seconds until [id]'s PIN may be tried again, counting down; looked at afresh after each of [tries]. */
+@Composable
+private fun pinWaitSeconds(id: String, tries: Int): Int {
+    var left by remember(id, tries) { mutableStateOf(Profiles.pinWaitLeft(id)) }
+    LaunchedEffect(id, tries) {
+        while (left > 0) {
+            delay(500)
+            left = Profiles.pinWaitLeft(id)
+        }
+    }
+    return ((left + 999) / 1000).toInt()
+}
+
+private fun tooManyTries(seconds: Int) = "Too many wrong tries. Try again in ${com.torrentviewer.core.clock(seconds.toDouble())}"
+
 @Composable
 private fun PinPad(profile: Profile, onOk: () -> Unit, onBack: () -> Unit) {
     var pin by remember { mutableStateOf("") }
     var wrong by remember { mutableStateOf(false) }
+    var tries by remember { mutableStateOf(0) }
+    var hinted by remember { mutableStateOf(false) }
+    val wait = pinWaitSeconds(profile.id, tries)
     Column(horizontalAlignment = Alignment.CenterHorizontally) {
         Avatar(profile, 96.dp)
         Text(profile.name, Modifier.padding(top = 14.dp), style = Type.display)
-        Text(if (wrong) "That's not the PIN. Try again." else "Enter your PIN to open this profile.", Modifier.padding(top = 6.dp, bottom = 20.dp), style = Type.body.copy(color = if (wrong) Ink.danger else Ink.muted), textAlign = TextAlign.Center)
+        Text(if (wait > 0) tooManyTries(wait) else if (wrong) "That's not the PIN. Try again." else "Enter your PIN to open this profile.", Modifier.padding(top = 6.dp, bottom = 20.dp), style = Type.body.copy(color = if (wrong || wait > 0) Ink.danger else Ink.muted), textAlign = TextAlign.Center)
         Field(pin, { v ->
+            if (wait > 0) return@Field
             val digits = v.filter(Char::isDigit).take(4)
             pin = digits
             wrong = false
             // Opens on the fourth digit — nobody wants to reach for OK after a PIN.
             if (digits.length == 4) {
-                if (digits == profile.pin) onOk() else {
+                if (Profiles.tryPin(profile.id, digits)) onOk() else {
                     wrong = true
+                    tries++
                     pin = ""
                 }
             }
         }, "• • • •", Modifier.width(200.dp), secret = true, digits = true)
+        profile.hint?.let {
+            if (hinted) Text(it, Modifier.padding(top = 14.dp).widthIn(max = 300.dp), style = Type.body, textAlign = TextAlign.Center)
+            else Tap({ hinted = true }, Modifier.padding(top = 8.dp), CircleShape) { Text("Show hint", Modifier.padding(horizontal = 14.dp, vertical = 8.dp), style = Type.label) }
+        }
         Spacer(Modifier.height(20.dp))
         Button("Back", onBack)
     }

@@ -1411,3 +1411,8 @@ Okyanus
 Mor
 Zümrüt
 Türler
+Çok fazla yanlış deneme. Tekrar denemek için kalan süre: {1}
+İpucu (isteğe bağlı)
+Herkes görebilir
+İpucu PIN'i içeremez
+İpucunu göster

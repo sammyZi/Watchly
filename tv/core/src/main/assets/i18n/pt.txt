@@ -1411,3 +1411,8 @@ Oceano
 Violeta
 Esmeralda
 Gêneros
+Muitas tentativas erradas. Tente de novo em {1}
+Dica (opcional)
+Todos podem ver
+A dica não pode conter o PIN
+Mostrar dica

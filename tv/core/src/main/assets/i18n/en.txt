@@ -1411,3 +1411,8 @@ Ocean
 Violet
 Emerald
 Genres
+Too many wrong tries. Try again in {}
+Hint (optional)
+Everyone can see it
+The hint can't contain the PIN
+Show hint

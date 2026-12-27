@@ -1411,3 +1411,8 @@ Oceano
 Viola
 Smeraldo
 Generi
+Troppi tentativi errati. Riprova tra {1}
+Suggerimento (facoltativo)
+Tutti possono vederlo
+Il suggerimento non può contenere il PIN
+Mostra suggerimento
