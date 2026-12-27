@@ -3,6 +3,8 @@ package com.torrentviewer.mobile
 import dev.chrisbanes.haze.hazeSource
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.background
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -83,8 +85,9 @@ fun rememberCardOpener(onOpen: (Title) -> Unit): (TmdbCard) -> Unit {
 fun PeopleRow(people: List<CastMember>, onPerson: ((CastMember) -> Unit)?) {
     Column(Modifier.padding(top = 18.dp)) {
         Text("Cast", Modifier.padding(bottom = 10.dp), style = Type.title.copy(fontSize = 16.sp, fontWeight = FontWeight.Bold))
-        LazyRow(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-            items(people, key = { it.id }) { person ->
+        // Not a LazyRow: that is as tall as whoever is in view, and a long name going off the side moved the page under it.
+        Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+            people.forEach { person ->
                 Tap({ onPerson?.invoke(person) }, Modifier.width(84.dp)) {
                     Column(Modifier.fillMaxWidth(), horizontalAlignment = Alignment.CenterHorizontally) {
                         Box(Modifier.size(72.dp).clip(CircleShape).background(Ink.surface2), contentAlignment = Alignment.Center) {

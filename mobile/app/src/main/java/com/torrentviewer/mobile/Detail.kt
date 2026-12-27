@@ -921,7 +921,8 @@ private fun CastRow(names: List<String>) {
                         Text(name.split(' ').mapNotNull { it.firstOrNull()?.uppercase() }.take(2).joinToString(""), style = Type.label.copy(fontWeight = FontWeight.Bold, color = Ink.muted))
                         photo?.let { Artwork(it, name, Modifier.fillMaxSize(), fill = false) }
                     }
-                    Text(name, Modifier.padding(top = 6.dp), style = Type.meta.copy(fontSize = 12.sp, color = Ink.text, textAlign = TextAlign.Center), maxLines = 2, overflow = TextOverflow.Ellipsis)
+                    // Always two lines: the row would change height, and move the page under it, as a long name scrolled away.
+                    Text(name, Modifier.padding(top = 6.dp), style = Type.meta.copy(fontSize = 12.sp, color = Ink.text, textAlign = TextAlign.Center), minLines = 2, maxLines = 2, overflow = TextOverflow.Ellipsis)
                 }
             }
         }
