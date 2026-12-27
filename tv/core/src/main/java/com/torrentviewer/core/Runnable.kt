@@ -4,9 +4,10 @@ package com.torrentviewer.core
  * Programs, scripts, installers and shortcuts. A film or series has no reason to carry one: beside a video it marks
  * a fake release (the video says to install "codec.exe"). Never fetched in any case — a stream or download asks
  * only for videos and subtitles — but said, so the viewer knows to pick another release.
+ * A web link (.url) is none: it is a site's advert, and good releases carry them.
  */
 val RUNNABLE = setOf(
-    "exe", "scr", "com", "pif", "bat", "cmd", "msi", "msp", "lnk", "url", "vbs", "vbe", "js", "jse", "wsf", "wsh", "hta",
+    "exe", "scr", "com", "pif", "bat", "cmd", "msi", "msp", "lnk", "vbs", "vbe", "js", "jse", "wsf", "wsh", "hta",
     "ps1", "psm1", "jar", "cpl", "reg", "dll", "apk", "xapk", "apks", "aab", "app", "dmg", "pkg", "sh", "run", "bin", "deb",
 )
 

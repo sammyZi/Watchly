@@ -628,6 +628,7 @@ class LibTest {
         val files = listOf(
             "Movie.2020.1080p/Movie.2020.1080p.mkv", "Movie.2020.1080p/Codec Installer.exe", "Movie.2020.1080p/Play.LNK",
             "Movie.2020.1080p/Movie.mp4.exe. ", "Movie.2020.1080p/subs/English.srt", "Movie.2020.1080p/Sample.mp4", "app.apk",
+            "Movie.2020.1080p/More films.url",
         )
         assertEquals(
             listOf("Movie.2020.1080p/Codec Installer.exe", "Movie.2020.1080p/Play.LNK", "Movie.2020.1080p/Movie.mp4.exe. ", "app.apk"),

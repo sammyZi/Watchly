@@ -453,6 +453,7 @@ static class Smoke
         Ok(Pick.IsUnsafe("Movie.2020.1080p/Codec Installer.exe"), "isUnsafe exe");
         Ok(Pick.IsUnsafe("Movie.mp4.exe"), "isUnsafe double extension");
         Ok(Pick.IsUnsafe("Movie.mp4.lnk"), "isUnsafe shortcut");
+        Eq(string.Join("|", Pick.Runnable(new[] { F(0, "a.mkv", 1), F(1, "More films.url", 1), F(2, "codec.exe", 1) })), "codec.exe", "a web link is no program");
         Ok(Pick.IsUnsafe("setup.exe. "), "isUnsafe trailing dot");
         Ok(Pick.IsUnsafe("Show/../../AppData/Roaming/Microsoft/Windows/Start Menu/Programs/Startup/x.mkv"), "isUnsafe path climbs out");
         Ok(Pick.IsUnsafe("C:/Windows/x.mkv"), "isUnsafe drive path");

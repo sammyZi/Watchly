@@ -64,10 +64,11 @@ public static class Pick
     /// <summary>
     /// core RUNNABLE: programs, scripts, installers and shortcuts. Never written (<see cref="IsUnsafe"/> keeps everything
     /// but media off the disk), but a film beside one is usually fake ("install this codec"): worth saying.
+    /// A web link (.url) is none: it is a site's advert, and good releases carry them.
     /// </summary>
     static readonly HashSet<string> RunnableExt = new(StringComparer.OrdinalIgnoreCase)
     {
-        ".exe", ".scr", ".com", ".pif", ".bat", ".cmd", ".msi", ".msp", ".lnk", ".url", ".vbs", ".vbe", ".js", ".jse", ".wsf", ".wsh", ".hta",
+        ".exe", ".scr", ".com", ".pif", ".bat", ".cmd", ".msi", ".msp", ".lnk", ".vbs", ".vbe", ".js", ".jse", ".wsf", ".wsh", ".hta",
         ".ps1", ".psm1", ".jar", ".cpl", ".reg", ".dll", ".apk", ".xapk", ".apks", ".aab", ".app", ".dmg", ".pkg", ".sh", ".run", ".bin", ".deb",
     };
 
