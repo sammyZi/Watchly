@@ -221,7 +221,7 @@ private object LastSearch {
 }
 
 @Composable
-fun SearchScreen(watch: Watch, onOpen: (Title) -> Unit) {
+fun SearchScreen(watch: Watch, onOpen: (Title) -> Unit, onStudio: (com.torrentviewer.core.Studio) -> Unit) {
     var query by rememberSaveable { mutableStateOf("") }
     // Off again whenever kids mode changes, so a kids profile never lands on the torrent list.
     var torrents by rememberSaveable(Kids.on) { mutableStateOf(false) }
@@ -376,6 +376,12 @@ fun SearchScreen(watch: Watch, onOpen: (Title) -> Unit) {
                     FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                         recents.forEach { r -> Chip(r, false, onClick = { query = r }, icon = L.drawable.lucide_ic_history) }
                     }
+                }
+                // Nothing asked yet: somewhere to look around. TMDB knows whose is whose, so not without it.
+                if (!torrents && results == null && query.isBlank() && !Kids.on && com.torrentviewer.core.Tmdb.key.isNotEmpty()) {
+                    val (networks, studios) = com.torrentviewer.core.STUDIOS.partition { it.network }
+                    StudioRow("Networks", networks, onStudio, Modifier.padding(top = 26.dp))
+                    StudioRow("Studios", studios, onStudio, Modifier.padding(top = 22.dp))
                 }
                 val q = query.trim()
                 val heading = when {
@@ -2341,12 +2347,14 @@ private fun AppearancePage(settings: Settings, set: (Settings) -> Unit, onEditHo
     val i18n = com.torrentviewer.core.I18n
     val picked = remember { i18n.picked(context) }
 
-    SettingsGroup("Language", "Watchly's words in your language. Titles and descriptions come from the catalogues as they are.") {
+    SettingsGroup("Language", "Watchly's words in your language.") {
         LinkRow(
             L.drawable.lucide_ic_languages, "App language",
             if (picked.isEmpty()) com.torrentviewer.core.tr("Device language") + "  ·  " + deviceLanguage() else i18n.LANGUAGES[picked] ?: "English",
             onChooseLanguage,
         )
+        RowDivider()
+        SwitchRow("Stories in your language", "What a film or episode is about, and episodes' names, where TMDB has them translated.", settings.localDetails) { set(settings.copy(localDetails = it)) }
     }
 
     SettingsGroup("Theme", "Light or dark pages, or whichever the phone is set to. The player stays dark either way.") {
@@ -2375,10 +2383,46 @@ private fun AppearancePage(settings: Settings, set: (Settings) -> Unit, onEditHo
                 Radio(i == chosen)
             }
         }
+        RowDivider()
+        SwitchRow("Hide spoilers", "Episodes you haven't begun keep their picture blurred, and their name and story hidden.", settings.hideSpoilers) { set(settings.copy(hideSpoilers = it)) }
     }
 
     SettingsGroup("Accent colour", "The colour of buttons, highlights and progress bars, in place of the red.") {
         AccentPicker(settings.accent) { set(settings.copy(accent = it)) }
+        RowDivider()
+        SwitchRow("Tint the pages", "Backgrounds and cards take on a little of the accent colour too.", settings.tintPages) { set(settings.copy(tintPages = it)) }
+    }
+
+    // Before Android 8 an icon is a fixed picture, and these are drawn from parts.
+    if (android.os.Build.VERSION.SDK_INT >= 26) SettingsGroup("App icon", "The icon on your home screen. It can take a few seconds to change, Watchly may close as it does, and some phones ask you to put the icon back on the home screen.") {
+        var icon by remember { mutableStateOf(AppIcon.now(context)) }
+        Column(Modifier.padding(8.dp)) {
+            AppIcon.entries.chunked(3).forEach { row ->
+                Row {
+                    row.forEach { one ->
+                        Tap({
+                            icon = one
+                            one.use(context)
+                        }, Modifier.weight(1f), RoundedCornerShape(12.dp)) {
+                            Column(Modifier.fillMaxWidth().padding(vertical = 10.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+                                Box(
+                                    Modifier.size(64.dp).border(2.dp, if (one == icon) Ink.accent else Color.Transparent, RoundedCornerShape(20.dp)).padding(5.dp)
+                                        .clip(RoundedCornerShape(15.dp)).background(androidx.compose.ui.res.colorResource(one.ground)),
+                                ) {
+                                    // The launcher crops an icon's outer third: so does this.
+                                    androidx.compose.foundation.Image(
+                                        androidx.compose.ui.res.painterResource(R.mipmap.ic_launcher_monochrome), null,
+                                        Modifier.fillMaxSize().graphicsLayer { scaleX = 1.5f; scaleY = 1.5f },
+                                        colorFilter = androidx.compose.ui.graphics.ColorFilter.tint(if (one.redMark) androidx.compose.ui.res.colorResource(R.color.icon_red) else Color.White),
+                                    )
+                                }
+                                Text(one.label, Modifier.padding(top = 8.dp), style = Type.meta.copy(color = if (one == icon) Ink.text else Ink.muted, fontWeight = if (one == icon) FontWeight.Bold else FontWeight.Medium))
+                            }
+                        }
+                    }
+                }
+            }
+        }
     }
 
     SettingsGroup("Home screen") {
@@ -2404,6 +2448,35 @@ private fun AppearancePage(settings: Settings, set: (Settings) -> Unit, onEditHo
         }
     }
 
+}
+
+/** The icons to pick from: each is an entry of its own in the manifest, by [entry], and one is on. */
+private enum class AppIcon(val label: String, private val entry: String, @androidx.annotation.ColorRes val ground: Int, val redMark: Boolean = false) {
+    RED("Red", "MainActivity", R.color.icon_red),
+    BLACK("Black", "IconBlack", R.color.icon_black, redMark = true),
+    WHITE("White", "IconWhite", R.color.icon_white, redMark = true),
+    OCEAN("Ocean", "IconOcean", R.color.icon_ocean),
+    VIOLET("Violet", "IconViolet", R.color.icon_violet),
+    EMERALD("Emerald", "IconEmerald", R.color.icon_emerald);
+
+    private fun part(context: android.content.Context) = android.content.ComponentName(context.packageName, "com.torrentviewer.mobile.$entry")
+
+    /** This one on, then the rest off: the other way about there would be a moment with no icon at all. */
+    fun use(context: android.content.Context) {
+        fun turn(icon: AppIcon, on: Boolean) = context.packageManager.setComponentEnabledSetting(
+            icon.part(context),
+            if (on) android.content.pm.PackageManager.COMPONENT_ENABLED_STATE_ENABLED else android.content.pm.PackageManager.COMPONENT_ENABLED_STATE_DISABLED,
+            android.content.pm.PackageManager.DONT_KILL_APP,
+        )
+        turn(this, true)
+        entries.filter { it != this }.forEach { turn(it, false) }
+    }
+
+    companion object {
+        fun now(context: android.content.Context): AppIcon = entries.firstOrNull {
+            context.packageManager.getComponentEnabledSetting(it.part(context)) == android.content.pm.PackageManager.COMPONENT_ENABLED_STATE_ENABLED
+        } ?: RED
+    }
 }
 
 /** The phone's own language, in its own words, where Watchly has it; English otherwise. */

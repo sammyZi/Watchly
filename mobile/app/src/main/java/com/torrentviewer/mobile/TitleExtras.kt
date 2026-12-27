@@ -1,0 +1,262 @@
+package com.torrentviewer.mobile
+
+import android.annotation.SuppressLint
+import android.content.pm.ActivityInfo
+import android.webkit.WebResourceRequest
+import android.webkit.WebView
+import android.webkit.WebViewClient
+import androidx.activity.compose.BackHandler
+import androidx.activity.compose.LocalActivity
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.safeDrawingPadding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.statusBarsPadding
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyRow
+import androidx.compose.foundation.lazy.grid.GridCells
+import androidx.compose.foundation.lazy.grid.GridItemSpan
+import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
+import androidx.compose.foundation.lazy.grid.items
+import androidx.compose.foundation.lazy.grid.rememberLazyGridState
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.derivedStateOf
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import androidx.compose.ui.viewinterop.AndroidView
+import androidx.compose.ui.window.Dialog
+import androidx.compose.ui.window.DialogProperties
+import com.composables.icons.lucide.R as L
+import com.torrentviewer.core.Artwork
+import com.torrentviewer.core.Ink
+import com.torrentviewer.core.Lc
+import com.torrentviewer.core.Note
+import com.torrentviewer.core.Review
+import com.torrentviewer.core.Spinner
+import com.torrentviewer.core.Studio
+import com.torrentviewer.core.Title
+import com.torrentviewer.core.Tmdb
+import com.torrentviewer.core.TmdbCard
+import com.torrentviewer.core.Type
+import com.torrentviewer.core.reviewLinks
+import dev.chrisbanes.haze.hazeSource
+import kotlinx.coroutines.CancellationException
+
+private val YOUTUBE_ID = Regex("[A-Za-z0-9_-]{6,20}")
+
+/**
+ * A trailer over the page, in YouTube's own player, which is the one way it may be shown. Turning the phone fills
+ * the screen with it. Some trailers may only be watched on YouTube: the button there is always at hand.
+ */
+@SuppressLint("SetJavaScriptEnabled")
+@Composable
+fun TrailerDialog(id: String, name: String, onDismiss: () -> Unit) {
+    val context = LocalContext.current
+    val activity = LocalActivity.current
+    // The rest of the app stays upright.
+    DisposableEffect(Unit) {
+        activity?.requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_FULL_SENSOR
+        onDispose { activity?.requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_PORTRAIT }
+    }
+    Dialog(onDismiss, DialogProperties(usePlatformDefaultWidth = false, decorFitsSystemWindows = false)) {
+        Box(Modifier.fillMaxSize().background(Color.Black)) {
+            var web by remember { mutableStateOf<WebView?>(null) }
+            // Off the screen, it is silent.
+            androidx.lifecycle.compose.LifecycleResumeEffect(web) {
+                web?.onResume()
+                onPauseOrDispose { web?.onPause() }
+            }
+            if (YOUTUBE_ID.matches(id)) AndroidView(
+                factory = {
+                    WebView(it).apply {
+                        setBackgroundColor(android.graphics.Color.BLACK)
+                        settings.javaScriptEnabled = true
+                        settings.mediaPlaybackRequiresUserGesture = false
+                        settings.allowFileAccess = false
+                        webViewClient = object : WebViewClient() {
+                            // The player's own links leave for YouTube; nothing else takes this page's place.
+                            override fun shouldOverrideUrlLoading(view: WebView, request: WebResourceRequest): Boolean {
+                                if (!request.isForMainFrame) return false
+                                val host = request.url.host.orEmpty()
+                                if (request.url.scheme == "https" && (host == "youtu.be" || host == "youtube.com" || host.endsWith(".youtube.com"))) openUrl(context, request.url.toString())
+                                return true
+                            }
+                        }
+                        // YouTube refuses a page that doesn't say whose it is: an app says so by its package.
+                        loadDataWithBaseURL(
+                            "https://${context.packageName}",
+                            """<html><head><meta name="viewport" content="width=device-width"></head><body style="margin:0;background:#000">
+                            <iframe style="border:0;width:100vw;height:100vh" referrerpolicy="strict-origin-when-cross-origin" allow="autoplay; encrypted-media"
+                            src="https://www.youtube.com/embed/$id?autoplay=1&playsinline=1&rel=0&fs=0"></iframe></body></html>""",
+                            "text/html", "utf-8", null,
+                        )
+                        web = this
+                    }
+                },
+                modifier = Modifier.fillMaxSize().safeDrawingPadding().padding(vertical = if (isWide()) 0.dp else 64.dp),
+                onRelease = { it.destroy() },
+            )
+            Row(Modifier.align(Alignment.TopStart).fillMaxWidth().safeDrawingPadding().padding(8.dp), verticalAlignment = Alignment.CenterVertically) {
+                RoundIcon(L.drawable.lucide_ic_x, onDismiss)
+                // Turned, the picture is under here: the buttons alone.
+                Text(if (isWide()) "" else name, Modifier.weight(1f).padding(horizontal = 12.dp), style = Type.label.copy(color = Color.White, fontWeight = FontWeight.SemiBold), maxLines = 1, overflow = TextOverflow.Ellipsis)
+                RoundIcon(L.drawable.lucide_ic_external_link, {
+                    onDismiss()
+                    openUrl(context, "https://www.youtube.com/watch?v=$id")
+                })
+            }
+        }
+    }
+}
+
+/** What viewers wrote on TMDB, read here; then the sites with more. */
+@Composable
+fun ReviewsSheet(title: Title, reviews: List<Review>, onDismiss: () -> Unit) {
+    val context = LocalContext.current
+    BottomSheet("Reviews of ${title.title}", onDismiss) {
+        LazyColumn(contentPadding = PaddingValues(bottom = 12.dp)) {
+            items(reviews) { r ->
+                var whole by rememberSaveable(r.text) { mutableStateOf(false) }
+                Tap({ whole = !whole }, Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 6.dp), RoundedCornerShape(14.dp)) {
+                    Column(Modifier.fillMaxWidth().background(Ink.text.copy(alpha = 0.06f)).padding(14.dp)) {
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            Text(r.author, Modifier.weight(1f, fill = false), style = Type.label.copy(fontWeight = FontWeight.SemiBold), maxLines = 1, overflow = TextOverflow.Ellipsis)
+                            r.score?.let {
+                                Lc(L.drawable.lucide_ic_star, Modifier.padding(start = 10.dp, end = 4.dp), tint = Ink.imdb, size = 14.dp)
+                                Text("$it/10", style = Type.meta.copy(color = Ink.text, fontWeight = FontWeight.SemiBold))
+                            }
+                            r.on?.let { Text(it, Modifier.padding(start = 10.dp), style = Type.meta.copy(color = Ink.faint, fontSize = 12.sp), maxLines = 1) }
+                        }
+                        Text(r.text, Modifier.padding(top = 6.dp), style = Type.body.copy(fontSize = 14.sp, color = Ink.muted), maxLines = if (whole) Int.MAX_VALUE else 5, overflow = TextOverflow.Ellipsis)
+                    }
+                }
+            }
+            if (reviews.isNotEmpty()) item {
+                Text("From TMDB. More on these sites:", Modifier.padding(start = 20.dp, top = 14.dp, bottom = 4.dp), style = Type.meta.copy(color = Ink.faint))
+            }
+            items(reviewLinks(title)) { (site, url) ->
+                Tap({
+                    onDismiss()
+                    openUrl(context, url)
+                }, Modifier.fillMaxWidth(), RoundedCornerShape(0.dp)) {
+                    Row(Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 13.dp), verticalAlignment = Alignment.CenterVertically) {
+                        // Each site's own logo, by its domain, from Google's favicon service.
+                        Artwork("https://www.google.com/s2/favicons?sz=64&domain=${android.net.Uri.parse(url).host}", site, Modifier.size(24.dp).clip(RoundedCornerShape(5.dp)), scale = ContentScale.Fit, fill = false)
+                        Text(site, Modifier.weight(1f).padding(start = 12.dp), style = Type.label)
+                        Lc(L.drawable.lucide_ic_external_link, tint = Ink.faint, size = 16.dp)
+                    }
+                }
+            }
+        }
+    }
+}
+
+/** Studios or networks by their logos, each opening what else is theirs. On white: most logos are dark, on nothing. */
+@Composable
+fun StudioRow(heading: String, studios: List<Studio>, onStudio: (Studio) -> Unit, modifier: Modifier = Modifier) {
+    Column(modifier) {
+        Text(heading, Modifier.padding(bottom = 10.dp), style = Type.title.copy(fontSize = 16.sp, fontWeight = FontWeight.Bold))
+        LazyRow(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+            items(studios, key = { "${it.network}:${it.id}" }) { s ->
+                Tap({ onStudio(s) }, Modifier.width(112.dp).height(60.dp), RoundedCornerShape(12.dp)) {
+                    Box(Modifier.fillMaxSize().background(Color.White).padding(horizontal = 14.dp, vertical = 12.dp), contentAlignment = Alignment.Center) {
+                        if (s.logo != null) Artwork(s.logo, s.name, Modifier.fillMaxSize(), scale = ContentScale.Fit, fill = false)
+                        else Text(s.name, style = Type.meta.copy(fontSize = 12.sp, color = Color(0xFF141414), fontWeight = FontWeight.SemiBold, textAlign = TextAlign.Center), maxLines = 2, overflow = TextOverflow.Ellipsis)
+                    }
+                }
+            }
+        }
+    }
+}
+
+/** What each studio's page has loaded this run, by studio and kind, with the last page of it: coming back from a film lands where it was. */
+private val loadedStudios = HashMap<String, Pair<Int, List<TmdbCard>>>()
+
+/** Everything a studio made or a network shows, best known first. */
+@Composable
+fun StudioScreen(studio: Studio, onOpen: (Title) -> Unit, onBack: () -> Unit) {
+    BackHandler(onBack = onBack)
+    var kind by rememberSaveable(studio.id) { mutableStateOf(if (studio.network) "tv" else "movie") }
+    val slot = "${studio.network}:${studio.id}:$kind"
+    var loaded by remember(slot) { mutableStateOf(loadedStudios[slot] ?: (0 to emptyList())) }
+    var ended by remember(slot) { mutableStateOf(false) }
+    var failed by remember(slot) { mutableStateOf(false) }
+    val grid = rememberLazyGridState()
+    val open = rememberCardOpener(onOpen)
+    val nearEnd by remember { derivedStateOf { (grid.layoutInfo.visibleItemsInfo.lastOrNull()?.index ?: 0) >= grid.layoutInfo.totalItemsCount - 12 } }
+    LaunchedEffect(slot, loaded.first, nearEnd, failed) {
+        if (ended || failed || !nearEnd && loaded.first > 0) return@LaunchedEffect
+        try {
+            val next = Tmdb.madeBy(studio, kind, loaded.first + 1)
+            if (next.isEmpty()) ended = true
+            else loaded = (loaded.first + 1 to (loaded.second + next).distinctBy { it.id }).also { loadedStudios[slot] = it }
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            failed = true
+        }
+    }
+    val haze = dev.chrisbanes.haze.rememberHazeState()
+    Box(Modifier.fillMaxSize()) {
+        LazyVerticalGrid(
+            GridCells.Adaptive(110.dp),
+            Modifier.fillMaxSize().hazeSource(haze),
+            grid,
+            contentPadding = PaddingValues(start = EDGE, end = EDGE, bottom = 32.dp + LocalTabBarInset.current),
+            horizontalArrangement = Arrangement.spacedBy(10.dp),
+            verticalArrangement = Arrangement.spacedBy(12.dp),
+        ) {
+            item(span = { GridItemSpan(maxLineSpan) }, key = "head") {
+                Column(Modifier.statusBarsPadding().padding(top = 56.dp)) {
+                    Text(studio.name, style = Type.display, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                    // A network has series alone.
+                    if (!studio.network) Row(Modifier.padding(top = 12.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Chip("Films", kind == "movie", onClick = { kind = "movie" })
+                        Chip("Series", kind == "tv", onClick = { kind = "tv" })
+                    }
+                }
+            }
+            items(loaded.second, key = { "${it.kind}:${it.id}" }) { card ->
+                TitleCard(card.poster, card.title, { open(card) }, Modifier.fillMaxWidth(), info = card.year)
+            }
+            item(span = { GridItemSpan(maxLineSpan) }, key = "foot") {
+                when {
+                    failed -> Column(Modifier.padding(vertical = 16.dp)) {
+                        Note("TMDB can't be reached. Check the connection and try again.")
+                        Button("Try again", { failed = false }, Modifier.padding(top = 12.dp))
+                    }
+                    !ended -> Box(Modifier.fillMaxWidth().padding(vertical = 24.dp), contentAlignment = Alignment.Center) { Spinner(size = 28.dp) }
+                    loaded.second.isEmpty() -> Note("Nothing here.", Modifier.padding(vertical = 16.dp))
+                }
+            }
+        }
+        FrostBackBar(haze, grid.scrolled(), studio.name, onBack)
+    }
+}

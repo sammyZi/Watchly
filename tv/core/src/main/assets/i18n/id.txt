@@ -1341,3 +1341,72 @@ Tekan aku
 Film, serial, atau anime acak, menurut genre dan rating.
 Pencarian suara
 {1} +{2}
+Lewati kredit
+Masih menonton?
+Lanjut menonton
+Saya selesai
+Diputar di {1}
+Watchly menjaga streaming tetap berjalan untuknya. Biarkan ini terbuka sampai selesai.
+Putar di sini saja
+Pemutar itu tidak bisa membukanya, jadi diputar di sini.
+Mode malam aktif
+Mode malam mati
+Suara orang dan suara pelan lebih keras, adegan bising ditahan.
+Disimpan untuk {1}.
+Bab
+Bab {1}
+Kekerasan
+Seks dan ketelanjangan
+Bahasa kasar
+Alkohol dan narkoba
+Adegan menakutkan
+Ringan
+Sedang
+Berat
+Putar di aplikasi lain
+Setiap film dan episode dibuka di pemutar pilihanmu, dialirkan lewat Watchly. Jika pemutar itu memberi tahu di mana kamu berhenti, posisinya disimpan. Nonton bareng dan transmisi ke TV tetap di Watchly.
+Pemutar Watchly sendiri
+Setelah tiga episode berturut-turut tanpa ada yang menyentuh pemutar, ia bertanya sebelum lanjut.
+Peringatan konten
+Saat film atau episode dimulai: batas usianya, dan seberapa banyak kekerasan, bahasa kasar, dan sejenisnya menurut penonton.
+Jika tidak ada: mati
+Jika tidak ada: {1}
+Bahasa subtitle kedua
+Garis tepi
+Bayangan
+Tanpa garis tepi
+Posisi subtitle
+Seberapa tinggi teks berada di gambar.
+Bawah
+Sedikit lebih tinggi
+Lebih tinggi
+Paling tinggi
+Font subtitle
+File TTF atau OTF dari ponsel ini, atau salah satu font ponsel. Hanya Media3: VLC memakai fontnya sendiri.
+File itu bukan font yang bisa dibaca Android.
+Standar
+Serif
+Font milikmu
+Sembunyikan deskripsi suara
+Menghilangkan teks untuk yang tidak bisa mendengar, seperti [pintu berderit] dan siapa yang berbicara. Hanya Media3.
+Dari TMDB. Selengkapnya di situs ini:
+Jaringan
+Studio
+Tidak ada apa-apa di sini.
+TMDB tidak dapat dijangkau. Periksa koneksi lalu coba lagi.
+Coba lagi
+Disembunyikan sampai kamu menontonnya. Ketuk untuk menampilkan.
+Kata-kata Watchly dalam bahasamu.
+Cerita dalam bahasamu
+Isi cerita film atau episode, dan nama episode, jika TMDB punya terjemahannya.
+Sembunyikan spoiler
+Episode yang belum dimulai gambarnya diburamkan, nama dan ceritanya disembunyikan.
+Warnai halaman
+Latar dan kartu juga mendapat sedikit warna aksen.
+Ikon aplikasi
+Ikon di layar utama. Perubahannya bisa beberapa detik, Watchly mungkin tertutup saat itu, dan sebagian ponsel meminta ikon dipasang lagi di layar utama.
+Merah
+Hitam
+Samudra
+Ungu
+Zamrud

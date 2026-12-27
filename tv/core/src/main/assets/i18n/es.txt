@@ -1341,3 +1341,72 @@ Púlsame
 Una película, serie o anime al azar, por género y valoración.
 Búsqueda por voz
 {1} +{2}
+Saltar créditos
+¿Sigues viendo?
+Seguir viendo
+He terminado
+Reproduciendo en {1}
+Watchly mantiene la transmisión para esa app. Deja esto abierto hasta que termines.
+Reproducir aquí
+Ese reproductor no pudo abrirlo, así que se reproduce aquí.
+Modo nocturno activado
+Modo nocturno desactivado
+Voces y sonidos suaves más altos, escenas ruidosas contenidas.
+Guardado para {1}.
+Capítulos
+Capítulo {1}
+Violencia
+Sexo y desnudez
+Lenguaje fuerte
+Alcohol y drogas
+Escenas de miedo
+Leve
+Moderado
+Fuerte
+Reproducir en otra app
+Cada película y episodio se abre en el reproductor que elijas, transmitido por Watchly. Si indica dónde lo dejaste, se guarda. Las fiestas y el envío a la tele siguen en Watchly.
+El reproductor de Watchly
+Tras tres episodios seguidos sin que nadie toque el reproductor, pregunta antes de seguir.
+Avisos de contenido
+Al empezar una película o episodio: su clasificación por edad y cuánta violencia, lenguaje fuerte y demás dicen los espectadores que tiene.
+Si no hay: ninguno
+Si no hay: {1}
+Segundo idioma de subtítulos
+Contorno
+Sombra
+Sin contorno
+Posición de los subtítulos
+A qué altura de la imagen aparece el texto.
+Abajo
+Un poco más arriba
+Más arriba
+Lo más arriba
+Fuente de los subtítulos
+Un archivo TTF u OTF de este teléfono, o una de las del teléfono. Solo Media3: VLC usa su propia fuente.
+Ese archivo no es una fuente que Android pueda leer.
+Estándar
+Con serifa
+Tu propia fuente
+Ocultar descripciones de sonidos
+Omite lo que está para quienes no oyen, como [cruje la puerta] y quién habla. Solo Media3.
+De TMDB. Más en estos sitios:
+Cadenas
+Estudios
+No hay nada aquí.
+No se puede acceder a TMDB. Revisa la conexión e inténtalo de nuevo.
+Reintentar
+Oculto hasta que lo veas. Toca para mostrar.
+Las palabras de Watchly en tu idioma.
+Argumentos en tu idioma
+De qué trata una película o episodio, y los nombres de los episodios, cuando TMDB los tiene traducidos.
+Ocultar spoilers
+Los episodios que no has empezado tienen la imagen borrosa, y el nombre y el argumento ocultos.
+Teñir las páginas
+Los fondos y las tarjetas también toman un poco del color de acento.
+Icono de la app
+El icono de tu pantalla de inicio. Puede tardar unos segundos en cambiar, Watchly puede cerrarse al hacerlo y algunos teléfonos piden volver a poner el icono en la pantalla de inicio.
+Rojo
+Negro
+Océano
+Violeta
+Esmeralda

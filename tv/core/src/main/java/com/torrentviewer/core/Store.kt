@@ -236,7 +236,7 @@ data class Settings(
     val externalPlayer: String = "",
     /** Episodes not seen yet: picture blurred, name and story hidden. */
     val hideSpoilers: Boolean = false,
-    /** Names and stories of titles in the app's language, where TMDB has them. */
+    /** Stories, and episodes' names, in the app's language where TMDB has them. A title keeps its own name: sources are found by it. */
     val localDetails: Boolean = true,
     /** Pages take on a little of the accent. */
     val tintPages: Boolean = false,

@@ -71,7 +71,7 @@ fun TooOldForKids(title: Title, certificate: String, onBack: () -> Unit) {
 
 /** Opening a card asks TMDB for its IMDb id first, the one thing the rest of the app goes by. */
 @Composable
-private fun rememberCardOpener(onOpen: (Title) -> Unit): (TmdbCard) -> Unit {
+fun rememberCardOpener(onOpen: (Title) -> Unit): (TmdbCard) -> Unit {
     val scope = rememberCoroutineScope()
     return remember(onOpen) {
         { card -> scope.launch { Tmdb.imdbOf(card)?.let { onOpen(Title(it, card.kind, card.title, year = card.year, poster = card.poster)) } } }

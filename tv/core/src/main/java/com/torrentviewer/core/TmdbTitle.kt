@@ -15,8 +15,32 @@ data class CastMember(val id: Int, val name: String, val role: String?, val phot
  */
 data class TmdbCard(val id: Int, val kind: String, val title: String, val poster: String?, val year: String?, val rating: String? = null)
 
-/** [directors]: who made it, for their pages — a film's director, a series' creators. */
-data class TmdbTitle(val certificate: String?, val cast: List<CastMember>, val similar: List<TmdbCard>, val directors: List<CastMember> = emptyList())
+/** Who made a film, or the [network] a series is on: each has a page of what else is theirs. */
+data class Studio(val id: Int, val name: String, val logo: String?, val network: Boolean)
+
+/** A viewer's review; [score] is theirs out of ten, "8", when they gave one. */
+data class Review(val author: String, val score: String?, val text: String, val on: String?)
+
+/**
+ * [directors]: who made it, for their pages — a film's director, a series' creators.
+ * [trailer]: a YouTube video id, for a title Cinemeta has none for.
+ */
+data class TmdbTitle(
+    val certificate: String?, val cast: List<CastMember>, val similar: List<TmdbCard>, val directors: List<CastMember> = emptyList(),
+    val studios: List<Studio> = emptyList(), val reviews: List<Review> = emptyList(), val trailer: String? = null,
+)
+
+/** The best known, to browse from without a title of theirs open. TMDB's numbers for them. */
+val STUDIOS = listOf(
+    Studio(213, "Netflix", "wwemzKWzjKYJFfCeiB57q3r4Bcm", true), Studio(49, "HBO", "tuomPhY2UtuPTqqFnKMVHvSb724", true),
+    Studio(2739, "Disney+", "1edZOYAfoyZyZ3rklNSiUpXX30Q", true), Studio(1024, "Prime Video", "w7HfLNm9CWwRmAMU58udl2L7We7", true),
+    Studio(2552, "Apple TV", "bngHRFi794mnMq34gfVcm9nDxN1", true), Studio(453, "Hulu", "pqUTCleNUiTLAVlelGxUgWn1ELh", true),
+    Studio(174, "AMC", "pmvRmATOCaDykE6JrVoeYxlFHw3", true), Studio(4, "BBC One", "uJjcCg3O4DMEjM0xtno9OWFciRP", true),
+    Studio(420, "Marvel Studios", "mIkZDuulwMPzESbzF9lg3rD8CcO", false), Studio(3, "Pixar", "1TjvGVDMYsj6JBxOAkUHpPEwLf7", false),
+    Studio(41077, "A24", "1ZXsGaFPgrgS6ZZGS37AqD5uU12", false), Studio(10342, "Studio Ghibli", "uFuxPEZRUcBTEiYIxjHJq62Vr77", false),
+    Studio(174, "Warner Bros. Pictures", "zhD3hhtKB5qyv7ZeL4uLpNxgMVU", false), Studio(33, "Universal Pictures", "8lvHyhjr8oUKOOy2dKXoALWKdp0", false),
+    Studio(2, "Walt Disney Pictures", "wdrCwmRnLFJhEoH8GSfymY85KHT", false), Studio(1, "Lucasfilm Ltd.", "tlVSws0RvvtPBwViUyOFAO0vcQS", false),
+).map { it.copy(logo = image("w300", "/${it.logo}.png")) }
 
 /** "Jonathan Demme" and "jonathan demme" are one name: only letters and digits count. */
 fun sameName(a: String, b: String): Boolean {
@@ -76,8 +100,37 @@ fun parseTmdbTitle(json: String, kind: String): TmdbTitle {
     val directors = (o.optJSONObject("credits")?.optJSONArray("crew")?.objects().orEmpty().filter { it.optString("job") == "Director" } +
         o.optJSONArray("created_by")?.objects().orEmpty())
         .map { CastMember(it.optInt("id"), it.optString("name"), null, null) }.distinctBy { it.id }
-    return TmdbTitle(certificateOf(o, kind), cast, similar, directors)
+    // A series by its network: its production companies are names nobody looks for.
+    val studios = o.optJSONArray(if (kind == "tv") "networks" else "production_companies")?.objects().orEmpty()
+        .mapNotNull { s -> s.str("name")?.let { Studio(s.optInt("id"), it, image("w300", s.str("logo_path")), kind == "tv") } }.distinctBy { it.id }.take(6)
+    val reviews = o.optJSONObject("reviews")?.optJSONArray("results")?.objects().orEmpty().mapNotNull { r ->
+        val text = plainReview(r.optString("content")).ifEmpty { return@mapNotNull null }
+        val score = r.optJSONObject("author_details")?.optDouble("rating")?.takeIf { it > 0 }?.let { "%.1f".format(java.util.Locale.US, it).removeSuffix(".0") }
+        Review(r.str("author") ?: "Someone", score, text, r.str("created_at")?.take(10))
+    }
+    val videos = o.optJSONObject("videos")?.optJSONArray("results")?.objects().orEmpty().filter { it.optString("site") == "YouTube" }
+    val trailer = (videos.filter { it.optString("type") == "Trailer" }.let { all -> all.firstOrNull { it.optBoolean("official") } ?: all.firstOrNull() }
+        ?: videos.firstOrNull { it.optString("type") == "Teaser" })?.str("key")
+    return TmdbTitle(certificateOf(o, kind), cast, similar, directors, studios, reviews, trailer)
 }
+
+/** A review without the marks it was written with: "**bold**", "<em>", "[a link](https://…)". */
+private fun plainReview(text: String): String =
+    text.replace(Regex("<[^>]{1,200}>"), "").replace(Regex("""\[([^\]]+)]\(\S+?\)"""), "$1")
+        .replace(Regex("""\*\*|__"""), "").replace("\r", "").replace(Regex("\n{3,}"), "\n\n").trim()
+
+/** A page of /discover: what a studio made or a network shows. */
+fun parseCards(json: String, kind: String): List<TmdbCard> =
+    JSONObject(json).optJSONArray("results")?.objects().orEmpty().filterNot { it.optBoolean("adult") }.mapNotNull { cardOf(it, kind) }
+
+/** A season's episodes in another language, by number: each one's name and story, null where TMDB has none in it. */
+fun parseEpisodeWords(json: String): Map<Int, Pair<String?, String?>> =
+    JSONObject(json).optJSONArray("episodes")?.objects().orEmpty().associate { e ->
+        val n = e.optInt("episode_number")
+        // Untranslated, it is named "Folge 5" or "第5話": the English name says more.
+        val name = e.str("name")?.takeIf { Regex("""\d+""").findAll(it).singleOrNull()?.value != "$n" || it.count(Char::isLetter) > 8 }
+        n to (name to e.str("overview"))
+    }
 
 /** /person with combined_credits appended: what they're in, best known first, each title once. */
 fun parseTmdbPerson(json: String): TmdbPerson {

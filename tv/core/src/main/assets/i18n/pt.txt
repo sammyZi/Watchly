@@ -1341,3 +1341,72 @@ Aperte aqui
 Um filme, série ou anime aleatório, por gênero e nota.
 Pesquisa por voz
 {1} +{2}
+Pular créditos
+Ainda está assistindo?
+Continuar assistindo
+Terminei
+Reproduzindo no {1}
+O Watchly mantém a transmissão para ele. Deixe isto aberto até terminar.
+Reproduzir aqui
+Esse player não conseguiu abrir, então toca aqui.
+Modo noturno ligado
+Modo noturno desligado
+Vozes e sons baixos mais altos, cenas barulhentas contidas.
+Guardado para {1}.
+Capítulos
+Capítulo {1}
+Violência
+Sexo e nudez
+Linguagem forte
+Álcool e drogas
+Cenas assustadoras
+Leve
+Moderado
+Intenso
+Reproduzir em outro app
+Cada filme e episódio abre no player que você escolher, transmitido pelo Watchly. Se ele informar onde você parou, isso é guardado. Festas e transmissão para a TV continuam no Watchly.
+Player do próprio Watchly
+Depois de três episódios seguidos sem ninguém tocar no player, ele pergunta antes de continuar.
+Avisos de conteúdo
+Quando um filme ou episódio começa: a classificação etária e quanta violência, linguagem forte e afins os espectadores dizem que tem.
+Se faltar: desligado
+Se faltar: {1}
+Segundo idioma de legenda
+Contorno
+Sombra
+Sem contorno
+Posição da legenda
+A que altura da imagem o texto fica.
+Embaixo
+Um pouco mais alto
+Mais alto
+O mais alto
+Fonte da legenda
+Um arquivo TTF ou OTF deste celular, ou uma das fontes dele. Só no Media3: o VLC usa a própria fonte.
+Esse arquivo não é uma fonte que o Android consiga ler.
+Padrão
+Com serifa
+Sua própria fonte
+Ocultar descrições de sons
+Deixa de fora o que existe para quem não ouve, como [porta range] e quem está falando. Só no Media3.
+Do TMDB. Mais nestes sites:
+Canais
+Estúdios
+Nada aqui.
+Não foi possível acessar o TMDB. Verifique a conexão e tente de novo.
+Tentar de novo
+Oculto até você assistir. Toque para mostrar.
+As palavras do Watchly no seu idioma.
+Histórias no seu idioma
+Do que se trata um filme ou episódio, e os nomes dos episódios, quando o TMDB tem a tradução.
+Ocultar spoilers
+Episódios que você não começou ficam com a imagem borrada, e o nome e a história ocultos.
+Tingir as páginas
+Os fundos e cartões também ganham um pouco da cor de destaque.
+Ícone do app
+O ícone na sua tela inicial. Pode levar alguns segundos para mudar, o Watchly pode fechar nessa hora e alguns celulares pedem para colocar o ícone de volta na tela inicial.
+Vermelho
+Preto
+Oceano
+Violeta
+Esmeralda

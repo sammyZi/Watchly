@@ -1341,3 +1341,72 @@ Appuyez ici
 Un film, une série ou un anime au hasard, par genre et par note.
 Recherche vocale
 {1} +{2}
+Passer le générique de fin
+Vous regardez toujours ?
+Continuer à regarder
+J'ai terminé
+Lecture dans {1}
+Watchly maintient le flux pour cette app. Laissez ceci ouvert jusqu'à la fin.
+Lire ici plutôt
+Ce lecteur n'a pas pu l'ouvrir, la lecture se fait donc ici.
+Mode nuit activé
+Mode nuit désactivé
+Voix et sons faibles plus forts, scènes bruyantes retenues.
+Gardé pour {1}.
+Chapitres
+Chapitre {1}
+Violence
+Sexe et nudité
+Langage grossier
+Alcool et drogues
+Scènes effrayantes
+Léger
+Modéré
+Intense
+Lire dans une autre app
+Chaque film et épisode s'ouvre dans le lecteur choisi, diffusé par Watchly. S'il indique où vous vous êtes arrêté, c'est conservé. Les watch parties et la diffusion sur la télé restent dans Watchly.
+Le lecteur de Watchly
+Après trois épisodes d'affilée sans que personne ne touche au lecteur, il demande avant de continuer.
+Avertissements sur le contenu
+Au début d'un film ou d'un épisode : sa classification par âge, et la part de violence, de langage grossier et autres selon les spectateurs.
+Si absents : aucun
+Si absents : {1}
+Deuxième langue de sous-titres
+Contour
+Ombre
+Sans contour
+Position des sous-titres
+À quelle hauteur de l'image se place le texte.
+En bas
+Un peu plus haut
+Plus haut
+Le plus haut
+Police des sous-titres
+Un fichier TTF ou OTF de ce téléphone, ou l'une des polices du téléphone. Media3 seulement : VLC garde sa propre police.
+Ce fichier n'est pas une police qu'Android peut lire.
+Standard
+Avec empattements
+Votre propre police
+Masquer les descriptions sonores
+Retire ce qui s'adresse aux personnes sourdes, comme [la porte grince] et le nom de qui parle. Media3 seulement.
+De TMDB. Plus sur ces sites :
+Chaînes
+Studios
+Rien ici.
+TMDB est injoignable. Vérifiez la connexion et réessayez.
+Réessayer
+Masqué jusqu'à ce que vous le regardiez. Touchez pour afficher.
+Les mots de Watchly dans votre langue.
+Résumés dans votre langue
+Le sujet d'un film ou d'un épisode, et les noms des épisodes, quand TMDB les a traduits.
+Masquer les spoilers
+Les épisodes non commencés gardent leur image floutée, leur nom et leur résumé masqués.
+Teinter les pages
+Les fonds et les cartes prennent aussi un peu de la couleur d'accent.
+Icône de l'app
+L'icône sur votre écran d'accueil. Le changement peut prendre quelques secondes, Watchly peut se fermer à ce moment-là, et certains téléphones demandent de remettre l'icône sur l'écran d'accueil.
+Rouge
+Noir
+Océan
+Violet
+Émeraude

@@ -572,7 +572,8 @@ private fun Player(watch: Watch, sleepState: MutableState<Int>, sleepEndsState: 
     /** On by itself as an episode ends — but not all night: see [STILL_AFTER]. */
     fun autoNext() {
         if (advanced || askStill || guest) return
-        if (SettingsStore.value.value.stillWatching && untouched.value >= STILL_AFTER - 1 && Party.room == null && castSession == null) {
+        val more = next != null || (onlineNext != null && !noNext)
+        if (more && SettingsStore.value.value.stillWatching && untouched.value >= STILL_AFTER - 1 && Party.room == null && castSession == null) {
             askStill = true
             controls = false
             panel = null
@@ -858,7 +859,8 @@ private fun Player(watch: Watch, sleepState: MutableState<Int>, sleepEndsState: 
         val r = ready ?: return@LaunchedEffect
         val v = view.value ?: return@LaunchedEffect
         outside?.let { app ->
-            val opened = playIntent(context, r.url, r.name, at)?.let { runCatching { elsewhere.launch(it.setPackage(app)) }.isSuccess } == true
+            // A link whose server wants headers with each request: another app has no way to be told them.
+            val opened = r.headers.isEmpty() && playIntent(context, r.url, r.name, at)?.let { runCatching { elsewhere.launch(it.setPackage(app)) }.isSuccess } == true
             if (opened) return@LaunchedEffect
             watch.notes.tryEmit("That player couldn't open it, so it plays here.")
             outside = null
@@ -1094,8 +1096,9 @@ private fun Player(watch: Watch, sleepState: MutableState<Int>, sleepEndsState: 
     // A TorBox stream that hasn't moved goes to Watchly's own engine: a video this phone can't
     // decode left VLC silent, with no error to fall back on, and the film never started. Counted
     // again from the switch to VLC: Media3's failed attempt used 4–6 s of VLC's time.
-    LaunchedEffect(watch.via, vlc) {
-        if (watch.via == null) return@LaunchedEffect
+    // In another app nothing moves here, and that is no stall.
+    LaunchedEffect(watch.via, vlc, outside) {
+        if (watch.via == null || outside != null) return@LaunchedEffect
         // Time played, not how far on it is: a rewind in these seconds looked like a stream that never moved.
         var last = at
         var played = 0.0
@@ -2339,10 +2342,11 @@ private fun EpisodesPanel(title: Title, playing: Episode?, onPlay: (Episode) -> 
 @Composable
 private fun EpisodeRow(ep: Episode, fallback: String?, here: Boolean, seen: Double, onClick: () -> Unit) {
     val watched = isWatched(seen)
+    val hidden = !here && seen < STARTED && SettingsStore.value.collectAsState().value.hideSpoilers
     Tap(onClick, Modifier.fillMaxWidth(), RoundedCornerShape(8.dp)) {
         Row(Modifier.fillMaxWidth().background(if (here) Color.White.copy(alpha = 0.12f) else Color.Transparent).padding(6.dp), verticalAlignment = Alignment.CenterVertically) {
             Box(Modifier.width(128.dp).aspectRatio(16f / 9f).clip(RoundedCornerShape(6.dp)).background(Color.Black)) {
-                Artwork(ep.thumbnail ?: fallback, ep.name, Modifier.fillMaxSize(), fill = false, fallback = fallback)
+                SpoilerArt(ep.thumbnail ?: fallback, ep.name, fallback, hidden)
                 if (seen > 0 && !watched) ProgressLine(seen.toFloat(), Modifier.align(Alignment.BottomStart))
                 if (watched) Box(Modifier.align(Alignment.TopEnd).padding(4.dp).size(18.dp).clip(CircleShape).background(Ink.good), contentAlignment = Alignment.Center) {
                     Lc(L.drawable.lucide_ic_check, tint = Color.White, size = 12.dp)
@@ -2350,7 +2354,7 @@ private fun EpisodeRow(ep: Episode, fallback: String?, here: Boolean, seen: Doub
             }
             Column(Modifier.padding(start = 12.dp).weight(1f)) {
                 Text(
-                    "${ep.episode}. ${ep.name}",
+                    if (hidden) "Episode ${ep.episode}" else "${ep.episode}. ${ep.name}",
                     style = Type.label.copy(color = Color.White, fontSize = 14.sp, fontWeight = FontWeight.SemiBold),
                     maxLines = 2,
                     overflow = TextOverflow.Ellipsis,

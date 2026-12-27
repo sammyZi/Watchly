@@ -119,7 +119,7 @@ fun openExternally(context: Context, url: String, name: String, atSeconds: Doubl
         addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
         if (local) addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
         // Not back into Watchly, which takes video links too.
-        putExtra(Intent.EXTRA_EXCLUDE_COMPONENTS, arrayOf(android.content.ComponentName(context, MainActivity::class.java)))
+        putExtra(Intent.EXTRA_EXCLUDE_COMPONENTS, arrayOf(android.content.ComponentName(context, WatchlyActivity::class.java)))
     }
     return runCatching { context.startActivity(chooser) }.isSuccess
 }

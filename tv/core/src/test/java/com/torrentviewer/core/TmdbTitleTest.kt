@@ -33,6 +33,32 @@ class TmdbTitleTest {
         assertEquals(listOf("7.5", null, null), parseTmdbTitle(json, "movie").similar.map { it.rating })
     }
 
+    @Test fun studiosReviewsAndTheTrailer() {
+        val film = parseTmdbTitle("""{"production_companies":[{"id":3,"name":"Pixar","logo_path":"/p.png"},{"id":9,"name":"Nobody","logo_path":null}],
+            "reviews":{"results":[
+              {"author":"Ann","author_details":{"rating":8.0},"content":"**Good**, see [this](https://x.y/z).\r\n\r\n\r\n<em>Go.</em>","created_at":"2024-02-03T10:00:00Z"},
+              {"author":"Bob","author_details":{"rating":null},"content":"  "}]},
+            "videos":{"results":[{"site":"YouTube","type":"Teaser","key":"tease"},{"site":"Vimeo","type":"Trailer","key":"no"},
+              {"site":"YouTube","type":"Trailer","key":"fan"},{"site":"YouTube","type":"Trailer","key":"real","official":true}]}}""", "movie")
+        assertEquals(listOf(Studio(3, "Pixar", "https://image.tmdb.org/t/p/w300/p.png", false), Studio(9, "Nobody", null, false)), film.studios)
+        assertEquals(listOf(Review("Ann", "8", "Good, see this.\n\nGo.", "2024-02-03")), film.reviews)
+        assertEquals("real", film.trailer)
+        val show = parseTmdbTitle("""{"networks":[{"id":49,"name":"HBO"}],"production_companies":[{"id":3,"name":"X"}]}""", "tv")
+        assertEquals(listOf(Studio(49, "HBO", null, true)), show.studios)
+        assertNull(show.trailer)
+    }
+
+    @Test fun episodesInAnotherLanguage() {
+        val words = parseEpisodeWords("""{"episodes":[
+            {"episode_number":1,"name":"新しい相棒","overview":"話"},{"episode_number":2,"name":"第2話","overview":""},
+            {"episode_number":3,"name":"Folge 3","overview":"Es geht weiter."},{"episode_number":4,"name":"Vier 40"}]}""")
+        assertEquals("新しい相棒" to "話", words[1])
+        // Not translated: its number is no name.
+        assertEquals(null to null, words[2])
+        assertEquals(null to "Es geht weiter.", words[3])
+        assertEquals("Vier 40" to null, words[4])
+    }
+
     @Test fun aSeriesHasItsRatingElsewhere() {
         val json = """{"content_ratings":{"results":[{"iso_3166_1":"DE","rating":"16"},{"iso_3166_1":"US","rating":"TV-MA"}]}}"""
         assertEquals("TV-MA", parseTmdbTitle(json, "tv").certificate)

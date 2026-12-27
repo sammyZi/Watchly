@@ -92,8 +92,11 @@ object Pip {
         Build.VERSION.SDK_INT >= Build.VERSION_CODES.O && context.packageManager.hasSystemFeature(PackageManager.FEATURE_PICTURE_IN_PICTURE)
 }
 
-/** A FragmentActivity because the Cast button's device chooser is a dialog fragment. */
-class MainActivity : FragmentActivity() {
+/**
+ * A FragmentActivity because the Cast button's device chooser is a dialog fragment.
+ * Not called MainActivity: that name is the launcher's entry (see [AppIcon]), which another icon switches off.
+ */
+class WatchlyActivity : FragmentActivity() {
     /** A magnet or .torrent handed to us by another app. */
     private val incoming = mutableStateOf<Uri?>(null)
 
@@ -107,6 +110,7 @@ class MainActivity : FragmentActivity() {
         super.onCreate(savedInstanceState)
         Services.init(applicationContext)
         Ink.accent = accentOf(SettingsStore.value.value.accent)
+        Ink.tinted = SettingsStore.value.value.tintPages
         // The page before the first frame, so a light theme never opens on a flash of dark.
         val systemDark = (resources.configuration.uiMode and Configuration.UI_MODE_NIGHT_MASK) == Configuration.UI_MODE_NIGHT_YES
         val dark = darkFor(SettingsStore.value.value.themeMode, systemDark)
