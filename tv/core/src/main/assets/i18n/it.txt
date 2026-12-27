@@ -1341,3 +1341,96 @@ Premimi
 Un film, una serie o un anime a caso, per genere e valutazione.
 Ricerca vocale
 {1} +{2}
+Salta i titoli di coda
+Stai ancora guardando?
+Continua a guardare
+Ho finito
+In riproduzione su {1}
+Watchly mantiene attivo lo streaming. Lascia aperto finché non hai finito.
+Riproduci qui
+Quel lettore non è riuscito ad aprirlo, quindi si riproduce qui.
+Modalità notte attiva
+Modalità notte disattivata
+Voci e suoni deboli più forti, scene rumorose contenute.
+Salvato per {1}.
+Capitoli
+Capitolo {1}
+Violenza
+Sesso e nudità
+Linguaggio forte
+Alcol e droghe
+Scene spaventose
+Lieve
+Moderato
+Forte
+Riproduci in un'altra app
+Ogni film ed episodio si apre nel lettore che scegli, trasmesso da Watchly. Se indica dove ti sei fermato, viene salvato. Watch party e trasmissione alla TV restano in Watchly.
+Il lettore di Watchly
+Dopo tre episodi di fila senza che nessuno tocchi il lettore, chiede prima di continuare.
+Avvisi sui contenuti
+All'inizio di un film o episodio: la classificazione per età e quanta violenza, linguaggio forte e simili contiene secondo gli spettatori.
+Se mancano: nessuno
+Se mancano: {1}
+Seconda lingua dei sottotitoli
+Contorno
+Ombra
+Senza contorno
+Posizione dei sottotitoli
+A che altezza dell'immagine sta il testo.
+In basso
+Un po' più in alto
+Più in alto
+Il più in alto
+Carattere dei sottotitoli
+Un file TTF o OTF di questo telefono, o uno dei caratteri del telefono. Solo Media3: VLC usa il proprio carattere.
+Quel file non è un carattere che Android può leggere.
+Standard
+Con grazie
+Il tuo carattere
+Nascondi le descrizioni dei suoni
+Toglie ciò che serve a chi non sente, come [la porta cigola] e chi sta parlando. Solo Media3.
+Da TMDB. Altro su questi siti:
+Reti
+Studi
+Niente qui.
+TMDB non è raggiungibile. Controlla la connessione e riprova.
+Riprova
+Nascosto finché non lo guardi. Tocca per mostrare.
+Le parole di Watchly nella tua lingua.
+Trame nella tua lingua
+Di cosa parla un film o un episodio, e i nomi degli episodi, dove TMDB li ha tradotti.
+Nascondi gli spoiler
+Gli episodi non iniziati hanno l'immagine sfocata, e nome e trama nascosti.
+Colora le pagine
+Anche sfondi e schede prendono un po' del colore principale.
+Icona dell'app
+L'icona nella schermata Home. Il cambio può richiedere qualche secondo, Watchly potrebbe chiudersi e alcuni telefoni chiedono di rimettere l'icona nella schermata Home.
+Rosso
+Nero
+Oceano
+Viola
+Smeraldo
+Generi
+Troppi tentativi errati. Riprova tra {1}
+Suggerimento (facoltativo)
+Tutti possono vederlo
+Il suggerimento non può contenere il PIN
+Mostra suggerimento
+Sperimentale
+Novità da provare, a partire da un equalizzatore
+Equalizzatore
+Cambia il suono dei film su questo telefono e sulle sue cuffie, ma non su una TV a cui trasmetti. Cambia suono mentre un film è in riproduzione, accanto alle sue tracce audio.
+Voci chiare
+Più bassi
+Cinema
+Meno aspro
+Notte
+Il tuo suono
+Il parlato risalta, il rimbombo si attenua.
+Più profondo e pieno. Ideale in cuffia.
+Bassi profondi e dettagli brillanti, per i grandi film.
+Smorza i suoni acuti e penetranti.
+Meno bassi attraverso i muri, voci sempre chiare.
+Regola tu ogni banda.
+Questo telefono non può usare l'equalizzatore.
+Reimposta

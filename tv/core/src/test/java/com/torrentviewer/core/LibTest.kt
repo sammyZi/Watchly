@@ -821,8 +821,8 @@ class LibTest {
         assertEquals(Intro(60.0, 90.0), parseIntroDb("""{"intro":{"start_sec":null,"start_ms":60000,"end_ms":90000}}"""))
         // A recap but no intro, an empty window, junk.
         assertNull(parseIntroDb("""{"recap":{"start_sec":0,"end_sec":79}}"""))
-        assertEquals(Intro(0.0, 79.0, recap = true), parseIntroDb("""{"intro":null,"recap":{"start_sec":0,"end_sec":79}}""", recap = true))
-        assertNull(parseIntroDb("""{"intro":{"start_sec":5,"end_sec":79},"recap":null}""", recap = true))
+        assertEquals(Intro(0.0, 79.0, Span.RECAP), parseIntroDb("""{"intro":null,"recap":{"start_sec":0,"end_sec":79}}""", Span.RECAP))
+        assertNull(parseIntroDb("""{"intro":{"start_sec":5,"end_sec":79},"recap":null}""", Span.RECAP))
         assertNull(parseIntroDb("""{"intro":{"start_sec":90,"end_sec":90}}"""))
         assertNull(parseIntroDb("not json"))
     }
@@ -881,7 +881,7 @@ class LibTest {
         assertEquals(Intro(314.528, 331.101), parseTheIntroDb("""{"tmdb_id":1396,"intro":[{"start_ms":314528,"end_ms":331101}],"credits":[{"start_ms":2847619,"end_ms":null}]}"""))
         // A film's logos: from the very start.
         assertEquals(Intro(0.0, 38.0), parseTheIntroDb("""{"type":"movie","intro":[{"start_ms":null,"end_ms":38000}]}"""))
-        assertEquals(Intro(0.0, 65.0, recap = true), parseTheIntroDb("""{"recap":[{"start_ms":null,"end_ms":65000}]}""", recap = true))
+        assertEquals(Intro(0.0, 65.0, Span.RECAP), parseTheIntroDb("""{"recap":[{"start_ms":null,"end_ms":65000}]}""", Span.RECAP))
         // Only credits, an intro with no end, junk.
         assertNull(parseTheIntroDb("""{"credits":[{"start_ms":3426502,"end_ms":null}]}"""))
         assertNull(parseTheIntroDb("""{"intro":[{"start_ms":5000,"end_ms":null}]}"""))

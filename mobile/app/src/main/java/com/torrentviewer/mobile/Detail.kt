@@ -55,7 +55,6 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.foundation.layout.size
 import com.torrentviewer.core.awardsOf
-import com.torrentviewer.core.WatchedBadge
 import com.torrentviewer.core.CertificateBadge
 import com.torrentviewer.core.castPhoto
 import androidx.compose.ui.unit.dp
@@ -106,6 +105,7 @@ import com.composables.icons.lucide.R as L
 import androidx.compose.ui.layout.layout
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.draw.blur
 import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.graphics.BlendMode
 import androidx.compose.ui.graphics.Brush
@@ -143,7 +143,7 @@ fun openUrl(context: Context, url: String) {
  */
 @OptIn(androidx.compose.foundation.layout.ExperimentalLayoutApi::class)
 @Composable
-fun DetailScreen(initial: Title, watch: Watch, onOrder: (com.torrentviewer.core.WatchOrder) -> Unit, onOpen: (Title) -> Unit, onPerson: (com.torrentviewer.core.CastMember) -> Unit, onBack: () -> Unit, startSeason: Int? = null) {
+fun DetailScreen(initial: Title, watch: Watch, onOrder: (com.torrentviewer.core.WatchOrder) -> Unit, onOpen: (Title) -> Unit, onPerson: (com.torrentviewer.core.CastMember) -> Unit, onStudio: (com.torrentviewer.core.Studio) -> Unit, onBack: () -> Unit, startSeason: Int? = null) {
     val scope = rememberCoroutineScope()
     val context = LocalContext.current
     var title by remember(initial.imdb) { mutableStateOf(initial) }
@@ -181,6 +181,16 @@ fun DetailScreen(initial: Title, watch: Watch, onOrder: (com.torrentviewer.core.
     val stills by produceState(emptyMap<Int, String>(), title.imdb, season) {
         value = season?.takeIf { title.isSeries }?.let { com.torrentviewer.core.Tmdb.stills(title.imdb, it) }.orEmpty()
     }
+    val prefs by com.torrentviewer.core.SettingsStore.value.collectAsState()
+    // The story and the episodes in the app's language, where TMDB has them; until then, and without, as they came.
+    val plotHere by produceState<String?>(null, title.imdb, prefs.localDetails) {
+        value = if (prefs.localDetails) com.torrentviewer.core.Tmdb.plot(title.imdb, title.kind) else null
+    }
+    val words by produceState(emptyMap<Int, Pair<String?, String?>>(), title.imdb, season, prefs.localDetails) {
+        // The last season's go first: they would stand under this one's numbers while it loads.
+        value = emptyMap()
+        value = season?.takeIf { title.isSeries && prefs.localDetails }?.let { com.torrentviewer.core.Tmdb.episodeWords(title.imdb, it) }.orEmpty()
+    }
     // Long-running anime: every episode by its number through the show, a hundred at a time.
     val through = title.numberedThrough
     val numbered = remember(title.episodes) {
@@ -210,6 +220,8 @@ fun DetailScreen(initial: Title, watch: Watch, onOrder: (com.torrentviewer.core.
     /** Download on a film or an episode: its releases, to pick one from. */
     var downloadSheet by remember { mutableStateOf(false) }
     var reviews by remember { mutableStateOf(false) }
+    /** The YouTube id of the trailer playing over the page. */
+    var trailer by remember { mutableStateOf<String?>(null) }
     /** The releases' language, by its code; empty is any language. */
     var lang by rememberSaveable(title.imdb) { mutableStateOf("") }
     fun searchLang() = LANGS.find { it.code == lang }
@@ -347,10 +359,17 @@ fun DetailScreen(initial: Title, watch: Watch, onOrder: (com.torrentviewer.core.
     val early = remember(title.imdb) { mutableStateOf<Pair<String, Deferred<List<Hit>>>?>(null) }
     /** The [ticket] of the request it was taken up for: the rows that land after that are the page's. */
     var earlyTicket by remember(title.imdb) { mutableIntStateOf(-1) }
+    /** The episode that look found nothing for: Play is grey for it. */
+    var earlyNone by remember(title.imdb) { mutableStateOf<String?>(null) }
     LaunchedEffect(title.imdb, upNext?.id, lang) {
         early.value = null
-        if (upNext != null) early.value = upNext.id to scope.quickest({ searchEpisode(title, upNext.season, upNext.episode, it, searchLang()) }) { rows ->
-            if (ticket == earlyTicket && episode?.id == upNext.id) hits = rows
+        earlyNone = null
+        if (upNext != null) {
+            val asked = scope.quickest({ searchEpisode(title, upNext.season, upNext.episode, it, searchLang()) }) { rows ->
+                if (ticket == earlyTicket && episode?.id == upNext.id) hits = rows
+            }
+            early.value = upNext.id to asked
+            if (asked.await().isEmpty()) earlyNone = upNext.id
         }
     }
     val last = remember(history, title.imdb) { latestPerTitle(history.filter { it.imdb == title.imdb }).firstOrNull() }
@@ -465,10 +484,6 @@ fun DetailScreen(initial: Title, watch: Watch, onOrder: (com.torrentviewer.core.
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis,
                     )
-                    // On any release here, or on a connected account from another device; a series shows it per episode.
-                    val finished = history.filter { it.imdb == title.imdb && it.ratio >= com.torrentviewer.core.WATCHED_AT }.maxOfOrNull { it.at }
-                    val seenIt = !title.isSeries && (finished != null || title.imdb in stremio.films)
-                    if (seenIt) WatchedBadge(finished, Modifier.padding(top = 12.dp))
                     if (title.isAnime) AniListRow(title.imdb, if (title.isSeries) season else null)
                     // The list first, as someone chose its order; TMDB for any other film. A series has its seasons.
                     val inOrder by produceState(com.torrentviewer.core.WatchOrders.of(title.imdb), title.imdb) {
@@ -488,37 +503,45 @@ fun DetailScreen(initial: Title, watch: Watch, onOrder: (com.torrentviewer.core.
                         // and Start over under it, as for one left here.
                         !title.isSeries -> {
                             val resuming = shown.isNotEmpty() && com.torrentviewer.core.resumeLabel(title.imdb, history, stremio) != null
+                            // Not looked yet is still looking: or the button showed grey for the page's first frame.
+                            val looking = busy || hits == null
+                            val none = shown.isEmpty() && !looking
                             WithTick { m ->
                                 Button(
                                     label = when {
                                         shown.isNotEmpty() -> com.torrentviewer.core.resumeLabel(title.imdb, history, stremio) ?: "Play"
-                                        busy -> "Finding sources…"
+                                        looking -> "Finding sources…"
                                         else -> "No sources"
                                     },
-                                    onClick = { shown.firstOrNull()?.let { watch.stream(it, title) } ?: watch.notes.tryEmit(if (busy) "Still finding sources…" else noneFound(title.title)) },
+                                    onClick = { shown.firstOrNull()?.let { watch.stream(it, title) } ?: watch.notes.tryEmit(if (looking) "Still finding sources…" else noneFound(title.title)) },
                                     modifier = m,
                                     icon = L.drawable.lucide_ic_play,
-                                    primary = true,
+                                    primary = !none,
+                                    tint = if (none) Ink.faint else Ink.text, // Grey, and a tap still says why.
                                 )
                             }
                             if (resuming) Button("Start over", { watch.streamFromTop(shown.first(), title) }, Modifier.fillMaxWidth().padding(top = 8.dp), icon = L.drawable.lucide_ic_rotate_ccw)
                         }
                         upNext != null -> WithTick { m ->
+                            val picked = episode?.id == upNext.id
+                            val none = shown.isEmpty() && !(busy && picked) && (earlyNone == upNext.id || picked && hits != null)
                             Button(
-                                label = if (busy && episode?.id == upNext.id && shown.isEmpty()) "Finding sources…"
+                                label = if (busy && picked && shown.isEmpty()) "Finding sources…"
+                                    else if (none) "No sources"
                                     else {
                                         val which = if (through) "episode ${numbered.find { it.first.id == upNext.id }?.second ?: upNext.episode}" else "S${upNext.season}:E${upNext.episode}"
                                         com.torrentviewer.core.resumeLabel(title.imdb, history, stremio, com.torrentviewer.core.Ep(upNext.season, upNext.episode))
                                             ?.let { "Resume $which" + it.removePrefix("Resume") } ?: "Play $which"
                                     },
-                                onClick = { playEpisode(upNext) },
+                                onClick = { playEpisode(upNext) }, // Grey, it looks once more, and says so if there are still none.
                                 modifier = m,
                                 icon = L.drawable.lucide_ic_play,
-                                primary = true,
+                                primary = !none,
+                                tint = if (none) Ink.faint else Ink.text,
                             )
                         }
                     }
-                    title.plot?.let { plot ->
+                    (plotHere ?: title.plot)?.let { plot ->
                         Tap({ expanded = !expanded }, Modifier.padding(top = 14.dp), RoundedCornerShape(0.dp)) {
                             Text(plot,style = Type.body.copy(color = Ink.text.copy(alpha = 0.85f)), maxLines = if (expanded) Int.MAX_VALUE else 4, overflow = TextOverflow.Ellipsis)
                         }
@@ -531,7 +554,7 @@ fun DetailScreen(initial: Title, watch: Watch, onOrder: (com.torrentviewer.core.
                         Action(if (inList) L.drawable.lucide_ic_check else L.drawable.lucide_ic_plus, if (inList) "In My List" else "My List", { SavedStore.toggle(title) }, modifier = share, on = inList, onColor = Ink.good)
                         Action(L.drawable.lucide_ic_heart, if (liked) "Liked" else "Like", { SavedStore.toggle(title, "favorite") }, modifier = share, on = liked, onColor = Ink.accent)
                         if (!title.isSeries) Action(L.drawable.lucide_ic_download, "Download", { downloadSheet = true }, modifier = share)
-                        title.trailer?.let { id -> Action(L.drawable.lucide_ic_film, "Trailer", { openUrl(context, "https://www.youtube.com/watch?v=$id") }, modifier = share) }
+                        (title.trailer ?: tmdb?.trailer)?.let { id -> Action(L.drawable.lucide_ic_film, "Trailer", { trailer = id }, modifier = share) }
                         Action(L.drawable.lucide_ic_message_square_text, "Reviews", { reviews = true }, modifier = share)
                     }
                     Chip(
@@ -543,6 +566,8 @@ fun DetailScreen(initial: Title, watch: Watch, onOrder: (com.torrentviewer.core.
                     if (people.isNotEmpty()) PeopleRow(people, onPerson.takeUnless { com.torrentviewer.core.Kids.on })
                     else if (title.cast.isNotEmpty()) CastRow(title.cast)
                     title.awards?.let { AwardsCard(it) }
+                    val studios = tmdb?.studios.orEmpty()
+                    if (studios.isNotEmpty() && !com.torrentviewer.core.Kids.on) StudioRow(if (title.isSeries) "Network" else "Studios", studios, onStudio, Modifier.padding(top = 20.dp))
                     // Not for kids: recommendations have no rating until they're opened.
                     val similar = tmdb?.similar.orEmpty()
                     if (similar.isNotEmpty() && !com.torrentviewer.core.Kids.on) SimilarRail(similar, onOpen, Modifier.padding(top = 20.dp))
@@ -570,6 +595,9 @@ fun DetailScreen(initial: Title, watch: Watch, onOrder: (com.torrentviewer.core.
                     EpisodeRow(
                         ep,
                         number = n,
+                        // Its number here runs through the show, not TMDB's season: only a story from the same season is its own.
+                        words = words[ep.episode].takeIf { ep.season == season },
+                        hideUnseen = prefs.hideSpoilers,
                         fallback = title.wide,
                         busy = busy && episode?.id == ep.id,
                         selected = episode?.id == ep.id,
@@ -629,6 +657,8 @@ fun DetailScreen(initial: Title, watch: Watch, onOrder: (com.torrentviewer.core.
                 items(if (allEpisodes) episodes else episodes.take(FIRST_EPISODES), key = { "ep-" + it.id }) { ep ->
                     EpisodeRow(
                         ep,
+                        words = words[ep.episode],
+                        hideUnseen = prefs.hideSpoilers,
                         fallback = stills[ep.episode] ?: title.wide,
                         busy = busy && episode?.id == ep.id,
                         selected = episode?.id == ep.id,
@@ -702,7 +732,8 @@ fun DetailScreen(initial: Title, watch: Watch, onOrder: (com.torrentviewer.core.
     // An episode's releases come up over the page, rather than at the foot of a long list.
     if (sheet) {
         val ep = episode
-        BottomSheet(ep?.let { "S${it.season}:E${it.episode} · ${it.name}" } ?: "Sources", onDismiss = { sheet = false }) {
+        val hidden = ep != null && prefs.hideSpoilers && (progress[Ep(ep.season, ep.episode)] ?: 0.0) < STARTED
+        BottomSheet(ep?.let { "S${it.season}:E${it.episode}" + if (hidden) "" else " · ${words[it.episode]?.first ?: it.name}" } ?: "Sources", onDismiss = { sheet = false }) {
             LazyColumn {
                 sources(title, ep, hits, shown, busy, quality, { quality = it }, addon, { addon = it }, order, { pickingOrder = true }, Modifier, heading = false, language = searchLang()?.name, onDownload = { hit ->
                     sheet = false
@@ -798,21 +829,10 @@ Modifier.padding(horizontal = 20.dp, vertical = 12.dp))
         Sheet("Sort sources", HitOrder.entries.map { Option(it, it.label) }, order, { order = it; pickingOrder = false }, { pickingOrder = false })
     }
 
-    if (reviews) {
-        val links = reviewLinks(title)
-        Sheet(
-            title = "Reviews of ${title.title}",
-            // Each site's own logo, by its domain, from Google's favicon service (PNG, one size for all).
-            options = links.map { (label, url) -> Option(url, label, image = "https://www.google.com/s2/favicons?sz=64&domain=${android.net.Uri.parse(url).host}") },
-            selected = null,
-            onPick = {
-                reviews = false
-                openUrl(context, it)
-            },
-            onDismiss = { reviews = false },
-        )
+    // Nobody checks what reviewers write: a kids profile gets the sites' links, as before.
+    if (reviews) ReviewsSheet(title, if (com.torrentviewer.core.Kids.on) emptyList() else tmdb?.reviews.orEmpty()) { reviews = false }
     }
-    }
+    trailer?.let { TrailerDialog(it, title.title) { trailer = null } }
 }
 
 /** The releases: a heading, the quality pills, then one row each. */
@@ -916,7 +936,8 @@ private fun CastRow(names: List<String>) {
                         Text(name.split(' ').mapNotNull { it.firstOrNull()?.uppercase() }.take(2).joinToString(""), style = Type.label.copy(fontWeight = FontWeight.Bold, color = Ink.muted))
                         photo?.let { Artwork(it, name, Modifier.fillMaxSize(), fill = false) }
                     }
-                    Text(name, Modifier.padding(top = 6.dp), style = Type.meta.copy(fontSize = 12.sp, color = Ink.text, textAlign = TextAlign.Center), maxLines = 2, overflow = TextOverflow.Ellipsis)
+                    // Always two lines: the row would change height, and move the page under it, as a long name scrolled away.
+                    Text(name, Modifier.padding(top = 6.dp), style = Type.meta.copy(fontSize = 12.sp, color = Ink.text, textAlign = TextAlign.Center), minLines = 2, maxLines = 2, overflow = TextOverflow.Ellipsis)
                 }
             }
         }
@@ -983,12 +1004,23 @@ private fun Pill(text: String, tint: Color) {
 
 /** Netflix's phone episode row: still on the left, number and name beside it, the synopsis under both. */
 @Composable
-private fun EpisodeRow(ep: Episode, number: Int = ep.episode, fallback: String?, busy: Boolean, selected: Boolean, seen: Double, modifier: Modifier, onPlay: () -> Unit, onSources: () -> Unit, onDownload: () -> Unit, onWatched: () -> Unit) {
+private fun EpisodeRow(
+    ep: Episode, number: Int = ep.episode,
+    /** Its name and story in the app's language, where there are any. */
+    words: Pair<String?, String?>?,
+    /** One not begun yet keeps its picture, name and story to itself. */
+    hideUnseen: Boolean,
+    fallback: String?, busy: Boolean, selected: Boolean, seen: Double, modifier: Modifier, onPlay: () -> Unit, onSources: () -> Unit, onDownload: () -> Unit, onWatched: () -> Unit,
+) {
+    var peek by rememberSaveable(ep.id) { mutableStateOf(false) }
+    val hidden = hideUnseen && seen < STARTED && !peek
+    val name = words?.first ?: ep.name
+    val story = words?.second ?: ep.overview
     Column(modifier.padding(horizontal = EDGE, vertical = 10.dp)) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             Tap(onPlay, Modifier.width(132.dp).aspectRatio(16f / 9f), RoundedCornerShape(6.dp)) {
                 Box {
-                    Artwork(ep.thumbnail ?: fallback, ep.name, Modifier.fillMaxSize(), fallback = fallback)
+                    SpoilerArt(ep.thumbnail ?: fallback, name, fallback, hidden)
                     Box(Modifier.fillMaxSize().background(Color.Black.copy(alpha = if (busy) 0.5f else 0.2f)), contentAlignment = Alignment.Center) {
                         if (busy) Spinner(size = 26.dp)
                         else Box(Modifier.clip(CircleShape).background(Color.Black.copy(alpha = 0.55f)).padding(8.dp)) { Lc(L.drawable.lucide_ic_play, tint = Color.White, size = 16.dp) }
@@ -1001,7 +1033,7 @@ private fun EpisodeRow(ep: Episode, number: Int = ep.episode, fallback: String?,
                 }
             }
             Column(Modifier.weight(1f).padding(start = 12.dp)) {
-                Text("$number. ${ep.name}", style = Type.label.copy(fontWeight = FontWeight.SemiBold), maxLines = 2, overflow = TextOverflow.Ellipsis)
+                Text(if (hidden) "Episode $number" else "$number. $name", style = Type.label.copy(fontWeight = FontWeight.SemiBold), maxLines = 2, overflow = TextOverflow.Ellipsis)
                 // Watched shows as the green tick on the right; the date stays on one line however narrow the row.
                 ep.released?.take(10)?.let { Text(it, Modifier.padding(top = 2.dp), style = Type.meta.copy(color = Ink.faint, fontSize = 12.sp), maxLines = 1, softWrap = false) }
             }
@@ -1012,8 +1044,19 @@ private fun EpisodeRow(ep: Episode, number: Int = ep.episode, fallback: String?,
             // watched without playing it, or takes a mark made here off.
             Tap(onWatched, shape = CircleShape) { Lc(L.drawable.lucide_ic_circle_check, Modifier.padding(8.dp), tint = if (seen >= com.torrentviewer.core.WATCHED_AT) Ink.good else Ink.muted, size = 22.dp) }
         }
-        ep.overview?.let { Text(it, Modifier.padding(top = 6.dp), style = Type.meta.copy(color = Ink.faint, fontSize = 12.sp), maxLines = 2, overflow = TextOverflow.Ellipsis) }
+        if (hidden) Tap({ peek = true }, shape = RoundedCornerShape(6.dp)) { Text("Hidden until you watch it. Tap to show.", Modifier.padding(top = 6.dp, bottom = 4.dp), style = Type.meta.copy(color = Ink.faint, fontSize = 12.sp)) }
+        else story?.let { Text(it, Modifier.padding(top = 6.dp), style = Type.meta.copy(color = Ink.faint, fontSize = 12.sp), maxLines = 2, overflow = TextOverflow.Ellipsis) }
     }
+}
+
+/** Below this an episode hasn't been begun. */
+const val STARTED = 0.02
+
+/** An episode's picture, blurred past telling while [hidden]. Before Android 12 there is no blur: no picture then. */
+@Composable
+fun SpoilerArt(url: String?, name: String, fallback: String?, hidden: Boolean) {
+    if (hidden && android.os.Build.VERSION.SDK_INT < 31) Box(Modifier.fillMaxSize().background(Ink.surface2))
+    else Artwork(url, if (hidden) "" else name, Modifier.fillMaxSize().then(if (hidden) Modifier.blur(18.dp) else Modifier), fallback = fallback)
 }
 
 /** Past this a release outruns most home connections. */

@@ -347,7 +347,7 @@ fun HomeScreen(state: HomeState, watch: Watch, who: Profile, onOpen: (Title) -> 
                     items(state.fresh, key = { it.title.imdb }) { f ->
                         TitleCard(
                             f.title.poster ?: f.title.wide, f.title.title, { onOpen(f.title) }, Modifier.width(posterWidth()),
-                            info = if (f.count == 1) "1 new episode" else "${f.count} new episodes", badge = "NEW", outline = false,
+                            info = if (f.count == 1) "1 new episode" else "${f.count} new episodes", badge = "NEW",
                         )
                     }
                 }
@@ -359,7 +359,7 @@ fun HomeScreen(state: HomeState, watch: Watch, who: Profile, onOpen: (Title) -> 
             Rail("Upcoming", onMore = { comingAll = true }) {
                 LazyRow(state = state.row("upcoming"), contentPadding = PaddingValues(horizontal = EDGE), horizontalArrangement = Arrangement.spacedBy(CARD_GAP)) {
                     items(state.upcoming.distinctBy { it.title.imdb }, key = { "coming:${it.title.imdb}" }) { c ->
-                        TitleCard(c.title.poster ?: c.title.wide, c.title.title, { onOpen(c.title) }, Modifier.width(posterWidth()), info = "${dayLabel(c.date)}  ·  ${c.what}", outline = false)
+                        TitleCard(c.title.poster ?: c.title.wide, c.title.title, { onOpen(c.title) }, Modifier.width(posterWidth()), info = "${dayLabel(c.date)}  ·  ${c.what}")
                     }
                 }
             }
@@ -586,7 +586,7 @@ private fun Placeholders() {
 private fun TitleRow(state: LazyListState, titles: List<Title>, onOpen: (Title) -> Unit) {
     LazyRow(state = state, contentPadding = PaddingValues(horizontal = EDGE), horizontalArrangement = Arrangement.spacedBy(CARD_GAP)) {
         items(titles, key = { it.imdb }) { t ->
-            TitleCard(t.poster ?: t.wide, t.title, { onOpen(t) }, Modifier.width(posterWidth()), info = t.year?.take(4), rating = t.rating, outline = false)
+            TitleCard(t.poster ?: t.wide, t.title, { onOpen(t) }, Modifier.width(posterWidth()), info = t.year?.take(4), rating = t.rating)
         }
     }
 }

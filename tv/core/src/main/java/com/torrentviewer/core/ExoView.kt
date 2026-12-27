@@ -23,7 +23,11 @@ import androidx.media3.common.text.CueGroup
 import androidx.media3.common.util.UnstableApi
 import androidx.media3.datasource.DefaultDataSource
 import androidx.media3.datasource.DefaultHttpDataSource
+import androidx.media3.datasource.DataSource
+import androidx.media3.datasource.DataSpec
 import androidx.media3.exoplayer.DefaultLoadControl
+import androidx.media3.exoplayer.audio.AudioSink
+import androidx.media3.exoplayer.audio.ForwardingAudioSink
 import androidx.media3.exoplayer.DefaultRenderersFactory
 import androidx.media3.exoplayer.ExoPlayer
 import androidx.media3.exoplayer.LoadControl
@@ -48,6 +52,13 @@ import java.util.Locale
 import androidx.media3.common.Tracks as MediaTracks
 
 private const val TAG = "ExoView"
+
+/** "" is the player's own; a font file gone or broken is too. */
+private fun typefaceOf(font: String): android.graphics.Typeface? = when (font) {
+    "" -> null
+    "serif" -> android.graphics.Typeface.SERIF
+    else -> runCatching { android.graphics.Typeface.createFromFile(font) }.getOrNull()
+}
 
 /** Subtitles' gap under them with the picture filling the screen, as a fraction of its height; Media3's own is 0.08. */
 private const val FILLED_SUBTITLE_PADDING = 0.03f
@@ -123,6 +134,49 @@ private class DiscDolbyVisionAsHevc(inner: ExtractorsFactory) : ForwardingExtrac
     }
 }
 
+/** Plays the sound [delayUs] later than the picture, which Media3 can't: the picture keeps to the sound's clock, so that clock is moved. */
+@OptIn(UnstableApi::class)
+private class ShiftedSink(inner: AudioSink) : ForwardingAudioSink(inner) {
+    @Volatile var delayUs = 0L
+
+    override fun getCurrentPositionUs(sourceEnded: Boolean): Long =
+        super.getCurrentPositionUs(sourceEnded).let { if (it == AudioSink.CURRENT_POSITION_NOT_SET) it else it + delayUs }
+}
+
+/** The film's first bytes as the player reads them, kept for its chapters (see [matroskaChapters]): asking for them again would set the torrent back to its start. */
+private class Head {
+    /** The film's own address: subtitle files come through the same source. */
+    @Volatile var of: String? = null
+        set(value) {
+            if (value != field) bytes.reset()
+            field = value
+        }
+    val bytes = java.io.ByteArrayOutputStream()
+}
+
+/** ponytail: chapters behind more than this much of fonts and covers aren't found; read on past them if films turn up without theirs. */
+private const val HEAD_BYTES = 2 * 1024 * 1024
+
+@OptIn(UnstableApi::class)
+private class KeepsHead(private val inner: DataSource, private val head: Head) : DataSource by inner {
+    private var at = -1L
+
+    override fun open(spec: DataSpec): Long {
+        at = if (spec.uri.toString() == head.of) spec.position else -1L
+        return inner.open(spec)
+    }
+
+    override fun read(buffer: ByteArray, offset: Int, length: Int): Int = inner.read(buffer, offset, length).also { n ->
+        if (n > 0 && at >= 0) synchronized(head) {
+            if (at == head.bytes.size().toLong() && at < HEAD_BYTES) head.bytes.write(buffer, offset, n)
+            at += n
+        }
+    }
+
+    // Java's default method: "by" passes it over.
+    override fun getResponseHeaders(): Map<String, List<String>> = inner.responseHeaders
+}
+
 /** Sidecar subtitle types by extension; anything else waits for VLC. */
 internal fun subtitleMime(path: String): String? = when (path.substringAfterLast('.', "").lowercase()) {
     "srt" -> MimeTypes.APPLICATION_SUBRIP
@@ -182,6 +236,9 @@ class ExoView(context: Context) : Video(context) {
     private val subtitleView = SubtitleView(context)
     private var player: ExoPlayer? = null
     private var load: SteadyStart? = null
+    private var sink: ShiftedSink? = null
+    private var audioDelayMs = 0L
+    private val head = Head()
     private var dryAt = 0L
 
     private var source: String? = null
@@ -215,15 +272,41 @@ class ExoView(context: Context) : Video(context) {
                     if (value.yellow) android.graphics.Color.YELLOW else android.graphics.Color.WHITE,
                     if (value.box) 0xA0000000.toInt() else android.graphics.Color.TRANSPARENT,
                     android.graphics.Color.TRANSPARENT,
-                    if (value.box) androidx.media3.ui.CaptionStyleCompat.EDGE_TYPE_NONE else androidx.media3.ui.CaptionStyleCompat.EDGE_TYPE_OUTLINE,
+                    when {
+                        value.box || value.edge == "none" -> androidx.media3.ui.CaptionStyleCompat.EDGE_TYPE_NONE
+                        value.edge == "shadow" -> androidx.media3.ui.CaptionStyleCompat.EDGE_TYPE_DROP_SHADOW
+                        else -> androidx.media3.ui.CaptionStyleCompat.EDGE_TYPE_OUTLINE
+                    },
                     android.graphics.Color.BLACK,
-                    null,
+                    typefaceOf(value.font),
                 ),
             )
             subtitleView.setFractionalTextSize(1f / (SUB_SIZES[value.size] ?: 16))
             // A picture line already up takes the new size now, not with the next line.
             subtitleView.setCues(sized(shownCues))
+            applyScale()
         }
+
+    override var hideSounds = false
+        set(value) {
+            field = value
+            subtitleView.setCues(sized(shownCues))
+        }
+
+    /** A line without its sounds; one that was nothing else is gone. A picture has no words to look in. */
+    private fun quiet(cue: Cue): Cue? {
+        val text = cue.text?.toString() ?: return cue
+        val left = withoutSounds(text) ?: return null
+        // The same words: the cue as it was, italics and all.
+        return if (left == text.trim()) cue else cue.buildUpon().setText(left).build()
+    }
+
+    override fun setAudioDelay(ms: Long) {
+        audioDelayMs = ms
+        sink?.delayUs = ms * 1000
+    }
+
+    override fun chapters(): List<Chapter> = matroskaChapters(synchronized(head) { head.bytes.toByteArray() })
 
     /** The lines as Media3 last gave them, so a size step re-scales what is on screen. */
     private var shownCues: List<Cue> = emptyList()
@@ -233,9 +316,10 @@ class ExoView(context: Context) : Video(context) {
      * which it never touches: on a BluRay's own track the size steps changed nothing. Those are scaled
      * here by the same steps, normal being the disc's size.
      */
-    private fun sized(cues: List<Cue>): List<Cue> {
+    private fun sized(all: List<Cue>): List<Cue> {
+        val cues = if (hideSounds) all.mapNotNull(::quiet) else all
         val k = subtitleStyle?.pictureScale() ?: return cues
-        if (k == 1f || cues.none { it.bitmap != null }) return cues
+        if ((k == 1f && subtitleStyle?.raise == 0) || cues.none { it.bitmap != null }) return cues
         return cues.map { if (it.bitmap == null) it else scaledPicture(it, k) }
     }
 
@@ -251,7 +335,9 @@ class ExoView(context: Context) : Video(context) {
             else -> at
         }
         val x = if (cue.position == Cue.DIMEN_UNSET) (1f - w) / 2 else start(cue.position, cue.positionAnchor, w)
-        val (nx, ny, nw, nh) = scaledBox(x, start(cue.line, cue.lineAnchor, h), w, h, k).toList()
+        val (nx, y, nw, nh) = scaledBox(x, start(cue.line, cue.lineAnchor, h), w, h, k).toList()
+        // Up with the rest; a line at the top of the picture stays where it is.
+        val ny = if (y > 0.5f) y - (subtitleStyle?.raise ?: 0) / 100f else y
         return cue.buildUpon()
             .setPosition(nx).setPositionAnchor(Cue.ANCHOR_TYPE_START)
             .setLine(ny, Cue.LINE_TYPE_FRACTION).setLineAnchor(Cue.ANCHOR_TYPE_START)
@@ -426,11 +512,14 @@ class ExoView(context: Context) : Video(context) {
     private fun build(): ExoPlayer {
         val extractors = DiscDolbyVisionAsHevc(DefaultExtractorsFactory().setConstantBitrateSeekingEnabled(true))
         // The TV's own decoders first; FFmpeg for the audio it has none for (DTS, TrueHD, …).
-        val renderers = DefaultRenderersFactory(context)
+        val renderers = object : DefaultRenderersFactory(context) {
+            override fun buildAudioSink(context: Context, enableFloatOutput: Boolean, enableAudioOutputPlaybackParams: Boolean) =
+                super.buildAudioSink(context, enableFloatOutput, enableAudioOutputPlaybackParams)?.let { s -> ShiftedSink(s).also { it.delayUs = audioDelayMs * 1000; sink = it } }
+        }
             .setExtensionRendererMode(DefaultRenderersFactory.EXTENSION_RENDERER_MODE_ON)
             .setEnableDecoderFallback(true)
         return ExoPlayer.Builder(context, renderers)
-            .setMediaSourceFactory(DefaultMediaSourceFactory(DefaultDataSource.Factory(context, http), extractors))
+            .setMediaSourceFactory(DefaultMediaSourceFactory(DataSource.Factory { KeepsHead(DefaultDataSource.Factory(context, http).createDataSource(), head) }, extractors))
             .setLoadControl(SteadyStart().also { load = it })
             // Lands on a keyframe: a precise seek over a torrent waits on data we may not have.
             .setSeekParameters(SeekParameters.CLOSEST_SYNC)
@@ -439,6 +528,7 @@ class ExoView(context: Context) : Video(context) {
             .also { p ->
                 p.trackSelectionParameters = p.trackSelectionParameters.buildUpon().setTrackTypeDisabled(C.TRACK_TYPE_TEXT, true).build()
                 p.setVideoSurfaceView(surface)
+                p.audioSessionId = audioSession
                 p.addListener(listener)
                 p.addAnalyticsListener(analytics)
             }
@@ -447,6 +537,7 @@ class ExoView(context: Context) : Video(context) {
     private fun prepare() {
         val uri = source?.takeIf { it.isNotBlank() } ?: return
         try {
+            head.of = uri
             val p = player ?: build().also { player = it }
             // Read by every request the next item makes, so a link's headers go with it — and none with the next file.
             http.setDefaultRequestProperties(headers)
@@ -547,7 +638,7 @@ class ExoView(context: Context) : Video(context) {
         // The layer is the whole screen, whatever the picture does: with the picture filling it,
         // the words go down by the edge, off as much of the film as they can.
         val fills = scale == ScaleType.SURFACE_FIT_SCREEN || scale == ScaleType.SURFACE_FILL
-        subtitleView.setBottomPaddingFraction(if (fills) FILLED_SUBTITLE_PADDING else SubtitleView.DEFAULT_BOTTOM_PADDING_FRACTION)
+        subtitleView.setBottomPaddingFraction((if (fills) FILLED_SUBTITLE_PADDING else SubtitleView.DEFAULT_BOTTOM_PADDING_FRACTION) + (subtitleStyle?.raise ?: 0) / 100f)
         frame.setAspectRatio(
             when (scale) {
                 ScaleType.SURFACE_16_9 -> 16f / 9f
@@ -688,6 +779,7 @@ class ExoView(context: Context) : Video(context) {
     }
 
     override fun onDetachedFromWindow() {
+        dropEffects()
         release()
         super.onDetachedFromWindow()
     }

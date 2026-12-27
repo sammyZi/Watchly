@@ -38,6 +38,8 @@ import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.lazy.LazyRow
+import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
@@ -149,7 +151,39 @@ import kotlinx.coroutines.launch
 import com.composables.icons.lucide.R as L
 
 /** Poster columns: three across a phone held upright. */
-private val POSTER = GridCells.Adaptive(104.dp)
+val POSTER = GridCells.Adaptive(104.dp)
+
+/** A film everyone knows for each genre's tile, by its IMDb id. */
+private val GENRE_ART = mapOf(
+    "Anime" to "tt9335498", "Action" to "tt2911666", "Adventure" to "tt0082971", "Animation" to "tt4633694", "Comedy" to "tt2278388",
+    "Crime" to "tt0068646", "Documentary" to "tt7775622", "Drama" to "tt0111161", "Family" to "tt0099785", "Fantasy" to "tt0241527",
+    "History" to "tt15398776", "Horror" to "tt1396484", "Mystery" to "tt8946378", "Romance" to "tt3783958", "Sci-Fi" to "tt0816692",
+    "Sport" to "tt0075148", "Thriller" to "tt0114369", "War" to "tt8579674", "Western" to "tt1853728",
+)
+/** The tiles a kids profile gets: none whose scene isn't for them. */
+private val KIDS_GENRES = listOf("Animation", "Family", "Adventure", "Fantasy")
+
+/** Over a genre's still: darker towards the name, and never quite black, or a night scene's tile is lost on the page. */
+private val GENRE_SHADE = Brush.verticalGradient(0f to Color.White.copy(alpha = 0.1f), 0.45f to Color(0x33202024), 1f to Color(0xE0202024))
+
+/** A genre to browse: a scene everyone knows, with its name at the foot. */
+@Composable
+private fun GenreTile(genre: String, onClick: () -> Unit, modifier: Modifier = Modifier) {
+    Tap(onClick, modifier.aspectRatio(16f / 9f), RoundedCornerShape(12.dp)) {
+        // A box of its own: a Tap hands its size down as a minimum, and the name would fill the tile.
+        Box(Modifier.fillMaxSize().background(Color(0xFF202024))) {
+            Artwork("https://images.metahub.space/background/small/${GENRE_ART[genre]}/img", "", Modifier.fillMaxSize(), fill = false)
+            Box(Modifier.fillMaxSize().background(GENRE_SHADE))
+            Text(genre, Modifier.align(Alignment.BottomStart).padding(horizontal = 12.dp, vertical = 9.dp), style = Type.label.copy(fontSize = 16.sp, color = Color.White, fontWeight = FontWeight.Bold), maxLines = 1, overflow = TextOverflow.Ellipsis)
+        }
+    }
+}
+
+/** This week's films and series turn about, from what is in memory; empty until [Meta.catalog] has been asked. */
+private fun popularNow(): List<Title> {
+    val lists = listOf("movie", "tv").map { Meta.peekCatalog(it, com.torrentviewer.core.TRENDING_SHELF).orEmpty() }
+    return Kids.only(com.torrentviewer.core.interleave(lists)).take(20)
+}
 
 private fun subOf(t: Title) = listOfNotNull(if (t.isSeries) "Series" else "Film", t.year?.take(4)).joinToString("  ·  ")
 
@@ -221,7 +255,7 @@ private object LastSearch {
 }
 
 @Composable
-fun SearchScreen(watch: Watch, onOpen: (Title) -> Unit) {
+fun SearchScreen(watch: Watch, onOpen: (Title) -> Unit, onStudio: (com.torrentviewer.core.Studio) -> Unit) {
     var query by rememberSaveable { mutableStateOf("") }
     // Off again whenever kids mode changes, so a kids profile never lands on the torrent list.
     var torrents by rememberSaveable(Kids.on) { mutableStateOf(false) }
@@ -332,6 +366,22 @@ fun SearchScreen(watch: Watch, onOpen: (Title) -> Unit) {
     }
 
     val grid = rememberLazyGridState()
+    val scope = rememberCoroutineScope()
+    /** Nothing asked yet: the page is somewhere to look around. */
+    val blank = !torrents && browsing && genre == null && !byRating
+    val wide = isWide()
+    var popular by remember { mutableStateOf(popularNow()) }
+    LaunchedEffect(Unit) {
+        if (popular.isNotEmpty()) return@LaunchedEffect
+        coroutineScope { listOf("movie", "tv").map { async { Meta.catalog(it, com.torrentviewer.core.TRENDING_SHELF) } }.awaitAll() }
+        popular = popularNow()
+    }
+    // Back from what was found is that page again, and only then Home.
+    BackHandler(query.isNotEmpty() || genre != null || byRating) {
+        query = ""; genre = null; atLeast = null
+        if (sort == Sort.RATING) sort = Sort.POPULAR
+        scope.launch { grid.scrollToItem(0) }
+    }
     val haze = dev.chrisbanes.haze.rememberHazeState()
     // The box stays put at the top, on frost, and the results run on under it.
     var pinned by remember { androidx.compose.runtime.mutableIntStateOf(0) }
@@ -342,18 +392,20 @@ fun SearchScreen(watch: Watch, onOpen: (Title) -> Unit) {
         state = grid,
         modifier = Modifier.fillMaxSize().imePadding().hazeSource(haze),
         contentPadding = PaddingValues(start = EDGE, end = EDGE, top = pinnedDp, bottom = 24.dp + LocalTabBarInset.current),
-        horizontalArrangement = Arrangement.spacedBy(10.dp),
-        verticalArrangement = Arrangement.spacedBy(16.dp),
+        horizontalArrangement = Arrangement.spacedBy(12.dp),
+        verticalArrangement = Arrangement.spacedBy(if (blank) 12.dp else 16.dp),
     ) {
         item(span = { GridItemSpan(maxLineSpan) }) {
             Column {
-                // A kids profile searches titles only.
-                if (!Kids.on) Row(Modifier.padding(top = 2.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Chip("Titles", !torrents, onClick = { torrents = false; hits = null })
-                    Chip("Streams", torrents, onClick = { torrents = true; results = null }, icon = L.drawable.lucide_ic_layers)
-                }
-                // One chip per filter, red while it narrows anything.
-                Row(Modifier.padding(top = 10.dp).horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                // One line for it all: what to search, then a chip per filter, red while it narrows anything.
+                val clear = { kind = null; genre = null; decade = null; atLeast = null; sort = Sort.POPULAR; quality = null; order = HitOrder.BEST }
+                FilterRow(clear.takeIf { filtered }, Modifier.padding(top = 2.dp)) {
+                    // A kids profile searches titles only.
+                    if (!Kids.on) {
+                        Chip("Titles", !torrents, onClick = { torrents = false; hits = null })
+                        Chip("Streams", torrents, onClick = { torrents = true; results = null }, icon = L.drawable.lucide_ic_layers)
+                        Box(Modifier.padding(horizontal = 2.dp).width(1.dp).height(20.dp).background(Ink.stroke))
+                    }
                     if (!torrents) {
                         Chip(when (kind) { "movie" -> "Films"; "tv" -> "Series"; else -> "Films & series" }, kind != null, onClick = { picking = Picking.KIND })
                         Chip(genre ?: "Any genre", genre != null, onClick = { picking = Picking.GENRE })
@@ -364,18 +416,31 @@ fun SearchScreen(watch: Watch, onOpen: (Title) -> Unit) {
                         Chip(quality ?: "Any quality", quality != null, onClick = { picking = Picking.QUALITY })
                         Chip(order.label, order != HitOrder.BEST, onClick = { picking = Picking.ORDER })
                     }
-                    if (filtered) Chip("Clear", false, icon = L.drawable.lucide_ic_x, onClick = {
-                        kind = null; genre = null; decade = null; atLeast = null; sort = Sort.POPULAR; quality = null; order = HitOrder.BEST
-                    })
                 }
-                if (recents.isNotEmpty() && results == null && hits == null) {
-                    Row(Modifier.padding(top = 26.dp, bottom = 10.dp), verticalAlignment = Alignment.CenterVertically) {
-                        Text("Recent searches", Modifier.weight(1f), style = Type.title.copy(fontWeight = FontWeight.Bold))
+                val head = Type.title.copy(fontSize = 17.sp, fontWeight = FontWeight.Bold)
+                if (recents.isNotEmpty() && (blank || torrents && query.isBlank())) {
+                    Row(Modifier.padding(top = 20.dp, bottom = 6.dp), verticalAlignment = Alignment.CenterVertically) {
+                        Text("Recent searches", Modifier.weight(1f), style = head)
                         Tap({ recents = Searches.clear() }, shape = CircleShape) { Text("Clear", Modifier.padding(horizontal = 10.dp, vertical = 6.dp), style = Type.meta) }
                     }
-                    FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Row(Modifier.bleed(EDGE).horizontalScroll(rememberScrollState()).padding(horizontal = EDGE), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         recents.forEach { r -> Chip(r, false, onClick = { query = r }, icon = L.drawable.lucide_ic_history) }
                     }
+                }
+                if (blank) {
+                    if (popular.isNotEmpty()) {
+                        Text("Popular right now", Modifier.padding(top = 24.dp, bottom = 10.dp), style = head)
+                        LazyRow(Modifier.bleed(EDGE), contentPadding = PaddingValues(horizontal = EDGE), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                            items(popular, key = { it.imdb }) { t -> PosterCard(t, { onOpen(t) }, Modifier.width(posterWidth()), sub = t.year?.take(4)) }
+                        }
+                    }
+                    // TMDB knows whose is whose, so not without it.
+                    if (!Kids.on && com.torrentviewer.core.Tmdb.key.isNotEmpty()) {
+                        val (networks, studios) = com.torrentviewer.core.STUDIOS.partition { it.network }
+                        StudioRow("Networks", networks, onStudio, Modifier.padding(top = 24.dp), margin = EDGE)
+                        StudioRow("Studios", studios, onStudio, Modifier.padding(top = 24.dp), margin = EDGE)
+                    }
+                    Text("Genres", Modifier.padding(top = 24.dp), style = head)
                 }
                 val q = query.trim()
                 val heading = when {
@@ -383,14 +448,30 @@ fun SearchScreen(watch: Watch, onOpen: (Title) -> Unit) {
                     !torrents && titles != null -> when {
                         titles.isNotEmpty() -> if (browsing) genre ?: "Top results" else "Top results"
                         results!!.isNotEmpty() -> "Nothing matches the filters"
+                        browsing -> "Nothing here."
                         else -> "Nothing found for “$q”"
                     }
                     else -> null
                 }
-                heading?.let { Text(it, Modifier.padding(top = 24.dp), style = Type.title.copy(fontWeight = FontWeight.Bold)) }
+                if (!blank) heading?.let { Text(it, Modifier.padding(top = 20.dp), style = head) }
             }
         }
-        if (torrents) {
+        if (blank) {
+            val across = if (wide) 4 else 2 // Tiles in a row.
+            items((if (Kids.on) KIDS_GENRES else GENRES).chunked(across), key = { "genre:${it.first()}" }, span = { GridItemSpan(maxLineSpan) }) { row ->
+                Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                    row.forEach { g ->
+                        GenreTile(g, {
+                            genre = g
+                            scope.launch { grid.scrollToItem(0) }
+                        }, Modifier.weight(1f))
+                    }
+                    repeat(across - row.size) { Spacer(Modifier.weight(1f)) }
+                }
+            }
+        } else if (!torrents && titles == null && busy) {
+            items(12) { CardPlaceholder(Modifier.fillMaxWidth()) }
+        } else if (torrents) {
             items(releases.orEmpty(), key = { it.id }, span = { GridItemSpan(maxLineSpan) }) { hit ->
                 Source(hit, onDownload = {
                     Downloads.add(downloadJob(hit, null))
@@ -773,6 +854,7 @@ fun SettingsScreen(watch: Watch, who: Profile, onSwitchProfile: () -> Unit, onEd
     var pin by remember { mutableStateOf("") }
     /** The PIN as it stands, typed to change or remove it. */
     var current by remember { mutableStateOf("") }
+    var pinHint by remember(me.hint) { mutableStateOf(me.hint.orEmpty()) }
     /** "audio" or "subs" while that language list is up. */
     var picking by remember { mutableStateOf<String?>(null) }
     var choosingLanguage by remember { mutableStateOf(false) }
@@ -845,7 +927,8 @@ fun SettingsScreen(watch: Watch, who: Profile, onSwitchProfile: () -> Unit, onEd
                 alpha = 1f - 0.8f * left
                 translationX = left * travel * (if (forward) 1f else -1f) * (if (rtl) -1f else 1f)
             }
-            .hazeSource(haze).verticalScroll(scroll).padding(horizontal = EDGE).padding(bottom = 32.dp + LocalTabBarInset.current),
+            // Ends at the keyboard, so the box being typed in (a new PIN, an address) scrolls clear of it.
+            .hazeSource(haze).imePadding().verticalScroll(scroll).padding(horizontal = EDGE).padding(bottom = 32.dp + LocalTabBarInset.current),
     ) {
         if (page == null) {
             Heading("Settings")
@@ -887,6 +970,9 @@ fun SettingsScreen(watch: Watch, who: Profile, onSwitchProfile: () -> Unit, onEd
                     listOf(
                         Entry(L.drawable.lucide_ic_link, "Integrations", "Simkl, MDBList and AniList", "tracking watched sync anime anilist") { page = "Integrations" },
                         Entry(L.drawable.lucide_ic_key, "Services", "SubDL and TorBox keys", "subtitles api") { page = "Services" },
+                    ),
+                    listOf(
+                        Entry(L.drawable.lucide_ic_flask_conical, "Experimental", "New things to try, starting with an equalizer", "sound audio bass voices tuning eq labs") { page = "Experimental" },
                     ),
                     listOf(
                         Entry(L.drawable.lucide_ic_history, "Backup", "Save or restore your library", "export import") { page = "Backup" },
@@ -984,35 +1070,49 @@ fun SettingsScreen(watch: Watch, who: Profile, onSwitchProfile: () -> Unit, onEd
                 // A lock that anyone holding the phone could lift is no lock: changing or removing it
                 // asks for the PIN there is now.
                 val locked = me.pin != null
-                val unlocked = !locked || current == me.pin
+                var tries by remember { mutableStateOf(0) }
+                val wait = pinWaitSeconds(me.id, tries)
+                // One try per press, and each counts, as on the way in: or this box would be the one to guess at.
+                fun unlocked(): Boolean {
+                    if (!locked) return true
+                    if (wait > 0) return false // The line below the box says so.
+                    if (Profiles.tryPin(me.id, current)) return true
+                    tries++
+                    current = ""
+                    watch.notes.tryEmit("That's not the PIN")
+                    return false
+                }
                 if (locked) {
                     Text("Current PIN", Modifier.padding(bottom = 6.dp), style = Type.overline)
                     Field(current, { current = it.filter(Char::isDigit).take(4) }, "• • • •", Modifier.widthIn(max = 200.dp).fillMaxWidth(), secret = true, digits = true)
+                    if (wait > 0) Text(tooManyTries(wait), Modifier.padding(top = 6.dp), style = Type.meta.copy(color = Ink.danger))
                     Text("New PIN", Modifier.padding(top = 14.dp, bottom = 6.dp), style = Type.overline)
                 }
-                // The digits and Set side by side; Remove on its own line, so nothing is cut short on a narrow phone.
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    Field(pin, { pin = it.filter(Char::isDigit).take(4) }, "– – – –", Modifier.weight(1f).widthIn(max = 200.dp), secret = true, digits = true)
-                    Spacer(Modifier.width(10.dp))
-                    Button(if (locked) "Change PIN" else "Set PIN", {
-                        when {
-                            !unlocked -> watch.notes.tryEmit("Enter the current PIN first")
-                            pin.length != 4 -> watch.notes.tryEmit("Enter four digits for the new PIN")
-                            else -> {
-                                Profiles.setPin(me.id, pin)
-                                pin = ""
-                                current = ""
-                                watch.notes.tryEmit("PIN set for ${me.name}")
-                            }
+                Field(pin, { pin = it.filter(Char::isDigit).take(4) }, "– – – –", Modifier.widthIn(max = 200.dp).fillMaxWidth(), secret = true, digits = true)
+                Text("Hint (optional)", Modifier.padding(top = 14.dp, bottom = 6.dp), style = Type.overline)
+                Field(pinHint, { pinHint = it.take(60) }, "Everyone can see it", Modifier.fillMaxWidth(), action = ImeAction.Done)
+                Button(if (locked) "Change PIN" else "Set PIN", {
+                    when {
+                        locked && current.length != 4 -> watch.notes.tryEmit("Enter the current PIN first")
+                        pin.length != 4 -> watch.notes.tryEmit("Enter four digits for the new PIN")
+                        pin in pinHint -> watch.notes.tryEmit("The hint can't contain the PIN")
+                        unlocked() -> {
+                            Profiles.setPin(me.id, pin, pinHint)
+                            pin = ""
+                            current = ""
+                            watch.notes.tryEmit("PIN set for ${me.name}")
                         }
-                    }, icon = L.drawable.lucide_ic_lock)
-                }
+                    }
+                }, Modifier.padding(top = 14.dp), icon = L.drawable.lucide_ic_lock)
                 if (locked) Button("Remove PIN", {
-                    if (unlocked) {
-                        Profiles.setPin(me.id, "")
-                        current = ""
-                        watch.notes.tryEmit("PIN removed")
-                    } else watch.notes.tryEmit(if (current.length < 4) "Enter the current PIN to remove it" else "That's not the PIN")
+                    when {
+                        current.length != 4 -> watch.notes.tryEmit("Enter the current PIN to remove it")
+                        unlocked() -> {
+                            Profiles.setPin(me.id, "")
+                            current = ""
+                            watch.notes.tryEmit("PIN removed")
+                        }
+                    }
                 }, Modifier.padding(top = 10.dp), icon = L.drawable.lucide_ic_lock_open)
             }
             }
@@ -1065,6 +1165,18 @@ fun SettingsScreen(watch: Watch, who: Profile, onSwitchProfile: () -> Unit, onEd
             }
         }
 
+        Section("Play in another app", "Every film and episode opens in the player you pick, streamed through Watchly. What it says of where you stopped is kept, if it says anything. Watch parties and casting stay in Watchly.") {
+            Chip(if (settings.externalPlayer.isEmpty()) "Watchly's own player" else appName(alertContext, settings.externalPlayer), settings.externalPlayer.isNotEmpty(), onClick = { picking = "app" })
+        }
+
+        Section("Are you still watching?", "After three episodes in a row with nobody touching the player, it asks before going on.") {
+            OnOff(settings.stillWatching) { set(settings.copy(stillWatching = it)) }
+        }
+
+        Section("Content warnings", "As a film or episode starts: its age rating, and how much violence, language and the like viewers say it has.") {
+            OnOff(settings.contentWarnings) { set(settings.copy(contentWarnings = it)) }
+        }
+
         Section("Skip intro", "Where an episode's intro is known, jump past it by itself instead of showing the Skip intro button. Once per episode — seek back to watch it.") {
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 Chip("Automatically", settings.autoSkipIntro, onClick = { set(settings.copy(autoSkipIntro = true)) })
@@ -1096,6 +1208,8 @@ fun SettingsScreen(watch: Watch, who: Profile, onSwitchProfile: () -> Unit, onEd
             FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 Chip("Audio: " + if (settings.audioLang.isEmpty()) "file's default" else langName(settings.audioLang), settings.audioLang.isNotEmpty(), onClick = { picking = "audio" })
                 Chip("Subtitles: " + if (settings.subLang.isEmpty()) "off" else langName(settings.subLang), settings.subLang.isNotEmpty(), onClick = { picking = "subs" })
+                // Only once there is a first for it to stand in for.
+                if (settings.subLang.isNotEmpty()) Chip("If missing: " + if (settings.subLang2.isEmpty()) "off" else langName(settings.subLang2), settings.subLang2.isNotEmpty(), onClick = { picking = "subs2" })
             }
         }
 
@@ -1109,6 +1223,41 @@ fun SettingsScreen(watch: Watch, who: Profile, onSwitchProfile: () -> Unit, onEd
                 Chip("Yellow", style.yellow, onClick = { set(settings.copy(subtitles = style.copy(yellow = true))) })
                 Chip("Box behind", style.box, onClick = { set(settings.copy(subtitles = style.copy(box = !style.box))) })
             }
+            // The box takes the place of an edge.
+            if (!style.box) Row(Modifier.padding(top = 8.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                com.torrentviewer.core.SUB_EDGES.forEach { (key, label) -> Chip(label, style.edge == key, onClick = { set(settings.copy(subtitles = style.copy(edge = key))) }) }
+            }
+        }
+
+        Section("Subtitle position", "How far up the picture the words sit.") {
+            FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                com.torrentviewer.core.SUB_RAISES.forEach { (up, label) -> Chip(label, settings.subtitles.raise == up, onClick = { set(settings.copy(subtitles = settings.subtitles.copy(raise = up))) }) }
+            }
+        }
+
+        Section("Subtitle font", "A TTF or OTF file from this phone, or one of the phone's own. Media3 only: VLC keeps its own font.") {
+            val font = settings.subtitles.font
+            fun use(next: String) = set(settings.copy(subtitles = settings.subtitles.copy(font = next)))
+            var fontNote by remember { mutableStateOf<String?>(null) }
+            val pickFont = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
+                if (uri != null) {
+                    val file = keepFont(alertContext, uri)
+                    fontNote = if (file == null) "That file isn't a font Android can read." else null
+                    if (file != null) use(file.path)
+                }
+            }
+            FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Chip("Standard", font.isEmpty(), onClick = { use("") })
+                Chip("Serif", font == "serif", onClick = { use("serif") })
+                val own = font.isNotEmpty() && font != "serif"
+                // Any type: many file apps give a font none of its own.
+                Chip(if (own) java.io.File(font).nameWithoutExtension else "Your own font", own, onClick = { pickFont.launch(arrayOf("*/*")) })
+            }
+            fontNote?.let { Text(it, Modifier.padding(top = 10.dp), style = Type.meta.copy(color = Ink.warn)) }
+        }
+
+        Section("Hide sound descriptions", "Leaves out what is there for those who can't hear, such as [door creaks] and who is speaking. Media3 only.") {
+            OnOff(settings.hideSounds) { set(settings.copy(hideSounds = it)) }
         }
         }
 
@@ -1280,6 +1429,8 @@ fun SettingsScreen(watch: Watch, who: Profile, onSwitchProfile: () -> Unit, onEd
 
         if (page == "Appearance") AppearancePage(settings, { set(it) }, onEditHome) { choosingLanguage = true }
 
+        if (page == "Experimental") ExperimentalPage(settings) { set(it) }
+
         if (page == "Your stats") StatsPage()
 
         if (page == "Backup") Panel {
@@ -1320,13 +1471,17 @@ fun SettingsScreen(watch: Watch, who: Profile, onSwitchProfile: () -> Unit, onEd
     }
 
     picking?.let { which ->
-        val audio = which == "audio"
+        val langs = LANGS.map { Option(it.code, it.name) }
         Sheet(
-            title = if (audio) "Audio language" else "Subtitle language",
-            options = listOf(Option("", if (audio) "The file's default" else "Off")) + LANGS.map { Option(it.code, it.name) },
-            selected = if (audio) settings.audioLang else settings.subLang,
+            title = when (which) { "audio" -> "Audio language"; "subs" -> "Subtitle language"; "subs2" -> "Second subtitle language"; else -> "Play in another app" },
+            options = when (which) {
+                "audio" -> listOf(Option("", "The file's default")) + langs
+                "app" -> listOf(Option("", "Watchly's own player")) + remember { videoApps(alertContext) }.map { (pkg, name) -> Option(pkg, name) }
+                else -> listOf(Option("", "Off")) + langs
+            },
+            selected = when (which) { "audio" -> settings.audioLang; "subs" -> settings.subLang; "subs2" -> settings.subLang2; else -> settings.externalPlayer },
             onPick = {
-                set(if (audio) settings.copy(audioLang = it) else settings.copy(subLang = it))
+                set(when (which) { "audio" -> settings.copy(audioLang = it); "subs" -> settings.copy(subLang = it); "subs2" -> settings.copy(subLang2 = it); else -> settings.copy(externalPlayer = it) })
                 picking = null
             },
             onDismiss = { picking = null },
@@ -2236,6 +2391,46 @@ private fun Section(title: String, hint: String, content: @Composable () -> Unit
     }
 }
 
+@Composable
+private fun OnOff(on: Boolean, onChange: (Boolean) -> Unit) {
+    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        Chip("On", on, onClick = { onChange(true) })
+        Chip("Off", !on, onClick = { onChange(false) })
+    }
+}
+
+/** The biggest font file taken: the largest for Chinese and Japanese are about half of it. */
+private const val FONT_MOST = 40L * 1024 * 1024
+
+/** The font behind [uri] copied into the app, where it stays readable, in place of the last; null when it isn't one. */
+private fun keepFont(context: android.content.Context, uri: android.net.Uri): java.io.File? = runCatching {
+    val name = context.contentResolver.query(uri, arrayOf(android.provider.OpenableColumns.DISPLAY_NAME), null, null, null)
+        ?.use { if (it.moveToFirst()) it.getString(0) else null } ?: "font.ttf"
+    val folder = java.io.File(context.filesDir, "subtitle-font").apply { mkdirs() }
+    // The name alone: another app gave it, and it may hold a path.
+    val file = java.io.File(folder, java.io.File(name).name)
+    val fresh = java.io.File(context.cacheDir, "font.part")
+    context.contentResolver.openInputStream(uri)!!.use { from ->
+        fresh.outputStream().use { to ->
+            val buffer = ByteArray(64 * 1024)
+            var total = 0L
+            while (true) {
+                val n = from.read(buffer)
+                if (n < 0) break
+                total += n
+                require(total <= FONT_MOST)
+                to.write(buffer, 0, n)
+            }
+        }
+    }
+    // Android answers a file that is no font with its standard face, not an error; the builder answers null.
+    requireNotNull(android.graphics.Typeface.Builder(fresh).build())
+    folder.listFiles()?.forEach { it.delete() }
+    fresh.copyTo(file, overwrite = true)
+    fresh.delete()
+    file
+}.getOrNull()
+
 /* ----------------------------------------------------------- appearance */
 
 /**
@@ -2248,12 +2443,14 @@ private fun AppearancePage(settings: Settings, set: (Settings) -> Unit, onEditHo
     val i18n = com.torrentviewer.core.I18n
     val picked = remember { i18n.picked(context) }
 
-    SettingsGroup("Language", "Watchly's words in your language. Titles and descriptions come from the catalogues as they are.") {
+    SettingsGroup("Language", "Watchly's words in your language.") {
         LinkRow(
             L.drawable.lucide_ic_languages, "App language",
             if (picked.isEmpty()) com.torrentviewer.core.tr("Device language") + "  ·  " + deviceLanguage() else i18n.LANGUAGES[picked] ?: "English",
             onChooseLanguage,
         )
+        RowDivider()
+        SwitchRow("Stories in your language", "What a film or episode is about, and episodes' names, where TMDB has them translated.", settings.localDetails) { set(settings.copy(localDetails = it)) }
     }
 
     SettingsGroup("Theme", "Light or dark pages, or whichever the phone is set to. The player stays dark either way.") {
@@ -2282,10 +2479,46 @@ private fun AppearancePage(settings: Settings, set: (Settings) -> Unit, onEditHo
                 Radio(i == chosen)
             }
         }
+        RowDivider()
+        SwitchRow("Hide spoilers", "Episodes you haven't begun keep their picture blurred, and their name and story hidden.", settings.hideSpoilers) { set(settings.copy(hideSpoilers = it)) }
     }
 
     SettingsGroup("Accent colour", "The colour of buttons, highlights and progress bars, in place of the red.") {
         AccentPicker(settings.accent) { set(settings.copy(accent = it)) }
+        RowDivider()
+        SwitchRow("Tint the pages", "Backgrounds and cards take on a little of the accent colour too.", settings.tintPages) { set(settings.copy(tintPages = it)) }
+    }
+
+    // Before Android 8 an icon is a fixed picture, and these are drawn from parts.
+    if (android.os.Build.VERSION.SDK_INT >= 26) SettingsGroup("App icon", "The icon on your home screen. It can take a few seconds to change, Watchly may close as it does, and some phones ask you to put the icon back on the home screen.") {
+        var icon by remember { mutableStateOf(AppIcon.now(context)) }
+        Column(Modifier.padding(8.dp)) {
+            AppIcon.entries.chunked(3).forEach { row ->
+                Row {
+                    row.forEach { one ->
+                        Tap({
+                            icon = one
+                            one.use(context)
+                        }, Modifier.weight(1f), RoundedCornerShape(12.dp)) {
+                            Column(Modifier.fillMaxWidth().padding(vertical = 10.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+                                Box(
+                                    Modifier.size(64.dp).border(2.dp, if (one == icon) Ink.accent else Color.Transparent, RoundedCornerShape(20.dp)).padding(5.dp)
+                                        .clip(RoundedCornerShape(15.dp)).background(androidx.compose.ui.res.colorResource(one.ground)),
+                                ) {
+                                    // The launcher crops an icon's outer third: so does this.
+                                    androidx.compose.foundation.Image(
+                                        androidx.compose.ui.res.painterResource(R.mipmap.ic_launcher_monochrome), null,
+                                        Modifier.fillMaxSize().graphicsLayer { scaleX = 1.5f; scaleY = 1.5f },
+                                        colorFilter = androidx.compose.ui.graphics.ColorFilter.tint(if (one.redMark) androidx.compose.ui.res.colorResource(R.color.icon_red) else Color.White),
+                                    )
+                                }
+                                Text(one.label, Modifier.padding(top = 8.dp), style = Type.meta.copy(color = if (one == icon) Ink.text else Ink.muted, fontWeight = if (one == icon) FontWeight.Bold else FontWeight.Medium))
+                            }
+                        }
+                    }
+                }
+            }
+        }
     }
 
     SettingsGroup("Home screen") {
@@ -2311,6 +2544,35 @@ private fun AppearancePage(settings: Settings, set: (Settings) -> Unit, onEditHo
         }
     }
 
+}
+
+/** The icons to pick from: each is an entry of its own in the manifest, by [entry], and one is on. */
+private enum class AppIcon(val label: String, private val entry: String, @androidx.annotation.ColorRes val ground: Int, val redMark: Boolean = false) {
+    RED("Red", "MainActivity", R.color.icon_red),
+    BLACK("Black", "IconBlack", R.color.icon_black, redMark = true),
+    WHITE("White", "IconWhite", R.color.icon_white, redMark = true),
+    OCEAN("Ocean", "IconOcean", R.color.icon_ocean),
+    VIOLET("Violet", "IconViolet", R.color.icon_violet),
+    EMERALD("Emerald", "IconEmerald", R.color.icon_emerald);
+
+    private fun part(context: android.content.Context) = android.content.ComponentName(context.packageName, "com.torrentviewer.mobile.$entry")
+
+    /** This one on, then the rest off: the other way about there would be a moment with no icon at all. */
+    fun use(context: android.content.Context) {
+        fun turn(icon: AppIcon, on: Boolean) = context.packageManager.setComponentEnabledSetting(
+            icon.part(context),
+            if (on) android.content.pm.PackageManager.COMPONENT_ENABLED_STATE_ENABLED else android.content.pm.PackageManager.COMPONENT_ENABLED_STATE_DISABLED,
+            android.content.pm.PackageManager.DONT_KILL_APP,
+        )
+        turn(this, true)
+        entries.filter { it != this }.forEach { turn(it, false) }
+    }
+
+    companion object {
+        fun now(context: android.content.Context): AppIcon = entries.firstOrNull {
+            context.packageManager.getComponentEnabledSetting(it.part(context)) == android.content.pm.PackageManager.COMPONENT_ENABLED_STATE_ENABLED
+        } ?: RED
+    }
 }
 
 /** The phone's own language, in its own words, where Watchly has it; English otherwise. */
@@ -2723,26 +2985,50 @@ private fun Editor(profile: Profile?, canCancel: Boolean, onSave: (String, Strin
     )
 }
 
+/** Seconds until [id]'s PIN may be tried again, counting down; looked at afresh after each of [tries]. */
+@Composable
+private fun pinWaitSeconds(id: String, tries: Int): Int {
+    var left by remember(id, tries) { mutableStateOf(Profiles.pinWaitLeft(id)) }
+    LaunchedEffect(id, tries) {
+        while (left > 0) {
+            delay(500)
+            left = Profiles.pinWaitLeft(id)
+        }
+    }
+    return ((left + 999) / 1000).toInt()
+}
+
+private fun tooManyTries(seconds: Int) = "Too many wrong tries. Try again in ${com.torrentviewer.core.clock(seconds.toDouble())}"
+
 @Composable
 private fun PinPad(profile: Profile, onOk: () -> Unit, onBack: () -> Unit) {
     var pin by remember { mutableStateOf("") }
     var wrong by remember { mutableStateOf(false) }
+    var tries by remember { mutableStateOf(0) }
+    var hinted by remember { mutableStateOf(false) }
+    val wait = pinWaitSeconds(profile.id, tries)
     Column(horizontalAlignment = Alignment.CenterHorizontally) {
         Avatar(profile, 96.dp)
         Text(profile.name, Modifier.padding(top = 14.dp), style = Type.display)
-        Text(if (wrong) "That's not the PIN. Try again." else "Enter your PIN to open this profile.", Modifier.padding(top = 6.dp, bottom = 20.dp), style = Type.body.copy(color = if (wrong) Ink.danger else Ink.muted), textAlign = TextAlign.Center)
+        Text(if (wait > 0) tooManyTries(wait) else if (wrong) "That's not the PIN. Try again." else "Enter your PIN to open this profile.", Modifier.padding(top = 6.dp, bottom = 20.dp), style = Type.body.copy(color = if (wrong || wait > 0) Ink.danger else Ink.muted), textAlign = TextAlign.Center)
         Field(pin, { v ->
+            if (wait > 0) return@Field
             val digits = v.filter(Char::isDigit).take(4)
             pin = digits
             wrong = false
             // Opens on the fourth digit — nobody wants to reach for OK after a PIN.
             if (digits.length == 4) {
-                if (digits == profile.pin) onOk() else {
+                if (Profiles.tryPin(profile.id, digits)) onOk() else {
                     wrong = true
+                    tries++
                     pin = ""
                 }
             }
         }, "• • • •", Modifier.width(200.dp), secret = true, digits = true)
+        profile.hint?.let {
+            if (hinted) Text(it, Modifier.padding(top = 14.dp).widthIn(max = 300.dp), style = Type.body, textAlign = TextAlign.Center)
+            else Tap({ hinted = true }, Modifier.padding(top = 8.dp), CircleShape) { Text("Show hint", Modifier.padding(horizontal = 14.dp, vertical = 8.dp), style = Type.label) }
+        }
         Spacer(Modifier.height(20.dp))
         Button("Back", onBack)
     }

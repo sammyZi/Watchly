@@ -1,0 +1,9 @@
+<!-- The app icons to pick from: the colour behind the mark. AppIcon draws its previews in the same ones. -->
+<resources>
+    <color name="icon_black">#0A0A0A</color>
+    <color name="icon_white">#F6F2EE</color>
+    <color name="icon_ocean">#1565C0</color>
+    <color name="icon_violet">#7B2FA0</color>
+    <color name="icon_emerald">#2E7D32</color>
+    <color name="icon_red">#E50914</color>
+</resources>

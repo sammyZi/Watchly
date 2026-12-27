@@ -1,0 +1,3 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- The mark in red, for the icons whose ground isn't. -->
+<bitmap xmlns:android="http://schemas.android.com/apk/res/android" android:src="@mipmap/ic_launcher_monochrome" android:tint="@color/icon_red" android:gravity="fill" />

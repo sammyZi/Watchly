@@ -1341,3 +1341,96 @@ Drück mich
 Ein zufälliger Film, eine Serie oder ein Anime, nach Genre und Bewertung.
 Sprachsuche
 {1} +{2}
+Abspann überspringen
+Schaust du noch?
+Weiterschauen
+Ich bin fertig
+Läuft in {1}
+Watchly hält den Stream dafür am Laufen. Lass dies offen, bis du fertig bist.
+Lieber hier abspielen
+Dieser Player konnte es nicht öffnen, daher läuft es hier.
+Nachtmodus an
+Nachtmodus aus
+Stimmen und leise Töne lauter, laute Szenen gedämpft.
+Gemerkt für {1}.
+Kapitel
+Kapitel {1}
+Gewalt
+Sex und Nacktheit
+Derbe Sprache
+Alkohol und Drogen
+Beängstigende Szenen
+Gering
+Mäßig
+Stark
+In einer anderen App abspielen
+Jeder Film und jede Folge öffnet sich im gewählten Player, gestreamt über Watchly. Meldet er, wo du aufgehört hast, wird es gespeichert. Watch-Partys und Streamen auf den Fernseher bleiben in Watchly.
+Watchlys eigener Player
+Nach drei Folgen in Folge, ohne dass jemand den Player berührt, wird vor dem Weiterspielen gefragt.
+Inhaltshinweise
+Zu Beginn eines Films oder einer Folge: die Altersfreigabe und wie viel Gewalt, derbe Sprache und Ähnliches laut Zuschauern vorkommt.
+Falls nicht vorhanden: aus
+Falls nicht vorhanden: {1}
+Zweite Untertitelsprache
+Kontur
+Schatten
+Keine Kontur
+Untertitelposition
+Wie hoch im Bild der Text steht.
+Unten
+Etwas höher
+Höher
+Ganz hoch
+Untertitelschrift
+Eine TTF- oder OTF-Datei von diesem Handy oder eine Schrift des Handys. Nur Media3: VLC behält seine eigene Schrift.
+Diese Datei ist keine Schrift, die Android lesen kann.
+Standard
+Serifen
+Eigene Schrift
+Geräuschbeschreibungen ausblenden
+Lässt weg, was für Gehörlose dasteht, etwa [Tür knarrt] und wer spricht. Nur Media3.
+Von TMDB. Mehr auf diesen Seiten:
+Sender
+Studios
+Hier ist nichts.
+TMDB ist nicht erreichbar. Prüfe die Verbindung und versuche es erneut.
+Erneut versuchen
+Verborgen, bis du sie siehst. Zum Anzeigen tippen.
+Watchlys Texte in deiner Sprache.
+Handlung in deiner Sprache
+Worum es in einem Film oder einer Folge geht, und die Namen der Folgen, sofern TMDB sie übersetzt hat.
+Spoiler verbergen
+Bei noch nicht begonnenen Folgen ist das Bild unscharf, Name und Handlung sind verborgen.
+Seiten einfärben
+Auch Hintergründe und Karten nehmen etwas von der Akzentfarbe an.
+App-Symbol
+Das Symbol auf deinem Startbildschirm. Der Wechsel kann einige Sekunden dauern, Watchly kann sich dabei schließen, und bei manchen Handys musst du das Symbol neu auf den Startbildschirm legen.
+Rot
+Schwarz
+Ozean
+Violett
+Smaragd
+Genres
+Zu viele falsche Versuche. Versuche es in {1} erneut
+Hinweis (optional)
+Alle können ihn sehen
+Der Hinweis darf die PIN nicht enthalten
+Hinweis anzeigen
+Experimentell
+Neues zum Ausprobieren, zuerst ein Equalizer
+Equalizer
+Ändert, wie Filme auf diesem Telefon und seinen Kopfhörern klingen, aber nicht auf einem Fernseher, auf den du streamst. Wechsle den Klang, während ein Film läuft, neben seinen Tonspuren.
+Klare Stimmen
+Mehr Bass
+Kino
+Weniger schrill
+Spät am Abend
+Eigene Einstellung
+Sprache tritt hervor, Dröhnen tritt zurück.
+Tiefer und voller. Am besten mit Kopfhörern.
+Tiefer Bass und helle Details, für große Filme.
+Nimmt scharfen, schrillen Tönen die Härte.
+Weniger Bass durch die Wände, Stimmen bleiben klar.
+Stelle jedes Band selbst ein.
+Dieses Telefon kann den Equalizer nicht ausführen.
+Zurücksetzen

@@ -119,10 +119,14 @@ object Ink {
         p = if (!dark) LIGHT else if (amoled) BLACK else DARK
     }
 
-    val bg get() = p.bg
-    val surface get() = p.surface
-    val surface2 get() = p.surface2
-    val stroke get() = p.stroke
+    /** Pages, cards and lines with a little of the accent in them ([Settings.tintPages]); pure black stays black. */
+    var tinted by mutableStateOf(false)
+    private fun mix(c: Color, much: Float) = if (tinted) androidx.compose.ui.graphics.lerp(c, accent, much) else c
+
+    val bg get() = if (pureBlack) p.bg else mix(p.bg, 0.06f)
+    val surface get() = mix(p.surface, 0.10f)
+    val surface2 get() = mix(p.surface2, 0.14f)
+    val stroke get() = mix(p.stroke, 0.18f)
     val text get() = p.text
     val muted get() = p.muted
     val faint get() = p.faint

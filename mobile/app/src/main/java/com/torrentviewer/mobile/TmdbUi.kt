@@ -3,6 +3,8 @@ package com.torrentviewer.mobile
 import dev.chrisbanes.haze.hazeSource
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.background
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -71,20 +73,26 @@ fun TooOldForKids(title: Title, certificate: String, onBack: () -> Unit) {
 
 /** Opening a card asks TMDB for its IMDb id first, the one thing the rest of the app goes by. */
 @Composable
-private fun rememberCardOpener(onOpen: (Title) -> Unit): (TmdbCard) -> Unit {
+fun rememberCardOpener(onOpen: (Title) -> Unit): (TmdbCard) -> Unit {
     val scope = rememberCoroutineScope()
     return remember(onOpen) {
         { card -> scope.launch { Tmdb.imdbOf(card)?.let { onOpen(Title(it, card.kind, card.title, year = card.year, poster = card.poster)) } } }
     }
 }
 
+/** A card from TMDB's lists as Home's are, with IMDb's score rather than TMDB's own. */
+@Composable
+fun TmdbPoster(card: TmdbCard, onClick: () -> Unit, modifier: Modifier = Modifier) =
+    TitleCard(card.poster, card.title, onClick, modifier, info = card.year, rating = imdbScore("${card.kind}:${card.id}", card.kind) { Tmdb.imdbOf(card) })
+
 /** The cast from TMDB: real photos, who each one plays, and a tap through to what else they're in. */
 @Composable
 fun PeopleRow(people: List<CastMember>, onPerson: ((CastMember) -> Unit)?) {
     Column(Modifier.padding(top = 18.dp)) {
         Text("Cast", Modifier.padding(bottom = 10.dp), style = Type.title.copy(fontSize = 16.sp, fontWeight = FontWeight.Bold))
-        LazyRow(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-            items(people, key = { it.id }) { person ->
+        // Not a LazyRow: that is as tall as whoever is in view, and a long name going off the side moved the page under it.
+        Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+            people.forEach { person ->
                 Tap({ onPerson?.invoke(person) }, Modifier.width(84.dp)) {
                     Column(Modifier.fillMaxWidth(), horizontalAlignment = Alignment.CenterHorizontally) {
                         Box(Modifier.size(72.dp).clip(CircleShape).background(Ink.surface2), contentAlignment = Alignment.Center) {
@@ -108,7 +116,7 @@ fun SimilarRail(cards: List<TmdbCard>, onOpen: (Title) -> Unit, modifier: Modifi
         Text("More like this", Modifier.padding(bottom = 10.dp), style = Type.title.copy(fontSize = 16.sp, fontWeight = FontWeight.Bold))
         LazyRow(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
             items(cards, key = { "${it.kind}:${it.id}" }) { card ->
-                TitleCard(card.poster, card.title, { open(card) }, Modifier.width(112.dp), info = card.year)
+                TmdbPoster(card, { open(card) }, Modifier.width(112.dp))
             }
         }
     }
@@ -154,7 +162,7 @@ fun PersonScreen(id: Int, name: String, onOpen: (Title) -> Unit, onBack: () -> U
                 }
             }
             items(p?.credits.orEmpty(), key = { "${it.kind}:${it.id}" }) { card ->
-                TitleCard(card.poster, card.title, { open(card) }, Modifier.fillMaxWidth(), info = card.year)
+                TmdbPoster(card, { open(card) }, Modifier.fillMaxWidth())
             }
         }
         FrostBackBar(haze, grid.scrolled(), name, onBack)

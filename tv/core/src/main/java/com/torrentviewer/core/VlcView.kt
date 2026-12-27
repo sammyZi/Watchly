@@ -17,6 +17,9 @@ import java.io.File
 
 private const val TAG = "VlcView"
 
+/** How much louder night mode makes the quiet, in hundredths of a decibel. Calibration knob. */
+private const val NIGHT_GAIN = 1200
+
 /** One selectable stream inside the media. `id` is libVLC's, not an index. */
 data class Track(val id: Int, val name: String)
 
@@ -56,6 +59,60 @@ abstract class Video(context: Context) : FrameLayout(context) {
     var onNote: (String) -> Unit = {}
     /** Subtitle text; null is the player's own default. Set before [open] — libVLC reads it only when it starts. */
     open var subtitleStyle: SubtitleStyle? = null
+    /** "[door creaks]" and "JOHN:" left out. Media3's alone: libVLC draws its own words. */
+    open var hideSounds = false
+    /**
+     * Quiet sounds and voices louder, loud ones held where they were, for a low volume at night: Android's own effect,
+     * on the sound this player makes. Sound sent undecoded to a receiver isn't touched.
+     */
+    var nightMode = false
+        set(value) {
+            field = value
+            if (value && loudness == null) loudness = runCatching {
+                android.media.audiofx.LoudnessEnhancer(audioSession).apply {
+                    setTargetGain(NIGHT_GAIN)
+                    enabled = true
+                }
+            }.onFailure { Log.w(TAG, "no night mode on this device", it) }.getOrNull()
+            if (!value) dropNightMode()
+        }
+    private var loudness: android.media.audiofx.LoudnessEnhancer? = null
+    /** Both players are told to play into this one, so the effect outlives a reopen. */
+    protected val audioSession = (context.getSystemService(Context.AUDIO_SERVICE) as AudioManager).generateAudioSessionId()
+
+    private fun dropNightMode() {
+        runCatching { loudness?.release() }
+        loudness = null
+    }
+
+    /** How far each of [EQ_BANDS] is raised or lowered, in dB; null is the sound as it comes. As [nightMode], on this player's sound alone. */
+    var equalizer: List<Int>? = null
+        set(value) {
+            if (field == value) return
+            field = value
+            if (value == null || !equalizerWorks) return dropEqualizer()
+            runCatching { tuner?.tune(value) ?: run { tuner = Equalizer(audioSession, value) } }.onFailure {
+                Log.w(TAG, "no equalizer on this device", it)
+                onNote("no equalizer on this device: $it")
+                dropEqualizer()
+            }
+        }
+    private var tuner: Equalizer? = null
+
+    private fun dropEqualizer() {
+        runCatching { tuner?.release() }
+        tuner = null
+    }
+
+    protected fun dropEffects() {
+        dropNightMode()
+        dropEqualizer()
+    }
+
+    /** Positive plays the sound later than the picture, negative earlier: for headphones or a speaker that lag. */
+    abstract fun setAudioDelay(ms: Long)
+    /** The film's own chapters, once it has loaded. */
+    abstract fun chapters(): List<Chapter>
     /** What a link's server wants with each request (an addon's `proxyHeaders`). Set before [open]. */
     var headers: Map<String, String> = emptyMap()
 
@@ -201,6 +258,17 @@ class VlcView(context: Context) : Video(context) {
         runCatching { player?.spuDelay = ms * 1000 }
         return true
     }
+
+    private var audioDelayMs = 0L
+
+    override fun setAudioDelay(ms: Long) {
+        audioDelayMs = ms
+        runCatching { player?.setAudioDelay(ms * 1000) }
+    }
+
+    override fun chapters(): List<Chapter> = runCatching { player?.getChapters(-1) }.getOrNull().orEmpty()
+        .mapIndexed { i, c -> Chapter(c.timeOffset / 1000.0, c.name?.trim().orEmpty().ifEmpty { "Chapter ${i + 1}" }) }
+        .takeIf { it.size > 1 }.orEmpty()
 
     /** null turns subtitles off. libVLC uses -1 for "no track". */
     override fun setSubtitleTrack(id: Int?) {
@@ -353,12 +421,16 @@ class VlcView(context: Context) : Video(context) {
                     // right on the download edge, so most seeks — and the jump to the index on
                     // open — waited for a piece. From loopback, 4MB refills in milliseconds.
                     "--prefetch-buffer-size=4096", "--prefetch-read-size=1048576",
+                    "--audiotrack-session-id=$audioSession",
                 ) + subtitleStyle?.let { s ->
                     listOf(
                         "--freetype-rel-fontsize=${SUB_SIZES[s.size] ?: 16}",
                         "--freetype-color=${if (s.yellow) 0xFFFF00 else 0xFFFFFF}",
                         "--freetype-background-color=0",
                         "--freetype-background-opacity=${if (s.box) 160 else 0}",
+                        "--freetype-outline-opacity=${if (s.edge == "outline") 255 else 0}",
+                        "--freetype-shadow-opacity=${if (s.edge == "shadow") 200 else 0}",
+                        "--sub-margin=${videoLayout.height * s.raise / 100}",
                     )
                 }.orEmpty()),
             ).also {
@@ -404,6 +476,7 @@ class VlcView(context: Context) : Video(context) {
             mediaPlayer.play()
             mediaPlayer.setSpuTrack(wantedSpu ?: -1)
             if (spuDelayMs != 0L) runCatching { mediaPlayer.spuDelay = spuDelayMs * 1000 }
+            if (audioDelayMs != 0L) runCatching { mediaPlayer.setAudioDelay(audioDelayMs * 1000) }
             attachPendingSubs()
         } catch (e: Throwable) {
             Log.e(TAG, "could not start playback", e)
@@ -534,6 +607,7 @@ class VlcView(context: Context) : Video(context) {
     }
 
     override fun onDetachedFromWindow() {
+        dropEffects()
         release()
         super.onDetachedFromWindow()
     }

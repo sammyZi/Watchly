@@ -42,6 +42,10 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxScope
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxHeight
@@ -345,6 +349,20 @@ fun Action(
 fun RoundIcon(@DrawableRes icon: Int, onClick: () -> Unit, modifier: Modifier = Modifier, size: Dp = 40.dp) {
     Tap(onClick, modifier.size(size), CircleShape) {
         Box(Modifier.background(Color.Black.copy(alpha = 0.5f)), contentAlignment = Alignment.Center) { Lc(icon, tint = Color.White, size = size * 0.5f) }
+    }
+}
+
+/** A line of filters running to the screen's edges; [onClear], while any is on, is a cross at its end that never scrolls away. */
+@Composable
+fun FilterRow(onClear: (() -> Unit)?, modifier: Modifier = Modifier, chips: @Composable () -> Unit) {
+    Row(modifier.bleed(EDGE), verticalAlignment = Alignment.CenterVertically) {
+        Row(
+            Modifier.weight(1f).horizontalScroll(rememberScrollState()).padding(start = EDGE, end = if (onClear == null) EDGE else 8.dp),
+            horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically,
+        ) { chips() }
+        if (onClear != null) Tap(onClear, Modifier.padding(start = 8.dp, end = EDGE).size(36.dp).semantics { contentDescription = com.torrentviewer.core.tr("Clear") }, CircleShape) {
+            Box(Modifier.background(Ink.text.copy(alpha = 0.14f)), contentAlignment = Alignment.Center) { Lc(L.drawable.lucide_ic_x, tint = Ink.text, size = 18.dp) }
+        }
     }
 }
 
@@ -683,20 +701,16 @@ private val CARD = RoundedCornerShape(10.dp)
 
 /**
  * A poster with its name and a line of facts under it, as the streaming apps set them:
- * a hairline so a pale poster keeps its edge on the light page, a [badge] in the corner,
- * and how far it was watched along the foot.
+ * a [badge] in the corner, and how far it was watched along the foot. One card for the whole app.
  */
 @Composable
 fun TitleCard(
     art: String?, name: String, onClick: () -> Unit, modifier: Modifier = Modifier,
     info: String? = null, badge: String? = null, progress: Float? = null, onLongClick: (() -> Unit)? = null, rating: String? = null,
-    /** The hairline round the poster; Home's rows go without it. */
-    outline: Boolean = true,
 ) {
     Column(modifier) {
         Tap(onClick, Modifier.fillMaxWidth().aspectRatio(2f / 3f), CARD, onLongClick) {
             Artwork(art, name, Modifier.fillMaxSize())
-            if (outline) Box(Modifier.matchParentSize().border(1.dp, Ink.stroke, CARD))
             rating?.takeIf { it.isNotBlank() }?.let { ImdbMark(it, Modifier.align(Alignment.BottomStart).padding(6.dp)) }
             badge?.let {
                 Text(
@@ -715,7 +729,29 @@ fun TitleCard(
 /** Posters, for search results, lists and whole shelves. */
 @Composable
 fun PosterCard(title: Title, onClick: () -> Unit, modifier: Modifier = Modifier, sub: String? = null, onLongClick: (() -> Unit)? = null) =
-    TitleCard(title.poster ?: title.wide, title.title, onClick, modifier, info = sub, onLongClick = onLongClick, rating = title.rating)
+    TitleCard(title.poster ?: title.wide, title.title, onClick, modifier, info = sub, onLongClick = onLongClick, rating = title.rating ?: imdbScore(title.imdb, title.kind) { title.imdb })
+
+/** The scores looked up this run, by what each card is known by. */
+private val scores = HashMap<String, String>()
+
+/** A card's IMDb score where its list came without one. Asked once the card has stayed in view a moment, so a fling past asks nothing. */
+@Composable
+fun imdbScore(card: String, kind: String, imdb: suspend () -> String?): String? {
+    val score by androidx.compose.runtime.produceState(scores[card], card) {
+        if (value != null) return@produceState
+        kotlinx.coroutines.delay(300)
+        value = imdb()?.takeIf { it.startsWith("tt") }?.let { com.torrentviewer.core.Meta.ratingOf(it, kind) }?.also { scores[card] = it }
+    }
+    return score
+}
+
+/** Out past the page's side margins to the edge of the screen: a row that scrolls sideways isn't cut off short of it. */
+fun Modifier.bleed(margin: Dp) = layout { measurable, constraints ->
+    val m = margin.roundToPx()
+    val wide = constraints.maxWidth + 2 * m
+    val p = measurable.measure(constraints.copy(minWidth = wide, maxWidth = wide))
+    layout(constraints.maxWidth, p.height) { p.place(-m, 0) }
+}
 
 /** Cards still on their way: the same shape, gently pulsing. */
 @Composable

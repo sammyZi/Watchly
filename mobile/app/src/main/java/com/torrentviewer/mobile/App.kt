@@ -153,6 +153,7 @@ sealed interface Page {
     data object WatchOrders : Page
     data class WatchOrder(val order: com.torrentviewer.core.WatchOrder) : Page
     data class Person(val id: Int, val name: String) : Page
+    data class Studio(val studio: com.torrentviewer.core.Studio) : Page
     data class Top(val kind: String) : Page
     data object Random : Page
     data object Notifications : Page
@@ -165,6 +166,7 @@ private fun keyOf(index: Int, page: Page) = when (page) {
     Page.WatchOrders -> "orders:$index"
     is Page.WatchOrder -> "order:$index:${page.order.id}"
     is Page.Person -> "person:$index:${page.id}"
+    is Page.Studio -> "studio:$index:${page.studio.network}:${page.studio.id}"
     is Page.Top -> "top:$index"
     Page.Random -> "random:$index"
     Page.Notifications -> "notifications:$index"
@@ -271,6 +273,7 @@ fun App(watch: Watch, incoming: MutableState<Uri?>) {
         }
     }
     Ink.accent = accentOf(settings.accent)
+    Ink.tinted = settings.tintPages
     // By the palette in use, so Material's colours change in the same frame as the page's.
     val scheme = if (Ink.isDark) darkColorScheme(primary = Ink.accent, background = Ink.bg, surface = Ink.surface) else lightColorScheme(primary = Ink.accent, background = Ink.bg, surface = Ink.surface)
     MaterialTheme(colorScheme = scheme) {
@@ -571,7 +574,7 @@ private fun Shell(watch: Watch, incoming: MutableState<Uri?>, barHaze: dev.chris
     // A party guest picking their own copy: the film's page, its sources there to choose from.
     LaunchedEffect(ownSourceFor) { ownSourceFor?.let { openTitle(it); ownSourceFor = null } }
     val openOrder: (com.torrentviewer.core.WatchOrder) -> Unit = { pages.add(Page.WatchOrder(it)) }
-    val body: @Composable () -> Unit = {
+    val pagesNow by androidx.compose.runtime.rememberUpdatedState<@Composable () -> Unit> {
       // A page opening — a title's, mostly — fades up from just under full size; going back, it shrinks away over the one under it.
       AnimatedContent(
         pages.lastIndex to pages.lastOrNull(),
@@ -591,7 +594,8 @@ private fun Shell(watch: Watch, incoming: MutableState<Uri?>, barHaze: dev.chris
         if (top != null) {
             holder.SaveableStateProvider(keyOf(index, top)) {
                 when (top) {
-                    is Page.Detail -> DetailScreen(top.title, watch, onOrder = openOrder, onOpen = openTitle, onPerson = { pages.add(Page.Person(it.id, it.name)) }, onBack = ::pop, startSeason = top.season)
+                    is Page.Detail -> DetailScreen(top.title, watch, onOrder = openOrder, onOpen = openTitle, onPerson = { pages.add(Page.Person(it.id, it.name)) }, onStudio = { pages.add(Page.Studio(it)) }, onBack = ::pop, startSeason = top.season)
+                    is Page.Studio -> StudioScreen(top.studio, onOpen = openTitle, onBack = ::pop)
                     is Page.Person -> PersonScreen(top.id, top.name, onOpen = openTitle, onBack = ::pop)
                     is Page.Top -> TopScreen(top.kind, onOpen = openTitle, onBack = ::pop)
                     Page.Random -> PressMeScreen(onOpen = openTitle, onBack = ::pop)
@@ -618,7 +622,7 @@ private fun Shell(watch: Watch, incoming: MutableState<Uri?>, barHaze: dev.chris
                         Tab.HOME -> androidx.compose.runtime.key(home) {
                             HomeScreen(home, watch, me, onOpen = openTitle, onShelf = { pages.add(Page.Catalog(it)) }, onTop = { pages.add(Page.Top(it)) }, onRandom = { com.torrentviewer.core.PressMe.clear(); pages.add(Page.Random) }, onProfile = { switching = true }, onNotifications = { pages.add(Page.Notifications) })
                         }
-                        Tab.SEARCH -> SearchScreen(watch, onOpen = openTitle)
+                        Tab.SEARCH -> SearchScreen(watch, onOpen = openTitle, onStudio = { pages.add(Page.Studio(it)) })
                         Tab.LIBRARY -> LibraryScreen(watch, me, onOpen = openTitle, onDownloads = { pages.add(Page.Downloads) })
                         Tab.SETTINGS -> SettingsScreen(watch, me, onSwitchProfile = { switching = true }, onEditHome = { home.editing = true; tab = Tab.HOME })
                     }
@@ -627,6 +631,9 @@ private fun Shell(watch: Watch, incoming: MutableState<Uri?>, barHaze: dev.chris
         }
       }
     }
+    // Moved between the two layouts below, not built again: turning the phone shut whatever a page had open, a trailer
+    // that had just asked for the turn included.
+    val body = remember { androidx.compose.runtime.movableContentOf { pagesNow() } }
     val choose: (Tab) -> Unit = { t ->
         clearPages()
         tab = t

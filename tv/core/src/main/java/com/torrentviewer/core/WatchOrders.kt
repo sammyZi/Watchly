@@ -165,10 +165,51 @@ object Tmdb {
                 val found = JSONObject(get("/find/$imdb?external_source=imdb_id"))
                 val tv = kind == "tv"
                 val id = found.optJSONArray(if (tv) "tv_results" else "movie_results")?.optJSONObject(0)?.optInt("id") ?: return@withContext null
-                val json = get(if (tv) "/tv/$id?append_to_response=credits,content_ratings,recommendations" else "/movie/$id?append_to_response=credits,release_dates,recommendations")
+                val json = get(if (tv) "/tv/$id?append_to_response=credits,content_ratings,recommendations,reviews,videos" else "/movie/$id?append_to_response=credits,release_dates,recommendations,reviews,videos")
                 parseTmdbTitle(json, if (tv) "tv" else "movie").also { titles[imdb] = it }
             }.getOrNull()
         }
+    }
+
+    /** What is asked of TMDB for the app's language; null in English, which is what everything comes in. */
+    private fun wordsIn(): String? = when (val tag = I18n.language) {
+        null, "en" -> null
+        "pt" -> "pt-BR"
+        "zh" -> "zh-CN"
+        else -> tag
+    }
+
+    private val plots = java.util.concurrent.ConcurrentHashMap<String, String>()
+    private val episodeWords = java.util.concurrent.ConcurrentHashMap<String, Map<Int, Pair<String?, String?>>>()
+
+    /** A title's story in the app's language; null in English, or when TMDB has none in it. */
+    suspend fun plot(imdb: String, kind: String): String? {
+        val lang = wordsIn() ?: return null
+        plots["$imdb:$lang"]?.let { return it }
+        return withContext(Dispatchers.Default) {
+            runCatching {
+                val id = idOf(imdb, kind) ?: return@runCatching null
+                JSONObject(get("/${if (kind == "tv") "tv" else "movie"}/$id?language=$lang")).str("overview")?.also { plots["$imdb:$lang"] = it }
+            }.getOrNull()
+        }
+    }
+
+    /** A season's episodes in the app's language: see [parseEpisodeWords]. Empty in English. */
+    suspend fun episodeWords(imdb: String, season: Int): Map<Int, Pair<String?, String?>> {
+        val lang = wordsIn() ?: return emptyMap()
+        val slot = "$imdb:$season:$lang"
+        episodeWords[slot]?.let { return it }
+        return withContext(Dispatchers.Default) {
+            runCatching {
+                val id = idOf(imdb, "tv") ?: return@runCatching emptyMap()
+                parseEpisodeWords(get("/tv/$id/season/$season?language=$lang")).also { episodeWords[slot] = it }
+            }.getOrDefault(emptyMap())
+        }
+    }
+
+    /** A page (from 1) of what [studio] made, or its network shows, narrowed as [studioQuery] says. [kind] is "movie" or "tv". Throws when TMDB can't be reached. */
+    suspend fun madeBy(studio: Studio, kind: String, page: Int, genre: String? = null, decade: Int? = null, atLeast: Int? = null): List<TmdbCard> = withContext(Dispatchers.Default) {
+        parseCards(get(studioQuery(studio, kind, page, genre, decade, atLeast)), kind)
     }
 
     private val stills = java.util.concurrent.ConcurrentHashMap<String, Map<Int, String>>()
@@ -225,8 +266,11 @@ object Tmdb {
     }
 
     /** What the app knows a card by; null if TMDB has none for it, and it can't be opened. */
-    suspend fun imdbOf(card: TmdbCard): String? =
-        runCatching { JSONObject(get("/${card.kind}/${card.id}/external_ids")).str("imdb_id") }.getOrNull()
+    suspend fun imdbOf(card: TmdbCard): String? {
+        val slot = "${card.kind}/${card.id}"
+        return imdbs[slot] ?: runCatching { JSONObject(get("/$slot/external_ids")).str("imdb_id") }.getOrNull()?.also { imdbs[slot] = it }
+    }
+    private val imdbs = java.util.concurrent.ConcurrentHashMap<String, String>()
 
     /** What's trending on TMDB this week, as titles by their IMDb id (one without is left out); empty with no key. */
     suspend fun trending(kind: String): List<Title> {

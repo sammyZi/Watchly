@@ -1341,3 +1341,96 @@ Press me
 A random film, series or anime, by genre and rating.
 Voice search
 {} +{}
+Skip credits
+Are you still watching?
+Keep watching
+I'm done
+Playing in {}
+Watchly keeps the stream going for it. Leave this open until you're done.
+Play here instead
+That player couldn't open it, so it plays here.
+Night mode on
+Night mode off
+Voices and quiet sounds louder, loud scenes held back.
+Kept for {}.
+Chapters
+Chapter {}
+Violence
+Sex and nudity
+Strong language
+Alcohol and drugs
+Frightening scenes
+Mild
+Moderate
+Severe
+Play in another app
+Every film and episode opens in the player you pick, streamed through Watchly. What it says of where you stopped is kept, if it says anything. Watch parties and casting stay in Watchly.
+Watchly's own player
+After three episodes in a row with nobody touching the player, it asks before going on.
+Content warnings
+As a film or episode starts: its age rating, and how much violence, language and the like viewers say it has.
+If missing: off
+If missing: {}
+Second subtitle language
+Outline
+Shadow
+No outline
+Subtitle position
+How far up the picture the words sit.
+Bottom
+A little higher
+Higher
+Highest
+Subtitle font
+A TTF or OTF file from this phone, or one of the phone's own. Media3 only: VLC keeps its own font.
+That file isn't a font Android can read.
+Standard
+Serif
+Your own font
+Hide sound descriptions
+Leaves out what is there for those who can't hear, such as [door creaks] and who is speaking. Media3 only.
+From TMDB. More on these sites:
+Networks
+Studios
+Nothing here.
+TMDB can't be reached. Check the connection and try again.
+Try again
+Hidden until you watch it. Tap to show.
+Watchly's words in your language.
+Stories in your language
+What a film or episode is about, and episodes' names, where TMDB has them translated.
+Hide spoilers
+Episodes you haven't begun keep their picture blurred, and their name and story hidden.
+Tint the pages
+Backgrounds and cards take on a little of the accent colour too.
+App icon
+The icon on your home screen. It can take a few seconds to change, Watchly may close as it does, and some phones ask you to put the icon back on the home screen.
+Red
+Black
+Ocean
+Violet
+Emerald
+Genres
+Too many wrong tries. Try again in {}
+Hint (optional)
+Everyone can see it
+The hint can't contain the PIN
+Show hint
+Experimental
+New things to try, starting with an equalizer
+Equalizer
+Changes how films sound on this phone and its headphones, but not on a TV you cast to. Switch between sounds while a film plays, beside its audio tracks.
+Clear voices
+Bass boost
+Cinema
+Less harsh
+Late night
+Your own
+Speech comes forward, rumble goes back.
+Deeper and fuller. Best on headphones.
+Deep bass and bright detail, for big films.
+Takes the edge off sharp, piercing sound.
+Less bass through the walls, voices still clear.
+Set each band yourself.
+This phone can't run the equalizer.
+Reset

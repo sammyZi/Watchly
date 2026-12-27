@@ -1341,3 +1341,96 @@ Bana bas
 Türe ve puana göre rastgele bir film, dizi veya anime.
 Sesli arama
 {1} +{2}
+Jeneriği atla
+Hâlâ izliyor musun?
+İzlemeye devam et
+Bitirdim
+{1} uygulamasında oynatılıyor
+Watchly yayını onun için sürdürüyor. Bitirene kadar bunu açık bırak.
+Burada oynat
+O oynatıcı açamadı, bu yüzden burada oynuyor.
+Gece modu açık
+Gece modu kapalı
+Sesler ve kısık sesler daha yüksek, gürültülü sahneler dengeli.
+{1} için kaydedildi.
+Bölümler (film)
+Kısım {1}
+Şiddet
+Cinsellik ve çıplaklık
+Küfürlü dil
+Alkol ve uyuşturucu
+Korkutucu sahneler
+Hafif
+Orta
+Ağır
+Başka uygulamada oynat
+Her film ve bölüm seçtiğin oynatıcıda, Watchly üzerinden açılır. Nerede kaldığını bildirirse kaydedilir. İzleme partileri ve TV'ye yansıtma Watchly'de kalır.
+Watchly'nin kendi oynatıcısı
+Art arda üç bölüm boyunca kimse oynatıcıya dokunmazsa devam etmeden önce sorar.
+İçerik uyarıları
+Film ya da bölüm başlarken: yaş sınırı ve izleyicilere göre ne kadar şiddet, küfür ve benzeri içerdiği.
+Yoksa: kapalı
+Yoksa: {1}
+İkinci altyazı dili
+Dış çizgi
+Gölge
+Çizgisiz
+Altyazı konumu
+Yazının görüntüde ne kadar yukarıda duracağı.
+Altta
+Biraz yukarıda
+Daha yukarıda
+En yukarıda
+Altyazı yazı tipi
+Bu telefondan bir TTF ya da OTF dosyası veya telefonun kendi yazı tipi. Yalnızca Media3: VLC kendi yazı tipini kullanır.
+Bu dosya Android'in okuyabildiği bir yazı tipi değil.
+Standart
+Serifli
+Kendi yazı tipin
+Ses açıklamalarını gizle
+[kapı gıcırdar] gibi işitme engelliler için olanları ve kimin konuştuğunu çıkarır. Yalnızca Media3.
+TMDB'den. Daha fazlası bu sitelerde:
+Kanallar
+Stüdyolar
+Burada bir şey yok.
+TMDB'ye ulaşılamıyor. Bağlantını kontrol edip yeniden dene.
+Yeniden dene
+İzleyene kadar gizli. Göstermek için dokun.
+Watchly'nin metinleri senin dilinde.
+Konular senin dilinde
+Bir film ya da bölümün konusu ve bölüm adları, TMDB'de çevirisi varsa.
+Spoiler gizle
+Başlamadığın bölümlerin görüntüsü bulanık, adı ve konusu gizli kalır.
+Sayfaları renklendir
+Arka planlar ve kartlar da vurgu renginden biraz alır.
+Uygulama simgesi
+Ana ekranındaki simge. Değişmesi birkaç saniye sürebilir, bu sırada Watchly kapanabilir ve bazı telefonlarda simgeyi ana ekrana yeniden koyman gerekir.
+Kırmızı
+Siyah
+Okyanus
+Mor
+Zümrüt
+Türler
+Çok fazla yanlış deneme. Tekrar denemek için kalan süre: {1}
+İpucu (isteğe bağlı)
+Herkes görebilir
+İpucu PIN'i içeremez
+İpucunu göster
+Deneysel
+Denenecek yenilikler, ilk olarak bir ekolayzer
+Ekolayzer
+Filmlerin bu telefonda ve kulaklıkta nasıl duyulduğunu değiştirir, ama yayın yaptığın TV'de değiştirmez. Film oynarken ses parçalarının yanından sesler arasında geçiş yap.
+Net sesler
+Güçlü bas
+Sinema
+Daha yumuşak
+Gece geç saat
+Kendi ayarın
+Konuşmalar öne çıkar, uğultu geri çekilir.
+Daha derin ve dolgun. En iyisi kulaklıkla.
+Derin bas ve parlak ayrıntılar, büyük filmler için.
+Keskin ve tiz sesleri yumuşatır.
+Duvarlardan daha az bas geçer, sesler net kalır.
+Her bandı kendin ayarla.
+Bu telefon ekolayzeri çalıştıramıyor.
+Sıfırla
