@@ -1163,16 +1163,17 @@ public sealed partial class PlayerView
         Glide(350, k => flash.Opacity = 1 - k, 300, () => floatLayer.Children.Remove(flash));
     }
 
-    /// <summary>Skip intro, bottom-right, where Up next sits later.</summary>
+    /// <summary>Skip recap or intro, bottom-right, where Up next sits later.</summary>
     Control SkipIntroButton()
     {
-        var skip = Tap(Across(WIcon("chevrons-right", 18, Brushes.Black), Pad(WText("Skip intro", 15, Brushes.Black, FontWeight.Bold), 8, 0)), SkipIntro, "Skip intro", 99, new Thickness(18, 11, 18, 11), Brushes.White);
+        var words = OnNow is { Recap: true } ? "Skip recap" : "Skip intro";
+        var skip = Tap(Across(WIcon("chevrons-right", 18, Brushes.Black), Pad(WText(words, 15, Brushes.Black, FontWeight.Bold), 8, 0)), SkipIntro, words, 99, new Thickness(18, 11, 18, 11), Brushes.White);
         return Appear(At(Place(new Border { Child = skip }, HorizontalAlignment.Right, VerticalAlignment.Bottom), 0, 0, 20, showUi ? 120 : 28), "intro", 250, dx: 60);
     }
 
     void SkipIntro()
     {
-        if (intro is not { } i) return;
+        if (OnNow is not { } i) return;
         SeekTo((long)(i.End * 1000));
         Render();
     }

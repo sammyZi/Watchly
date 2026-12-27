@@ -194,8 +194,9 @@ public sealed partial class PlayerView : UserControl, IDisposable, IPartyPlayer
     readonly Dictionary<string, Dictionary<int, string>> stills = new();
     bool episodesOpen;
     bool dismissedNext;
-    /// <summary>IntroDB's window for this episode, once it answers.</summary>
-    Intro? intro;
+    /// <summary>IntroDB's recap and intro for this episode, once it answers, and the one on now.</summary>
+    List<Intro> skips = new();
+    Intro? OnNow => skips.FirstOrDefault(i => i.Covers(current / 1000.0));
     /// <summary>Once per intro: seeking back into it to watch it is not undone.</summary>
     bool autoSkipped;
     bool fullscreen;
@@ -391,16 +392,16 @@ public sealed partial class PlayerView : UserControl, IDisposable, IPartyPlayer
     /// <summary>This episode's or film's intro — asked again as the episode becomes known, as on the TV.</summary>
     async Task LoadIntro()
     {
-        if (intro is not null || request.Imdb is not { Length: > 0 } imdb) return;
+        if (skips.Count > 0 || request.Imdb is not { Length: > 0 } imdb) return;
         var ep = PlayingEp;
         var key = (object?)ep ?? "none";
         if (Equals(introAsked, key)) return;
         introAsked = key;
         var found = ep is { } at ? await IntroDb.Find(imdb, at.Season, at.Episode)
-            : request.Kind == "movie" ? await IntroDb.Find(imdb) : null;
+            : request.Kind == "movie" ? await IntroDb.Find(imdb) : new();
         // An earlier ask, still out when this one answered, never clears what it found.
-        if (found is null || disposed) return;
-        intro = found;
+        if (found.Count == 0 || disposed) return;
+        skips = found;
         Render();
     }
 
@@ -999,7 +1000,8 @@ public sealed partial class PlayerView : UserControl, IDisposable, IPartyPlayer
         }
 
         // A guest's skip would only be asked about: the leader's own brings everyone along.
-        if (intro is { } skipping && !autoSkipped && !party.Guest && shell.Settings.AutoSkipIntro && duration > 0 && IsPlayingSafe && skipping.Covers(current / 1000.0))
+        // Never a recap: after months away it is what the viewer needs, so that is always the button.
+        if (!autoSkipped && !party.Guest && shell.Settings.AutoSkipIntro && duration > 0 && OnNow is { Recap: false } skipping && IsPlayingSafe)
         {
             autoSkipped = true;
             SeekTo((long)(skipping.End * 1000));
@@ -1059,7 +1061,7 @@ public sealed partial class PlayerView : UserControl, IDisposable, IPartyPlayer
     /// </summary>
     string Signature() => string.Join('|',
         started, Preparing, showUi, locked, buffering || stalled, started && IsPlayingSafe, PauseCard,
-        picking, more, searchingSubs, hud, UpNextVisible, SkipIntroVisible,
+        picking, more, searchingSubs, hud, UpNextVisible, SkipIntroVisible, OnNow?.Recap,
         failure, failureFatal, scaleIdx, rate, fullscreen, pip, showInfo,
         userMuted, tracksVersion,
         stats != null, subLoading, subResults.Count, partyOpen, party.Signature);
@@ -1095,7 +1097,7 @@ public sealed partial class PlayerView : UserControl, IDisposable, IPartyPlayer
     /// <summary>Paused with the controls away: what you are watching and how much is left.</summary>
     bool PauseCard => started && !Preparing && !showUi && !SheetOpen && !locked && !pip && !buffering && !stalled && SafeState == VLCState.Paused;
 
-    bool SkipIntroVisible => intro is { } i && started && duration > 0 && !Preparing && !locked && !SheetOpen && !UpNextVisible && i.Covers(current / 1000.0);
+    bool SkipIntroVisible => started && duration > 0 && !Preparing && !locked && !SheetOpen && !UpNextVisible && OnNow is not null;
 
     bool UpNextVisible => request.Next is not null && !dismissedNext && Sleep[sleepIdx] >= 0 && duration > 0 && duration - current <= UpNextSeconds * 1000;
 

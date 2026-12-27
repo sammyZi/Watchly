@@ -409,8 +409,8 @@ private fun Player(watch: Watch, sleepState: MutableState<Int>, sleepEndsState: 
     /** Locked, with the lock icon up in its corner. */
     var lockShown by remember { mutableStateOf(false) }
     var boosting by remember { mutableStateOf(false) }
-    /** IntroDB's window for this episode once it answers; until then, one marked on this phone before. */
-    var intro by remember { mutableStateOf(show?.let(Intros::get)) }
+    /** This episode's recap and intro once IntroDB answers; until then, an intro marked on this phone before. */
+    var skips by remember { mutableStateOf(listOfNotNull(show?.let(Intros::get))) }
     val pip = Pip.active
     val waiting = ready == null || !loaded
     /** The watch party this phone is in, if any, and its side of this player — shared with the TV. */
@@ -773,13 +773,14 @@ private fun Player(watch: Watch, sleepState: MutableState<Int>, sleepEndsState: 
 
     /* ------------------------------------------------------------ effects */
 
-    // This episode's or film's intro.
+    // This episode's or film's recap and intro.
     val imdb = title?.imdb ?: watch.item?.imdb
     val introEp = remember(episode, file) { episode?.let { Ep(it.season, it.episode) } ?: parseEpisode(file?.name.orEmpty()) }
     LaunchedEffect(imdb, introEp) {
         if (imdb == null) return@LaunchedEffect
-        val found = if (introEp != null) IntroDb.intro(imdb, introEp.season, introEp.episode) else if (title?.isSeries == false) IntroDb.intro(imdb) else null
-        found?.let { intro = it }
+        val found = if (introEp != null) IntroDb.skips(imdb, introEp.season, introEp.episode) else if (title?.isSeries == false) IntroDb.skips(imdb) else emptyList()
+        // Only a recap known: an intro marked before still stands.
+        if (found.isNotEmpty()) skips = found + if (found.all { it.recap }) skips.filter { !it.recap } else emptyList()
     }
 
     // The stream arrives: hand it to the player, with the torrent's own subtitle files.
@@ -966,13 +967,15 @@ private fun Player(watch: Watch, sleepState: MutableState<Int>, sleepEndsState: 
         snapshotFlow { duration - at }.first { it <= 0.5 }
         goNext()
     }
-    val skipIntro by remember { derivedStateOf { intro?.covers(at) == true && loaded } }
+    /** The recap or the intro, while it is on. */
+    val skip by remember { derivedStateOf { if (loaded) skips.firstOrNull { it.covers(at) } else null } }
     // Once per intro: scrubbing back into it to watch it is not undone.
-    var autoSkipped by remember(intro) { mutableStateOf(false) }
-    LaunchedEffect(skipIntro) {
-        val i = intro ?: return@LaunchedEffect
+    var autoSkipped by remember(skips) { mutableStateOf(false) }
+    LaunchedEffect(skip) {
+        val i = skip ?: return@LaunchedEffect
+        // Never a recap: after months away it is what the viewer needs, so that is always the button.
         // A guest's would only ask the leader, whose own skip brings everyone along.
-        if (!skipIntro || autoSkipped || guest || !SettingsStore.value.value.autoSkipIntro) return@LaunchedEffect
+        if (i.recap || autoSkipped || guest || !SettingsStore.value.value.autoSkipIntro) return@LaunchedEffect
         autoSkipped = true
         seekTo(i.end)
         say("Skipped intro", L.drawable.lucide_ic_chevrons_right)
@@ -1328,17 +1331,19 @@ private fun Player(watch: Watch, sleepState: MutableState<Int>, sleepEndsState: 
 
         if (!waiting) SeekFlash(flash)
 
-        // Skip intro, bottom-right, where Up Next will sit later.
+        // Skip recap or intro, bottom-right, where Up Next will sit later. The last one's word stays while it fades.
+        val lastSkip = remember { arrayOf(skip) }
+        skip?.let { lastSkip[0] = it }
         AnimatedVisibility(
-            skipIntro && !offerNext && !locked && panel == null,
+            skip != null && !offerNext && !locked && panel == null,
             Modifier.align(Alignment.BottomEnd).windowInsetsPadding(WindowInsets.safeDrawing).padding(end = 20.dp, bottom = if (controls) 120.dp else 28.dp),
             enter = fadeIn() + slideInHorizontally { it / 3 },
             exit = fadeOut(),
         ) {
-            Tap({ intro?.let { seekTo(it.end) } }, shape = CircleShape) {
+            Tap({ skip?.let { seekTo(it.end) } }, shape = CircleShape) {
                 Row(Modifier.background(Color.White).padding(horizontal = 18.dp, vertical = 11.dp), verticalAlignment = Alignment.CenterVertically) {
                     Lc(L.drawable.lucide_ic_chevrons_right, tint = Color.Black, size = 18.dp)
-                    Text("  Skip intro", style = Type.label.copy(color = Color.Black, fontWeight = FontWeight.Bold))
+                    Text(if ((skip ?: lastSkip[0])?.recap == true) "  Skip recap" else "  Skip intro", style = Type.label.copy(color = Color.Black, fontWeight = FontWeight.Bold))
                 }
             }
         }

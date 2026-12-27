@@ -572,6 +572,13 @@ function shownList() {
   const seen = id => ticked[id] || syncedFilm(id) || (all[id] && all[id].t / all[id].d >= WATCHED_AT);
   return mine.concat(syncedList().filter(x => !mine.some(y => y.id === x.id))).filter(m => !(m.type === 'movie' && seen(m.id)));
 }
+// Library's "Surprise me" (Store.kt's Surprise): one of them at random, and not the same one twice running.
+let lastPick = null;
+function surprise(from) {
+  const others = from.filter(x => x.id !== lastPick), l = others.length ? others : from, picked = l[Math.floor(Math.random() * l.length)];
+  lastPick = picked.id;
+  return picked;
+}
 function inList(id) { return myList().some(x => x.id === id) || syncedList().some(x => x.id === id); }
 function toggleList(m) {
   let l = myList();
@@ -901,26 +908,29 @@ function orderLine(o, seen) {
   return [plural(o.films.length, 'film'), done ? done + ' watched' : null, o.more ? 'more coming' : null].filter(Boolean).join('  ·  ');
 }
 
-/* ---------- Intros (IntroDb): introdb.app, then TheIntroDB ---------- */
-const intros = {};
-function introOf(imdb, season, episode) {
-  if (!isImdb(imdb)) return Promise.resolve(null);
+/* ---------- Recaps and intros (IntroDb): introdb.app, then TheIntroDB ---------- */
+const skips = {};
+// The recap and the intro, whichever are known, in the order they come. Both are asked at once: a recap is often the first thing on.
+function skipsOf(imdb, season, episode) {
+  if (!isImdb(imdb)) return Promise.resolve([]);
   const key = imdb + ':' + season + ':' + episode;
-  if (key in intros) return Promise.resolve(intros[key]);
+  if (key in skips) return Promise.resolve(skips[key]);
   const at = season == null ? '' : '&season=' + season + '&episode=' + episode;
   const sec = (seg, name) => seg[name + '_sec'] != null ? Number(seg[name + '_sec']) : seg[name + '_ms'] != null ? seg[name + '_ms'] / 1000 : null;
-  const first = season == null ? Promise.resolve(null) : TV.getJSON('https://api.introdb.app/segments?imdb_id=' + enc(imdb) + at, 8000).then(j => {
-    const seg = j && j.intro;
-    if (!seg) return null;
-    const s = sec(seg, 'start'), e = sec(seg, 'end');
-    return s != null && e != null && s >= 0 && e > s ? { start: s, end: e } : null;
-  }, () => null);
-  return first.then(found => found || TV.getJSON('https://api.theintrodb.org/v2/media?imdb_id=' + enc(imdb) + at, 8000).then(j => {
-    const seg = j && j.intro && j.intro[0];
-    if (!seg || seg.end_ms == null) return null;
-    const s = seg.start_ms == null ? 0 : seg.start_ms / 1000, e = seg.end_ms / 1000;
-    return s >= 0 && e > s ? { start: s, end: e } : null;
-  }, () => null)).then(found => { if (found) intros[key] = found; return found; });
+  const span = (seg, s, recap) => {
+    const e = seg ? sec(seg, 'end') : null;
+    return s != null && e != null && s >= 0 && e > s ? { start: s, end: e, recap } : null;
+  };
+  const ask = (url, read) => TV.getJSON(url + '?imdb_id=' + enc(imdb) + at, 8000).then(j => [read(j || {}, 'recap'), read(j || {}, 'intro')], () => []);
+  return Promise.all([
+    season == null ? [] : ask('https://api.introdb.app/segments', (j, k) => span(j[k], j[k] ? sec(j[k], 'start') : null, k === 'recap')),
+    // There a start of null is the very beginning.
+    ask('https://api.theintrodb.org/v2/media', (j, k) => { const seg = (j[k] || [])[0]; return span(seg, seg ? sec(seg, 'start') || 0 : null, k === 'recap'); })
+  ]).then(both => {
+    const found = both[0].concat(both[1]).filter(Boolean).filter((x, i, all) => all.findIndex(y => y.recap === x.recap) === i).sort((a, b) => a.start - b.start);
+    if (found.length) skips[key] = found;
+    return found;
+  });
 }
 
 /* ---------- Keys for this TV: SubDL and TorBox (Secrets), kept for every profile ---------- */

@@ -69,6 +69,13 @@ public sealed class LibraryView : UserControl
         var saved = shell.SavedList;
 
         actions.Children.Clear();
+        var pool = Saved.ToPickFrom(saved, history).Where(t => Keep(t.Kind == "tv")).ToList();
+        if (pool.Count > 0)
+        {
+            var surprise = Ui.Action("Surprise me", "dices", () => { if (Saved.Pick(pool) is { } t) shell.OpenTitle(t); });
+            surprise.Margin = new Thickness(0, 0, 8, 0);
+            actions.Children.Add(surprise);
+        }
         if (history.Count > 0 && view == "history")
         {
             var find = Ui.Round(searching ? "x" : "search", ToggleSearch, searching ? "OnAccent" : "Muted", searching ? "Accent" : "Surface", 40, 17, "Search titles and files");

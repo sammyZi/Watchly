@@ -3,6 +3,8 @@ package com.torrentviewer.core
 import android.content.Context
 import android.content.SharedPreferences
 import android.database.sqlite.SQLiteDatabase
+import kotlinx.coroutines.async
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import org.json.JSONArray
@@ -1062,6 +1064,13 @@ fun watchedShelf(history: List<Item>, accounts: StremioLibrary): List<Title> {
     return Kids.only((here + films + shows).sortedByDescending { it.first }.map { it.second }.distinctBy { it.imdb })
 }
 
+/** Library's "Surprise me": one of the titles at random, and not the same one twice running. */
+object Surprise {
+    private var last: String? = null
+
+    fun pick(from: List<Title>): Title? = from.filter { it.imdb != last }.ifEmpty { from }.randomOrNull()?.also { last = it.imdb }
+}
+
 /** "later" — My List. */
 object SavedStore {
     private const val KEY = "saved"
@@ -1110,8 +1119,8 @@ object SavedStore {
 
 /* ---------------------------------------------------------------- intros */
 
-/** Where an episode's opening titles sit, in seconds: from IntroDB, or marked on this phone before. */
-data class Intro(val start: Double, val end: Double) {
+/** Where an episode's opening titles sit, in seconds, or its "previously on" ([recap]): from IntroDB, or marked on this phone before. */
+data class Intro(val start: Double, val end: Double, val recap: Boolean = false) {
     /** Inside the intro, with a moment's lead so the button is up as it starts. */
     fun covers(at: Double) = at >= start - 2 && at < end - 1
 }
@@ -1169,35 +1178,39 @@ object Intros {
 object IntroDb {
     private const val BASE = "https://api.introdb.app"
     private const val THE_INTRO_DB = "https://api.theintrodb.org/v2/media"
-    private val cache = HashMap<String, Intro>()
+    private val cache = HashMap<String, List<Intro>>()
 
-    private suspend fun ask(url: String, parse: (String) -> Intro?): Intro? =
-        runCatching { parse(Net.get(url, timeoutMs = 8000, quiet = true)) }.getOrNull()
+    private suspend fun ask(url: String, parse: (String, Boolean) -> Intro?): List<Intro> =
+        runCatching { Net.get(url, timeoutMs = 8000, quiet = true).let { listOfNotNull(parse(it, true), parse(it, false)) } }.getOrDefault(emptyList())
 
-    suspend fun intro(imdb: String, season: Int? = null, episode: Int? = null): Intro? {
-        if (!imdb.startsWith("tt")) return null
+    /** The recap and the intro, whichever are known, in the order they come. Both are asked at once: a recap is often the first thing on. */
+    suspend fun skips(imdb: String, season: Int? = null, episode: Int? = null): List<Intro> {
+        if (!imdb.startsWith("tt")) return emptyList()
         val key = "$imdb:$season:$episode"
         synchronized(cache) { cache[key]?.let { return it } }
         val at = if (season == null) "" else "&season=$season&episode=$episode"
-        val found = (if (season == null) null else ask("$BASE/segments?imdb_id=${enc(imdb)}$at", ::parseIntroDb))
-            ?: ask("$THE_INTRO_DB?imdb_id=${enc(imdb)}$at", ::parseTheIntroDb)
-        if (found != null) synchronized(cache) { cache[key] = found }
+        val found = coroutineScope {
+            val first = async { if (season == null) emptyList() else ask("$BASE/segments?imdb_id=${enc(imdb)}$at", ::parseIntroDb) }
+            val second = async { ask("$THE_INTRO_DB?imdb_id=${enc(imdb)}$at", ::parseTheIntroDb) }
+            (first.await() + second.await()).distinctBy { it.recap }.sortedBy { it.start }
+        }
+        if (found.isNotEmpty()) synchronized(cache) { cache[key] = found }
         return found
     }
 }
 
-/** The first "intro" of a TheIntroDB answer. A start of null is the very beginning; an end of null isn't a window. */
-fun parseTheIntroDb(json: String): Intro? {
-    val seg = runCatching { JSONObject(json).optJSONArray("intro")?.optJSONObject(0) }.getOrNull() ?: return null
+/** The first "intro" (or "recap") of a TheIntroDB answer. A start of null is the very beginning; an end of null isn't a window. */
+fun parseTheIntroDb(json: String, recap: Boolean = false): Intro? {
+    val seg = runCatching { JSONObject(json).optJSONArray(if (recap) "recap" else "intro")?.optJSONObject(0) }.getOrNull() ?: return null
     if (seg.isNull("end_ms")) return null
     val start = if (seg.isNull("start_ms")) 0.0 else seg.optDouble("start_ms") / 1000
     val end = seg.optDouble("end_ms") / 1000
-    return if (start >= 0 && end > start) Intro(start, end) else null
+    return if (start >= 0 && end > start) Intro(start, end, recap) else null
 }
 
-/** The "intro" segment of a /segments answer, in seconds (start_sec, else start_ms). */
-fun parseIntroDb(json: String): Intro? {
-    val seg = runCatching { JSONObject(json).optJSONObject("intro") }.getOrNull() ?: return null
+/** The "intro" (or "recap") segment of a /segments answer, in seconds (start_sec, else start_ms). */
+fun parseIntroDb(json: String, recap: Boolean = false): Intro? {
+    val seg = runCatching { JSONObject(json).optJSONObject(if (recap) "recap" else "intro") }.getOrNull() ?: return null
     fun seconds(name: String): Double? = when {
         seg.has("${name}_sec") && !seg.isNull("${name}_sec") -> seg.optDouble("${name}_sec")
         seg.has("${name}_ms") && !seg.isNull("${name}_ms") -> seg.optDouble("${name}_ms") / 1000
@@ -1205,7 +1218,7 @@ fun parseIntroDb(json: String): Intro? {
     }?.takeIf { it.isFinite() }
     val start = seconds("start") ?: return null
     val end = seconds("end") ?: return null
-    return if (start >= 0 && end > start) Intro(start, end) else null
+    return if (start >= 0 && end > start) Intro(start, end, recap) else null
 }
 
 /* -------------------------------------------------------------- searches */

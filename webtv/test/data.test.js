@@ -98,7 +98,12 @@ deep(run('slim')({ metas: [{ id: 'tt1', name: 'A', type: 'series', links: [1], v
   Object.keys(mem).forEach(k => { delete mem[k]; });
 }
 
-// The day streak: nothing watched yet today doesn't break it, a whole day without does.
+// Surprise me: never the same one twice running, and the only one there is every time.
+let was = null;
+for (let i = 0; i < 40; i++) { const id = run('surprise')([m('a'), m('b'), m('c')]).id; assert.notStrictEqual(id, was); was = id; }
+deep([1, 2].map(() => run('surprise')([m('d')]).id), ['d', 'd']);
+
+// The day streak:nothing watched yet today doesn't break it, a whole day without does.
 const streak = (...on) => run('streakOf')(on.reduce((o, n) => { o[new Date(2026, 11, n).toDateString()] = 1; return o; }, {}), new Date(2026, 11, 25));
 deep([streak(23, 24, 25), streak(23, 24), streak(22, 23), streak(22, 24, 25), streak()], [3, 2, 0, 2, 0]);
 
@@ -161,6 +166,15 @@ asked.soon.then(r => {
   assert.ok(Date.now() - t0 < 2000 && Date.now() - t0 > 900, 'a second after the first');
   assert.strictEqual(r.hits.length, 1);
   return asked;
-}).then(r => { assert.strictEqual(r.hits.length, 2); console.log('sources ok'); }).catch(e => { console.error(e); process.exit(1); });
+}).then(r => { assert.strictEqual(r.hits.length, 2); console.log('sources ok'); }).then(() => {
+  // Recap and intro: IntroDB's first, TheIntroDB's for what it lacks, in the order they come.
+  run(`TV.getJSON = u => /theintrodb/.test(u) ? Promise.resolve({ recap: [{ start_ms: null, end_ms: 65000 }], intro: [{ start_ms: 1000, end_ms: 2000 }] })
+    : Promise.resolve({ intro: { start_sec: 70, end_sec: 100 }, recap: null })`);
+  return run('skipsOf("tt1", 1, 2)');
+}).then(r => {
+  deep(r, [{ start: 0, end: 65, recap: true }, { start: 70, end: 100, recap: false }]);
+  run('TV.getJSON = () => Promise.reject(new Error("offline"))');
+  return run('skipsOf("tt2", 1, 2)');
+}).then(r => { deep(r, []); console.log('skips ok'); }).catch(e => { console.error(e); process.exit(1); });
 
 console.log('data ok');

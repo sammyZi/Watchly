@@ -829,6 +829,8 @@ function libraryPage() {
     const all = {};
     items.concat(fromStremio).concat(listed).forEach(x => { all[x.id] = x.type === 'series'; });
     const films = Object.keys(all).filter(k => !all[k]).length, seriesN = Object.keys(all).length - films;
+    // Can't decide: one of what is saved to watch — with nothing saved, one worth seeing again.
+    const pool = (listed.length ? listed : watched).filter(x => keep(x.type === 'series'));
     const acct = stremioAccount();
     const kids = [h('div.head', null, [
       h('div.grow', null, [h('div.t-display', { text: 'Library' }), h('div.t-meta', { text: 'Everything you have played, with where you stopped.' })]),
@@ -838,7 +840,8 @@ function libraryPage() {
       const r = h('div.chiprow', { 'data-row': '1', style: 'gap:12rem;margin:10rem 0 16rem' }, [
         chip('All ' + (films + seriesN), kind == null, () => { kind = null; paint(); }),
         chip('Movies ' + films, kind === false, () => { kind = false; paint(); }),
-        chip('Series ' + seriesN, kind === true, () => { kind = true; paint(); })
+        chip('Series ' + seriesN, kind === true, () => { kind = true; paint(); }),
+        pool.length ? chip('Surprise me', false, () => openTitle(surprise(pool)), { icon: 'dices' }) : null
       ]);
       r._last = r.querySelector('.chip.on');
       kids.push(r);

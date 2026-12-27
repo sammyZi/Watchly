@@ -648,10 +648,16 @@ fun LibraryScreen(watch: Watch, me: Profile, onOpen: (Title) -> Unit, onDownload
                 val local = if (from == null || from == PHONE) items else emptyList()
                 (local.count { it.kind != "tv" } + fromAccounts.count { it.first.kind != "tv" }) to (local.count { it.kind == "tv" } + fromAccounts.count { it.first.kind == "tv" })
             } else listed.count { !it.isSeries } to listed.count { it.isSeries }
-            if (films + series > 0) Row(Modifier.padding(top = 12.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                Chip("All  ${films + series}", kind == null, { kind = null }, compact = true)
-                Chip("Movies  $films", kind == false, { kind = false }, compact = true)
-                Chip("Series  $series", kind == true, { kind = true }, compact = true)
+            // Can't decide: one of what is saved to watch — with nothing saved, one worth seeing again.
+            val pool = com.torrentviewer.core.myList(saved, lists.flatMap { it.second.seen }, watched)
+                .ifEmpty { com.torrentviewer.core.watchedShelf(history, synced) }.filter { kind == null || kind == it.isSeries }
+            if (films + series > 0 || pool.isNotEmpty()) FlowRow(Modifier.padding(top = 12.dp), horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                if (films + series > 0) {
+                    Chip("All  ${films + series}", kind == null, { kind = null }, compact = true)
+                    Chip("Movies  $films", kind == false, { kind = false }, compact = true)
+                    Chip("Series  $series", kind == true, { kind = true }, compact = true)
+                }
+                if (pool.isNotEmpty()) Chip("Surprise me", false, { com.torrentviewer.core.Surprise.pick(pool)?.let(onOpen) }, icon = L.drawable.lucide_ic_dices, compact = true)
             }
         }
     }

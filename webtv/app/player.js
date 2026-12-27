@@ -172,8 +172,8 @@ function playHit(ctx, hit, allHits) {
     h('div.t-title', { text: 'Opening…', style: 'margin-top:18rem' }),
     h('div.t-meta', { text: torrent ? 'Finding peers and reading the file list' : 'Connecting to the server' })])]);
   const partyBox = h('div.partybox');
-  // Skip intro (IntroDb): over the picture while the intro runs; OK presses it while the bar is hidden.
-  let intro = null, introSkipped = false;
+  // Skip recap and intro (IntroDb): over the picture while one runs; OK presses it while the bar is hidden. [intro] is the one on now.
+  let known = [], intro = null, introSkipped = false;
   const skipEl = h('button.f.fx.skipintro', { onclick: () => skipIntro(), style: 'display:none' }, [h('span', { text: 'Skip intro' }), icon('chevrons-right', 20)]);
   // A Blu-ray track's pictures (PGS): its display sets in time order, and the one on screen.
   const pgsEl = h('canvas.pgs');
@@ -329,7 +329,7 @@ function playHit(ctx, hit, allHits) {
       started = true;
       clear(cover); cover.style.display = 'none';
       pickAudio();
-      introOf(m.id, series ? ctx.season : null, series ? ctx.episode : null).then(x => { if (!closed) intro = x; });
+      skipsOf(m.id, series ? ctx.season : null, series ? ctx.episode : null).then(x => { if (!closed) known = x; });
       // Samsung: the file's own subtitle tracks, from AVPlay itself.
       if (p.textTracks && !ownSubs.length) {
         ownSubs = p.textTracks().map(t => ({ id: 'own' + t.id, native: t.id, lang: t.lang, from: 'In the video' }));
@@ -482,17 +482,20 @@ function playHit(ctx, hit, allHits) {
     if (series && !drv.guest() && d > 60 && d - p.time() <= 10 && !upNext && !upCancelled && SLEEP[sleepStep] >= 0 && nextEp() && !p.paused()) showUpNext();
     if (showStats) paintStats();
     if (series && !led() && !nextFound && nextEp() && d > 60 && (p.time() / d >= NEXT_FINISHES || d - p.time() <= 600)) readyNext();
-    if (intro) {
-      // An intro that ends past the video is someone else's cut: left alone.
-      const at = p.time(), inIt = at >= intro.start && at < intro.end - 1 && !(d > 0 && intro.end >= d - 5);
+    if (known.length) {
+      // One that ends past the video is someone else's cut: left alone.
+      const at = p.time(), on = known.filter(x => at >= x.start && at < x.end - 1 && !(d > 0 && x.end >= d - 5))[0] || null;
+      if (on && on !== intro) skipEl.firstChild.textContent = tr(on.recap ? 'Skip recap' : 'Skip intro');
+      intro = on;
       // By itself once per episode, as Android: rewound into it, the button instead. A guest's would only be asked about.
-      if (inIt && set.autoSkipIntro && !drv.guest() && !introSkipped && !p.paused()) { introSkipped = true; skipIntro(); toast('Skipped intro'); return; }
-      skipEl.style.display = inIt && !upNext ? '' : 'none';
+      // Never a recap: after months away it is what the viewer needs.
+      if (on && !on.recap && set.autoSkipIntro && !drv.guest() && !introSkipped && !p.paused()) { skipIntro(); toast('Skipped intro'); return; }
+      skipEl.style.display = on && !upNext ? '' : 'none';
     }
   }
   function skipIntro() {
     if (!p || !intro) return;
-    introSkipped = true;
+    if (!intro.recap) introSkipped = true;
     if (!drv.onSeek(intro.end)) p.seek(intro.end);
     skipEl.style.display = 'none';
     if (document.activeElement === skipEl) TV.focus(seek);

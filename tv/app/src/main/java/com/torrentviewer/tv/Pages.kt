@@ -186,6 +186,20 @@ fun SearchScreen(watch: Watch, onOpen: (Title) -> Unit) {
     val firstResult = remember { FocusRequester() }
     /** Search pressed: to the first result when it is in, which may be a moment after. */
     var toResults by remember { mutableStateOf(opened != null) }
+    // Voice: the TV's own listening screen, whose words are searched for as if typed and Search pressed.
+    val context = androidx.compose.ui.platform.LocalContext.current
+    val listen = remember {
+        android.content.Intent(android.speech.RecognizerIntent.ACTION_RECOGNIZE_SPEECH)
+            .putExtra(android.speech.RecognizerIntent.EXTRA_LANGUAGE_MODEL, android.speech.RecognizerIntent.LANGUAGE_MODEL_WEB_SEARCH)
+    }
+    val canListen = remember { listen.resolveActivity(context.packageManager) != null }
+    val voice = androidx.activity.compose.rememberLauncherForActivityResult(androidx.activity.result.contract.ActivityResultContracts.StartActivityForResult()) { heard ->
+        heard.data?.getStringArrayListExtra(android.speech.RecognizerIntent.EXTRA_RESULTS)?.firstOrNull()?.trim()?.takeIf { it.isNotEmpty() }?.let {
+            query = it
+            recents = Searches.remember(it)
+            toResults = true
+        }
+    }
     /** What the results shown were searched for. */
     var resultsFor by remember { mutableStateOf((query.trim() to torrents).takeIf { results != null || hits != null }) }
     LaunchedEffect(toResults, resultsFor, busy) {
@@ -268,6 +282,10 @@ fun SearchScreen(watch: Watch, onOpen: (Title) -> Unit) {
                         imeAction = ImeAction.Search,
                         trailing = { if (busy) Spinner(size = 22.dp) },
                     )
+                    if (canListen) {
+                        Spacer(Modifier.width(14.dp))
+                        Chip("Voice search", false, onClick = { runCatching { voice.launch(listen) } }, icon = L.drawable.lucide_ic_mic)
+                    }
                     if (!Kids.on) {
                         Spacer(Modifier.width(14.dp))
                         Chip("Streams", torrents, onClick = { torrents = !torrents; results = null; hits = null }, icon = L.drawable.lucide_ic_layers)
@@ -392,6 +410,9 @@ fun LibraryScreen(watch: Watch, me: Profile, onOpen: (Title) -> Unit) {
                 Chip("All ${films + series}", kind == null, onClick = { kind = null })
                 Chip("Movies $films", kind == false, onClick = { kind = false })
                 Chip("Series $series", kind == true, onClick = { kind = true })
+                // Can't decide: one of what is saved to watch — with nothing saved, one worth seeing again.
+                val pool = if (allListed.isEmpty()) watchedList else listed
+                if (pool.isNotEmpty()) Chip("Surprise me", false, onClick = { com.torrentviewer.core.Surprise.pick(pool)?.let(onOpen) }, icon = L.drawable.lucide_ic_dices)
             }
         }
         // Where the history is, the history's sync is offered.

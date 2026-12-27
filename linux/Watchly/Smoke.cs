@@ -127,6 +127,8 @@ static class Smoke
         Eq(IntroDb.Parse("""{"intro":{"start_sec":12.5,"end_sec":70}}"""), new Intro(12.5, 70), "introdb: seconds");
         Eq(IntroDb.Parse("""{"intro":{"start_ms":5000,"end_ms":65000}}"""), new Intro(5, 65), "introdb: milliseconds");
         Eq(IntroDb.Parse("""{"intro":{"start_sec":70,"end_sec":12}}"""), null, "introdb: backwards window");
+        Eq(IntroDb.Parse("""{"intro":null,"recap":{"start_sec":0,"end_sec":79}}""", true), new Intro(0, 79, true), "introdb: the recap");
+        Eq(IntroDb.ParseTheIntroDb("""{"recap":[{"start_ms":null,"end_ms":65000}]}""", true), new Intro(0, 65, true), "theintrodb: the recap");
         Ok(new Intro(30, 90).Covers(29) && !new Intro(30, 90).Covers(89.5), "intro: covers with a lead, not the last second");
 
         // LibTest.kt: addons

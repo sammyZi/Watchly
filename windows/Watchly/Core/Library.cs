@@ -359,6 +359,26 @@ public static class Saved
         return KidsMode.Only(here.Concat(films).Concat(shows).OrderByDescending(x => x.At).Select(x => x.Title).DistinctBy(t => t.Imdb));
     }
 
+    /// <summary>What "Surprise me" picks from: all that is saved to watch — with nothing saved, what is worth seeing again.</summary>
+    public static List<Title> ToPickFrom(IEnumerable<SavedTitle> saved, IEnumerable<HistoryItem> history)
+    {
+        var list = MyList(saved, Lists().SelectMany(a => a.Seen));
+        return list.Count > 0 ? list : WatchedShelf(history);
+    }
+
+    static string? lastPick;
+
+    /// <summary>core Surprise.pick: one of the titles at random, and not the same one twice running.</summary>
+    public static Title? Pick(List<Title> from)
+    {
+        var others = from.Where(t => t.Imdb != lastPick).ToList();
+        if (others.Count == 0) others = from;
+        if (others.Count == 0) return null;
+        var picked = others[Random.Shared.Next(others.Count)];
+        lastPick = picked.Imdb;
+        return picked;
+    }
+
     /// <summary>The signed-in accounts whose library is a saved list, by name.</summary>
     public static List<(string Name, List<StremioSeen> Seen)> Lists() =>
         new[] { ("Stremio", Stremio.Connected, Stremio.Library.Seen), ("Nuvio", Nuvio.Connected, Nuvio.Library.Seen) }

@@ -1335,3 +1335,6 @@ lien de dépôt
 Les films et séries de votre propre serveur sont lus directement depuis celui-ci, parmi les autres sources d'un titre, et ses bibliothèques sont des rangées sur l'accueil. Votre connexion reste sur cette TV.
 Scannez avec l'appareil photo de votre téléphone et connectez-vous sur la page qui s'ouvre — le mot de passe enregistré sur votre téléphone y fonctionne. Votre téléphone doit être sur le même Wi-Fi que la TV.
 {1} ajouté sur la TV. Vous pouvez fermer cette page.
+Passer le récap
+Surprenez-moi
+Recherche vocale

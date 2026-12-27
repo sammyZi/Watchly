@@ -1335,3 +1335,6 @@ Repository-Link
 Filme und Serien auf deinem eigenen Server werden direkt von dort abgespielt, neben den anderen Quellen eines Titels, und seine Bibliotheken sind Reihen auf der Startseite. Deine Anmeldung bleibt auf diesem Fernseher.
 Scanne mit der Handykamera und melde dich auf der geöffneten Seite an — dort funktioniert das auf dem Handy gespeicherte Passwort. Dein Handy muss im selben WLAN sein wie der Fernseher.
 {1} auf dem Fernseher hinzugefügt. Du kannst diese Seite schließen.
+Rückblick überspringen
+Überrasch mich
+Sprachsuche
