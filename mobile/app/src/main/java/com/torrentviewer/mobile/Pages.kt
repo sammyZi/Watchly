@@ -2490,15 +2490,15 @@ private fun AppearancePage(settings: Settings, set: (Settings) -> Unit, onEditHo
     }
 
     // Before Android 8 an icon is a fixed picture, and these are drawn from parts.
-    if (android.os.Build.VERSION.SDK_INT >= 26) SettingsGroup("App icon", "The icon on your home screen. It can take a few seconds to change, Watchly may close as it does, and some phones ask you to put the icon back on the home screen.") {
-        var icon by remember { mutableStateOf(AppIcon.now(context)) }
+    if (android.os.Build.VERSION.SDK_INT >= 26) SettingsGroup("App icon", "The icon on your home screen. It changes after you leave Watchly, and some phones ask you to put the icon back on the home screen.") {
+        var icon by remember { mutableStateOf(AppIcon.picked(context)) }
         Column(Modifier.padding(8.dp)) {
             AppIcon.entries.chunked(3).forEach { row ->
                 Row {
                     row.forEach { one ->
                         Tap({
                             icon = one
-                            one.use(context)
+                            one.pick()
                         }, Modifier.weight(1f), RoundedCornerShape(12.dp)) {
                             Column(Modifier.fillMaxWidth().padding(vertical = 10.dp), horizontalAlignment = Alignment.CenterHorizontally) {
                                 Box(
@@ -2547,7 +2547,7 @@ private fun AppearancePage(settings: Settings, set: (Settings) -> Unit, onEditHo
 }
 
 /** The icons to pick from: each is an entry of its own in the manifest, by [entry], and one is on. */
-private enum class AppIcon(val label: String, private val entry: String, @androidx.annotation.ColorRes val ground: Int, val redMark: Boolean = false) {
+internal enum class AppIcon(val label: String, private val entry: String, @androidx.annotation.ColorRes val ground: Int, val redMark: Boolean = false) {
     RED("Red", "MainActivity", R.color.icon_red),
     BLACK("Black", "IconBlack", R.color.icon_black, redMark = true),
     WHITE("White", "IconWhite", R.color.icon_white, redMark = true),
@@ -2557,8 +2557,11 @@ private enum class AppIcon(val label: String, private val entry: String, @androi
 
     private fun part(context: android.content.Context) = android.content.ComponentName(context.packageName, "com.torrentviewer.mobile.$entry")
 
+    /** Kept until the app is left, for [settle]: Android closes an app as the entry it was opened by goes off. */
+    fun pick() = com.torrentviewer.core.Kv.setGlobal(PICKED, name)
+
     /** This one on, then the rest off: the other way about there would be a moment with no icon at all. */
-    fun use(context: android.content.Context) {
+    private fun use(context: android.content.Context) {
         fun turn(icon: AppIcon, on: Boolean) = context.packageManager.setComponentEnabledSetting(
             icon.part(context),
             if (on) android.content.pm.PackageManager.COMPONENT_ENABLED_STATE_ENABLED else android.content.pm.PackageManager.COMPONENT_ENABLED_STATE_DISABLED,
@@ -2569,9 +2572,17 @@ private enum class AppIcon(val label: String, private val entry: String, @androi
     }
 
     companion object {
-        fun now(context: android.content.Context): AppIcon = entries.firstOrNull {
+        private const val PICKED = "app-icon"
+
+        private fun now(context: android.content.Context): AppIcon = entries.firstOrNull {
             context.packageManager.getComponentEnabledSetting(it.part(context)) == android.content.pm.PackageManager.COMPONENT_ENABLED_STATE_ENABLED
         } ?: RED
+
+        fun picked(context: android.content.Context): AppIcon =
+            com.torrentviewer.core.Kv.global(PICKED).let { name -> entries.find { it.name == name } } ?: now(context)
+
+        /** Puts on the icon that was picked, if it isn't on yet. The app closes with it. */
+        fun settle(context: android.content.Context) = picked(context).let { if (it != now(context)) it.use(context) }
     }
 }
 

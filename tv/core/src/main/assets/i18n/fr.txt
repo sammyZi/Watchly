@@ -1404,7 +1404,7 @@ Les épisodes non commencés gardent leur image floutée, leur nom et leur résu
 Teinter les pages
 Les fonds et les cartes prennent aussi un peu de la couleur d'accent.
 Icône de l'app
-L'icône sur votre écran d'accueil. Le changement peut prendre quelques secondes, Watchly peut se fermer à ce moment-là, et certains téléphones demandent de remettre l'icône sur l'écran d'accueil.
+L'icône sur votre écran d'accueil. Elle change une fois que vous quittez Watchly, et certains téléphones demandent de remettre l'icône sur l'écran d'accueil.
 Rouge
 Noir
 Océan

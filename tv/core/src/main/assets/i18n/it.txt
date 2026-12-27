@@ -1404,7 +1404,7 @@ Gli episodi non iniziati hanno l'immagine sfocata, e nome e trama nascosti.
 Colora le pagine
 Anche sfondi e schede prendono un po' del colore principale.
 Icona dell'app
-L'icona nella schermata Home. Il cambio può richiedere qualche secondo, Watchly potrebbe chiudersi e alcuni telefoni chiedono di rimettere l'icona nella schermata Home.
+L'icona nella schermata Home. Cambia dopo che esci da Watchly, e alcuni telefoni chiedono di rimettere l'icona nella schermata Home.
 Rosso
 Nero
 Oceano

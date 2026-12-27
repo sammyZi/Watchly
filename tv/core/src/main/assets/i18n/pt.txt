@@ -1404,7 +1404,7 @@ Episódios que você não começou ficam com a imagem borrada, e o nome e a hist
 Tingir as páginas
 Os fundos e cartões também ganham um pouco da cor de destaque.
 Ícone do app
-O ícone na sua tela inicial. Pode levar alguns segundos para mudar, o Watchly pode fechar nessa hora e alguns celulares pedem para colocar o ícone de volta na tela inicial.
+O ícone na sua tela inicial. Ele muda depois que você sai do Watchly, e alguns celulares pedem para colocar o ícone de volta na tela inicial.
 Vermelho
 Preto
 Oceano

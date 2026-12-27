@@ -1404,7 +1404,7 @@ Başlamadığın bölümlerin görüntüsü bulanık, adı ve konusu gizli kalı
 Sayfaları renklendir
 Arka planlar ve kartlar da vurgu renginden biraz alır.
 Uygulama simgesi
-Ana ekranındaki simge. Değişmesi birkaç saniye sürebilir, bu sırada Watchly kapanabilir ve bazı telefonlarda simgeyi ana ekrana yeniden koyman gerekir.
+Ana ekranındaki simge. Watchly'den çıktıktan sonra değişir ve bazı telefonlarda simgeyi ana ekrana yeniden koyman gerekir.
 Kırmızı
 Siyah
 Okyanus

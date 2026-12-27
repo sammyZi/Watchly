@@ -1404,7 +1404,7 @@ Bei noch nicht begonnenen Folgen ist das Bild unscharf, Name und Handlung sind v
 Seiten einfärben
 Auch Hintergründe und Karten nehmen etwas von der Akzentfarbe an.
 App-Symbol
-Das Symbol auf deinem Startbildschirm. Der Wechsel kann einige Sekunden dauern, Watchly kann sich dabei schließen, und bei manchen Handys musst du das Symbol neu auf den Startbildschirm legen.
+Das Symbol auf deinem Startbildschirm. Es wechselt, nachdem du Watchly verlassen hast, und bei manchen Handys musst du das Symbol neu auf den Startbildschirm legen.
 Rot
 Schwarz
 Ozean

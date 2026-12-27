@@ -1404,7 +1404,7 @@ Episodes you haven't begun keep their picture blurred, and their name and story 
 Tint the pages
 Backgrounds and cards take on a little of the accent colour too.
 App icon
-The icon on your home screen. It can take a few seconds to change, Watchly may close as it does, and some phones ask you to put the icon back on the home screen.
+The icon on your home screen. It changes after you leave Watchly, and some phones ask you to put the icon back on the home screen.
 Red
 Black
 Ocean

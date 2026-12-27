@@ -1404,7 +1404,7 @@ Los episodios que no has empezado tienen la imagen borrosa, y el nombre y el arg
 Teñir las páginas
 Los fondos y las tarjetas también toman un poco del color de acento.
 Icono de la app
-El icono de tu pantalla de inicio. Puede tardar unos segundos en cambiar, Watchly puede cerrarse al hacerlo y algunos teléfonos piden volver a poner el icono en la pantalla de inicio.
+El icono de tu pantalla de inicio. Cambia cuando sales de Watchly, y algunos teléfonos piden volver a poner el icono en la pantalla de inicio.
 Rojo
 Negro
 Océano

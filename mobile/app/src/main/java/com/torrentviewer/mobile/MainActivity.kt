@@ -144,6 +144,18 @@ class WatchlyActivity : FragmentActivity() {
         Inbox.load()
     }
 
+    /**
+     * Left: a newly picked icon goes on now, as it closes the app. Not with a film on or a download running, which
+     * that would end; nor with only the screen off, or a file picker over this one: those come back to the same page.
+     */
+    override fun onStop() {
+        super.onStop()
+        if (isChangingConfigurations || isFinishing || Downloads.running || Services.watch.phase != com.torrentviewer.core.Phase.IDLE) return
+        if (!getSystemService(android.os.PowerManager::class.java).isInteractive) return
+        val alone = getSystemService(android.app.ActivityManager::class.java).appTasks.singleOrNull()?.taskInfo?.numActivities == 1
+        if (alone) AppIcon.settle(this)
+    }
+
     override fun onPictureInPictureModeChanged(isInPictureInPictureMode: Boolean, newConfig: Configuration) {
         super.onPictureInPictureModeChanged(isInPictureInPictureMode, newConfig)
         Pip.active = isInPictureInPictureMode

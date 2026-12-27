@@ -1404,7 +1404,7 @@ Episode yang belum dimulai gambarnya diburamkan, nama dan ceritanya disembunyika
 Warnai halaman
 Latar dan kartu juga mendapat sedikit warna aksen.
 Ikon aplikasi
-Ikon di layar utama. Perubahannya bisa beberapa detik, Watchly mungkin tertutup saat itu, dan sebagian ponsel meminta ikon dipasang lagi di layar utama.
+Ikon di layar utama. Berubah setelah kamu keluar dari Watchly, dan sebagian ponsel meminta ikon dipasang lagi di layar utama.
 Merah
 Hitam
 Samudra
