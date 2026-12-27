@@ -999,7 +999,8 @@ private fun Player(watch: Watch, sleepState: MutableState<Int>, sleepEndsState: 
         onDispose { lifecycle.removeObserver(observer) }
     }
 
-    LaunchedEffect(loaded) { if (loaded) show() }
+    // A film begins with nothing over it, even after a tap while it was opening; paused, it needs its Play button.
+    LaunchedEffect(loaded) { if (loaded) { if (paused) show() else controls = false } }
     LaunchedEffect(controls, lastTouch, paused, scrub, panel) {
         if (!controls || scrub != null || panel != null) return@LaunchedEffect
         delay(HIDE_MS)
