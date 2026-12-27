@@ -577,7 +577,7 @@ function shownList() {
 // The genres the anime catalogue has too, by the same names.
 const PRESS_ANIME = ['Action', 'Adventure', 'Comedy', 'Crime', 'Drama', 'Family', 'Fantasy', 'Horror', 'Mystery', 'Romance', 'Sci-Fi', 'Thriller'];
 function pressGenres(kind) { return kind === 'anime' ? PRESS_ANIME : GENRES.filter(g => g !== ANIME_GENRE); }
-const pressAsked = { kind: 'movie', genre: '', least: 0, decade: null };
+const pressAsked = { kind: 'movie', genres: [], least: 0, decade: null }; // any of the genres; none is every one
 const pressShown = []; // every one suggested since the app was opened: skipped, it is not suggested again
 function pressFits(m, least, decade) {
   const y = parseInt(m.releaseInfo || m.year, 10);
@@ -591,19 +591,27 @@ function pressPick(from, shown) {
   if (one) shown.push(one.id);
   return one;
 }
-// { found } or { note }: a few hundred of the most popular, less what was played here or watched elsewhere.
+// { found } or { note } from pressMe: a few hundred of the most popular, less what was played here or watched elsewhere.
+function pressPool(kind, genre) {
+  const named = genre ? 'genre=' + enc(genre) + '&' : '', pages = [];
+  if (kind === 'anime') for (let i = 0; i < 10; i++) pages.push(ANIME_POPULAR + '/' + named + 'skip=' + i * 20 + '.json');
+  else for (let i = 0; i < 6; i++) pages.push(TOP + '/' + kind + '/top/' + named + 'skip=' + i * 50 + '.json');
+  return Promise.all(pages.map(u => cached(u).then(r => byImdb(u, metasOf(r)), () => []))).then(lists => [].concat.apply([], lists));
+}
 function pressMe() {
-  const a = Object.assign({}, pressAsked), named = a.genre ? 'genre=' + enc(a.genre) + '&' : '', pages = [];
-  if (a.kind === 'anime') for (let i = 0; i < 10; i++) pages.push(ANIME_POPULAR + '/' + named + 'skip=' + i * 20 + '.json');
-  else for (let i = 0; i < 6; i++) pages.push(TOP + '/' + a.kind + '/top/' + named + 'skip=' + i * 50 + '.json');
-  return Promise.all(pages.map(u => cached(u).then(r => byImdb(u, metasOf(r)), () => []))).then(lists => {
-    if (a.kind !== pressAsked.kind || a.genre !== pressAsked.genre) return pressMe(); // another picked meanwhile: that one is wanted now
+  const kind = pressAsked.kind, asked = pressAsked.genres.join();
+  // Of several genres one at a time, in any order, until there is one not shown yet: all of them at once is a hundred pages.
+  const order = pressAsked.genres.map(g => [Math.random(), g]).sort((a, b) => a[0] - b[0]).map(x => x[1]);
+  const look = (before, genres) => pressPool(kind, genres[0]).then(more => {
+    if (kind !== pressAsked.kind || asked !== pressAsked.genres.join()) return pressMe(); // another picked meanwhile: that one is wanted now
     const out = {}, ticked = marks();
     latestPerTitle().forEach(e => { out[e.id] = 1; });
-    const pool = [].concat.apply([], lists), left = pool.filter(m => !out[m.id] && (out[m.id] = 1) && !ticked[m.id] && !syncedFilm(m.id) && pressFits(m, pressAsked.least, pressAsked.decade));
+    const pool = before.concat(more), left = pool.filter(m => !out[m.id] && (out[m.id] = 1) && !ticked[m.id] && !syncedFilm(m.id) && pressFits(m, pressAsked.least, pressAsked.decade));
+    if (genres.length > 1 && !left.some(m => pressShown.indexOf(m.id) < 0)) return look(pool, genres.slice(1));
     const found = pressPick(left, pressShown);
     return found ? { found } : { note: pool.length ? 'Nothing matches the filters' : 'Check the connection and try again.' };
   });
+  return look([], order);
 }
 function inList(id) { return myList().some(x => x.id === id) || syncedList().some(x => x.id === id); }
 function toggleList(m) {

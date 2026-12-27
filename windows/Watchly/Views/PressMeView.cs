@@ -48,15 +48,27 @@ public sealed class PressMeView : UserControl
     void Filters()
     {
         filters.Children.Clear();
-        foreach (var f in PressMe.Filters)
+        var all = PressMe.Filters;
+        for (var i = 0; i < all.Length; i++)
         {
+            var (at, f) = (i, all[i]);
             var menu = new ContextMenu();
-            foreach (var (label, pick) in f.Options)
+            var changed = false;
+            foreach (var (label, ticked, pick) in f.Options)
             {
-                var item = new MenuItem { Header = label, IsChecked = label == f.Now };
-                item.Click += (_, _) => { pick(); Filters(); Press(); };
+                var item = new MenuItem { Header = label, IsChecked = ticked, StaysOpenOnClick = f.Many };
+                item.Click += (_, _) =>
+                {
+                    pick();
+                    if (!f.Many) { Filters(); Press(); return; }
+                    changed = true;
+                    // Several genres: the list stays for the next one, with its ticks as they are now.
+                    var now = PressMe.Filters[at].Options;
+                    Dispatcher.BeginInvoke(() => { for (var n = 0; n < now.Length; n++) ((MenuItem)menu.Items[n]!).IsChecked = now[n].Ticked; });
+                };
                 menu.Items.Add(item);
             }
+            menu.Closed += (_, _) => { if (changed) { Filters(); Press(); } };
             System.Windows.Controls.Primitives.ToggleButton chip = null!;
             // The click ticks or unticks the chip itself: put back, it says only whether the filter leaves something out.
             chip = Ui.Chip(f.Now, f.On, () => { chip.IsChecked = f.On; menu.PlacementTarget = chip; menu.Placement = System.Windows.Controls.Primitives.PlacementMode.Bottom; menu.IsOpen = true; });

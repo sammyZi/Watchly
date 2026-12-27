@@ -395,10 +395,11 @@ function sheet(title, opts, selected, onPick, o) {
     clear(list);
     if (!options.length) list.appendChild(o.busy ? h('div', { style: 'display:flex;justify-content:center;padding-top:40rem' }, spinner(44)) : h('div.note', { text: o.empty || 'Nothing to choose from.' }));
     options.forEach(op => {
-      const on = sel !== undefined && op.value === sel;
+      const on = o.many ? sel.indexOf(op.value) >= 0 : sel !== undefined && op.value === sel;
       list.appendChild(h('button.f.fx.opt' + (on ? '.on' : ''), {
-        'data-first': on || null,
-        onclick() { if (!o.stay) closeLayer(layer); onPick(op.value); }
+        'data-first': (on && !o.many) || null,
+        // o.many: sel is the ticked ones, which onPick changes. The list stays, and Back is done.
+        onclick() { if (o.many) { onPick(op.value); paint(options, sel); TV.focus(list.children[options.indexOf(op)]); return; } if (!o.stay) closeLayer(layer); onPick(op.value); }
       }, [h('div.chk', null, on ? icon('check', 20) : null), h('div.tx', null, [h('div.lbl.clamp2', { text: op.label }), op.hint ? h('div.hint', { text: op.hint }) : null])]));
     });
   }

@@ -16,7 +16,8 @@ public static class PressMe
     public static string[] GenresOf(string kind) => kind == Anime ? AnimeGenres : Meta.Genres.Where(g => g != Meta.AnimeGenre).ToArray();
 
     public static string Kind { get; private set; } = "movie";
-    public static string? Genre;
+    /// <summary>Any of these; none is every genre.</summary>
+    public static readonly List<string> Genres = new();
     public static double? AtLeast;
     public static int? Decade;
     /// <summary>Every one suggested since the app was opened: skipped, it is not suggested again.</summary>
@@ -25,23 +26,24 @@ public static class PressMe
     public static void Ask(string kind)
     {
         Kind = kind;
-        if (!GenresOf(kind).Contains(Genre)) Genre = null;
+        Genres.RemoveAll(g => !GenresOf(kind).Contains(g));
     }
 
-    /// <summary>One of the page's four buttons: what it is set to, whether that leaves something out, and its list.</summary>
-    public sealed record Filter(string Now, bool On, (string Label, Action Pick)[] Options);
+    /// <summary>One of the page's four buttons: what it is set to, whether that leaves something out, and its list. Many: several can be ticked.</summary>
+    public sealed record Filter(string Now, bool On, (string Label, bool Ticked, Action Pick)[] Options, bool Many = false);
 
     static Filter One<T>(IEnumerable<(T Value, string Label)> of, T now, Action<T> pick, bool canBeOn = true)
     {
         var all = of.ToList();
         var at = all.FindIndex(o => EqualityComparer<T>.Default.Equals(o.Value, now));
-        return new(all[at].Label, canBeOn && at > 0, all.Select(o => (o.Label, (Action)(() => pick(o.Value)))).ToArray());
+        return new(all[at].Label, canBeOn && at > 0, all.Select((o, i) => (o.Label, i == at, (Action)(() => pick(o.Value)))).ToArray());
     }
 
     public static Filter[] Filters => new[]
     {
         One(Kinds, Kind, Ask, false),
-        One(GenresOf(Kind).Select(g => ((string?)g, g)).Prepend((null, "Any genre")), Genre, g => Genre = g),
+        new Filter(Genres.Count == 0 ? "Any genre" : Genres.Count == 1 ? Genres[0] : $"{Genres[0]} +{Genres.Count - 1}", Genres.Count > 0,
+            GenresOf(Kind).Select(g => (g, Genres.Contains(g), (Action)(() => { if (!Genres.Remove(g)) Genres.Add(g); }))).Prepend(("Any genre", Genres.Count == 0, Genres.Clear)).ToArray(), true),
         One(Ratings, AtLeast, r => AtLeast = r),
         One(Years, Decade, y => Decade = y),
     };
@@ -53,11 +55,24 @@ public static class PressMe
         var seen = new HashSet<string>(there.Films);
         seen.UnionWith(there.Episodes.Where(e => e.Value.Count > 0).Select(e => e.Key));
         seen.UnionWith(history.Select(h => h.Imdb).OfType<string>());
-        List<Title> pool;
-        (string, string?) asked;
+        var pool = new List<Title>();
+        var left = new List<Title>();
+        string kind;
+        string[] genres;
         // Another kind or genre picked meanwhile: that one is what is wanted now.
-        do { asked = (Kind, Genre); pool = await Meta.LoadPool(Kind, Genre); } while (asked != (Kind, Genre));
-        var found = Pick(pool.Where(t => !seen.Contains(t.Imdb) && Fits(t, AtLeast, Decade)).ToList(), shown);
+        do
+        {
+            (kind, genres) = (Kind, Genres.ToArray());
+            pool.Clear();
+            // Of several genres one at a time, in any order, until there is one not shown yet: all of them at once is a hundred pages.
+            foreach (var genre in genres.Length == 0 ? new string?[] { null }.AsEnumerable() : genres.OrderBy(_ => Random.Shared.Next()))
+            {
+                pool.AddRange(await Meta.LoadPool(kind, genre));
+                left = pool.Where(t => !seen.Contains(t.Imdb) && Fits(t, AtLeast, Decade)).DistinctBy(t => t.Imdb).ToList();
+                if (left.Any(t => !shown.Contains(t.Imdb))) break;
+            }
+        } while (kind != Kind || !genres.SequenceEqual(Genres));
+        var found = Pick(left, shown);
         return (found, found is not null ? null : pool.Count == 0 ? "Check the connection and try again." : "Nothing matches the filters");
     }
 

@@ -25,7 +25,8 @@ object PressMe {
 
     var kind by mutableStateOf("movie")
         private set
-    var genre by mutableStateOf<String?>(null)
+    /** Any of these; none is every genre. */
+    var genres by mutableStateOf(emptySet<String>())
     var atLeast by mutableStateOf<Double?>(null)
     var decade by mutableStateOf<Int?>(null)
 
@@ -38,23 +39,28 @@ object PressMe {
         private set
     /** Every one suggested since the app was opened: skipped, it is not suggested again. */
     private val shown = mutableListOf<String>()
+    /** The ones before [found], to go back to. */
+    private val past = mutableListOf<Title>()
 
     fun ask(kind: String) {
         this.kind = kind
-        if (genre !in genresOf(kind)) genre = null
+        genres = genres intersect genresOf(kind).toSet()
     }
 
-    /** One of the page's four buttons: what it is set to, whether that leaves something out ([on]), and its list. */
-    class Filter(val name: String, val now: String, val on: Boolean, val options: List<String>, val pick: (String) -> Unit)
+    /** One of the page's four buttons: what it is set to, whether that leaves something out ([on]), and its list. [many]: several can be ticked. */
+    class Filter(val name: String, val now: String, val on: Boolean, val options: List<String>, val picked: Set<String> = setOf(now), val many: Boolean = false, val pick: (String) -> Unit)
 
     private fun <T> filter(name: String, all: List<Pair<T, String>>, now: T, pick: (T) -> Unit) =
         Filter(name, all.first { it.first == now }.second, name != KIND && now != all[0].first, all.map { it.second }) { label -> pick(all.first { it.second == label }.first) }
 
     private const val KIND = "Can't decide?"
+    private const val ANY = "Any genre"
     val filters
         get() = listOf(
             filter(KIND, KINDS, kind, ::ask),
-            filter("Genre", listOf<Pair<String?, String>>(null to "Any genre") + genresOf(kind).map { it to it }, genre) { genre = it },
+            Filter("Genre", genres.firstOrNull()?.let { if (genres.size > 1) "$it +${genres.size - 1}" else it } ?: ANY, genres.isNotEmpty(), listOf(ANY) + genresOf(kind), genres.ifEmpty { setOf(ANY) }, many = true) {
+                genres = if (it == ANY) emptySet() else if (it in genres) genres - it else genres + it
+            },
             filter("IMDb rating", RATINGS, atLeast) { atLeast = it },
             filter("Year", YEARS, decade) { decade = it },
         )
@@ -63,6 +69,13 @@ object PressMe {
     fun clear() {
         found = null
         note = null
+        past.clear()
+    }
+
+    /** The one before this one again; false: there is none. */
+    fun back(): Boolean {
+        found = past.removeLastOrNull() ?: return false
+        return true
     }
 
     /** Another one: the one found is skipped. What was played here or watched elsewhere is no suggestion. */
@@ -70,15 +83,25 @@ object PressMe {
         if (busy) return
         busy = true
         try {
-            var pool: List<Title>
-            // Another kind or genre picked meanwhile: that one is what is wanted now.
-            do {
-                val asked = kind to genre
-                pool = Meta.pool(kind, genre)
-            } while (asked != kind to genre)
             val there = syncedNow()
             val seen = there.films + there.episodes.filterValues { it.isNotEmpty() }.keys + History.items.value.mapNotNull { it.imdb }
-            found = pick(pool.filter { it.imdb !in seen && fits(it, atLeast, decade) }, shown)
+            var pool: List<Title>
+            var left: List<Title>
+            // Another kind or genre picked meanwhile: that one is what is wanted now.
+            do {
+                val asked = kind to genres
+                pool = emptyList()
+                left = emptyList()
+                // Of several genres one at a time, in any order, until there is one not shown yet: all of them at once is a hundred pages.
+                for (genre in asked.second.ifEmpty { setOf(null) }.shuffled()) {
+                    pool = pool + Meta.pool(asked.first, genre)
+                    left = pool.filter { it.imdb !in seen && fits(it, atLeast, decade) }.distinctBy { it.imdb }
+                    if (left.any { it.imdb !in shown }) break
+                }
+            } while (asked != kind to genres)
+            val next = pick(left, shown)
+            if (next != null) found?.let { past += it }
+            found = next
             note = if (found != null) null else if (pool.isEmpty()) "Check the connection and try again." else "Nothing matches the filters"
         } finally {
             busy = false

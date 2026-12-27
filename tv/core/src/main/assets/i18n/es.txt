@@ -1340,3 +1340,4 @@ Saltar resumen
 Púlsame
 Una película, serie o anime al azar, por género y valoración.
 Búsqueda por voz
+{1} +{2}

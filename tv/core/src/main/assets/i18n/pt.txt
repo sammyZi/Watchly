@@ -1340,3 +1340,4 @@ Não consegue decidir?
 Aperte aqui
 Um filme, série ou anime aleatório, por gênero e nota.
 Pesquisa por voz
+{1} +{2}

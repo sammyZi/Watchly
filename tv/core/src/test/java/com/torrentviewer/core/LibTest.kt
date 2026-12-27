@@ -845,9 +845,9 @@ class LibTest {
         assertFalse(PressMe.fits(t.copy(rating = null), 6.0, null) || PressMe.fits(t.copy(year = null), null, 0))
         assertTrue(PressMe.fits(t.copy(year = "1972"), null, 0))
         // Anime hasn't every genre: one it lacks is dropped, one it has is kept.
-        PressMe.genre = "War"
+        PressMe.genres = setOf("War")
         PressMe.ask(PressMe.ANIME)
-        assertNull(PressMe.genre)
+        assertTrue(PressMe.genres.isEmpty())
         // The page's buttons, by their words: only one that leaves something out is on.
         PressMe.filters[2].pick("IMDb 8+")
         assertEquals(8.0, PressMe.atLeast)
@@ -855,9 +855,15 @@ class LibTest {
         assertEquals(listOf(false, false, true, false), PressMe.filters.map { it.on })
         PressMe.filters[2].pick("Any rating")
         assertNull(PressMe.atLeast)
-        PressMe.genre = "Comedy"
+        // Several genres: ticked one by one, unticked by the same press, and Any genre unticks them all.
+        listOf("Drama", "Horror", "Comedy", "Horror").forEach { PressMe.filters[1].pick(it) }
+        assertEquals(setOf("Drama", "Comedy"), PressMe.filters[1].picked)
+        assertEquals("Drama +1", PressMe.filters[1].now)
+        PressMe.filters[1].pick("Any genre")
+        assertEquals(setOf("Any genre"), PressMe.filters[1].picked)
+        PressMe.genres = setOf("Comedy")
         PressMe.ask("movie")
-        assertEquals("Comedy", PressMe.genre)
+        assertEquals(setOf("Comedy"), PressMe.genres)
     }
 
     @Test fun theIntroDbAnswer() {

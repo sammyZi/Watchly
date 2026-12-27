@@ -270,18 +270,23 @@ fun Chip(label: String, on: Boolean, onClick: () -> Unit, modifier: Modifier = M
 
 /** A pill naming the current choice; a tap drops the [options] under it. */
 @Composable
-fun Dropdown(label: String, options: List<String>, onPick: (String) -> Unit) {
+fun Dropdown(label: String, options: List<String>, onPick: (String) -> Unit) = Dropdown(label, options, false, null, {}, onPick)
+
+/** The same, red while [on]. With [ticked] several can be picked: the list stays up, and [onDone] comes when it goes. */
+@Composable
+fun Dropdown(label: String, options: List<String>, on: Boolean, ticked: Set<String>?, onDone: () -> Unit, onPick: (String) -> Unit) {
     var open by remember { mutableStateOf(false) }
     Box {
-        Chip(label, false, { open = true }, trailing = L.drawable.lucide_ic_chevron_down, compact = true)
+        Chip(label, on, { open = true }, trailing = L.drawable.lucide_ic_chevron_down, compact = true)
         // Capped: the genre list is long, and an uncapped menu ran off the bottom of the screen.
-        androidx.compose.material3.DropdownMenu(open, { open = false }, Modifier.heightIn(max = 320.dp), containerColor = Ink.surface) {
+        androidx.compose.material3.DropdownMenu(open, { open = false; onDone() }, Modifier.heightIn(max = 320.dp), containerColor = Ink.surface) {
             options.forEach { option ->
-                val here = option == label
+                val here = if (ticked != null) option in ticked else option == label
                 androidx.compose.material3.DropdownMenuItem(
                     text = { Text(option, style = Type.label.copy(fontSize = 14.sp, color = if (here) Ink.accent else Ink.text, fontWeight = if (here) FontWeight.SemiBold else FontWeight.Medium)) },
+                    trailingIcon = if (ticked != null && here) ({ Lc(L.drawable.lucide_ic_check, tint = Ink.accent, size = 16.dp) }) else null,
                     onClick = {
-                        open = false
+                        if (ticked == null) open = false
                         onPick(option)
                     },
                 )

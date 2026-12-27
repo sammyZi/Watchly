@@ -1340,3 +1340,4 @@ Bingung memilih?
 Tekan aku
 Film, serial, atau anime acak, menurut genre dan rating.
 Pencarian suara
+{1} +{2}

@@ -128,6 +128,14 @@ static class Smoke
         Ok(PressMe.Fits(show, null, null) && PressMe.Fits(show, 7, 2010) && !PressMe.Fits(show, 8, null) && !PressMe.Fits(show, null, 2020), "press me: the rating and decade asked for");
         Ok(!PressMe.Fits(new Title(), 6, null) && !PressMe.Fits(new Title(), null, 0) && PressMe.Fits(new Title { Year = "1972" }, null, 0), "press me: unrated, undated, old");
         var shown = new List<string>();
+        PressMe.Ask("movie");
+        foreach (var g in new[] { "War", "Horror", "Comedy", "Horror" }) PressMe.Filters[1].Options.First(o => o.Label == g).Pick();
+        Eq(PressMe.Filters[1].Now, "War +1", "press me: several genres, ticked and unticked");
+        PressMe.Ask(PressMe.Anime);
+        Eq(PressMe.Filters[1].Now, "Comedy", "press me: a genre anime hasn't is dropped");
+        PressMe.Filters[1].Options[0].Pick();
+        PressMe.Ask("movie");
+        Ok(!PressMe.Filters[1].On, "press me: any genre unticks them all");
         var pair = new List<Title> { show, new() { Imdb = "tt2" } };
         var three = new[] { PressMe.Pick(pair, shown), PressMe.Pick(pair, shown), PressMe.Pick(pair, shown) };
         Ok(three[0] != three[1] && three[1] != three[2], "press me: a skipped one stays away until all were shown");
@@ -627,8 +635,9 @@ static class Smoke
         // Nothing on a padded page runs past its right edge: a ScrollViewer's Padding isn't taken off the width its page is given.
         typeof(MainWindow).GetProperty(nameof(MainWindow.Who))!.SetValue(window, new Profile { Name = "Test" });
         Layout(PressMeView.Card(new Thickness(0)), "press me: Home's card");
+        Layout(new PressMeView(), "press me: its page");
         Layout(PressMeView.Words(new Title { Imdb = "tt1", Name = "Found", Year = "2019", Rating = "7.4", Plot = "About it.", Genres = new() { "Drama" } }), "press me: what was found");
-        foreach (var (name, view) in new (string, Control)[] { ("library", new LibraryView()), ("watch orders", new WatchOrdersView()), ("press me", new PressMeView()) })
+        foreach (var (name, view) in new (string, Control)[] { ("library", new LibraryView()), ("watch orders", new WatchOrdersView()) })
         {
             view.Width = 932;
             Layout(view, name);

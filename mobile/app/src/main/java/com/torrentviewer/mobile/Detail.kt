@@ -1184,7 +1184,7 @@ private fun Modifier.featherWide(): Modifier = graphicsLayer { compositingStrate
 
 /** The page's picture: its small copy at once, the full one over it as it lands. */
 @Composable
-private fun HeroArt(title: Title, modifier: Modifier) = Box(modifier) {
+internal fun HeroArt(title: Title, modifier: Modifier) = Box(modifier) {
     val full = title.wide
     val small = com.torrentviewer.core.smallArt(full)
     if (small != full) coil3.compose.AsyncImage(small, null, Modifier.fillMaxSize(), contentScale = androidx.compose.ui.layout.ContentScale.Crop)

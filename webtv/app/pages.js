@@ -374,23 +374,43 @@ function pressPage() {
   const pairs = (values, label) => values.map(v => ({ value: v, label: label(v) }));
   const lists = {
     kind: ["Can't decide?", () => pairs(['movie', 'series', 'anime'], v => ({ movie: 'Films', series: 'Series', anime: 'Anime' })[v])],
-    genre: ['Genre', () => pairs([''].concat(pressGenres(a.kind)), v => v || 'Any genre')],
+    genres: ['Genre', () => pairs([''].concat(pressGenres(a.kind)), v => v || 'Any genre')],
     least: ['IMDb rating', () => pairs([0, 6, 7, 8, 9], v => v ? 'IMDb ' + v + '+' : 'Any rating')],
     decade: ['Year', () => pairs([null, 2020, 2010, 2000, 1990, 0], v => v == null ? 'Any year' : v ? v + 's' : 'Before 1990')]
   };
   const pills = Object.keys(lists).map(key => {
-    const b = chip('', false, () => sheet(lists[key][0], lists[key][1](), a[key], v => {
+    const b = chip('', false, key === 'genres' ? pickGenres : () => sheet(lists[key][0], lists[key][1](), a[key], v => {
       a[key] = v;
-      if (pressGenres(a.kind).indexOf(a.genre) < 0) a.genre = '';
+      a.genres = a.genres.filter(g => pressGenres(a.kind).indexOf(g) >= 0);
       paintPills();
       press();
     }));
     b.appendChild(icon('chevron-down', 16));
     return { key, b };
   });
+  // Several can be ticked: looked for once the list goes, not at every tick.
+  function pickGenres() {
+    const ticked = a.genres.length ? a.genres.slice() : [''], was = a.genres.join();
+    sheet('Genre', lists.genres[1](), ticked, v => {
+      const at = ticked.indexOf(v);
+      if (!v) ticked.splice(0, ticked.length);
+      else if (at >= 0) ticked.splice(at, 1);
+      else ticked.push(v);
+      if (ticked.length > 1 && !ticked[0]) ticked.shift();
+      if (!ticked.length) ticked.push('');
+      a.genres = ticked.filter(Boolean);
+      paintPills();
+    }, { many: true, onDismiss() { if (a.genres.join() !== was) press(); } });
+  }
   // Red: a filter that leaves something out.
   function paintPills() {
     pills.forEach(p => {
+      if (p.key === 'genres') {
+        const n = a.genres.length;
+        p.b.querySelector('span').textContent = tr(n > 1 ? a.genres[0] + ' +' + (n - 1) : a.genres[0] || 'Any genre');
+        p.b.classList.toggle('on', n > 0);
+        return;
+      }
       const all = lists[p.key][1](), now = all.filter(o => o.value === a[p.key])[0];
       p.b.querySelector('span').textContent = tr(now.label);
       p.b.classList.toggle('on', p.key !== 'kind' && now !== all[0]);

@@ -72,16 +72,25 @@ fun PressMeScreen(onOpen: (Title) -> Unit) {
         if (choosing == null) chosen?.let { pills[it].claim(it) }
         choosing?.let { i ->
             val f = filters[i]
+            var changed by remember { mutableStateOf(false) }
             Sheet(
                 title = f.name,
                 options = f.options.map { Option(it, it) },
-                selected = f.now,
+                selected = f.now.takeIf { !f.many },
+                ticked = f.picked,
                 onPick = {
-                    choosing = null
                     f.pick(it)
-                    press()
+                    // Several genres: the list stays for the next one, and Back is done.
+                    if (f.many) changed = true
+                    else {
+                        choosing = null
+                        press()
+                    }
                 },
-                onDismiss = { choosing = null },
+                onDismiss = {
+                    choosing = null
+                    if (changed) press()
+                },
             )
         }
     }

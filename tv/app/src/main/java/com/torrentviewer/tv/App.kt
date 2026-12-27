@@ -739,6 +739,8 @@ fun <T> Sheet(
     selected: T?,
     onPick: (T) -> Unit,
     onDismiss: () -> Unit,
+    /** Ticked, where several can be; [selected] is then null. */
+    ticked: Set<T> = emptySet(),
     empty: String? = null,
     busy: Boolean = false,
     /** The page this panel sits beside, to frost over; none, the solid panel. Never a source the panel is inside. */
@@ -780,7 +782,7 @@ fun <T> Sheet(
                         val list = rememberLazyListState(initialFirstVisibleItemIndex = (start - 3).coerceAtLeast(0))
                         LazyColumn(state = list, verticalArrangement = Arrangement.spacedBy(4.dp), modifier = Modifier.focusRestorer(first)) {
                             itemsIndexed(options) { i, option ->
-                                val on = option.value == selected
+                                val on = option.value == selected || option.value in ticked
                                 Focusable(
                                     onClick = { onPick(option.value) },
                                     modifier = Modifier.fillMaxWidth(),

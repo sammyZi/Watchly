@@ -1340,3 +1340,4 @@ Vous hésitez ?
 Appuyez ici
 Un film, une série ou un anime au hasard, par genre et par note.
 Recherche vocale
+{1} +{2}

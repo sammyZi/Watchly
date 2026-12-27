@@ -1340,3 +1340,4 @@ Karar veremedin mi?
 Bana bas
 Türe ve puana göre rastgele bir film, dizi veya anime.
 Sesli arama
+{1} +{2}
