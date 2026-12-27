@@ -359,10 +359,17 @@ fun DetailScreen(initial: Title, watch: Watch, onOrder: (com.torrentviewer.core.
     val early = remember(title.imdb) { mutableStateOf<Pair<String, Deferred<List<Hit>>>?>(null) }
     /** The [ticket] of the request it was taken up for: the rows that land after that are the page's. */
     var earlyTicket by remember(title.imdb) { mutableIntStateOf(-1) }
+    /** The episode that look found nothing for: Play is grey for it. */
+    var earlyNone by remember(title.imdb) { mutableStateOf<String?>(null) }
     LaunchedEffect(title.imdb, upNext?.id, lang) {
         early.value = null
-        if (upNext != null) early.value = upNext.id to scope.quickest({ searchEpisode(title, upNext.season, upNext.episode, it, searchLang()) }) { rows ->
-            if (ticket == earlyTicket && episode?.id == upNext.id) hits = rows
+        earlyNone = null
+        if (upNext != null) {
+            val asked = scope.quickest({ searchEpisode(title, upNext.season, upNext.episode, it, searchLang()) }) { rows ->
+                if (ticket == earlyTicket && episode?.id == upNext.id) hits = rows
+            }
+            early.value = upNext.id to asked
+            if (asked.await().isEmpty()) earlyNone = upNext.id
         }
     }
     val last = remember(history, title.imdb) { latestPerTitle(history.filter { it.imdb == title.imdb }).firstOrNull() }
@@ -496,33 +503,41 @@ fun DetailScreen(initial: Title, watch: Watch, onOrder: (com.torrentviewer.core.
                         // and Start over under it, as for one left here.
                         !title.isSeries -> {
                             val resuming = shown.isNotEmpty() && com.torrentviewer.core.resumeLabel(title.imdb, history, stremio) != null
+                            // Not looked yet is still looking: or the button showed grey for the page's first frame.
+                            val looking = busy || hits == null
+                            val none = shown.isEmpty() && !looking
                             WithTick { m ->
                                 Button(
                                     label = when {
                                         shown.isNotEmpty() -> com.torrentviewer.core.resumeLabel(title.imdb, history, stremio) ?: "Play"
-                                        busy -> "Finding sources…"
+                                        looking -> "Finding sources…"
                                         else -> "No sources"
                                     },
-                                    onClick = { shown.firstOrNull()?.let { watch.stream(it, title) } ?: watch.notes.tryEmit(if (busy) "Still finding sources…" else noneFound(title.title)) },
+                                    onClick = { shown.firstOrNull()?.let { watch.stream(it, title) } ?: watch.notes.tryEmit(if (looking) "Still finding sources…" else noneFound(title.title)) },
                                     modifier = m,
                                     icon = L.drawable.lucide_ic_play,
-                                    primary = true,
+                                    primary = !none,
+                                    tint = if (none) Ink.faint else Ink.text, // Grey, and a tap still says why.
                                 )
                             }
                             if (resuming) Button("Start over", { watch.streamFromTop(shown.first(), title) }, Modifier.fillMaxWidth().padding(top = 8.dp), icon = L.drawable.lucide_ic_rotate_ccw)
                         }
                         upNext != null -> WithTick { m ->
+                            val picked = episode?.id == upNext.id
+                            val none = shown.isEmpty() && !(busy && picked) && (earlyNone == upNext.id || picked && hits != null)
                             Button(
-                                label = if (busy && episode?.id == upNext.id && shown.isEmpty()) "Finding sources…"
+                                label = if (busy && picked && shown.isEmpty()) "Finding sources…"
+                                    else if (none) "No sources"
                                     else {
                                         val which = if (through) "episode ${numbered.find { it.first.id == upNext.id }?.second ?: upNext.episode}" else "S${upNext.season}:E${upNext.episode}"
                                         com.torrentviewer.core.resumeLabel(title.imdb, history, stremio, com.torrentviewer.core.Ep(upNext.season, upNext.episode))
                                             ?.let { "Resume $which" + it.removePrefix("Resume") } ?: "Play $which"
                                     },
-                                onClick = { playEpisode(upNext) },
+                                onClick = { playEpisode(upNext) }, // Grey, it looks once more, and says so if there are still none.
                                 modifier = m,
                                 icon = L.drawable.lucide_ic_play,
-                                primary = true,
+                                primary = !none,
+                                tint = if (none) Ink.faint else Ink.text,
                             )
                         }
                     }
