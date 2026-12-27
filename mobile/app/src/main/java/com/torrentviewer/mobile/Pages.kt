@@ -38,7 +38,6 @@ import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.layout.aspectRatio
@@ -161,28 +160,21 @@ private val GENRE_ART = mapOf(
     "History" to "tt15398776", "Horror" to "tt1396484", "Mystery" to "tt8946378", "Romance" to "tt3783958", "Sci-Fi" to "tt0816692",
     "Sport" to "tt0075148", "Thriller" to "tt0114369", "War" to "tt8579674", "Western" to "tt1853728",
 )
-/** The tiles a kids profile gets: none whose poster isn't for them. */
+/** The tiles a kids profile gets: none whose scene isn't for them. */
 private val KIDS_GENRES = listOf("Animation", "Family", "Adventure", "Fantasy")
 
-/** A genre to browse, on its own colour with a poster leaning out of the corner, as Spotify sets its search page. */
+/** Over a genre's still: darker towards the name, and never quite black, or a night scene's tile is lost on the page. */
+private val GENRE_SHADE = Brush.verticalGradient(0f to Color.White.copy(alpha = 0.1f), 0.45f to Color(0x33202024), 1f to Color(0xE0202024))
+
+/** A genre to browse: a scene everyone knows, with its name at the foot. */
 @Composable
 private fun GenreTile(genre: String, onClick: () -> Unit, modifier: Modifier = Modifier) {
-    // Steps round the colour wheel, so neighbours never look alike.
-    val hue = (GENRES.indexOf(genre) * 47 + 350) % 360f
-    Tap(onClick, modifier.height(92.dp), RoundedCornerShape(12.dp)) {
-        // A box of its own: a Tap hands its size down as a minimum, and the poster would fill the tile.
-        Box(Modifier.fillMaxSize().background(Brush.linearGradient(listOf(Color.hsv(hue, 0.62f, 0.62f), Color.hsv(hue, 0.7f, 0.3f))))) {
-            Artwork(
-                "https://images.metahub.space/poster/small/${GENRE_ART[genre]}/img", "",
-                Modifier.align(Alignment.BottomEnd).offset(x = 8.dp, y = 14.dp).width(60.dp).aspectRatio(2f / 3f).graphicsLayer {
-                    rotationZ = 18f
-                    shadowElevation = 8.dp.toPx()
-                    shape = RoundedCornerShape(6.dp)
-                    clip = true
-                },
-                fill = false,
-            )
-            Text(genre, Modifier.align(Alignment.TopStart).padding(start = 12.dp, top = 10.dp, end = 44.dp), style = Type.label.copy(fontSize = 15.sp, color = Color.White, fontWeight = FontWeight.Bold), maxLines = 2, overflow = TextOverflow.Ellipsis)
+    Tap(onClick, modifier.aspectRatio(16f / 9f), RoundedCornerShape(12.dp)) {
+        // A box of its own: a Tap hands its size down as a minimum, and the name would fill the tile.
+        Box(Modifier.fillMaxSize().background(Color(0xFF202024))) {
+            Artwork("https://images.metahub.space/background/small/${GENRE_ART[genre]}/img", "", Modifier.fillMaxSize(), fill = false)
+            Box(Modifier.fillMaxSize().background(GENRE_SHADE))
+            Text(genre, Modifier.align(Alignment.BottomStart).padding(horizontal = 12.dp, vertical = 9.dp), style = Type.label.copy(fontSize = 16.sp, color = Color.White, fontWeight = FontWeight.Bold), maxLines = 1, overflow = TextOverflow.Ellipsis)
         }
     }
 }
