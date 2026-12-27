@@ -740,13 +740,14 @@ private fun ResumeRow(state: HomeState, items: List<Item>, fromStremio: List<Pau
     }
 }
 
-/** Posters, for search results. */
+/** Posters, for search results. [card]: what TMDB knows it by, where its IMDb id is still to be asked for. */
 @Composable
-fun PosterCard(title: Title, onClick: () -> Unit, modifier: Modifier = Modifier, sub: String? = null, requester: FocusRequester? = null) {
+fun PosterCard(title: Title, onClick: () -> Unit, modifier: Modifier = Modifier, sub: String? = null, requester: FocusRequester? = null, card: TmdbCard? = null) {
+    val score = title.rating?.takeIf { it.isNotBlank() } ?: imdbScore(card?.let { "${it.kind}:${it.id}" } ?: title.imdb, title.kind) { if (card != null) Tmdb.imdbOf(card) else title.imdb }
     Column(modifier.width(130.dp)) {
         Focusable(onClick, Modifier.width(130.dp).height(195.dp), RoundedCornerShape(8.dp), 1.08f, requester = requester) {
             Artwork(title.poster, title.title, Modifier.fillMaxSize())
-            title.rating?.takeIf { it.isNotBlank() }?.let { ImdbMark(it, Modifier.align(Alignment.BottomStart).padding(6.dp)) }
+            score?.let { ImdbMark(it, Modifier.align(Alignment.BottomStart).padding(6.dp)) }
         }
         Text(title.title, Modifier.padding(top = 8.dp), style = Type.meta.copy(color = Ink.text, fontWeight = FontWeight.SemiBold), maxLines = 1, overflow = TextOverflow.Ellipsis)
         sub?.let { Text(it, style = Type.meta.copy(color = Ink.faint), maxLines = 1) }

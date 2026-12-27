@@ -76,7 +76,7 @@ fun TooOldForKids(title: Title, certificate: String, onBack: () -> Unit) {
 
 /** Opening a card asks TMDB for its IMDb id first, the one thing the rest of the app goes by. */
 @Composable
-private fun rememberCardOpener(onOpen: (Title) -> Unit): (TmdbCard) -> Unit {
+internal fun rememberCardOpener(onOpen: (Title) -> Unit): (TmdbCard) -> Unit {
     val scope = rememberCoroutineScope()
     return remember(onOpen) {
         { card -> scope.launch { Tmdb.imdbOf(card)?.let { onOpen(Title(it, card.kind, card.title, year = card.year, poster = card.poster)) } } }
@@ -84,7 +84,7 @@ private fun rememberCardOpener(onOpen: (Title) -> Unit): (TmdbCard) -> Unit {
 }
 
 /** A TMDB card as the app's own poster. */
-private fun TmdbCard.asTitle() = Title("", kind, title, year = year, poster = poster)
+internal fun TmdbCard.asTitle() = Title("", kind, title, year = year, poster = poster)
 
 /** The cast from TMDB: real photos, who each one plays, and OK through to what else they're in. */
 @Composable
@@ -128,7 +128,7 @@ fun SimilarRail(cards: List<TmdbCard>, onOpen: (Title) -> Unit, modifier: Modifi
                 horizontalArrangement = Arrangement.spacedBy(16.dp),
             ) {
                 itemsIndexed(cards, key = { _, it -> "${it.kind}:${it.id}" }) { _, card ->
-                    PosterCard(card.asTitle(), { open(card) }, sub = card.year)
+                    PosterCard(card.asTitle(), { open(card) }, sub = card.year, card = card)
                 }
             }
         }
@@ -174,6 +174,7 @@ fun PersonScreen(id: Int, name: String, onOpen: (Title) -> Unit) {
                     { last = card.id; open(card) },
                     sub = card.year,
                     requester = if (card.id == (aim ?: credits.first().id)) target else null,
+                    card = card,
                 )
             }
         }

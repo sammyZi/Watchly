@@ -380,10 +380,12 @@ fun TvButton(
     primary: Boolean = false,
     requester: FocusRequester? = null,
     onFocus: (() -> Unit)? = null,
+    /** Greyed out: there is nothing behind it. The remote still lands on it, and OK says why. */
+    faint: Boolean = false,
 ) {
     Focusable(onClick, modifier, CircleShape, 1.05f, ring = primary, requester = requester, onFocus = onFocus) { focused ->
         val bg by animateColorAsState(if (focused) Color.White else Color.White.copy(alpha = 0.14f), Motion.effects(), label = "bg")
-        val fg = if (primary) Ink.onAccent else if (focused) Color.Black else Color.White
+        val fg = if (primary) Ink.onAccent else if (focused) Color.Black else if (faint) Ink.faint else Color.White
         Row(
             (if (primary) Modifier.glow(accentGlow(), 0.85f, 1.1f) else Modifier.background(bg)).height(44.dp).padding(horizontal = 22.dp),
             verticalAlignment = Alignment.CenterVertically,

@@ -1434,3 +1434,9 @@ Weniger Bass durch die Wände, Stimmen bleiben klar.
 Stelle jedes Band selbst ein.
 Dieses Telefon kann den Equalizer nicht ausführen.
 Zurücksetzen
+Trailer
+Dieser Trailer läuft nur in YouTube, und das gibt es auf diesem Fernseher nicht.
+Verborgen, bis du sie siehst.
+Nur Media3: VLC behält seine eigene Schrift.
+Ändert, wie Filme auf diesem Fernseher und den daran angeschlossenen Geräten klingen. Ton, den eine Soundbar oder ein Receiver selbst dekodiert, bleibt, wie er ist. Wechsle den Klang, während ein Film läuft, neben seinen Tonspuren.
+Dieser Fernseher kann den Equalizer nicht ausführen.

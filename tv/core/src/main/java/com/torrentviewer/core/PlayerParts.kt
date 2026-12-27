@@ -1,0 +1,106 @@
+package com.torrentviewer.core
+
+import android.media.AudioDeviceInfo
+import android.media.AudioManager
+import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.FastOutSlowInEasing
+import androidx.compose.animation.core.LinearEasing
+import androidx.compose.animation.core.tween
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.IntrinsicSize
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxHeight
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.TransformOrigin
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.text.SpanStyle
+import androidx.compose.ui.text.buildAnnotatedString
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.withStyle
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import kotlinx.coroutines.delay
+
+// What the phone's player and the TV's both show or go by.
+
+/** A seek's colour by which way it goes: green on, red back. */
+fun seekTint(by: Double) = if (by < 0) Color(0xFFFF4D4D) else Color(0xFF22C55E)
+
+/** Episodes in a row with nobody touching the player, the one ending included, before it asks whether anyone is there. */
+const val STILL_AFTER = 3
+
+/** The sound's step against the picture, and how far it goes either way. */
+const val AUDIO_STEP = 50L
+const val AUDIO_MOST = 5_000L
+
+/** Where the sound comes out, null for the device's own speaker: a delay set for one pair of headphones is not the speaker's. */
+fun soundOut(audio: AudioManager): String? {
+    val apart = setOf(
+        AudioDeviceInfo.TYPE_BLUETOOTH_A2DP, AudioDeviceInfo.TYPE_WIRED_HEADSET, AudioDeviceInfo.TYPE_WIRED_HEADPHONES,
+        AudioDeviceInfo.TYPE_USB_HEADSET, AudioDeviceInfo.TYPE_USB_DEVICE, AudioDeviceInfo.TYPE_HDMI, AudioDeviceInfo.TYPE_HDMI_ARC,
+        AudioDeviceInfo.TYPE_HEARING_AID, 26 /* TYPE_BLE_HEADSET */, 27 /* TYPE_BLE_SPEAKER */, 29, /* TYPE_HDMI_EARC */
+    )
+    return audio.getDevices(AudioManager.GET_DEVICES_OUTPUTS).firstOrNull { it.type in apart }?.productName?.toString()
+}
+
+/** How long what a film holds stays up as it starts, once all of it is there. */
+private const val WARNINGS_MS = 5_000L
+
+/**
+ * What the film holds: the bar draws itself down, then the lines come one by one; they leave the same way backwards.
+ * Gone at once when something else needs the corner ([clear] false), and back after unless it had all been shown.
+ * [scale]: larger for across the room.
+ */
+@Composable
+fun Warnings(certificate: String?, list: List<ContentWarning>, clear: Boolean, onDone: () -> Unit, modifier: Modifier = Modifier, scale: Float = 1f) {
+    // Up to 1 is the bar; each whole number after it, one more line.
+    val shown = remember { Animatable(0f) }
+    val all = 1f + list.size + if (certificate != null) 1 else 0
+    var read by remember { mutableStateOf(false) }
+    LaunchedEffect(clear) {
+        if (clear && !read) {
+            shown.animateTo(all, tween((all * 300).toInt(), easing = LinearEasing))
+            read = true
+            delay(WARNINGS_MS)
+            shown.animateTo(0f, tween((all * 200).toInt(), easing = LinearEasing))
+        } else shown.animateTo(0f, tween(150))
+        if (read) onDone()
+    }
+    fun line(i: Int) = Modifier.graphicsLayer { alpha = (shown.value - 1 - i).coerceIn(0f, 1f) }
+    val small = Type.meta.copy(fontSize = 11.sp * scale, lineHeight = 17.sp * scale, color = Color.White.copy(alpha = 0.6f))
+    val strong = SpanStyle(color = Color.White.copy(alpha = 0.9f), fontWeight = FontWeight.SemiBold)
+    Row(modifier.height(IntrinsicSize.Min)) {
+        Box(
+            Modifier.width(2.dp * scale).fillMaxHeight().graphicsLayer {
+                scaleY = FastOutSlowInEasing.transform(shown.value.coerceIn(0f, 1f))
+                transformOrigin = TransformOrigin(0.5f, 0f)
+            }.background(Ink.accent, CircleShape),
+        )
+        Column(Modifier.padding(start = 10.dp * scale)) {
+            certificate?.let { Text(it, line(0), style = small.copy(fontSize = 12.sp * scale, color = Color.White, fontWeight = FontWeight.Bold)) }
+            list.forEachIndexed { i, w ->
+                Text(
+                    buildAnnotatedString {
+                        withStyle(strong) { append(tr(w.what)) }
+                        append("  ·  " + tr(w.word))
+                    },
+                    line(if (certificate != null) i + 1 else i), style = small,
+                )
+            }
+        }
+    }
+}

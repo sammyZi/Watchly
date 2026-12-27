@@ -110,6 +110,7 @@ import com.torrentviewer.core.Artwork
 import com.torrentviewer.core.Ink
 import com.torrentviewer.core.accentGlow
 import com.torrentviewer.core.glow
+import com.torrentviewer.core.imdbScore
 import com.torrentviewer.core.Lc
 import com.torrentviewer.core.Motion
 import com.torrentviewer.core.Note
@@ -730,20 +731,6 @@ fun TitleCard(
 @Composable
 fun PosterCard(title: Title, onClick: () -> Unit, modifier: Modifier = Modifier, sub: String? = null, onLongClick: (() -> Unit)? = null) =
     TitleCard(title.poster ?: title.wide, title.title, onClick, modifier, info = sub, onLongClick = onLongClick, rating = title.rating ?: imdbScore(title.imdb, title.kind) { title.imdb })
-
-/** The scores looked up this run, by what each card is known by. */
-private val scores = HashMap<String, String>()
-
-/** A card's IMDb score where its list came without one. Asked once the card has stayed in view a moment, so a fling past asks nothing. */
-@Composable
-fun imdbScore(card: String, kind: String, imdb: suspend () -> String?): String? {
-    val score by androidx.compose.runtime.produceState(scores[card], card) {
-        if (value != null) return@produceState
-        kotlinx.coroutines.delay(300)
-        value = imdb()?.takeIf { it.startsWith("tt") }?.let { com.torrentviewer.core.Meta.ratingOf(it, kind) }?.also { scores[card] = it }
-    }
-    return score
-}
 
 /** Out past the page's side margins to the edge of the screen: a row that scrolls sideways isn't cut off short of it. */
 fun Modifier.bleed(margin: Dp) = layout { measurable, constraints ->

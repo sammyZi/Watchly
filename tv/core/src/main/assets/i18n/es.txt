@@ -1434,3 +1434,9 @@ Menos graves a través de las paredes, con voces claras.
 Ajusta cada banda a tu gusto.
 Este teléfono no puede usar el ecualizador.
 Restablecer
+Tráiler
+Este tráiler solo se reproduce en YouTube, que no está en este televisor.
+Oculto hasta que lo veas.
+Solo Media3: VLC usa su propia fuente.
+Cambia cómo suenan las películas en este televisor y en lo que tenga conectado. El sonido que decodifica la propia barra de sonido o el receptor se queda como está. Cambia de sonido mientras se reproduce una película, junto a sus pistas de audio.
+Este televisor no puede usar el ecualizador.

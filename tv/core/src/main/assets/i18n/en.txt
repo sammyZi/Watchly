@@ -1434,3 +1434,9 @@ Less bass through the walls, voices still clear.
 Set each band yourself.
 This phone can't run the equalizer.
 Reset
+Trailer
+This trailer only plays in YouTube, which isn't on this TV.
+Hidden until you watch it.
+Media3 only: VLC keeps its own font.
+Changes how films sound on this TV and what is plugged into it. Sound that a soundbar or receiver decodes itself stays as it is. Switch between sounds while a film plays, beside its audio tracks.
+This TV can't run the equalizer.

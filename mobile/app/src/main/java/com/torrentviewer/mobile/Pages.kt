@@ -142,6 +142,13 @@ import com.torrentviewer.core.sortTitles
 import com.torrentviewer.core.ADDON_SHELF
 import com.torrentviewer.core.TOP_SHELF
 import com.torrentviewer.core.imdbScore
+import com.torrentviewer.core.GenreFace
+import com.torrentviewer.core.KIDS_GENRES
+import com.torrentviewer.core.appName
+import com.torrentviewer.core.videoApps
+import com.torrentviewer.core.pinWaitSeconds
+import com.torrentviewer.core.popularNow
+import com.torrentviewer.core.tooManyTries
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.coroutineScope
@@ -153,37 +160,10 @@ import com.composables.icons.lucide.R as L
 /** Poster columns: three across a phone held upright. */
 val POSTER = GridCells.Adaptive(104.dp)
 
-/** A film everyone knows for each genre's tile, by its IMDb id. */
-private val GENRE_ART = mapOf(
-    "Anime" to "tt9335498", "Action" to "tt2911666", "Adventure" to "tt0082971", "Animation" to "tt4633694", "Comedy" to "tt2278388",
-    "Crime" to "tt0068646", "Documentary" to "tt7775622", "Drama" to "tt0111161", "Family" to "tt0099785", "Fantasy" to "tt0241527",
-    "History" to "tt15398776", "Horror" to "tt1396484", "Mystery" to "tt8946378", "Romance" to "tt3783958", "Sci-Fi" to "tt0816692",
-    "Sport" to "tt0075148", "Thriller" to "tt0114369", "War" to "tt8579674", "Western" to "tt1853728",
-)
-/** The tiles a kids profile gets: none whose scene isn't for them. */
-private val KIDS_GENRES = listOf("Animation", "Family", "Adventure", "Fantasy")
-
-/** Over a genre's still: darker towards the name, and never quite black, or a night scene's tile is lost on the page. */
-private val GENRE_SHADE = Brush.verticalGradient(0f to Color.White.copy(alpha = 0.1f), 0.45f to Color(0x33202024), 1f to Color(0xE0202024))
-
-/** A genre to browse: a scene everyone knows, with its name at the foot. */
+/** A genre to browse, by a scene from it. */
 @Composable
-private fun GenreTile(genre: String, onClick: () -> Unit, modifier: Modifier = Modifier) {
-    Tap(onClick, modifier.aspectRatio(16f / 9f), RoundedCornerShape(12.dp)) {
-        // A box of its own: a Tap hands its size down as a minimum, and the name would fill the tile.
-        Box(Modifier.fillMaxSize().background(Color(0xFF202024))) {
-            Artwork("https://images.metahub.space/background/small/${GENRE_ART[genre]}/img", "", Modifier.fillMaxSize(), fill = false)
-            Box(Modifier.fillMaxSize().background(GENRE_SHADE))
-            Text(genre, Modifier.align(Alignment.BottomStart).padding(horizontal = 12.dp, vertical = 9.dp), style = Type.label.copy(fontSize = 16.sp, color = Color.White, fontWeight = FontWeight.Bold), maxLines = 1, overflow = TextOverflow.Ellipsis)
-        }
-    }
-}
-
-/** This week's films and series turn about, from what is in memory; empty until [Meta.catalog] has been asked. */
-private fun popularNow(): List<Title> {
-    val lists = listOf("movie", "tv").map { Meta.peekCatalog(it, com.torrentviewer.core.TRENDING_SHELF).orEmpty() }
-    return Kids.only(com.torrentviewer.core.interleave(lists)).take(20)
-}
+private fun GenreTile(genre: String, onClick: () -> Unit, modifier: Modifier = Modifier) =
+    Tap(onClick, modifier.aspectRatio(16f / 9f), RoundedCornerShape(12.dp)) { GenreFace(genre) }
 
 private fun subOf(t: Title) = listOfNotNull(if (t.isSeries) "Series" else "Film", t.year?.take(4)).joinToString("  ·  ")
 
@@ -302,12 +282,7 @@ fun SearchScreen(watch: Watch, onOpen: (Title) -> Unit, onStudio: (com.torrentvi
                 coroutineScope {
                     val films = async { if (kind == null || kind == "movie") Meta.catalog("movie", g) else emptyList() }
                     val series = async { if (kind == null || kind == "tv") Meta.catalog("tv", g) else emptyList() }
-                    // Turn about, so films and series both lead: one after the other, the series only began past
-                    // every film. Cinemeta's film lists carry some series too (Cyberpunk: Edgerunners): those go from
-                    // the films, or the film's copy could come first and open with no seasons.
-                    val shows = series.await()
-                    val ids = shows.mapTo(HashSet()) { it.imdb }
-                    Kids.only(com.torrentviewer.core.interleave(listOf(shows, films.await().filter { it.imdb !in ids })))
+                    com.torrentviewer.core.filmsAndSeries(films.await(), series.await())
                 }
             } else null
             busy = false
@@ -2995,21 +2970,6 @@ private fun Editor(profile: Profile?, canCancel: Boolean, onSave: (String, Strin
         onDismiss = { deleting = false },
     )
 }
-
-/** Seconds until [id]'s PIN may be tried again, counting down; looked at afresh after each of [tries]. */
-@Composable
-private fun pinWaitSeconds(id: String, tries: Int): Int {
-    var left by remember(id, tries) { mutableStateOf(Profiles.pinWaitLeft(id)) }
-    LaunchedEffect(id, tries) {
-        while (left > 0) {
-            delay(500)
-            left = Profiles.pinWaitLeft(id)
-        }
-    }
-    return ((left + 999) / 1000).toInt()
-}
-
-private fun tooManyTries(seconds: Int) = "Too many wrong tries. Try again in ${com.torrentviewer.core.clock(seconds.toDouble())}"
 
 @Composable
 private fun PinPad(profile: Profile, onOk: () -> Unit, onBack: () -> Unit) {

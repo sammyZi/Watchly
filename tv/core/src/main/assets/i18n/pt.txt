@@ -1434,3 +1434,9 @@ Menos graves pelas paredes, com vozes ainda claras.
 Ajuste cada faixa você mesmo.
 Este celular não consegue usar o equalizador.
 Redefinir
+Trailer
+Este trailer só toca no YouTube, que não está nesta TV.
+Oculto até você assistir.
+Só no Media3: o VLC usa a própria fonte.
+Muda o som dos filmes nesta TV e no que estiver ligado a ela. O som que uma soundbar ou um receiver decodifica por conta própria fica como está. Troque de som enquanto um filme toca, ao lado das faixas de áudio.
+Esta TV não consegue usar o equalizador.

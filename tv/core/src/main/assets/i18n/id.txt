@@ -1434,3 +1434,9 @@ Bass yang menembus dinding berkurang, percakapan tetap jelas.
 Atur setiap pita sendiri.
 Ponsel ini tidak bisa menjalankan ekualiser.
 Atur ulang
+Trailer
+Trailer ini hanya bisa diputar di YouTube, yang tidak ada di TV ini.
+Disembunyikan sampai kamu menontonnya.
+Hanya Media3: VLC memakai fontnya sendiri.
+Mengubah suara film di TV ini dan perangkat yang terhubung dengannya. Suara yang didekode sendiri oleh soundbar atau receiver tetap seperti semula. Ganti suara saat film diputar, di samping trek audionya.
+TV ini tidak bisa menjalankan ekualiser.

@@ -84,6 +84,8 @@ import com.torrentviewer.core.TitleMark
 import com.torrentviewer.core.TorBox
 import com.torrentviewer.core.Type
 import com.torrentviewer.core.Watch
+import com.torrentviewer.core.STARTED
+import com.torrentviewer.core.SpoilerArt
 import com.torrentviewer.core.bytes
 import com.torrentviewer.core.episodeTag
 import com.torrentviewer.core.episodeProgress
@@ -1047,16 +1049,6 @@ private fun EpisodeRow(
         if (hidden) Tap({ peek = true }, shape = RoundedCornerShape(6.dp)) { Text("Hidden until you watch it. Tap to show.", Modifier.padding(top = 6.dp, bottom = 4.dp), style = Type.meta.copy(color = Ink.faint, fontSize = 12.sp)) }
         else story?.let { Text(it, Modifier.padding(top = 6.dp), style = Type.meta.copy(color = Ink.faint, fontSize = 12.sp), maxLines = 2, overflow = TextOverflow.Ellipsis) }
     }
-}
-
-/** Below this an episode hasn't been begun. */
-const val STARTED = 0.02
-
-/** An episode's picture, blurred past telling while [hidden]. Before Android 12 there is no blur: no picture then. */
-@Composable
-fun SpoilerArt(url: String?, name: String, fallback: String?, hidden: Boolean) {
-    if (hidden && android.os.Build.VERSION.SDK_INT < 31) Box(Modifier.fillMaxSize().background(Ink.surface2))
-    else Artwork(url, if (hidden) "" else name, Modifier.fillMaxSize().then(if (hidden) Modifier.blur(18.dp) else Modifier), fallback = fallback)
 }
 
 /** Past this a release outruns most home connections. */

@@ -42,27 +42,19 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.viewinterop.AndroidView
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
-import android.graphics.Bitmap
-import coil3.compose.AsyncImage
-import coil3.request.ImageRequest
-import coil3.request.transformations
-import coil3.size.Size
-import coil3.transform.Transformation
 import com.composables.icons.lucide.R as L
-import com.torrentviewer.core.logoOnDark
+import com.torrentviewer.core.StudioPlate
 import com.torrentviewer.core.DECADES
 import com.torrentviewer.core.studioGenres
 import androidx.compose.runtime.CompositionLocalProvider
@@ -187,33 +179,6 @@ fun ReviewsSheet(title: Title, reviews: List<Review>, onDismiss: () -> Unit) {
                 }
             }
         }
-    }
-}
-
-/** Dark under a studio's logo on either page: see [logoOnDark]. */
-private val PLATE = Brush.linearGradient(listOf(Color(0xFF34343A), Color(0xFF1B1B1F)))
-
-private object LogoOnDark : Transformation() {
-    override val cacheKey = "logo-on-dark"
-    override suspend fun transform(input: Bitmap, size: Size): Bitmap {
-        val pixels = IntArray(input.width * input.height)
-        input.getPixels(pixels, 0, input.width, 0, 0, input.width, input.height)
-        logoOnDark(pixels)
-        return Bitmap.createBitmap(pixels, input.width, input.height, Bitmap.Config.ARGB_8888)
-    }
-}
-
-/** Its logo in its own colours, or its name when there is none to show. */
-@Composable
-private fun StudioPlate(s: Studio, modifier: Modifier, logo: Modifier) {
-    val context = LocalContext.current
-    var none by remember(s.logo) { mutableStateOf(s.logo == null) }
-    Box(modifier.background(PLATE), contentAlignment = Alignment.Center) {
-        if (!none) AsyncImage(
-            remember(s.logo) { ImageRequest.Builder(context).data(s.logo).transformations(LogoOnDark).build() },
-            s.name, logo, contentScale = ContentScale.Fit, onError = { none = true },
-        )
-        else Text(s.name, Modifier.padding(horizontal = 12.dp), style = Type.label.copy(fontSize = 13.sp, color = Color.White, fontWeight = FontWeight.SemiBold, textAlign = TextAlign.Center), maxLines = 2, overflow = TextOverflow.Ellipsis)
     }
 }
 

@@ -98,6 +98,8 @@ private sealed interface Stop {
     data object Orders : Stop { override val key get() = "orders" }
     data class Order(val order: WatchOrder) : Stop { override val key get() = "order:${order.id}" }
     data class Person(val id: Int, val name: String) : Stop { override val key get() = "person:$id" }
+    data class Studio(val studio: com.torrentviewer.core.Studio) : Stop { override val key get() = "studio:${studio.key}" }
+    data class Genre(val genre: String) : Stop { override val key get() = "genre:$genre" }
     data class Top(val kind: String) : Stop { override val key get() = "top" }
     data object Random : Stop { override val key get() = "random" }
 }
@@ -114,6 +116,8 @@ fun App(watch: Watch, incoming: MutableState<Uri?>) {
     val settings = com.torrentviewer.core.SettingsStore.value.collectAsState()
     val accent by remember { androidx.compose.runtime.derivedStateOf { settings.value.accent } }
     Ink.accent = if (accent == 0) TV_RED else Color(accent)
+    val tinted by remember { androidx.compose.runtime.derivedStateOf { settings.value.tintPages } }
+    Ink.tinted = tinted
     MaterialTheme(colorScheme = darkColorScheme(primary = Ink.accent, background = Ink.bg, surface = Ink.surface)) {
         // The one full-screen background. Pages draw none of their own and the window none
         // at all: every extra full-screen fill was another pass for a TV GPU already behind.
@@ -452,10 +456,12 @@ private fun Shell(watch: Watch, incoming: MutableState<Uri?>) {
                         }) {
                             pages.SaveableStateProvider(top.key) {
                                 when (top) {
-                                    is Stop.Film -> DetailScreen(top.title, watch, onBack = back, onOrder = openOrder, onOpen = openTitle, onPerson = { open(Stop.Person(it.id, it.name)) })
+                                    is Stop.Film -> DetailScreen(top.title, watch, onBack = back, onOrder = openOrder, onOpen = openTitle, onPerson = { open(Stop.Person(it.id, it.name)) }, onStudio = { open(Stop.Studio(it)) })
                                     Stop.Orders -> WatchOrdersScreen(onOpen = openOrder)
                                     is Stop.Order -> WatchOrderScreen(top.order, onOpen = openTitle)
                                     is Stop.Person -> PersonScreen(top.id, top.name, onOpen = openTitle)
+                                    is Stop.Studio -> StudioScreen(top.studio, onOpen = openTitle)
+                                    is Stop.Genre -> GenreScreen(top.genre, onOpen = openTitle)
                                     is Stop.Top -> TopScreen(top.kind, onOpen = openTitle)
                                     Stop.Random -> PressMeScreen(onOpen = openTitle)
                                 }
@@ -466,7 +472,7 @@ private fun Shell(watch: Watch, incoming: MutableState<Uri?>) {
                     when (tab) {
                         Tab.HOME -> androidx.compose.runtime.key(home) { HomeScreen(home, watch, onOpen = openTitle, onTop = { open(Stop.Top(it)) }, onRandom = { com.torrentviewer.core.PressMe.clear(); open(Stop.Random) }) }
                         // Kept while a title found by it is open, and gone back to.
-                        Tab.SEARCH -> pages.SaveableStateProvider("search:${who?.id}") { SearchScreen(watch, onOpen = openTitle) }
+                        Tab.SEARCH -> pages.SaveableStateProvider("search:${who?.id}") { SearchScreen(watch, onOpen = openTitle, onStudio = { open(Stop.Studio(it)) }, onGenre = { open(Stop.Genre(it)) }) }
                         Tab.LIBRARY -> LibraryScreen(watch, who!!, onOpen = openTitle)
                         Tab.NOTIFICATIONS -> NotificationsScreen(onOpen = openTitle)
                         Tab.SETTINGS -> SettingsScreen(who!!, onSwitchProfile = { switching = true })

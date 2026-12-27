@@ -1434,3 +1434,9 @@ Moins de basses à travers les murs, des voix toujours claires.
 Réglez chaque bande vous-même.
 Ce téléphone ne peut pas utiliser l'égaliseur.
 Réinitialiser
+Bande-annonce
+Cette bande-annonce ne se lit que dans YouTube, qui n'est pas sur ce téléviseur.
+Masqué jusqu'à ce que vous le regardiez.
+Media3 seulement : VLC garde sa propre police.
+Change le son des films sur ce téléviseur et ce qui y est branché. Le son qu'une barre de son ou un ampli décode lui-même reste tel quel. Changez de son pendant la lecture d'un film, à côté de ses pistes audio.
+Ce téléviseur ne peut pas utiliser l'égaliseur.

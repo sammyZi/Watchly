@@ -1434,3 +1434,9 @@ Meno bassi attraverso i muri, voci sempre chiare.
 Regola tu ogni banda.
 Questo telefono non può usare l'equalizzatore.
 Reimposta
+Trailer
+Questo trailer si vede solo su YouTube, che non è su questa TV.
+Nascosto finché non lo guardi.
+Solo Media3: VLC usa il proprio carattere.
+Cambia il suono dei film su questa TV e su ciò che vi è collegato. L'audio che una soundbar o un ricevitore decodifica da sé resta com'è. Cambia suono mentre un film è in riproduzione, accanto alle sue tracce audio.
+Questa TV non può usare l'equalizzatore.
