@@ -69,7 +69,7 @@ function page(day, only, days, months, now) {
       g.today += r.today; g.month += r.month; g.new += r.new;
       return all;
     }, {})).sort((a, b) => b.month - a.month);
-    return `<section><h2>${title}</h2><table><tr><th>This month<th>Today<th>Month<th>New</tr>${groups.map((g) =>
+    return `<section><h2>${title}</h2><table><tr><th><th>Today<th>Monthly unique<th>New</tr>${groups.map((g) =>
       `<tr><td><a href="${esc(link({ [key]: g.name }))}">${esc(NAMES[key](g.name))}</a><td>${num(g.today)}<td>${num(g.month)}<td>${num(g.new)}</tr>`).join('') || '<tr><td colspan=4>Nothing yet</tr>'}</table></section>`;
   };
   const card = (n, words) => `<div class=c><b>${num(n)}</b>${words}</div>`;
@@ -79,10 +79,10 @@ function page(day, only, days, months, now) {
 <style>*{box-sizing:border-box}body{margin:0 auto;max-width:1000px;padding:24px 18px 60px;background:#0a0a0a;color:#fff;font:15px/1.5 system-ui,sans-serif}h1{font-size:24px;margin:0}h2{font-size:16px;margin:0 0 8px}p{color:#b3b3b3;margin:4px 0 18px}a{color:#fff}
 .cards,.grid{display:grid;gap:12px;grid-template-columns:repeat(auto-fit,minmax(150px,1fr))}.grid{grid-template-columns:repeat(auto-fit,minmax(290px,1fr));margin-top:12px}.c,section{background:#181818;border-radius:16px;padding:16px;color:#b3b3b3}.c b{display:block;color:#fff;font-size:30px;line-height:1.2}section h2{color:#fff}
 .bars{display:flex;align-items:flex-end;gap:3px;height:130px}.bars i{flex:1;min-height:2px;border-radius:3px 3px 0 0;background:#e50914}.ends{display:flex;justify-content:space-between;font-size:13px;margin-top:6px}
-table{width:100%;border-collapse:collapse}th,td{text-align:right;padding:6px 0;border-top:1px solid #333;color:#fff;font-variant-numeric:tabular-nums}th{color:#b3b3b3;font-weight:400;font-size:13px;border:0}th:first-child,td:first-child{text-align:left}.chip{display:inline-block;margin:0 8px 14px 0;padding:6px 14px;border-radius:99px;background:#e50914;text-decoration:none}</style>
-<h1>Watchly stats</h1><p>Devices, not people. Days are UTC. Choose a name to see only that.</p>${chips}
-<div class=cards>${card(last30[29].devices, 'today so far')}${card(last30[28].devices, 'yesterday')}${card(sum(now, 'month'), 'this month')}${card(sum(now, 'new'), 'new this month')}</div>
+table{width:100%;border-collapse:collapse}th,td{text-align:right;padding:6px 0 6px 10px;border-top:1px solid #333;color:#fff;font-variant-numeric:tabular-nums}th{color:#b3b3b3;font-weight:400;font-size:13px;border:0}th:first-child,td:first-child{text-align:left;padding-left:0}.chip{display:inline-block;margin:0 8px 14px 0;padding:6px 14px;border-radius:99px;background:#e50914;text-decoration:none}</style>
+<h1>Watchly stats</h1><p>A user is one device, counted once a day and once a month. Days are UTC. Choose a name to see only that.</p>${chips}
+<div class=cards>${card(last30[29].devices, 'today so far')}${card(last30[28].devices, 'yesterday')}${card(sum(now, 'month'), 'unique users this month')}${card(sum(now, 'new'), 'new this month')}</div>
 <div class=grid style="grid-template-columns:1fr"><section><h2>Devices a day, last 30 days</h2><div class=bars>${last30.map((d) => `<i style="height:${(d.devices / top * 100).toFixed(1)}%" title="${d.day}: ${num(d.devices)} devices, ${num(d.new)} new"></i>`).join('')}</div><div class=ends><span>${last30[0].day}</span><span>most: ${num(Math.max(...last30.map((d) => d.devices)))}</span><span>today</span></div></section></div>
 <div class=grid>${table('Countries', 'country')}${table('Apps', 'app')}${table('Versions', 'version')}
-<section><h2>Months</h2><table><tr><th>Month<th>Devices<th>New</tr>${months.map((m) => `<tr><td>${m.name}<td>${num(m.month)}<td>${num(m.new)}</tr>`).join('') || '<tr><td colspan=3>Nothing yet</tr>'}</table></section></div></html>`;
+<section><h2>Months</h2><table><tr><th>Month<th>Unique users<th>New</tr>${months.map((m) => `<tr><td>${m.name}<td>${num(m.month)}<td>${num(m.new)}</tr>`).join('') || '<tr><td colspan=3>Nothing yet</tr>'}</table></section></div></html>`;
 }

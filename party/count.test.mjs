@@ -46,12 +46,22 @@ test('the page needs the password, and filters', async () => {
   await ping(hello({ app: 'windows', v: '2.6.0', month: true, first: true }, 'DE'), env);
   for (const app of ['lg', 'samsung']) assert.equal((await ping(hello({ app, v: '2.6.0' }, 'DE'), env)).headers.get('access-control-allow-origin'), '*');
   const all = await (await stats(look('a:long one'), env)).text();
-  assert.match(all, /India/); assert.match(all, /Germany/); assert.match(all, /<b>2<\/b>this month/);
+  assert.match(all, /India/); assert.match(all, /Germany/); assert.match(all, /<b>2<\/b>unique users this month/);
   const one = await (await stats(look('a:long one', '?country=IN'), env)).text();
-  assert.match(one, /<b>1<\/b>this month/); assert.doesNotMatch(one, /Germany/);
+  assert.match(one, /<b>1<\/b>unique users this month/); assert.doesNotMatch(one, /Germany/);
   await ping(hello({ app: 'mac', v: '2.6.0', month: true, first: true }, 'JP'), env);
   const mac = await (await stats(look('a:long one', '?app=mac'), env)).text();
-  assert.match(mac, /<b>1<\/b>this month/); assert.match(mac, /Japan/);
+  assert.match(mac, /<b>1<\/b>unique users this month/); assert.match(mac, /Japan/);
   const odd = await (await stats(look('a:long one', '?version=' + encodeURIComponent('"><script>')), env)).text();
   assert.doesNotMatch(odd, /<script>/);
+});
+
+test('a device that comes back is one unique user of the month', async () => {
+  const env = { DB: d1(), STATS_KEY: 'k' };
+  const today = new Date().toISOString().slice(0, 10), add = (month, first) => ping(hello({ app: 'phone', v: '2.6.0', month, first }, 'IN'), env);
+  await add(true, true); await add(false, false); await add(false, false); await add(true, false);
+  const html = await (await stats(look('k'), env)).text();
+  assert.match(html, /<b>2<\/b>unique users this month/);
+  assert.ok(html.includes(`<tr><th>Month<th>Unique users<th>New</tr><tr><td>${today.slice(0, 7)}<td>2<td>1</tr>`));
+  assert.match(html, /India<\/a><td>4<td>2<td>1/);
 });
