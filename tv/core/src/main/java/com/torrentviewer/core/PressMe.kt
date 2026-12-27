@@ -25,7 +25,7 @@ object PressMe {
 
     var kind by mutableStateOf("movie")
         private set
-    /** Any of these; none is every genre. */
+    /** All of these in the one title; none is every genre. */
     var genres by mutableStateOf(emptySet<String>())
     var atLeast by mutableStateOf<Double?>(null)
     var decade by mutableStateOf<Int?>(null)
@@ -92,14 +92,15 @@ object PressMe {
                 val asked = kind to genres
                 pool = emptyList()
                 left = emptyList()
-                // Of several genres one at a time, in any order, until there is one not shown yet: all of them at once is a hundred pages.
+                // One with all the genres is in the list of each: the others' are only looked through once the first has no more.
                 for (genre in asked.second.ifEmpty { setOf(null) }.shuffled()) {
-                    pool = pool + Meta.pool(asked.first, genre)
-                    left = pool.filter { it.imdb !in seen && fits(it, atLeast, decade) }.distinctBy { it.imdb }
+                    pool = pool + Meta.pool(asked.first, genre, deep = asked.second.size > 1)
+                    left = pool.filter { it.imdb !in seen && fits(it, atLeast, decade) && hasAll(it, asked.second) }.distinctBy { it.imdb }
                     if (left.any { it.imdb !in shown }) break
                 }
             } while (asked != kind to genres)
-            val next = pick(left, shown)
+            // The genres asked for first: the page names three of what can be six.
+            val next = pick(left, shown)?.let { t -> t.copy(genres = t.genres.sortedByDescending { it in genres }) }
             if (next != null) found?.let { past += it }
             found = next
             note = if (found != null) null else if (pool.isEmpty()) "Check the connection and try again." else "Nothing matches the filters"
@@ -107,6 +108,9 @@ object PressMe {
             busy = false
         }
     }
+
+    /** One genre is its list's own word for it; of several, the title has to name every one. */
+    fun hasAll(t: Title, genres: Set<String>) = genres.size < 2 || t.genres.containsAll(genres)
 
     fun fits(t: Title, atLeast: Double?, decade: Int?) =
         (atLeast == null || (t.imdbScore ?: 0.0) >= atLeast) && (decade == null || decadeOf(t) == decade)

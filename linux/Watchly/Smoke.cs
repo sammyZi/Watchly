@@ -135,6 +135,8 @@ static class Smoke
         Eq(PressMe.Filters[1].Now, "Comedy", "press me: a genre anime hasn't is dropped");
         PressMe.Filters[1].Options[0].Pick();
         PressMe.Ask("movie");
+        var both = new Title { Genres = new() { "Drama", "Horror", "Comedy" } };
+        Ok(PressMe.HasAll(both, new[] { "Horror", "Comedy" }) && !PressMe.HasAll(both, new[] { "Horror", "War" }) && PressMe.HasAll(both, new[] { "War" }), "press me: a title with both genres, not one of them");
         Ok(!PressMe.Filters[1].On, "press me: any genre unticks them all");
         var pair = new List<Title> { show, new() { Imdb = "tt2" } };
         var three = new[] { PressMe.Pick(pair, shown), PressMe.Pick(pair, shown), PressMe.Pick(pair, shown) };

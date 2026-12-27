@@ -107,6 +107,8 @@ for (let i = 0; i < 40; i++) {
 assert.strictEqual(run('pressPick')([m('d')], ['d']).id, 'd');
 assert.strictEqual(run('pressPick')([], ['d']), null);
 {
+  const has = run('pressHasAll'), both = { genres: ['Drama', 'Horror', 'Comedy'] };
+  assert(has(both, ['Horror', 'Comedy']) && !has(both, ['Horror', 'War']) && has(both, ['War']) && has(both, []), 'a title with both genres, not one of them');
   const fits = run('pressFits'), t = { releaseInfo: '2019-2022', imdbRating: '7.4' };
   deep([fits(t, 0, null), fits(t, 7, 2010), fits(t, 8, null), fits(t, 0, 2020)], [true, true, false, false]);
   deep([fits({ releaseInfo: '1972' }, 0, 0), fits({}, 0, 0), fits({}, 6, null)], [true, false, false]);

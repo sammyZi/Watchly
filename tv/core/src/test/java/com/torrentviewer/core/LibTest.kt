@@ -864,6 +864,16 @@ class LibTest {
         PressMe.genres = setOf("Comedy")
         PressMe.ask("movie")
         assertEquals(setOf("Comedy"), PressMe.genres)
+        // Two genres: a title with both, not one of them.
+        val both = t.copy(genres = listOf("Drama", "Horror", "Comedy"))
+        assertTrue(PressMe.hasAll(both, setOf("Horror", "Comedy")))
+        assertFalse(PressMe.hasAll(both, setOf("Horror", "War")))
+        assertTrue(PressMe.hasAll(t, emptySet()) && PressMe.hasAll(t, setOf("War")))
+    }
+
+    @Test fun plainPosterIsTheFirstWithoutWords() {
+        assertEquals("https://image.tmdb.org/t/p/w780/a.jpg", parsePlainPoster("""{"id":1,"posters":[{"iso_639_1":null,"file_path":"/a.jpg"},{"file_path":"/b.jpg"}]}"""))
+        assertNull(parsePlainPoster("""{"id":1,"posters":[]}"""))
     }
 
     @Test fun theIntroDbAnswer() {

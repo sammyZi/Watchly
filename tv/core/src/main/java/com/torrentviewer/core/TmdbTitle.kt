@@ -26,6 +26,10 @@ fun sameName(a: String, b: String): Boolean {
 
 data class TmdbPerson(val name: String, val photo: String?, val knownFor: String?, val about: String?, val credits: List<TmdbCard>)
 
+/** The first of a title's posters with no words on it; null when there is none. */
+fun parsePlainPoster(json: String): String? =
+    image("w780", JSONObject(json).optJSONArray("posters")?.optJSONObject(0)?.str("file_path"))
+
 private fun image(size: String, path: String?) = path?.takeIf { it.isNotBlank() }?.let { "$IMAGES/$size$it" }
 
 private fun cardOf(o: JSONObject, kind: String): TmdbCard? {

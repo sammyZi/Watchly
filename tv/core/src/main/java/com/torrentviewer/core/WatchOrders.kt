@@ -190,6 +190,27 @@ object Tmdb {
         }
     }
 
+    private val posters = java.util.concurrent.ConcurrentHashMap<String, String>()
+
+    /** [poster]'s answer, when it is in already. */
+    fun knownPoster(imdb: String): String? = posters[imdb]
+
+    /**
+     * A title's poster without its lettering, for a tall screen: a wide picture cut to one is a strip of its middle.
+     * The usual poster when TMDB has none, or can't be reached.
+     */
+    suspend fun poster(t: Title): String? {
+        posters[t.imdb]?.let { return it }
+        val plain = try {
+            idOf(t.imdb, t.kind)?.let { parsePlainPoster(get("/${if (t.kind == "tv") "tv" else "movie"}/$it/images?include_image_language=null")) }
+        } catch (e: java.io.IOException) {
+            return t.poster
+        } catch (e: org.json.JSONException) {
+            null
+        }
+        return (plain ?: t.poster)?.also { posters[t.imdb] = it }
+    }
+
     private val people = java.util.concurrent.ConcurrentHashMap<Int, TmdbPerson>()
 
     /** Already asked for this run: going back to a person's page lands where it was, not on an empty one. */

@@ -450,15 +450,15 @@ public static class Meta
         }, new List<Title>());
     }
 
-    /// <summary>What <see cref="PressMe"/> picks from (core Meta.pool): a few hundred of the most popular of a kind and genre, whatever they are rated. Kept while the app runs.</summary>
-    public static async Task<List<Title>> LoadPool(string kind, string? genre)
+    /// <summary>What <see cref="PressMe"/> picks from (core Meta.pool): a few hundred of the most popular of a kind and genre, whatever they are rated. Deep looks twice as far down: few have several genres at once. Kept while the app runs.</summary>
+    public static async Task<List<Title>> LoadPool(string kind, string? genre, bool deep = false)
     {
-        var key = $"press-{kind}-{genre}";
+        var key = $"press-{kind}-{genre}-{deep}";
         if (Settled.TryGetValue(key, out var kept)) return kept;
         var named = genre is null ? "" : $"genre={Uri.EscapeDataString(genre)}&";
         var pages = kind == PressMe.Anime
             ? Enumerable.Range(0, 10).Select(i => $"{AnimePopular}/{named}skip={i * 20}.json")
-            : Enumerable.Range(0, TopPages).Select(i => $"{Catalog}/{(kind == "tv" ? "series" : "movie")}/top/{named}skip={i * 50}.json");
+            : Enumerable.Range(0, deep ? 2 * TopPages : TopPages).Select(i => $"{Catalog}/{(kind == "tv" ? "series" : "movie")}/top/{named}skip={i * 50}.json");
         var bodies = await Task.WhenAll(pages.Select(async page => { try { return await Net.Json(page, default, true); } catch { return null; } }));
         var titles = UniqueById(bodies.SelectMany(b => b?["metas"] is JsonArray metas ? ToTitles(metas, kind == PressMe.Anime ? "tv" : kind) : new List<Title>()));
         if (titles.Count > 0) Settled[key] = titles;
@@ -655,7 +655,7 @@ public static class Meta
                 Name = name,
                 Year = S(m["year"]) ?? S(m["releaseInfo"]) ?? (S(m["released"]) is { Length: >= 4 } r ? r[..4] : null),
                 Rating = S(m["imdbRating"]),
-                Genres = genres?.Take(3).Select(g => S(g) ?? "").Where(g => g.Length > 0).ToList() ?? new(),
+                Genres = genres?.Select(g => S(g) ?? "").Where(g => g.Length > 0).ToList() ?? new(),
                 Poster = S(m["poster"]),
                 Plot = S(m["description"]),
                 Cast = (m["cast"] as JsonArray)?.Select(c => S(c) ?? "").Where(c => c.Length > 0).ToList() ?? new(),

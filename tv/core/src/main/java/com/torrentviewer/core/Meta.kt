@@ -276,15 +276,15 @@ object Meta {
 
     /**
      * What [PressMe] picks from: a few hundred of the most popular films ("movie"), series ("tv") or anime of a [genre],
-     * whatever they are rated. Kept while the app runs.
+     * whatever they are rated. [deep] looks twice as far down: few have several genres at once. Kept while the app runs.
      */
-    suspend fun pool(kind: String, genre: String?): List<Title> {
-        val key = "pool:$kind:${genre.orEmpty()}"
+    suspend fun pool(kind: String, genre: String?, deep: Boolean = false): List<Title> {
+        val key = "pool:$kind:${genre.orEmpty()}:$deep"
         @Suppress("UNCHECKED_CAST")
         (memory[key] as List<Title>?)?.let { return it }
         val named = genre?.let { "genre=${enc(it)}&" }.orEmpty()
         val pages = if (kind == PressMe.ANIME) (0 until 10).map { "$ANIME_POPULAR/${named}skip=${it * 20}.json" }
-        else (0 until TOP_PAGES).map { "$CATALOG/${if (kind == "tv") "series" else "movie"}/top/${named}skip=${it * 50}.json" }
+        else (0 until if (deep) 2 * TOP_PAGES else TOP_PAGES).map { "$CATALOG/${if (kind == "tv") "series" else "movie"}/top/${named}skip=${it * 50}.json" }
         return read(pages, if (kind == PressMe.ANIME) "tv" else kind).distinctBy { it.imdb }.also { if (it.isNotEmpty()) memory[key] = it }
     }
 
@@ -614,7 +614,7 @@ fun toTitles(metas: JSONArray, kind: String, withEpisodes: Boolean = false, anyI
             // A series' releaseInfo is a range ("2020–2023"); the leading year matters.
             year = m.str("year") ?: m.str("releaseInfo") ?: m.str("released")?.take(4),
             rating = m.str("imdbRating"),
-            genres = (m.optJSONArray("genre") ?: m.optJSONArray("genres"))?.let { g -> (0 until minOf(3, g.length())).map { g.optString(it) } }.orEmpty(),
+            genres = (m.optJSONArray("genre") ?: m.optJSONArray("genres"))?.let { g -> (0 until g.length()).map { g.optString(it) } }.orEmpty(),
             poster = m.str("poster"),
             plot = m.str("description"),
             cast = m.strings("cast"),

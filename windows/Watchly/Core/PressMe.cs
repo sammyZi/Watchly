@@ -16,7 +16,7 @@ public static class PressMe
     public static string[] GenresOf(string kind) => kind == Anime ? AnimeGenres : Meta.Genres.Where(g => g != Meta.AnimeGenre).ToArray();
 
     public static string Kind { get; private set; } = "movie";
-    /// <summary>Any of these; none is every genre.</summary>
+    /// <summary>All of these in the one title; none is every genre.</summary>
     public static readonly List<string> Genres = new();
     public static double? AtLeast;
     public static int? Decade;
@@ -64,17 +64,22 @@ public static class PressMe
         {
             (kind, genres) = (Kind, Genres.ToArray());
             pool.Clear();
-            // Of several genres one at a time, in any order, until there is one not shown yet: all of them at once is a hundred pages.
+            // One with all the genres is in the list of each: the others' are only looked through once the first has no more.
             foreach (var genre in genres.Length == 0 ? new string?[] { null }.AsEnumerable() : genres.OrderBy(_ => Random.Shared.Next()))
             {
-                pool.AddRange(await Meta.LoadPool(kind, genre));
-                left = pool.Where(t => !seen.Contains(t.Imdb) && Fits(t, AtLeast, Decade)).DistinctBy(t => t.Imdb).ToList();
+                pool.AddRange(await Meta.LoadPool(kind, genre, genres.Length > 1));
+                left = pool.Where(t => !seen.Contains(t.Imdb) && Fits(t, AtLeast, Decade) && HasAll(t, genres)).DistinctBy(t => t.Imdb).ToList();
                 if (left.Any(t => !shown.Contains(t.Imdb))) break;
             }
         } while (kind != Kind || !genres.SequenceEqual(Genres));
         var found = Pick(left, shown);
+        // The genres asked for first: the page names three of what can be six.
+        if (found is not null) found = found with { Genres = found.Genres.OrderByDescending(genres.Contains).ToList() };
         return (found, found is not null ? null : pool.Count == 0 ? "Check the connection and try again." : "Nothing matches the filters");
     }
+
+    /// <summary>One genre is its list's own word for it; of several, the title has to name every one.</summary>
+    public static bool HasAll(Title t, IReadOnlyCollection<string> genres) => genres.Count < 2 || genres.All(t.Genres.Contains);
 
     public static bool Fits(Title t, double? atLeast, int? decade) =>
         (atLeast is null || (t.Score ?? 0) >= atLeast) &&

@@ -26,6 +26,7 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
@@ -33,13 +34,17 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalWindowInfo
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import coil3.SingletonImageLoader
+import coil3.request.ImageRequest
 import com.composables.icons.lucide.R as L
+import com.torrentviewer.core.Artwork
 import com.torrentviewer.core.Facts
 import com.torrentviewer.core.Ink
 import com.torrentviewer.core.Note
@@ -47,10 +52,13 @@ import com.torrentviewer.core.PressMe
 import com.torrentviewer.core.Spinner
 import com.torrentviewer.core.Title
 import com.torrentviewer.core.TitleMark
+import com.torrentviewer.core.Tmdb
 import com.torrentviewer.core.Type
 import com.torrentviewer.core.heroScrims
 import kotlin.math.abs
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withTimeoutOrNull
 
 /** Home's card for it, a row like the others: Edit Home moves it or puts it away. */
 @Composable
@@ -78,14 +86,29 @@ fun PressMeScreen(onOpen: (Title) -> Unit, onBack: () -> Unit) {
     val width = LocalWindowInfo.current.containerSize.width.toFloat()
     // How far aside the title is, in pixels. Read only while drawing: a swipe recomposes nothing.
     val aside = remember { Animatable(0f) }
+    val wide = isWide()
+    val context = LocalContext.current
+    var drawing by remember { mutableStateOf(false) }
+    var turning by remember { mutableStateOf<Job?>(null) }
+    /** The title's picture, in before it is: it comes on with it, not after. A slow one is not waited for. */
+    suspend fun fetchArt(t: Title) {
+        drawing = true
+        try {
+            withTimeoutOrNull(2_500) { Tmdb.poster(t)?.let { SingletonImageLoader.get(context).execute(ImageRequest.Builder(context).data(it).build()) } }
+        } finally {
+            drawing = false
+        }
+    }
     /** Off to one side, and the next in from the other: -1 is left, another one; 1 is right, the one before while there is one. */
     fun turn(way: Int) {
         // One on its way already: a filter picked meanwhile is minded by that one.
         if (PressMe.busy) return
-        scope.launch {
+        turning?.cancel()
+        turning = scope.launch {
             if (PressMe.found != null) aside.animateTo(way * width, tween(200, easing = FastOutLinearInEasing))
             if (way < 0 || !PressMe.back()) PressMe.press()
             aside.snapTo(-way * width)
+            if (!wide) PressMe.found?.let { fetchArt(it) }
             aside.animateTo(0f, spring(dampingRatio = 0.82f, stiffness = 320f))
         }
     }
@@ -100,7 +123,6 @@ fun PressMeScreen(onOpen: (Title) -> Unit, onBack: () -> Unit) {
         scaleX = 1f - 0.08f * abs(part)
         scaleY = scaleX
     }
-    val wide = isWide()
     val t = PressMe.found
     val fling = with(LocalDensity.current) { 400.dp.toPx() }
     Box(
@@ -118,8 +140,11 @@ fun PressMeScreen(onOpen: (Title) -> Unit, onBack: () -> Unit) {
     ) {
         if (t != null) key(t.imdb) {
             if (wide) HeroArt(t, Modifier.align(Alignment.TopEnd).swiped().fillMaxWidth(0.72f).fillMaxHeight().heroScrims())
-            // Down to the buttons, faded out behind the words.
-            else HeroArt(t, Modifier.swiped().fillMaxWidth().fillMaxHeight(0.85f).bottomScrim(0.4f))
+            // Upright, the poster: near enough its own shape to be seen whole, and faded out behind the words.
+            else {
+                val poster by produceState(Tmdb.knownPoster(t.imdb)) { value = Tmdb.poster(t) ?: t.wide }
+                if (poster != null) Artwork(poster, t.title, Modifier.swiped().fillMaxWidth().fillMaxHeight(0.75f).bottomScrim(0.55f), fill = false)
+            }
         }
         Column(Modifier.fillMaxSize().padding(bottom = 16.dp + LocalTabBarInset.current)) {
             Heading("Can't decide?", Modifier.padding(start = EDGE + 48.dp, end = EDGE))
@@ -160,7 +185,7 @@ fun PressMeScreen(onOpen: (Title) -> Unit, onBack: () -> Unit) {
             }
         }
         // Not with the title: that one has gone off to the side by now.
-        if (PressMe.busy) Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) { Spinner(size = 36.dp) }
+        if (PressMe.busy || drawing) Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) { Spinner(size = 36.dp) }
         BackButton(onBack)
     }
 }
