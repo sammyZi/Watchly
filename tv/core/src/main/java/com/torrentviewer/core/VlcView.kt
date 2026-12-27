@@ -80,9 +80,33 @@ abstract class Video(context: Context) : FrameLayout(context) {
     /** Both players are told to play into this one, so the effect outlives a reopen. */
     protected val audioSession = (context.getSystemService(Context.AUDIO_SERVICE) as AudioManager).generateAudioSessionId()
 
-    protected fun dropNightMode() {
+    private fun dropNightMode() {
         runCatching { loudness?.release() }
         loudness = null
+    }
+
+    /** How far each of [EQ_BANDS] is raised or lowered, in dB; null is the sound as it comes. As [nightMode], on this player's sound alone. */
+    var equalizer: List<Int>? = null
+        set(value) {
+            if (field == value) return
+            field = value
+            if (value == null || !equalizerWorks) return dropEqualizer()
+            runCatching { tuner?.tune(value) ?: run { tuner = Equalizer(audioSession, value) } }.onFailure {
+                Log.w(TAG, "no equalizer on this device", it)
+                onNote("no equalizer on this device: $it")
+                dropEqualizer()
+            }
+        }
+    private var tuner: Equalizer? = null
+
+    private fun dropEqualizer() {
+        runCatching { tuner?.release() }
+        tuner = null
+    }
+
+    protected fun dropEffects() {
+        dropNightMode()
+        dropEqualizer()
     }
 
     /** Positive plays the sound later than the picture, negative earlier: for headphones or a speaker that lag. */
@@ -583,7 +607,7 @@ class VlcView(context: Context) : Video(context) {
     }
 
     override fun onDetachedFromWindow() {
-        dropNightMode()
+        dropEffects()
         release()
         super.onDetachedFromWindow()
     }

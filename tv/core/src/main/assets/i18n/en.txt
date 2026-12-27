@@ -1416,3 +1416,21 @@ Hint (optional)
 Everyone can see it
 The hint can't contain the PIN
 Show hint
+Experimental
+New things to try, starting with an equalizer
+Equalizer
+Changes how films sound on this phone and its headphones, but not on a TV you cast to. Switch between sounds while a film plays, beside its audio tracks.
+Clear voices
+Bass boost
+Cinema
+Less harsh
+Late night
+Your own
+Speech comes forward, rumble goes back.
+Deeper and fuller. Best on headphones.
+Deep bass and bright detail, for big films.
+Takes the edge off sharp, piercing sound.
+Less bass through the walls, voices still clear.
+Set each band yourself.
+This phone can't run the equalizer.
+Reset

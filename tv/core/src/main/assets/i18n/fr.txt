@@ -1416,3 +1416,21 @@ Indice (facultatif)
 Tout le monde peut le voir
 L'indice ne peut pas contenir le PIN
 Afficher l'indice
+Expérimental
+Des nouveautés à essayer, à commencer par un égaliseur
+Égaliseur
+Change le son des films sur ce téléphone et son casque, mais pas sur un téléviseur vers lequel vous diffusez. Changez de son pendant la lecture d'un film, à côté de ses pistes audio.
+Voix claires
+Basses renforcées
+Cinéma
+Moins agressif
+Tard le soir
+Votre réglage
+La parole ressort, les grondements s'effacent.
+Plus profond et plus ample. Idéal au casque.
+Basses profondes et détails brillants, pour les grands films.
+Adoucit les sons aigus et perçants.
+Moins de basses à travers les murs, des voix toujours claires.
+Réglez chaque bande vous-même.
+Ce téléphone ne peut pas utiliser l'égaliseur.
+Réinitialiser

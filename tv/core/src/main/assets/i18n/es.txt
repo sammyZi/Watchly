@@ -1416,3 +1416,21 @@ Pista (opcional)
 Todos pueden verla
 La pista no puede contener el PIN
 Mostrar pista
+Experimental
+Novedades para probar, empezando por un ecualizador
+Ecualizador
+Cambia cómo suenan las películas en este teléfono y sus auriculares, pero no en un televisor al que transmitas. Cambia de sonido mientras se reproduce una película, junto a sus pistas de audio.
+Voces claras
+Más graves
+Cine
+Menos estridente
+Noche
+Tu ajuste
+Las voces destacan y el retumbo se atenúa.
+Más profundo y lleno. Mejor con auriculares.
+Graves profundos y detalles brillantes, para grandes películas.
+Suaviza los sonidos agudos y penetrantes.
+Menos graves a través de las paredes, con voces claras.
+Ajusta cada banda a tu gusto.
+Este teléfono no puede usar el ecualizador.
+Restablecer

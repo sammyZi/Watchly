@@ -1416,3 +1416,21 @@ Suggerimento (facoltativo)
 Tutti possono vederlo
 Il suggerimento non può contenere il PIN
 Mostra suggerimento
+Sperimentale
+Novità da provare, a partire da un equalizzatore
+Equalizzatore
+Cambia il suono dei film su questo telefono e sulle sue cuffie, ma non su una TV a cui trasmetti. Cambia suono mentre un film è in riproduzione, accanto alle sue tracce audio.
+Voci chiare
+Più bassi
+Cinema
+Meno aspro
+Notte
+Il tuo suono
+Il parlato risalta, il rimbombo si attenua.
+Più profondo e pieno. Ideale in cuffia.
+Bassi profondi e dettagli brillanti, per i grandi film.
+Smorza i suoni acuti e penetranti.
+Meno bassi attraverso i muri, voci sempre chiare.
+Regola tu ogni banda.
+Questo telefono non può usare l'equalizzatore.
+Reimposta

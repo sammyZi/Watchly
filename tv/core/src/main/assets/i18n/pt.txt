@@ -1416,3 +1416,21 @@ Dica (opcional)
 Todos podem ver
 A dica não pode conter o PIN
 Mostrar dica
+Experimental
+Novidades para testar, começando por um equalizador
+Equalizador
+Muda o som dos filmes neste celular e nos fones, mas não em uma TV para a qual você transmite. Troque de som enquanto um filme toca, ao lado das faixas de áudio.
+Vozes claras
+Mais graves
+Cinema
+Menos estridente
+Tarde da noite
+Seu ajuste
+A fala se destaca e o ronco diminui.
+Mais profundo e cheio. Melhor com fones.
+Graves profundos e detalhes brilhantes, para grandes filmes.
+Suaviza sons agudos e penetrantes.
+Menos graves pelas paredes, com vozes ainda claras.
+Ajuste cada faixa você mesmo.
+Este celular não consegue usar o equalizador.
+Redefinir

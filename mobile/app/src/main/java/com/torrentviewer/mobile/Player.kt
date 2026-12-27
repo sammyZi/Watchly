@@ -185,6 +185,7 @@ import androidx.compose.ui.unit.Dp
 import com.torrentviewer.core.bytes
 import com.torrentviewer.core.clock
 import com.torrentviewer.core.episodeTag
+import com.torrentviewer.core.eqGains
 import com.torrentviewer.core.episodeLabel
 import com.torrentviewer.core.fileEpisodeLabel
 import com.torrentviewer.core.left
@@ -450,6 +451,8 @@ private fun Player(watch: Watch, sleepState: MutableState<Int>, sleepEndsState: 
     /** Up as the episode ends: is anyone still watching? */
     var askStill by remember { mutableStateOf(false) }
     var nightMode by remember { mutableStateOf(SettingsStore.value.value.nightMode) }
+    val eqGains = SettingsStore.value.collectAsState().value.eqGains
+    LaunchedEffect(eqGains) { view.value?.equalizer = eqGains }
     /** What the sound comes out of, and how much later than the picture it plays there. */
     var soundTo by remember { mutableStateOf("phone") }
     var audioDelay by remember { mutableLongStateOf(0L) }
@@ -1263,6 +1266,7 @@ private fun Player(watch: Watch, sleepState: MutableState<Int>, sleepEndsState: 
                         if (paused) v.setPaused(true)
                         v.setScale(SCALES[scale].first)
                         v.onNote = { engine.note("player: $it") }
+                        v.equalizer = SettingsStore.value.value.eqGains
                         if (!vlc) v.onUnsupported = { message ->
                             Log.w("Player", "Media3 gave up ($message), falling back to VLC")
                             watch.engine.note("player: Media3 gave up ($message), falling back to VLC")
@@ -2824,6 +2828,7 @@ private fun TracksPanel(
     onDismiss: () -> Unit,
 ) {
     BackHandler(onBack = onDismiss)
+    val settings by SettingsStore.value.collectAsState()
     Box(Modifier.fillMaxSize().background(Color.Black.copy(alpha = 0.9f)).pointerInput(Unit) { awaitEachGesture { awaitFirstDown().consume() } }) {
         Row(Modifier.fillMaxSize().windowInsetsPadding(WindowInsets.safeDrawing).padding(start = 32.dp, end = 64.dp, top = 24.dp, bottom = 12.dp)) {
             TrackColumn("Audio", Modifier.weight(1f)) {
@@ -2845,6 +2850,17 @@ private fun TracksPanel(
                     }
                 }
                 soundTo?.let { item { Text("Kept for $it.", Modifier.padding(start = 70.dp), style = Type.meta.copy(color = Color.White.copy(alpha = 0.5f)), maxLines = 1, overflow = TextOverflow.Ellipsis) } }
+                // Switched on in Settings, Experimental: tried out here, where it can be heard.
+                if (settings.equalizer && com.torrentviewer.core.equalizerWorks) {
+                    item { Text("Equalizer", Modifier.padding(start = 14.dp, top = 16.dp, bottom = 4.dp), style = Type.label.copy(color = Color.White, fontWeight = FontWeight.Bold)) }
+                    items(com.torrentviewer.core.EqPreset.entries.size) { i ->
+                        val p = com.torrentviewer.core.EqPreset.entries[i]
+                        TrackRow(p.label, settings.eqPreset == p) { SettingsStore.save(settings.copy(eqPreset = p)) }
+                    }
+                    if (settings.eqPreset == com.torrentviewer.core.EqPreset.OWN) item {
+                        EqBands(settings.eqOwn, Modifier.padding(start = 14.dp), Color.White) { SettingsStore.save(settings.copy(eqOwn = it)) }
+                    }
+                }
             }
             Spacer(Modifier.width(32.dp))
             TrackColumn("Subtitles", Modifier.weight(1f)) {

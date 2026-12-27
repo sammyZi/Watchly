@@ -1416,3 +1416,21 @@ Hinweis (optional)
 Alle können ihn sehen
 Der Hinweis darf die PIN nicht enthalten
 Hinweis anzeigen
+Experimentell
+Neues zum Ausprobieren, zuerst ein Equalizer
+Equalizer
+Ändert, wie Filme auf diesem Telefon und seinen Kopfhörern klingen, aber nicht auf einem Fernseher, auf den du streamst. Wechsle den Klang, während ein Film läuft, neben seinen Tonspuren.
+Klare Stimmen
+Mehr Bass
+Kino
+Weniger schrill
+Spät am Abend
+Eigene Einstellung
+Sprache tritt hervor, Dröhnen tritt zurück.
+Tiefer und voller. Am besten mit Kopfhörern.
+Tiefer Bass und helle Details, für große Filme.
+Nimmt scharfen, schrillen Tönen die Härte.
+Weniger Bass durch die Wände, Stimmen bleiben klar.
+Stelle jedes Band selbst ein.
+Dieses Telefon kann den Equalizer nicht ausführen.
+Zurücksetzen

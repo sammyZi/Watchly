@@ -972,6 +972,9 @@ fun SettingsScreen(watch: Watch, who: Profile, onSwitchProfile: () -> Unit, onEd
                         Entry(L.drawable.lucide_ic_key, "Services", "SubDL and TorBox keys", "subtitles api") { page = "Services" },
                     ),
                     listOf(
+                        Entry(L.drawable.lucide_ic_flask_conical, "Experimental", "New things to try, starting with an equalizer", "sound audio bass voices tuning eq labs") { page = "Experimental" },
+                    ),
+                    listOf(
                         Entry(L.drawable.lucide_ic_history, "Backup", "Save or restore your library", "export import") { page = "Backup" },
                         Entry(L.drawable.lucide_ic_sparkles, "Welcome tour", "See the first-run tour again", "onboarding") { tourAgain = true },
                         Entry(L.drawable.lucide_ic_refresh_cw, "Check for updates", "You have version ${BuildConfig.VERSION_NAME}", "new version upgrade") { Updates.checkNow { watch.notes.tryEmit(it) } },
@@ -1425,6 +1428,8 @@ fun SettingsScreen(watch: Watch, who: Profile, onSwitchProfile: () -> Unit, onEd
         }
 
         if (page == "Appearance") AppearancePage(settings, { set(it) }, onEditHome) { choosingLanguage = true }
+
+        if (page == "Experimental") ExperimentalPage(settings) { set(it) }
 
         if (page == "Your stats") StatsPage()
 
@@ -2609,7 +2614,7 @@ private fun LinkRow(@androidx.annotation.DrawableRes icon: Int, title: String, v
 
 /** A setting that is on or off: the whole row flips it, as the switch does. */
 @Composable
-private fun SwitchRow(title: String, hint: String, on: Boolean, onChange: (Boolean) -> Unit) {
+internal fun SwitchRow(title: String, hint: String, on: Boolean, onChange: (Boolean) -> Unit) {
     Row(
         Modifier.fillMaxWidth().clickable { onChange(!on) }.padding(horizontal = 16.dp, vertical = 14.dp),
         verticalAlignment = Alignment.CenterVertically,
@@ -2630,7 +2635,7 @@ private fun SwitchRow(title: String, hint: String, on: Boolean, onChange: (Boole
 
 /** A round pick-one mark: a ring, filled with a dot when it is the one. */
 @Composable
-private fun Radio(on: Boolean) {
+internal fun Radio(on: Boolean) {
     val ring by androidx.compose.animation.animateColorAsState(if (on) Ink.accent else Ink.faint, label = "radio")
     val dot by androidx.compose.animation.core.animateFloatAsState(if (on) 1f else 0f, label = "dot")
     Box(Modifier.size(20.dp).border(2.dp, ring, CircleShape), contentAlignment = Alignment.Center) {

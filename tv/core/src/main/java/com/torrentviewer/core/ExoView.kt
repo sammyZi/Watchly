@@ -779,7 +779,7 @@ class ExoView(context: Context) : Video(context) {
     }
 
     override fun onDetachedFromWindow() {
-        dropNightMode()
+        dropEffects()
         release()
         super.onDetachedFromWindow()
     }

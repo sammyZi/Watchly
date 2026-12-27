@@ -1416,3 +1416,21 @@ Türler
 Herkes görebilir
 İpucu PIN'i içeremez
 İpucunu göster
+Deneysel
+Denenecek yenilikler, ilk olarak bir ekolayzer
+Ekolayzer
+Filmlerin bu telefonda ve kulaklıkta nasıl duyulduğunu değiştirir, ama yayın yaptığın TV'de değiştirmez. Film oynarken ses parçalarının yanından sesler arasında geçiş yap.
+Net sesler
+Güçlü bas
+Sinema
+Daha yumuşak
+Gece geç saat
+Kendi ayarın
+Konuşmalar öne çıkar, uğultu geri çekilir.
+Daha derin ve dolgun. En iyisi kulaklıkla.
+Derin bas ve parlak ayrıntılar, büyük filmler için.
+Keskin ve tiz sesleri yumuşatır.
+Duvarlardan daha az bas geçer, sesler net kalır.
+Her bandı kendin ayarla.
+Bu telefon ekolayzeri çalıştıramıyor.
+Sıfırla

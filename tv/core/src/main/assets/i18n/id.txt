@@ -1416,3 +1416,21 @@ Petunjuk (opsional)
 Semua orang bisa melihatnya
 Petunjuk tidak boleh memuat PIN
 Tampilkan petunjuk
+Eksperimental
+Hal baru untuk dicoba, dimulai dengan ekualiser
+Ekualiser
+Mengubah suara film di ponsel ini dan headphone-nya, tetapi tidak di TV tujuan transmisi. Ganti suara saat film diputar, di samping trek audionya.
+Suara jelas
+Bass lebih kuat
+Bioskop
+Lebih lembut
+Larut malam
+Setelan Anda
+Percakapan lebih menonjol, gemuruh berkurang.
+Lebih dalam dan penuh. Terbaik dengan headphone.
+Bass dalam dan detail cerah, untuk film besar.
+Melembutkan suara yang tajam dan menusuk.
+Bass yang menembus dinding berkurang, percakapan tetap jelas.
+Atur setiap pita sendiri.
+Ponsel ini tidak bisa menjalankan ekualiser.
+Atur ulang

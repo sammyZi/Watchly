@@ -225,6 +225,10 @@ data class Settings(
     val nuvioEngine: Boolean = false,
     /** Quiet sounds and voices louder, loud ones as they were: see [Video.nightMode]. */
     val nightMode: Boolean = false,
+    /** Experimental, the phone's alone: see [Video.equalizer]. [eqOwn] is kept while a ready-made sound is on. */
+    val equalizer: Boolean = false,
+    val eqPreset: EqPreset = EqPreset.VOICES,
+    val eqOwn: List<Int> = EqPreset.OWN.gains,
     /** Like [subLang], for a film without it. */
     val subLang2: String = "",
     /** "[door creaks]" and "JOHN:" left out of the subtitles. */
@@ -379,6 +383,9 @@ object SettingsStore {
         partyShowReactions = o.optBoolean("partyShowReactions", true),
         nuvioEngine = o.optBoolean("nuvioEngine", false),
         nightMode = o.optBoolean("nightMode", false),
+        equalizer = o.optBoolean("equalizer", false),
+        eqPreset = EqPreset.entries.find { it.name == o.optString("eqPreset") } ?: EqPreset.VOICES,
+        eqOwn = eqGainsFrom(o.optString("eqOwn")),
         subLang2 = o.optString("subLang2", ""),
         hideSounds = o.optBoolean("hideSounds", false),
         // Not "stillWatching": builds that had it on unasked saved that as if it had been chosen.
@@ -402,6 +409,7 @@ object SettingsStore {
             .put("partyOn", next.partyOn).put("partyName", next.partyName).put("partyAsks", next.partyAsks).put("partyHoldSec", next.partyWaitSec).put("partySmooth", next.partySmooth)
             .put("partyShowChat", next.partyShowChat).put("partyShowReactions", next.partyShowReactions)
             .put("nuvioEngine", next.nuvioEngine)
+            .put("equalizer", next.equalizer).put("eqPreset", next.eqPreset.name).put("eqOwn", next.eqOwn.joinToString(","))
             .put("nightMode", next.nightMode).put("subLang2", next.subLang2).put("hideSounds", next.hideSounds)
             .put("subEdge", next.subtitles.edge).put("subRaise", next.subtitles.raise).put("subFont", next.subtitles.font)
             .put("askStillWatching", next.stillWatching).put("contentWarnings", next.contentWarnings).put("externalPlayer", next.externalPlayer)
