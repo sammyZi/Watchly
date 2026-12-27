@@ -127,7 +127,11 @@ static class Smoke
         var show = new Title { Imdb = "tt1", Year = "2019–2022", Rating = "7.4" };
         Ok(PressMe.Fits(show, null, null) && PressMe.Fits(show, 7, 2010) && !PressMe.Fits(show, 8, null) && !PressMe.Fits(show, null, 2020), "press me: the rating and decade asked for");
         Ok(!PressMe.Fits(new Title(), 6, null) && !PressMe.Fits(new Title(), null, 0) && PressMe.Fits(new Title { Year = "1972" }, null, 0), "press me: unrated, undated, old");
-        Ok(PressMe.Pick(new() { show, new Title { Imdb = "tt2" } }, "tt1")?.Imdb == "tt2" && PressMe.Pick(new() { show }, "tt1") == show && PressMe.Pick(new(), null) is null, "press me: not the last again, unless it is all there is");
+        var shown = new List<string>();
+        var pair = new List<Title> { show, new() { Imdb = "tt2" } };
+        var three = new[] { PressMe.Pick(pair, shown), PressMe.Pick(pair, shown), PressMe.Pick(pair, shown) };
+        Ok(three[0] != three[1] && three[1] != three[2], "press me: a skipped one stays away until all were shown");
+        Ok(PressMe.Pick(new() { show }, new() { "tt1" }) == show && PressMe.Pick(new(), new()) is null, "press me: the only one, again; nothing from nothing");
         Eq(IntroDb.Parse("""{"intro":{"start_sec":12.5,"end_sec":70}}"""), new Intro(12.5, 70), "introdb: seconds");
         Eq(IntroDb.Parse("""{"intro":{"start_ms":5000,"end_ms":65000}}"""), new Intro(5, 65), "introdb: milliseconds");
         Eq(IntroDb.Parse("""{"intro":{"start_sec":70,"end_sec":12}}"""), null, "introdb: backwards window");
@@ -623,7 +627,7 @@ static class Smoke
         // Nothing on a padded page runs past its right edge: a ScrollViewer's Padding isn't taken off the width its page is given.
         typeof(MainWindow).GetProperty(nameof(MainWindow.Who))!.SetValue(window, new Profile { Name = "Test" });
         Layout(PressMeView.Card(new Thickness(0)), "press me: Home's card");
-        Layout(PressMeView.Show(new Title { Imdb = "tt1", Name = "Found", Year = "2019", Rating = "7.4", Plot = "About it.", Genres = new() { "Drama" } }), "press me: what was found");
+        Layout(PressMeView.Words(new Title { Imdb = "tt1", Name = "Found", Year = "2019", Rating = "7.4", Plot = "About it.", Genres = new() { "Drama" } }), "press me: what was found");
         foreach (var (name, view) in new (string, Control)[] { ("library", new LibraryView()), ("watch orders", new WatchOrdersView()), ("press me", new PressMeView()) })
         {
             view.Width = 932;

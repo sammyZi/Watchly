@@ -677,7 +677,7 @@ private fun HeroDots(pager: PagerState, count: Int, modifier: Modifier = Modifie
 
 /** The rating, year and running time on one line; the genres, in the viewer's words, on a quieter one under it. */
 @Composable
-private fun HeroFacts(t: Title, modifier: Modifier) {
+internal fun HeroFacts(t: Title, modifier: Modifier) {
     Column(modifier, horizontalAlignment = Alignment.CenterHorizontally) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             t.rating?.let {

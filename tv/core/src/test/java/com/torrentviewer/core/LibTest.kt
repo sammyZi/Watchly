@@ -828,10 +828,16 @@ class LibTest {
 
     @Test fun pressMePicksWhatWasAskedFor() {
         val from = listOf("tt1", "tt2", "tt3").map { Title(it, "movie", it) }
-        repeat(40) { assertTrue(PressMe.pick(from, "tt2")!!.imdb != "tt2") }
+        // A skipped one stays away until all have been shown, and then the last is not the first again.
+        repeat(40) {
+            val shown = mutableListOf<String>()
+            val picked = List(4) { PressMe.pick(from, shown)!!.imdb }
+            assertEquals(3, picked.take(3).toSet().size)
+            assertTrue(picked[3] != picked[2])
+        }
         // The only one there is, again; nothing from nothing.
-        assertEquals("tt1", PressMe.pick(from.take(1), "tt1")!!.imdb)
-        assertNull(PressMe.pick(emptyList(), null))
+        assertEquals("tt1", PressMe.pick(from.take(1), mutableListOf("tt1"))!!.imdb)
+        assertNull(PressMe.pick(emptyList(), mutableListOf("tt1")))
         val t = Title("tt1", "tv", "x", year = "2019–2022", rating = "7.4")
         assertTrue(PressMe.fits(t, null, null) && PressMe.fits(t, 7.0, 2010))
         assertFalse(PressMe.fits(t, 8.0, null) || PressMe.fits(t, null, 2020))
@@ -842,6 +848,13 @@ class LibTest {
         PressMe.genre = "War"
         PressMe.ask(PressMe.ANIME)
         assertNull(PressMe.genre)
+        // The page's buttons, by their words: only one that leaves something out is on.
+        PressMe.filters[2].pick("IMDb 8+")
+        assertEquals(8.0, PressMe.atLeast)
+        assertEquals(listOf("Anime", "Any genre", "IMDb 8+", "Any year"), PressMe.filters.map { it.now })
+        assertEquals(listOf(false, false, true, false), PressMe.filters.map { it.on })
+        PressMe.filters[2].pick("Any rating")
+        assertNull(PressMe.atLeast)
         PressMe.genre = "Comedy"
         PressMe.ask("movie")
         assertEquals("Comedy", PressMe.genre)

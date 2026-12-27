@@ -578,15 +578,18 @@ function shownList() {
 const PRESS_ANIME = ['Action', 'Adventure', 'Comedy', 'Crime', 'Drama', 'Family', 'Fantasy', 'Horror', 'Mystery', 'Romance', 'Sci-Fi', 'Thriller'];
 function pressGenres(kind) { return kind === 'anime' ? PRESS_ANIME : GENRES.filter(g => g !== ANIME_GENRE); }
 const pressAsked = { kind: 'movie', genre: '', least: 0, decade: null };
-let pressLast = null;
+const pressShown = []; // every one suggested since the app was opened: skipped, it is not suggested again
 function pressFits(m, least, decade) {
   const y = parseInt(m.releaseInfo || m.year, 10);
   return (!least || Number(m.imdbRating) >= least) && (decade == null || (y < 1990 ? 0 : Math.floor(y / 10) * 10) === decade);
 }
-// One at random, and not the last again while there is another.
-function pressPick(from, last) {
-  const others = from.filter(x => x.id !== last), l = others.length ? others : from;
-  return l[Math.floor(Math.random() * l.length)] || null;
+// One at random that is not shown yet, and it is from then on. All of them shown: from the start, but not the last again.
+function pressPick(from, shown) {
+  const fresh = () => from.filter(x => shown.indexOf(x.id) < 0);
+  if (from.length && !fresh().length) shown.splice(0, shown.length - 1);
+  const others = fresh(), l = others.length ? others : from, one = l[Math.floor(Math.random() * l.length)] || null;
+  if (one) shown.push(one.id);
+  return one;
 }
 // { found } or { note }: a few hundred of the most popular, less what was played here or watched elsewhere.
 function pressMe() {
@@ -594,11 +597,11 @@ function pressMe() {
   if (a.kind === 'anime') for (let i = 0; i < 10; i++) pages.push(ANIME_POPULAR + '/' + named + 'skip=' + i * 20 + '.json');
   else for (let i = 0; i < 6; i++) pages.push(TOP + '/' + a.kind + '/top/' + named + 'skip=' + i * 50 + '.json');
   return Promise.all(pages.map(u => cached(u).then(r => byImdb(u, metasOf(r)), () => []))).then(lists => {
+    if (a.kind !== pressAsked.kind || a.genre !== pressAsked.genre) return pressMe(); // another picked meanwhile: that one is wanted now
     const out = {}, ticked = marks();
     latestPerTitle().forEach(e => { out[e.id] = 1; });
-    const pool = [].concat.apply([], lists), left = pool.filter(m => !out[m.id] && (out[m.id] = 1) && !ticked[m.id] && !syncedFilm(m.id) && pressFits(m, a.least, a.decade));
-    const found = pressPick(left, pressLast);
-    if (found) pressLast = found.id;
+    const pool = [].concat.apply([], lists), left = pool.filter(m => !out[m.id] && (out[m.id] = 1) && !ticked[m.id] && !syncedFilm(m.id) && pressFits(m, pressAsked.least, pressAsked.decade));
+    const found = pressPick(left, pressShown);
     return found ? { found } : { note: pool.length ? 'Nothing matches the filters' : 'Check the connection and try again.' };
   });
 }

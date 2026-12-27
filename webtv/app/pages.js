@@ -55,6 +55,14 @@ function sourceRow(hit, onClick, o) {
 }
 
 /* ---------- Home: the billboard over rows of landscape cards ---------- */
+// The billboard's picture, over the one before it.
+function turnArt(art, m) {
+  const pic = h('div.pic.fade', { bg: wideOf(m) });
+  art.appendChild(pic);
+  while (art.children.length > 2) art.removeChild(art.firstChild);
+  // Covered once the new one has faded in: a full picture is 8 MB of a TV's memory.
+  setTimeout(() => { while (pic.previousSibling) art.removeChild(pic.previousSibling); }, 700);
+}
 function homePage() {
   const s = settings();
   const kids = kidsOn();
@@ -70,11 +78,7 @@ function homePage() {
     clearTimeout(heroTimer);
     heroTimer = setTimeout(() => {
       hero = m;
-      const pic = h('div.pic.fade', { bg: wideOf(m) });
-      art.appendChild(pic);
-      while (art.children.length > 2) art.removeChild(art.firstChild);
-      // Covered once the new one has faded in: a full picture is 8 MB of a TV's memory.
-      setTimeout(() => { while (pic.previousSibling) art.removeChild(pic.previousSibling); }, 700);
+      turnArt(art, m);
       const paint = w => swap(words, [titleMark(m, 86, 380, 't-hero'), facts(w, '.gap14'), w.description ? h('div.t-body.plot.clamp3', { text: w.description }) : null]);
       paint(m);
       words.classList.remove('rise'); void words.offsetWidth; words.classList.add('rise');
@@ -363,38 +367,53 @@ function topPage(type, heading) {
   return view;
 }
 
-// PressMe.kt: a title at random, of the kind, genre, rating and years picked. Focus stays on the button: OK again is another.
+// PressMe.kt: a title at random, its own picture filling the page. The four filters are one line of buttons, each with its list.
+// Focus stays on the button under the words: OK again skips to another.
 function pressPage() {
-  const a = pressAsked, genres = h('div'), side = h('div', { style: 'width:130rem;height:195rem;flex:none' }), words = h('div', { style: 'margin-top:14rem' });
-  const row = (values, now, label, pick) => { const r = options(values, now, label, pick); r.style.marginBottom = '12rem'; return r; };
-  function paintGenres() {
-    if (pressGenres(a.kind).indexOf(a.genre) < 0) a.genre = '';
-    const r = row([''].concat(pressGenres(a.kind)), a.genre, v => v || 'Any genre', v => { a.genre = v; });
-    r.classList.add('chips');
-    swap(genres, r);
+  const a = pressAsked, art = h('div.bbart.heroscrims'), words = h('div');
+  const pairs = (values, label) => values.map(v => ({ value: v, label: label(v) }));
+  const lists = {
+    kind: ["Can't decide?", () => pairs(['movie', 'series', 'anime'], v => ({ movie: 'Films', series: 'Series', anime: 'Anime' })[v])],
+    genre: ['Genre', () => pairs([''].concat(pressGenres(a.kind)), v => v || 'Any genre')],
+    least: ['IMDb rating', () => pairs([0, 6, 7, 8, 9], v => v ? 'IMDb ' + v + '+' : 'Any rating')],
+    decade: ['Year', () => pairs([null, 2020, 2010, 2000, 1990, 0], v => v == null ? 'Any year' : v ? v + 's' : 'Before 1990')]
+  };
+  const pills = Object.keys(lists).map(key => {
+    const b = chip('', false, () => sheet(lists[key][0], lists[key][1](), a[key], v => {
+      a[key] = v;
+      if (pressGenres(a.kind).indexOf(a.genre) < 0) a.genre = '';
+      paintPills();
+      press();
+    }));
+    b.appendChild(icon('chevron-down', 16));
+    return { key, b };
+  });
+  // Red: a filter that leaves something out.
+  function paintPills() {
+    pills.forEach(p => {
+      const all = lists[p.key][1](), now = all.filter(o => o.value === a[p.key])[0];
+      p.b.querySelector('span').textContent = tr(now.label);
+      p.b.classList.toggle('on', p.key !== 'kind' && now !== all[0]);
+    });
   }
-  let busy = false;
+  let busy = false, found = null;
+  const button = tvButton('Press me', press, { icon: 'dices', primary: true }), open = tvButton('Details', () => openTitle(found));
+  function show(r) {
+    const m = found = r.found;
+    button.lastChild.textContent = tr(m ? 'Skip' : 'Press me');
+    open.style.display = m ? '' : 'none';
+    if (m) turnArt(art, m); else clear(art);
+    swap(words, m ? [titleMark(m, 86, 380, 't-hero'), facts(m, '.gap14'), m.description ? h('div.t-body.plot.clamp3', { text: m.description }) : null] : r.note ? h('div.note', { text: r.note }) : spinner(36));
+    words.className = 'presswords'; void words.offsetWidth; words.className = 'presswords rise';
+  }
   function press() {
     if (busy) return;
     busy = true;
-    if (!side.firstChild) { swap(side, spinner(32)); clear(words); }
-    pressMe().catch(() => ({ note: 'Check the connection and try again.' })).then(r => {
-      busy = false;
-      const m = r.found;
-      swap(side, m ? posterCard(m) : null);
-      swap(words, m ? [h('div.t-title.bold', { text: m.name }), facts(m), m.description ? h('div.t-body.muted.clamp3', { text: m.description, style: 'margin-top:8rem' }) : null] : h('div.note', { text: r.note }));
-    });
+    if (!found) show({});
+    pressMe().catch(() => ({ note: 'Check the connection and try again.' })).then(r => { busy = false; show(r); });
   }
-  const button = tvButton('Press me', press, { icon: 'dices', primary: true });
-  paintGenres();
-  const el = h('div.page.stop', null, vscroll(h('div.pagebody', null, [
-    h('div.t-display', { text: "Can't decide?", style: 'margin-bottom:18rem' }),
-    row(['movie', 'series', 'anime'], a.kind, v => ({ movie: 'Films', series: 'Series', anime: 'Anime' })[v], v => { a.kind = v; paintGenres(); }),
-    row([0, 6, 7, 8, 9], a.least, v => v ? 'IMDb ' + v + '+' : 'Any rating', v => { a.least = v; }),
-    row([null, 2020, 2010, 2000, 1990, 0], a.decade, v => v == null ? 'Any year' : v ? v + 's' : 'Before 1990', v => { a.decade = v; }),
-    genres,
-    h('div', { style: 'display:flex;margin-top:12rem' }, [side, h('div', { style: 'margin-left:24rem;max-width:560rem' }, [button, words])])
-  ])));
+  paintPills();
+  const el = h('div.page.stop', null, [art, h('div.pressbar', null, pills.map(p => p.b)), words, h('div.pressfoot', null, [button, open])]);
   press(); // pressed on Home already: that press is answered
   return { el, first: () => button };
 }

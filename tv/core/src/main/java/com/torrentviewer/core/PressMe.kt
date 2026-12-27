@@ -36,12 +36,28 @@ object PressMe {
         private set
     var busy by mutableStateOf(false)
         private set
-    private var last: String? = null
+    /** Every one suggested since the app was opened: skipped, it is not suggested again. */
+    private val shown = mutableListOf<String>()
 
     fun ask(kind: String) {
         this.kind = kind
         if (genre !in genresOf(kind)) genre = null
     }
+
+    /** One of the page's four buttons: what it is set to, whether that leaves something out ([on]), and its list. */
+    class Filter(val name: String, val now: String, val on: Boolean, val options: List<String>, val pick: (String) -> Unit)
+
+    private fun <T> filter(name: String, all: List<Pair<T, String>>, now: T, pick: (T) -> Unit) =
+        Filter(name, all.first { it.first == now }.second, name != KIND && now != all[0].first, all.map { it.second }) { label -> pick(all.first { it.second == label }.first) }
+
+    private const val KIND = "Can't decide?"
+    val filters
+        get() = listOf(
+            filter(KIND, KINDS, kind, ::ask),
+            filter("Genre", listOf<Pair<String?, String>>(null to "Any genre") + genresOf(kind).map { it to it }, genre) { genre = it },
+            filter("IMDb rating", RATINGS, atLeast) { atLeast = it },
+            filter("Year", YEARS, decade) { decade = it },
+        )
 
     /** From Home: a fresh one, not the one found last time. */
     fun clear() {
@@ -49,16 +65,20 @@ object PressMe {
         note = null
     }
 
-    /** Another one. What was played here or watched elsewhere is no suggestion. */
+    /** Another one: the one found is skipped. What was played here or watched elsewhere is no suggestion. */
     suspend fun press() {
         if (busy) return
         busy = true
         try {
-            val pool = Meta.pool(kind, genre)
+            var pool: List<Title>
+            // Another kind or genre picked meanwhile: that one is what is wanted now.
+            do {
+                val asked = kind to genre
+                pool = Meta.pool(kind, genre)
+            } while (asked != kind to genre)
             val there = syncedNow()
             val seen = there.films + there.episodes.filterValues { it.isNotEmpty() }.keys + History.items.value.mapNotNull { it.imdb }
-            found = pick(pool.filter { it.imdb !in seen && fits(it, atLeast, decade) }, last)
-            found?.let { last = it.imdb }
+            found = pick(pool.filter { it.imdb !in seen && fits(it, atLeast, decade) }, shown)
             note = if (found != null) null else if (pool.isEmpty()) "Check the connection and try again." else "Nothing matches the filters"
         } finally {
             busy = false
@@ -68,6 +88,10 @@ object PressMe {
     fun fits(t: Title, atLeast: Double?, decade: Int?) =
         (atLeast == null || (t.imdbScore ?: 0.0) >= atLeast) && (decade == null || decadeOf(t) == decade)
 
-    /** One at random, and not the [last] again while there is another. */
-    fun pick(from: List<Title>, last: String?): Title? = from.filter { it.imdb != last }.ifEmpty { from }.randomOrNull()
+    /** One at random that is not [shown] yet, and it is from then on. All of them shown: from the start, but not the last again. */
+    fun pick(from: List<Title>, shown: MutableList<String>): Title? {
+        if (from.isEmpty()) return null
+        if (from.all { it.imdb in shown }) shown.retainAll(listOf(shown.last()))
+        return from.filter { it.imdb !in shown }.ifEmpty { from }.random().also { shown += it.imdb }
+    }
 }

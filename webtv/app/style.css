@@ -154,7 +154,15 @@ svg.i { display: block; flex: none; fill: none; stroke: currentColor; stroke-wid
 .bbwords { position: absolute; left: var(--gutter); bottom: calc(15% + 34rem); width: 470rem; z-index: 2; }
 .bbwords.rise { animation: rise 480ms var(--ease) both; }
 @keyframes rise { 0% { opacity: 0; transform: translateY(12rem); } 25% { opacity: 0; } 100% { opacity: 1; transform: none; } }
-.bbwords .plot { margin-top: 10rem; color: rgba(255,255,255,.78); }
+.bbwords .plot, .presswords .plot { margin-top: 10rem; color: rgba(255,255,255,.78); }
+/* Press me: the billboard on a page of its own. The words stand on the buttons, which never move. */
+.pressbar { position: absolute; left: 0; right: 0; top: 0; padding: calc(var(--sy) + 10rem) var(--sx) 48rem var(--gutter); background: linear-gradient(to bottom, rgba(10,10,10,.85), transparent); z-index: 2; }
+.pressbar .chip { margin-right: 12rem; }
+.pressbar .chip svg { margin: 0 -4rem 0 8rem; }
+.presswords { position: absolute; left: var(--gutter); bottom: calc(var(--sy) + 104rem); width: 470rem; z-index: 2; }
+.presswords.rise { animation: rise 480ms var(--ease) both; }
+.pressfoot { position: absolute; display: flex; align-items: center; left: var(--gutter); bottom: calc(var(--sy) + 34rem); z-index: 2; }
+.pressfoot .tvbtn { margin-right: 14rem; }
 .homerows { position: absolute; left: 0; bottom: 0; width: 100%; height: 47%; overflow: hidden; z-index: 3; }
 .homerows > .in { transition: transform 420ms var(--spring); }
 .homerows > .in::after { content: ''; display: block; height: 400rem; }

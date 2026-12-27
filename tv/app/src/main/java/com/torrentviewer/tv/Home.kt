@@ -483,23 +483,29 @@ private fun Billboard(state: HomeState, fallback: () -> Title?, modifier: Modifi
     Box(modifier.baked { still.value }) {
         // The picture dissolves slowly, one already-loaded backdrop into the next...
         BillboardArt(title, Modifier.align(Alignment.TopEnd).fillMaxHeight().fillMaxWidth(0.78f))
-        // ...while the words go quickly and the new ones rise into place a beat later.
-        AnimatedContent(
-            title,
-            transitionSpec = {
-                (fadeIn(tween(380, delayMillis = 120, easing = LinearOutSlowInEasing)) + slideInVertically(tween(480, easing = FastOutSlowInEasing)) { it / 10 }) togetherWith
-                    fadeOut(tween(160))
-            },
-            contentKey = { it?.imdb },
-            modifier = Modifier.align(Alignment.CenterStart),
-            label = "words",
-        ) { t ->
-            if (t != null) {
-                Column(Modifier.padding(start = GUTTER, top = Safe.y).widthIn(max = 470.dp)) {
-                    TitleMark(t, Modifier.widthIn(max = 380.dp), maxHeight = 86.dp, style = Type.hero)
-                    Facts(t, Modifier.padding(top = 14.dp))
-                    t.plot?.let { Text(it, Modifier.padding(top = 10.dp), style = Type.body.copy(color = Ink.text.copy(alpha = 0.78f)), maxLines = 3, overflow = TextOverflow.Ellipsis) }
-                }
+        BillboardWords(title, Modifier.align(Alignment.CenterStart).padding(start = GUTTER, top = Safe.y))
+    }
+}
+
+/** The words of the billboard go quickly, and the new ones rise into place a beat after their picture. */
+@Composable
+internal fun BillboardWords(title: Title?, modifier: Modifier, contentAlignment: Alignment = Alignment.TopStart) {
+    AnimatedContent(
+        title,
+        transitionSpec = {
+            (fadeIn(tween(380, delayMillis = 120, easing = LinearOutSlowInEasing)) + slideInVertically(tween(480, easing = FastOutSlowInEasing)) { it / 10 }) togetherWith
+                fadeOut(tween(160))
+        },
+        contentKey = { it?.imdb },
+        modifier = modifier,
+        contentAlignment = contentAlignment,
+        label = "words",
+    ) { t ->
+        if (t != null) {
+            Column(Modifier.widthIn(max = 470.dp)) {
+                TitleMark(t, Modifier.widthIn(max = 380.dp), maxHeight = 86.dp, style = Type.hero)
+                Facts(t, Modifier.padding(top = 14.dp))
+                t.plot?.let { Text(it, Modifier.padding(top = 10.dp), style = Type.body.copy(color = Ink.text.copy(alpha = 0.78f)), maxLines = 3, overflow = TextOverflow.Ellipsis) }
             }
         }
     }
@@ -512,7 +518,7 @@ private fun Billboard(state: HomeState, fallback: () -> Title?, modifier: Modifi
  * drawn here too, over the picture only — the rest of the screen is plain page already.
  */
 @Composable
-private fun BillboardArt(title: Title?, modifier: Modifier) {
+internal fun BillboardArt(title: Title?, modifier: Modifier) {
     var under by remember { mutableStateOf<Title?>(null) }
     var over by remember { mutableStateOf(title) }
     val fade = remember { Animatable(1f) }

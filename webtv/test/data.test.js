@@ -98,10 +98,14 @@ deep(run('slim')({ metas: [{ id: 'tt1', name: 'A', type: 'series', links: [1], v
   Object.keys(mem).forEach(k => { delete mem[k]; });
 }
 
-// Press me: not the last one again, unless it is the only one; nothing from nothing; the rating and decade asked for.
-for (let i = 0; i < 40; i++) assert.notStrictEqual(run('pressPick')([m('a'), m('b'), m('c')], 'b').id, 'b');
-assert.strictEqual(run('pressPick')([m('d')], 'd').id, 'd');
-assert.strictEqual(run('pressPick')([], null), null);
+// Press me: a skipped one stays away until all were shown, then not the last first; the only one again; nothing from nothing; the rating and decade asked for.
+for (let i = 0; i < 40; i++) {
+  const shown = [], got = [1, 2, 3, 4].map(() => run('pressPick')([m('a'), m('b'), m('c')], shown).id);
+  assert.strictEqual(new Set(got.slice(0, 3)).size, 3);
+  assert.notStrictEqual(got[3], got[2]);
+}
+assert.strictEqual(run('pressPick')([m('d')], ['d']).id, 'd');
+assert.strictEqual(run('pressPick')([], ['d']), null);
 {
   const fits = run('pressFits'), t = { releaseInfo: '2019-2022', imdbRating: '7.4' };
   deep([fits(t, 0, null), fits(t, 7, 2010), fits(t, 8, null), fits(t, 0, 2020)], [true, true, false, false]);
