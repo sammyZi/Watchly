@@ -1161,7 +1161,12 @@ fun SettingsScreen(watch: Watch, who: Profile, onSwitchProfile: () -> Unit, onEd
         }
 
         Section("Are you still watching?", "After three episodes in a row with nobody touching the player, it asks before going on.") {
-            OnOff(settings.stillWatching) { set(settings.copy(stillWatching = it)) }
+            var showing by remember { mutableStateOf(false) }
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                OnOff(settings.stillWatching) { set(settings.copy(stillWatching = it)) }
+                Chip("Show", false, onClick = { showing = true }, icon = L.drawable.lucide_ic_eye)
+            }
+            if (showing) StillWatchingTest { showing = false }
         }
 
         Section("Content warnings", "As a film or episode starts: its age rating, and how much violence, language and the like viewers say it has.") {
