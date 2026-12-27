@@ -627,9 +627,10 @@ private fun Player(watch: Watch, sleepState: MutableState<Int>, sleepEndsState: 
     val introEp = remember(episode, file) { episode?.let { Ep(it.season, it.episode) } ?: parseEpisode(file?.name.orEmpty()) }
     LaunchedEffect(imdb, introEp) {
         if (imdb == null) return@LaunchedEffect
-        val found = if (introEp != null) IntroDb.skips(imdb, introEp.season, introEp.episode) else if (title?.isSeries == false) IntroDb.skips(imdb) else emptyList()
+        val found = (if (introEp != null) IntroDb.skips(imdb, introEp.season, introEp.episode) else if (title?.isSeries == false) IntroDb.skips(imdb) else emptyList())
+            .filter { it.span != Span.CREDITS } // the phone's alone so far
         // Only a recap known: an intro marked before still stands.
-        if (found.isNotEmpty()) skips = found + if (found.all { it.recap }) skips.filter { !it.recap } else emptyList()
+        if (found.isNotEmpty()) skips = found + if (found.all { it.span == Span.RECAP }) skips.filter { it.span == Span.INTRO } else emptyList()
     }
     /** The recap or the intro, while it is on. */
     val skip by remember { derivedStateOf { if (loaded) skips.firstOrNull { it.covers(at) } else null } }
@@ -639,7 +640,7 @@ private fun Player(watch: Watch, sleepState: MutableState<Int>, sleepEndsState: 
         val i = skip ?: return@LaunchedEffect
         // Never a recap: after months away it is what the viewer needs, so that is always the button.
         // A guest's would only be asked about; the leader's own skip brings everyone along.
-        if (i.recap || autoSkipped || guest || !SettingsStore.value.value.autoSkipIntro) return@LaunchedEffect
+        if (i.span != Span.INTRO || autoSkipped || guest || !SettingsStore.value.value.autoSkipIntro) return@LaunchedEffect
         autoSkipped = true
         seekTo(i.end)
         say("Skipped intro")
@@ -975,7 +976,7 @@ private fun Player(watch: Watch, sleepState: MutableState<Int>, sleepEndsState: 
         ) {
             Row(Modifier.clip(CircleShape).background(Color.White).padding(horizontal = 22.dp, vertical = 13.dp), verticalAlignment = Alignment.CenterVertically) {
                 Lc(L.drawable.lucide_ic_chevrons_right, tint = Color.Black, size = 22.dp)
-                Text(if ((skip ?: lastSkip[0])?.recap == true) "  Skip recap" else "  Skip intro", style = Type.label.copy(color = Color.Black, fontWeight = FontWeight.Bold))
+                Text("  " + ((skip ?: lastSkip[0])?.span ?: Span.INTRO).label, style = Type.label.copy(color = Color.Black, fontWeight = FontWeight.Bold))
             }
         }
 

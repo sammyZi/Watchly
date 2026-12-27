@@ -1065,6 +1065,18 @@ fun SettingsScreen(watch: Watch, who: Profile, onSwitchProfile: () -> Unit, onEd
             }
         }
 
+        Section("Play in another app", "Every film and episode opens in the player you pick, streamed through Watchly. What it says of where you stopped is kept, if it says anything. Watch parties and casting stay in Watchly.") {
+            Chip(if (settings.externalPlayer.isEmpty()) "Watchly's own player" else appName(alertContext, settings.externalPlayer), settings.externalPlayer.isNotEmpty(), onClick = { picking = "app" })
+        }
+
+        Section("Are you still watching?", "After three episodes in a row with nobody touching the player, it asks before going on.") {
+            OnOff(settings.stillWatching) { set(settings.copy(stillWatching = it)) }
+        }
+
+        Section("Content warnings", "As a film or episode starts: its age rating, and how much violence, language and the like viewers say it has.") {
+            OnOff(settings.contentWarnings) { set(settings.copy(contentWarnings = it)) }
+        }
+
         Section("Skip intro", "Where an episode's intro is known, jump past it by itself instead of showing the Skip intro button. Once per episode — seek back to watch it.") {
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 Chip("Automatically", settings.autoSkipIntro, onClick = { set(settings.copy(autoSkipIntro = true)) })
@@ -1096,6 +1108,8 @@ fun SettingsScreen(watch: Watch, who: Profile, onSwitchProfile: () -> Unit, onEd
             FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 Chip("Audio: " + if (settings.audioLang.isEmpty()) "file's default" else langName(settings.audioLang), settings.audioLang.isNotEmpty(), onClick = { picking = "audio" })
                 Chip("Subtitles: " + if (settings.subLang.isEmpty()) "off" else langName(settings.subLang), settings.subLang.isNotEmpty(), onClick = { picking = "subs" })
+                // Only once there is a first for it to stand in for.
+                if (settings.subLang.isNotEmpty()) Chip("If missing: " + if (settings.subLang2.isEmpty()) "off" else langName(settings.subLang2), settings.subLang2.isNotEmpty(), onClick = { picking = "subs2" })
             }
         }
 
@@ -1109,6 +1123,41 @@ fun SettingsScreen(watch: Watch, who: Profile, onSwitchProfile: () -> Unit, onEd
                 Chip("Yellow", style.yellow, onClick = { set(settings.copy(subtitles = style.copy(yellow = true))) })
                 Chip("Box behind", style.box, onClick = { set(settings.copy(subtitles = style.copy(box = !style.box))) })
             }
+            // The box takes the place of an edge.
+            if (!style.box) Row(Modifier.padding(top = 8.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                com.torrentviewer.core.SUB_EDGES.forEach { (key, label) -> Chip(label, style.edge == key, onClick = { set(settings.copy(subtitles = style.copy(edge = key))) }) }
+            }
+        }
+
+        Section("Subtitle position", "How far up the picture the words sit.") {
+            FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                com.torrentviewer.core.SUB_RAISES.forEach { (up, label) -> Chip(label, settings.subtitles.raise == up, onClick = { set(settings.copy(subtitles = settings.subtitles.copy(raise = up))) }) }
+            }
+        }
+
+        Section("Subtitle font", "A TTF or OTF file from this phone, or one of the phone's own. Media3 only: VLC keeps its own font.") {
+            val font = settings.subtitles.font
+            fun use(next: String) = set(settings.copy(subtitles = settings.subtitles.copy(font = next)))
+            var fontNote by remember { mutableStateOf<String?>(null) }
+            val pickFont = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
+                if (uri != null) {
+                    val file = keepFont(alertContext, uri)
+                    fontNote = if (file == null) "That file isn't a font Android can read." else null
+                    if (file != null) use(file.path)
+                }
+            }
+            FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Chip("Standard", font.isEmpty(), onClick = { use("") })
+                Chip("Serif", font == "serif", onClick = { use("serif") })
+                val own = font.isNotEmpty() && font != "serif"
+                // Any type: many file apps give a font none of its own.
+                Chip(if (own) java.io.File(font).nameWithoutExtension else "Your own font", own, onClick = { pickFont.launch(arrayOf("*/*")) })
+            }
+            fontNote?.let { Text(it, Modifier.padding(top = 10.dp), style = Type.meta.copy(color = Ink.warn)) }
+        }
+
+        Section("Hide sound descriptions", "Leaves out what is there for those who can't hear, such as [door creaks] and who is speaking. Media3 only.") {
+            OnOff(settings.hideSounds) { set(settings.copy(hideSounds = it)) }
         }
         }
 
@@ -1320,13 +1369,17 @@ fun SettingsScreen(watch: Watch, who: Profile, onSwitchProfile: () -> Unit, onEd
     }
 
     picking?.let { which ->
-        val audio = which == "audio"
+        val langs = LANGS.map { Option(it.code, it.name) }
         Sheet(
-            title = if (audio) "Audio language" else "Subtitle language",
-            options = listOf(Option("", if (audio) "The file's default" else "Off")) + LANGS.map { Option(it.code, it.name) },
-            selected = if (audio) settings.audioLang else settings.subLang,
+            title = when (which) { "audio" -> "Audio language"; "subs" -> "Subtitle language"; "subs2" -> "Second subtitle language"; else -> "Play in another app" },
+            options = when (which) {
+                "audio" -> listOf(Option("", "The file's default")) + langs
+                "app" -> listOf(Option("", "Watchly's own player")) + remember { videoApps(alertContext) }.map { (pkg, name) -> Option(pkg, name) }
+                else -> listOf(Option("", "Off")) + langs
+            },
+            selected = when (which) { "audio" -> settings.audioLang; "subs" -> settings.subLang; "subs2" -> settings.subLang2; else -> settings.externalPlayer },
             onPick = {
-                set(if (audio) settings.copy(audioLang = it) else settings.copy(subLang = it))
+                set(when (which) { "audio" -> settings.copy(audioLang = it); "subs" -> settings.copy(subLang = it); "subs2" -> settings.copy(subLang2 = it); else -> settings.copy(externalPlayer = it) })
                 picking = null
             },
             onDismiss = { picking = null },
@@ -2235,6 +2288,46 @@ private fun Section(title: String, hint: String, content: @Composable () -> Unit
         content()
     }
 }
+
+@Composable
+private fun OnOff(on: Boolean, onChange: (Boolean) -> Unit) {
+    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        Chip("On", on, onClick = { onChange(true) })
+        Chip("Off", !on, onClick = { onChange(false) })
+    }
+}
+
+/** The biggest font file taken: the largest for Chinese and Japanese are about half of it. */
+private const val FONT_MOST = 40L * 1024 * 1024
+
+/** The font behind [uri] copied into the app, where it stays readable, in place of the last; null when it isn't one. */
+private fun keepFont(context: android.content.Context, uri: android.net.Uri): java.io.File? = runCatching {
+    val name = context.contentResolver.query(uri, arrayOf(android.provider.OpenableColumns.DISPLAY_NAME), null, null, null)
+        ?.use { if (it.moveToFirst()) it.getString(0) else null } ?: "font.ttf"
+    val folder = java.io.File(context.filesDir, "subtitle-font").apply { mkdirs() }
+    // The name alone: another app gave it, and it may hold a path.
+    val file = java.io.File(folder, java.io.File(name).name)
+    val fresh = java.io.File(context.cacheDir, "font.part")
+    context.contentResolver.openInputStream(uri)!!.use { from ->
+        fresh.outputStream().use { to ->
+            val buffer = ByteArray(64 * 1024)
+            var total = 0L
+            while (true) {
+                val n = from.read(buffer)
+                if (n < 0) break
+                total += n
+                require(total <= FONT_MOST)
+                to.write(buffer, 0, n)
+            }
+        }
+    }
+    // Android answers a file that is no font with its standard face, not an error; the builder answers null.
+    requireNotNull(android.graphics.Typeface.Builder(fresh).build())
+    folder.listFiles()?.forEach { it.delete() }
+    fresh.copyTo(file, overwrite = true)
+    fresh.delete()
+    file
+}.getOrNull()
 
 /* ----------------------------------------------------------- appearance */
 

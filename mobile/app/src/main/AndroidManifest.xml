@@ -15,6 +15,18 @@
     <!-- No REQUEST_INSTALL_PACKAGES: an update downloads through Android's download manager, whose
          notification installs it. Play Protect flagged a sideloaded app that installs APKs itself. -->
 
+    <!-- Android 11 on shows an app no others unless it says which: the video players, for Settings' list of them. -->
+    <queries>
+        <intent>
+            <action android:name="android.intent.action.VIEW" />
+            <data android:mimeType="video/*" />
+        </intent>
+        <intent>
+            <action android:name="android.intent.action.VIEW" />
+            <data android:scheme="http" android:mimeType="video/*" />
+        </intent>
+    </queries>
+
     <application
         android:allowBackup="false"
         android:icon="@mipmap/ic_launcher"

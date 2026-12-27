@@ -222,6 +222,24 @@ data class Settings(
     val homeHidden: List<String> = emptyList(),
     /** The phone streams torrents on Nuvio's engine instead of Watchly's, to compare them. */
     val nuvioEngine: Boolean = false,
+    /** Quiet sounds and voices louder, loud ones as they were: see [Video.nightMode]. */
+    val nightMode: Boolean = false,
+    /** Like [subLang], for a film without it. */
+    val subLang2: String = "",
+    /** "[door creaks]" and "JOHN:" left out of the subtitles. */
+    val hideSounds: Boolean = false,
+    /** After a few episodes with nobody touching the player, ask before going on. */
+    val stillWatching: Boolean = true,
+    /** What the film holds, shown for a moment as it starts: see [ContentGuide]. */
+    val contentWarnings: Boolean = true,
+    /** The app every video opens in, by package; empty is Watchly's own player. */
+    val externalPlayer: String = "",
+    /** Episodes not seen yet: picture blurred, name and story hidden. */
+    val hideSpoilers: Boolean = false,
+    /** Names and stories of titles in the app's language, where TMDB has them. */
+    val localDetails: Boolean = true,
+    /** Pages take on a little of the accent. */
+    val tintPages: Boolean = false,
 )
 
 /**
@@ -251,8 +269,17 @@ val PARTY_ASKS = listOf("ask", "allow", "off")
 const val PARTY_NAME_MAX = 24
 val PARTY_WAITS = listOf(0, 30, 60, 120)
 
-/** Subtitle text; [size] is one of [SUB_SIZES]' keys. The Expo build's names and values. */
-data class SubtitleStyle(val size: String = "normal", val yellow: Boolean = false, val box: Boolean = false)
+/**
+ * Subtitle text; [size] is one of [SUB_SIZES]' keys. The Expo build's names and values. [edge]: one of [SUB_EDGES].
+ * [raise]: how far up from its usual place, in hundredths of the picture's height. [font]: "", "serif" or a font file's path.
+ */
+data class SubtitleStyle(
+    val size: String = "normal", val yellow: Boolean = false, val box: Boolean = false,
+    val edge: String = "outline", val raise: Int = 0, val font: String = "",
+)
+
+val SUB_EDGES = linkedMapOf("outline" to "Outline", "shadow" to "Shadow", "none" to "No outline")
+val SUB_RAISES = linkedMapOf(0 to "Bottom", 6 to "A little higher", 12 to "Higher", 20 to "Highest")
 
 /** libVLC's relative font size: the screen height divided by this, so smaller is bigger. */
 val SUB_SIZES = linkedMapOf("small" to 20, "normal" to 16, "large" to 12, "huge" to 9)
@@ -327,6 +354,9 @@ object SettingsStore {
             size = o.optString("subSize").takeIf { it in SUB_SIZES } ?: "normal",
             yellow = o.optString("subColor") == "yellow",
             box = o.optBoolean("subBackground", false),
+            edge = o.optString("subEdge").takeIf { it in SUB_EDGES } ?: "outline",
+            raise = o.optInt("subRaise", 0).takeIf { it in SUB_RAISES } ?: 0,
+            font = o.optString("subFont", ""),
         ),
         playbackRate = o.optDouble("playbackRate", 1.0).toFloat().takeIf { it in 0.25f..4f } ?: 1f,
         playerScale = o.optString("playerScale", "Best fit").ifBlank { "Best fit" },
@@ -347,6 +377,15 @@ object SettingsStore {
         partyShowChat = o.optBoolean("partyShowChat", true),
         partyShowReactions = o.optBoolean("partyShowReactions", true),
         nuvioEngine = o.optBoolean("nuvioEngine", false),
+        nightMode = o.optBoolean("nightMode", false),
+        subLang2 = o.optString("subLang2", ""),
+        hideSounds = o.optBoolean("hideSounds", false),
+        stillWatching = o.optBoolean("stillWatching", true),
+        contentWarnings = o.optBoolean("contentWarnings", true),
+        externalPlayer = o.optString("externalPlayer", ""),
+        hideSpoilers = o.optBoolean("hideSpoilers", false),
+        localDetails = o.optBoolean("localDetails", true),
+        tintPages = o.optBoolean("tintPages", false),
     )
 
     /** Over what is stored, not instead of it: the TV and the phone each keep fields the other never reads. */
@@ -361,6 +400,10 @@ object SettingsStore {
             .put("partyOn", next.partyOn).put("partyName", next.partyName).put("partyAsks", next.partyAsks).put("partyHoldSec", next.partyWaitSec).put("partySmooth", next.partySmooth)
             .put("partyShowChat", next.partyShowChat).put("partyShowReactions", next.partyShowReactions)
             .put("nuvioEngine", next.nuvioEngine)
+            .put("nightMode", next.nightMode).put("subLang2", next.subLang2).put("hideSounds", next.hideSounds)
+            .put("subEdge", next.subtitles.edge).put("subRaise", next.subtitles.raise).put("subFont", next.subtitles.font)
+            .put("stillWatching", next.stillWatching).put("contentWarnings", next.contentWarnings).put("externalPlayer", next.externalPlayer)
+            .put("hideSpoilers", next.hideSpoilers).put("localDetails", next.localDetails).put("tintPages", next.tintPages)
         Kv.setGlobal("settings", o.toString())
         Kv.set(GENRES_KEY, JSONArray(next.genres).toString())
         Kv.set(HOME_ORDER_KEY, JSONArray(next.homeOrder).toString())
@@ -1112,11 +1155,25 @@ object SavedStore {
 
 /* ---------------------------------------------------------------- intros */
 
-/** Where an episode's opening titles sit, in seconds, or its "previously on" ([recap]): from IntroDB, or marked on this phone before. */
-data class Intro(val start: Double, val end: Double, val recap: Boolean = false) {
-    /** Inside the intro, with a moment's lead so the button is up as it starts. */
-    fun covers(at: Double) = at >= start - 2 && at < end - 1
+/** A stretch worth skipping: its button's words, and what IntroDB and TheIntroDB each call it. */
+enum class Span(val label: String, val introDb: String, val theIntroDb: String) {
+    RECAP("Skip recap", "recap", "recap"),
+    INTRO("Skip intro", "intro", "intro"),
+    CREDITS("Skip credits", "outro", "credits"),
 }
+
+/** Where an episode's opening titles, "previously on" or end credits sit, in seconds: from IntroDB, or marked on this phone before. */
+data class Intro(val start: Double, val end: Double, val span: Span = Span.INTRO) {
+    /** Inside it, with a moment's lead so the button is up as an intro starts — never over the last line before the credits. */
+    fun covers(at: Double) = at >= start - (if (span == Span.CREDITS) 0 else 2) && at < end - 1
+
+    /** Nothing after it: credits with no scene behind them, whose skip is the next episode. */
+    fun toTheEnd(duration: Double) = duration > 0 && end > duration - 15
+}
+
+/** What there is a button for at [at]. Credits running to the end with nothing [next] have none: they are the end. */
+fun skipAt(skips: List<Intro>, at: Double, duration: Double, next: Boolean): Intro? =
+    skips.firstOrNull { it.covers(at) && (it.span != Span.CREDITS || (at > duration / 2 && (next || !it.toTheEnd(duration)))) }
 
 /**
  * Files Media3 couldn't decode on this device, so they open in VLC from then on instead of
@@ -1173,10 +1230,10 @@ object IntroDb {
     private const val THE_INTRO_DB = "https://api.theintrodb.org/v2/media"
     private val cache = HashMap<String, List<Intro>>()
 
-    private suspend fun ask(url: String, parse: (String, Boolean) -> Intro?): List<Intro> =
-        runCatching { Net.get(url, timeoutMs = 8000, quiet = true).let { listOfNotNull(parse(it, true), parse(it, false)) } }.getOrDefault(emptyList())
+    private suspend fun ask(url: String, parse: (String, Span) -> Intro?): List<Intro> =
+        runCatching { Net.get(url, timeoutMs = 8000, quiet = true).let { json -> Span.entries.mapNotNull { parse(json, it) } } }.getOrDefault(emptyList())
 
-    /** The recap and the intro, whichever are known, in the order they come. Both are asked at once: a recap is often the first thing on. */
+    /** The recap, the intro and the credits, whichever are known, in the order they come. Both are asked at once: a recap is often the first thing on. */
     suspend fun skips(imdb: String, season: Int? = null, episode: Int? = null): List<Intro> {
         if (!imdb.startsWith("tt")) return emptyList()
         val key = "$imdb:$season:$episode"
@@ -1185,25 +1242,28 @@ object IntroDb {
         val found = coroutineScope {
             val first = async { if (season == null) emptyList() else ask("$BASE/segments?imdb_id=${enc(imdb)}$at", ::parseIntroDb) }
             val second = async { ask("$THE_INTRO_DB?imdb_id=${enc(imdb)}$at", ::parseTheIntroDb) }
-            (first.await() + second.await()).distinctBy { it.recap }.sortedBy { it.start }
+            (first.await() + second.await()).distinctBy { it.span }.sortedBy { it.start }
         }
         if (found.isNotEmpty()) synchronized(cache) { cache[key] = found }
         return found
     }
 }
 
-/** The first "intro" (or "recap") of a TheIntroDB answer. A start of null is the very beginning; an end of null isn't a window. */
-fun parseTheIntroDb(json: String, recap: Boolean = false): Intro? {
-    val seg = runCatching { JSONObject(json).optJSONArray(if (recap) "recap" else "intro")?.optJSONObject(0) }.getOrNull() ?: return null
-    if (seg.isNull("end_ms")) return null
+/**
+ * The first [span] of a TheIntroDB answer. A start of null is the very beginning, which credits can't be;
+ * an end of null is the end of the file, which only credits can be.
+ */
+fun parseTheIntroDb(json: String, span: Span = Span.INTRO): Intro? {
+    val seg = runCatching { JSONObject(json).optJSONArray(span.theIntroDb)?.optJSONObject(0) }.getOrNull() ?: return null
+    if (seg.isNull(if (span == Span.CREDITS) "start_ms" else "end_ms")) return null
     val start = if (seg.isNull("start_ms")) 0.0 else seg.optDouble("start_ms") / 1000
-    val end = seg.optDouble("end_ms") / 1000
-    return if (start >= 0 && end > start) Intro(start, end, recap) else null
+    val end = if (seg.isNull("end_ms")) Double.POSITIVE_INFINITY else seg.optDouble("end_ms") / 1000
+    return if (start >= 0 && end > start) Intro(start, end, span) else null
 }
 
-/** The "intro" (or "recap") segment of a /segments answer, in seconds (start_sec, else start_ms). */
-fun parseIntroDb(json: String, recap: Boolean = false): Intro? {
-    val seg = runCatching { JSONObject(json).optJSONObject(if (recap) "recap" else "intro") }.getOrNull() ?: return null
+/** The [span] segment of a /segments answer, in seconds (start_sec, else start_ms). */
+fun parseIntroDb(json: String, span: Span = Span.INTRO): Intro? {
+    val seg = runCatching { JSONObject(json).optJSONObject(span.introDb) }.getOrNull() ?: return null
     fun seconds(name: String): Double? = when {
         seg.has("${name}_sec") && !seg.isNull("${name}_sec") -> seg.optDouble("${name}_sec")
         seg.has("${name}_ms") && !seg.isNull("${name}_ms") -> seg.optDouble("${name}_ms") / 1000
@@ -1211,7 +1271,7 @@ fun parseIntroDb(json: String, recap: Boolean = false): Intro? {
     }?.takeIf { it.isFinite() }
     val start = seconds("start") ?: return null
     val end = seconds("end") ?: return null
-    return if (start >= 0 && end > start) Intro(start, end, recap) else null
+    return if (start >= 0 && end > start) Intro(start, end, span) else null
 }
 
 /* -------------------------------------------------------------- searches */
