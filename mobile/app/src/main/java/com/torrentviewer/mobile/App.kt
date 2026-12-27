@@ -574,7 +574,7 @@ private fun Shell(watch: Watch, incoming: MutableState<Uri?>, barHaze: dev.chris
     // A party guest picking their own copy: the film's page, its sources there to choose from.
     LaunchedEffect(ownSourceFor) { ownSourceFor?.let { openTitle(it); ownSourceFor = null } }
     val openOrder: (com.torrentviewer.core.WatchOrder) -> Unit = { pages.add(Page.WatchOrder(it)) }
-    val body: @Composable () -> Unit = {
+    val pagesNow by androidx.compose.runtime.rememberUpdatedState<@Composable () -> Unit> {
       // A page opening — a title's, mostly — fades up from just under full size; going back, it shrinks away over the one under it.
       AnimatedContent(
         pages.lastIndex to pages.lastOrNull(),
@@ -631,6 +631,9 @@ private fun Shell(watch: Watch, incoming: MutableState<Uri?>, barHaze: dev.chris
         }
       }
     }
+    // Moved between the two layouts below, not built again: turning the phone shut whatever a page had open, a trailer
+    // that had just asked for the turn included.
+    val body = remember { androidx.compose.runtime.movableContentOf { pagesNow() } }
     val choose: (Tab) -> Unit = { t ->
         clearPages()
         tab = t
