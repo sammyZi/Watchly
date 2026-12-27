@@ -136,10 +136,17 @@ public sealed class HomeView : UserControl, IDisposable
 
         page.Children.Add(hero);
         page.Children.Add(rows);
-        var edit = Ui.Button("Edit Home", () =>
+        Button edit = null!;
+        edit = Ui.Button("Edit Home", () =>
         {
             editor.IsVisible = !editor.IsVisible;
+            edit.Content = editor.IsVisible ? "Done" : "Edit Home";
             BuildEditor();
+            // The list opens under the button, past the window's edge: brought up, or the press looks like it did nothing.
+            if (editor.IsVisible) Dispatcher.UIThread.Post(() =>
+            {
+                if (edit.TranslatePoint(new Point(0, 0), page) is { } at) scroll.Offset = new Vector(0, Math.Max(0, at.Y - 80));
+            }, DispatcherPriority.Loaded);
         }, "Pill");
         edit.HorizontalAlignment = HorizontalAlignment.Center;
         edit.Margin = new Thickness(0, RowGap + 10, 0, 0);
@@ -466,6 +473,9 @@ public sealed class HomeView : UserControl, IDisposable
                     ? new[] { "Up next", p.Ep is { } n ? $"S{n.Season}:E{n.Episode}" : null }
                     : new[] { p.Ep is { } e ? $"S{e.Season}:E{e.Episode}" : null, $"{(int)p.Progress}%" }).Where(s => s is not null)))));
         if (resumable.Count > 0) made.Add(("resume", "Continue Watching", Section("Continue Watching", () => shell.ShowTab("history"), resumable, "ResumeCard")));
+
+        // Right under what is being watched. Not for kids: it picks from every film there is.
+        if (!KidsMode.On) made.Add(("random", "Can't decide?", PressMeView.Card(new Thickness(Ui.Gutter, RowGap, Ui.Gutter, 0))));
 
         // This PC's list with the Stremio and Nuvio libraries: a title saved in either app, or on the phone, shows here too.
         var later = Saved.MyList(shell.SavedList, Saved.Lists().SelectMany(a => a.Seen));

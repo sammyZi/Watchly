@@ -99,6 +99,7 @@ private sealed interface Stop {
     data class Order(val order: WatchOrder) : Stop { override val key get() = "order:${order.id}" }
     data class Person(val id: Int, val name: String) : Stop { override val key get() = "person:$id" }
     data class Top(val kind: String) : Stop { override val key get() = "top" }
+    data object Random : Stop { override val key get() = "random" }
 }
 
 /** A stremio:// link that wants to add an addon, until the viewer says yes or no. */
@@ -456,13 +457,14 @@ private fun Shell(watch: Watch, incoming: MutableState<Uri?>) {
                                     is Stop.Order -> WatchOrderScreen(top.order, onOpen = openTitle)
                                     is Stop.Person -> PersonScreen(top.id, top.name, onOpen = openTitle)
                                     is Stop.Top -> TopScreen(top.kind, onOpen = openTitle)
+                                    Stop.Random -> PressMeScreen(onOpen = openTitle)
                                 }
                             }
                         }
                     }
                 } else {
                     when (tab) {
-                        Tab.HOME -> androidx.compose.runtime.key(home) { HomeScreen(home, watch, onOpen = openTitle, onTop = { open(Stop.Top(it)) }) }
+                        Tab.HOME -> androidx.compose.runtime.key(home) { HomeScreen(home, watch, onOpen = openTitle, onTop = { open(Stop.Top(it)) }, onRandom = { com.torrentviewer.core.PressMe.clear(); open(Stop.Random) }) }
                         // Kept while a title found by it is open, and gone back to.
                         Tab.SEARCH -> pages.SaveableStateProvider("search:${who?.id}") { SearchScreen(watch, onOpen = openTitle) }
                         Tab.LIBRARY -> LibraryScreen(watch, who!!, onOpen = openTitle)

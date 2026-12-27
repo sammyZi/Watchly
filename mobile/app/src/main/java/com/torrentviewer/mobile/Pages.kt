@@ -13,6 +13,8 @@ import com.torrentviewer.core.Updates
 import com.torrentviewer.core.savedPicture
 import androidx.lifecycle.compose.LifecycleResumeEffect
 import com.torrentviewer.core.Backup
+import com.torrentviewer.core.DECADES
+import com.torrentviewer.core.decadeOf
 import androidx.compose.ui.unit.sp
 import com.torrentviewer.core.Artwork
 import com.torrentviewer.core.ProgressLine
@@ -192,10 +194,6 @@ fun CatalogScreen(shelf: Shelf, onOpen: (Title) -> Unit, onBack: () -> Unit) {
 /* --------------------------------------------------------------- search */
 
 /** "2020s"… and before 1990 one bucket; the year a title's releaseInfo starts with. */
-private val DECADES = listOf(2020 to "2020s", 2010 to "2010s", 2000 to "2000s", 1990 to "1990s", 0 to "Before 1990")
-
-private fun decadeOf(t: Title) = t.year?.take(4)?.toIntOrNull()?.let { if (it < 1990) 0 else it / 10 * 10 }
-
 /** Which filter's list is up. */
 private enum class Picking { KIND, GENRE, DECADE, RATING, SORT, QUALITY, ORDER }
 
@@ -648,16 +646,10 @@ fun LibraryScreen(watch: Watch, me: Profile, onOpen: (Title) -> Unit, onDownload
                 val local = if (from == null || from == PHONE) items else emptyList()
                 (local.count { it.kind != "tv" } + fromAccounts.count { it.first.kind != "tv" }) to (local.count { it.kind == "tv" } + fromAccounts.count { it.first.kind == "tv" })
             } else listed.count { !it.isSeries } to listed.count { it.isSeries }
-            // Can't decide: one of what is saved to watch — with nothing saved, one worth seeing again.
-            val pool = com.torrentviewer.core.myList(saved, lists.flatMap { it.second.seen }, watched)
-                .ifEmpty { com.torrentviewer.core.watchedShelf(history, synced) }.filter { kind == null || kind == it.isSeries }
-            if (films + series > 0 || pool.isNotEmpty()) FlowRow(Modifier.padding(top = 12.dp), horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                if (films + series > 0) {
-                    Chip("All  ${films + series}", kind == null, { kind = null }, compact = true)
-                    Chip("Movies  $films", kind == false, { kind = false }, compact = true)
-                    Chip("Series  $series", kind == true, { kind = true }, compact = true)
-                }
-                if (pool.isNotEmpty()) Chip("Surprise me", false, { com.torrentviewer.core.Surprise.pick(pool)?.let(onOpen) }, icon = L.drawable.lucide_ic_dices, compact = true)
+            if (films + series > 0) Row(Modifier.padding(top = 12.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                Chip("All  ${films + series}", kind == null, { kind = null }, compact = true)
+                Chip("Movies  $films", kind == false, { kind = false }, compact = true)
+                Chip("Series  $series", kind == true, { kind = true }, compact = true)
             }
         }
     }

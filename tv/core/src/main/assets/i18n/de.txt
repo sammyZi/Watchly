@@ -1336,5 +1336,7 @@ Filme und Serien auf deinem eigenen Server werden direkt von dort abgespielt, ne
 Scanne mit der Handykamera und melde dich auf der geöffneten Seite an — dort funktioniert das auf dem Handy gespeicherte Passwort. Dein Handy muss im selben WLAN sein wie der Fernseher.
 {1} auf dem Fernseher hinzugefügt. Du kannst diese Seite schließen.
 Rückblick überspringen
-Überrasch mich
+Unentschlossen?
+Drück mich
+Ein zufälliger Film, eine Serie oder ein Anime, nach Genre und Bewertung.
 Sprachsuche

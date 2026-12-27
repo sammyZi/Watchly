@@ -1064,13 +1064,6 @@ fun watchedShelf(history: List<Item>, accounts: StremioLibrary): List<Title> {
     return Kids.only((here + films + shows).sortedByDescending { it.first }.map { it.second }.distinctBy { it.imdb })
 }
 
-/** Library's "Surprise me": one of the titles at random, and not the same one twice running. */
-object Surprise {
-    private var last: String? = null
-
-    fun pick(from: List<Title>): Title? = from.filter { it.imdb != last }.ifEmpty { from }.randomOrNull()?.also { last = it.imdb }
-}
-
 /** "later" — My List. */
 object SavedStore {
     private const val KEY = "saved"

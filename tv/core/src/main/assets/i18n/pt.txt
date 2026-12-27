@@ -1336,5 +1336,7 @@ Filmes e séries do seu próprio servidor são reproduzidos direto dele, entre a
 Escaneie com a câmera do celular e entre na página que abrir — a senha salva no celular funciona lá. Seu celular precisa estar no mesmo Wi-Fi da TV.
 {1} adicionado na TV. Você pode fechar esta página.
 Pular recapitulação
-Surpreenda-me
+Não consegue decidir?
+Aperte aqui
+Um filme, série ou anime aleatório, por gênero e nota.
 Pesquisa por voz

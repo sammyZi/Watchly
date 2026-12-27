@@ -154,6 +154,7 @@ sealed interface Page {
     data class WatchOrder(val order: com.torrentviewer.core.WatchOrder) : Page
     data class Person(val id: Int, val name: String) : Page
     data class Top(val kind: String) : Page
+    data object Random : Page
     data object Notifications : Page
 }
 
@@ -165,6 +166,7 @@ private fun keyOf(index: Int, page: Page) = when (page) {
     is Page.WatchOrder -> "order:$index:${page.order.id}"
     is Page.Person -> "person:$index:${page.id}"
     is Page.Top -> "top:$index"
+    Page.Random -> "random:$index"
     Page.Notifications -> "notifications:$index"
 }
 
@@ -592,6 +594,7 @@ private fun Shell(watch: Watch, incoming: MutableState<Uri?>, barHaze: dev.chris
                     is Page.Detail -> DetailScreen(top.title, watch, onOrder = openOrder, onOpen = openTitle, onPerson = { pages.add(Page.Person(it.id, it.name)) }, onBack = ::pop, startSeason = top.season)
                     is Page.Person -> PersonScreen(top.id, top.name, onOpen = openTitle, onBack = ::pop)
                     is Page.Top -> TopScreen(top.kind, onOpen = openTitle, onBack = ::pop)
+                    Page.Random -> PressMeScreen(onOpen = openTitle, onBack = ::pop)
                     is Page.Catalog -> CatalogScreen(top.shelf, onOpen = openTitle, onBack = ::pop)
                     Page.Downloads -> DownloadsScreen(watch, onBack = ::pop)
                     Page.WatchOrders -> WatchOrdersScreen(onOpen = openOrder, onBack = ::pop)
@@ -613,7 +616,7 @@ private fun Shell(watch: Watch, incoming: MutableState<Uri?>, barHaze: dev.chris
                 holder.SaveableStateProvider(t.name) {
                     when (t) {
                         Tab.HOME -> androidx.compose.runtime.key(home) {
-                            HomeScreen(home, watch, me, onOpen = openTitle, onShelf = { pages.add(Page.Catalog(it)) }, onTop = { pages.add(Page.Top(it)) }, onProfile = { switching = true }, onNotifications = { pages.add(Page.Notifications) })
+                            HomeScreen(home, watch, me, onOpen = openTitle, onShelf = { pages.add(Page.Catalog(it)) }, onTop = { pages.add(Page.Top(it)) }, onRandom = { com.torrentviewer.core.PressMe.clear(); pages.add(Page.Random) }, onProfile = { switching = true }, onNotifications = { pages.add(Page.Notifications) })
                         }
                         Tab.SEARCH -> SearchScreen(watch, onOpen = openTitle)
                         Tab.LIBRARY -> LibraryScreen(watch, me, onOpen = openTitle, onDownloads = { pages.add(Page.Downloads) })

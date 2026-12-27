@@ -1336,5 +1336,7 @@ Kendi sunucundaki filmler ve diziler, bir yapımın diğer kaynaklarının yanı
 Telefonunun kamerasıyla tara ve açılan sayfada giriş yap — telefonunda kayıtlı parola orada çalışır. Telefonun TV ile aynı Wi-Fi'da olmalı.
 {1} TV'ye eklendi. Bu sayfayı kapatabilirsin.
 Özeti atla
-Beni şaşırt
+Karar veremedin mi?
+Bana bas
+Türe ve puana göre rastgele bir film, dizi veya anime.
 Sesli arama

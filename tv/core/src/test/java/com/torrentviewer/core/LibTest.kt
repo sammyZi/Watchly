@@ -826,13 +826,25 @@ class LibTest {
         assertNull(parseIntroDb("not json"))
     }
 
-    @Test fun surpriseIsNeverTheSameTwiceRunning() {
+    @Test fun pressMePicksWhatWasAskedFor() {
         val from = listOf("tt1", "tt2", "tt3").map { Title(it, "movie", it) }
-        val picked = List(40) { Surprise.pick(from)!!.imdb }
-        assertTrue(picked.zipWithNext().none { (a, b) -> a == b })
-        // The only one there is, every time; nothing from nothing.
-        assertEquals(listOf("tt9", "tt9"), List(2) { Surprise.pick(listOf(Title("tt9", "movie", "x")))!!.imdb })
-        assertNull(Surprise.pick(emptyList()))
+        repeat(40) { assertTrue(PressMe.pick(from, "tt2")!!.imdb != "tt2") }
+        // The only one there is, again; nothing from nothing.
+        assertEquals("tt1", PressMe.pick(from.take(1), "tt1")!!.imdb)
+        assertNull(PressMe.pick(emptyList(), null))
+        val t = Title("tt1", "tv", "x", year = "2019–2022", rating = "7.4")
+        assertTrue(PressMe.fits(t, null, null) && PressMe.fits(t, 7.0, 2010))
+        assertFalse(PressMe.fits(t, 8.0, null) || PressMe.fits(t, null, 2020))
+        // Unrated is not "7 or more"; undated is of no decade; all before 1990 is one.
+        assertFalse(PressMe.fits(t.copy(rating = null), 6.0, null) || PressMe.fits(t.copy(year = null), null, 0))
+        assertTrue(PressMe.fits(t.copy(year = "1972"), null, 0))
+        // Anime hasn't every genre: one it lacks is dropped, one it has is kept.
+        PressMe.genre = "War"
+        PressMe.ask(PressMe.ANIME)
+        assertNull(PressMe.genre)
+        PressMe.genre = "Comedy"
+        PressMe.ask("movie")
+        assertEquals("Comedy", PressMe.genre)
     }
 
     @Test fun theIntroDbAnswer() {

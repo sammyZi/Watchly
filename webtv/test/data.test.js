@@ -98,10 +98,15 @@ deep(run('slim')({ metas: [{ id: 'tt1', name: 'A', type: 'series', links: [1], v
   Object.keys(mem).forEach(k => { delete mem[k]; });
 }
 
-// Surprise me: never the same one twice running, and the only one there is every time.
-let was = null;
-for (let i = 0; i < 40; i++) { const id = run('surprise')([m('a'), m('b'), m('c')]).id; assert.notStrictEqual(id, was); was = id; }
-deep([1, 2].map(() => run('surprise')([m('d')]).id), ['d', 'd']);
+// Press me: not the last one again, unless it is the only one; nothing from nothing; the rating and decade asked for.
+for (let i = 0; i < 40; i++) assert.notStrictEqual(run('pressPick')([m('a'), m('b'), m('c')], 'b').id, 'b');
+assert.strictEqual(run('pressPick')([m('d')], 'd').id, 'd');
+assert.strictEqual(run('pressPick')([], null), null);
+{
+  const fits = run('pressFits'), t = { releaseInfo: '2019-2022', imdbRating: '7.4' };
+  deep([fits(t, 0, null), fits(t, 7, 2010), fits(t, 8, null), fits(t, 0, 2020)], [true, true, false, false]);
+  deep([fits({ releaseInfo: '1972' }, 0, 0), fits({}, 0, 0), fits({}, 6, null)], [true, false, false]);
+}
 
 // The day streak:nothing watched yet today doesn't break it, a whole day without does.
 const streak = (...on) => run('streakOf')(on.reduce((o, n) => { o[new Date(2026, 11, n).toDateString()] = 1; return o; }, {}), new Date(2026, 11, 25));

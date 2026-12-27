@@ -124,6 +124,10 @@ static class Smoke
         Eq(string.Join(",", ranked.Select(r => r.Release)), "Show.S01E01.720p.BluRay.x264-GROUP,Show.S01E01.1080p.WEB-OTHER", "subs: English, one per release, matching release first");
         Eq(string.Join(",", Subtitles.Rank(new[] { Sb("Film.WEB"), Sb("Film.1080p.BluRay", "FR") }, "HI", "Film.1080p.BluRay.mkv").Select(r => r.Language)), "FR,EN", "subs: none in the language, every language");
         Eq(Subtitles.Rank(new[] { Sb("") with { Url = "u/1" }, Sb("") with { Url = "u/2" } }, "EN", "Film.mkv").Count, 2, "subs: nameless ones are each their own");
+        var show = new Title { Imdb = "tt1", Year = "2019–2022", Rating = "7.4" };
+        Ok(PressMe.Fits(show, null, null) && PressMe.Fits(show, 7, 2010) && !PressMe.Fits(show, 8, null) && !PressMe.Fits(show, null, 2020), "press me: the rating and decade asked for");
+        Ok(!PressMe.Fits(new Title(), 6, null) && !PressMe.Fits(new Title(), null, 0) && PressMe.Fits(new Title { Year = "1972" }, null, 0), "press me: unrated, undated, old");
+        Ok(PressMe.Pick(new() { show, new Title { Imdb = "tt2" } }, "tt1")?.Imdb == "tt2" && PressMe.Pick(new() { show }, "tt1") == show && PressMe.Pick(new(), null) is null, "press me: not the last again, unless it is all there is");
         Eq(IntroDb.Parse("""{"intro":{"start_sec":12.5,"end_sec":70}}"""), new Intro(12.5, 70), "introdb: seconds");
         Eq(IntroDb.Parse("""{"intro":{"start_ms":5000,"end_ms":65000}}"""), new Intro(5, 65), "introdb: milliseconds");
         Eq(IntroDb.Parse("""{"intro":{"start_sec":70,"end_sec":12}}"""), null, "introdb: backwards window");
@@ -618,7 +622,9 @@ static class Smoke
 
         // Nothing on a padded page runs past its right edge: a ScrollViewer's Padding isn't taken off the width its page is given.
         typeof(MainWindow).GetProperty(nameof(MainWindow.Who))!.SetValue(window, new Profile { Name = "Test" });
-        foreach (var (name, view) in new (string, Control)[] { ("library", new LibraryView()), ("watch orders", new WatchOrdersView()) })
+        Layout(PressMeView.Card(new Thickness(0)), "press me: Home's card");
+        Layout(PressMeView.Show(new Title { Imdb = "tt1", Name = "Found", Year = "2019", Rating = "7.4", Plot = "About it.", Genres = new() { "Drama" } }), "press me: what was found");
+        foreach (var (name, view) in new (string, Control)[] { ("library", new LibraryView()), ("watch orders", new WatchOrdersView()), ("press me", new PressMeView()) })
         {
             view.Width = 932;
             Layout(view, name);

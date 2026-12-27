@@ -193,7 +193,7 @@ fun posterWidth() = if (isWide()) 156.dp else 120.dp
 private val CARD_GAP = 12.dp
 
 @Composable
-fun HomeScreen(state: HomeState, watch: Watch, who: Profile, onOpen: (Title) -> Unit, onShelf: (Shelf) -> Unit, onTop: (String) -> Unit, onProfile: () -> Unit, onNotifications: () -> Unit) {
+fun HomeScreen(state: HomeState, watch: Watch, who: Profile, onOpen: (Title) -> Unit, onShelf: (Shelf) -> Unit, onTop: (String) -> Unit, onRandom: () -> Unit, onProfile: () -> Unit, onNotifications: () -> Unit) {
     val history by History.items.collectAsState()
     val saved by SavedStore.items.collectAsState()
     val settings by SettingsStore.value.collectAsState()
@@ -338,6 +338,8 @@ fun HomeScreen(state: HomeState, watch: Watch, who: Profile, onOpen: (Title) -> 
                 }
         }
     }
+    // Right under the hero, or under what is being watched. Not for kids: it picks from every film there is.
+    if (!kids.on) homeRows += HomeRow("random", "Can't decide?") { item(key = "random") { PressMeCard(onRandom) } }
     if (state.fresh.isNotEmpty()) homeRows += HomeRow("fresh", "New Episodes") {
         item(key = "fresh") {
             Rail("New Episodes") {

@@ -1336,5 +1336,7 @@ Las películas y series de tu propio servidor se reproducen directamente desde �
 Escanea con la cámara de tu teléfono e inicia sesión en la página que se abre — ahí funciona la contraseña guardada en el teléfono. Tu teléfono debe estar en la misma Wi-Fi que la TV.
 {1} añadido en la TV. Puedes cerrar esta página.
 Saltar resumen
-Sorpréndeme
+¿No te decides?
+Púlsame
+Una película, serie o anime al azar, por género y valoración.
 Búsqueda por voz

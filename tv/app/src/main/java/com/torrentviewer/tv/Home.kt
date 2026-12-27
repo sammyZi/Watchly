@@ -138,7 +138,7 @@ private fun resumeStamp(item: Item): String? {
 }
 
 @Composable
-fun HomeScreen(state: HomeState, watch: Watch, onOpen: (Title) -> Unit, onTop: (String) -> Unit) {
+fun HomeScreen(state: HomeState, watch: Watch, onOpen: (Title) -> Unit, onTop: (String) -> Unit, onRandom: () -> Unit) {
     val scope = rememberCoroutineScope()
     val history by History.items.collectAsState()
     val saved by SavedStore.items.collectAsState()
@@ -265,6 +265,20 @@ fun HomeScreen(state: HomeState, watch: Watch, onOpen: (Title) -> Unit, onTop: (
             }, onFocus = aim, onOpen = onOpen)
         }
     }
+    // Not for kids: it picks from every film there is.
+    val random = TvRow("random", "Can't decide?", "random") { _, enter, _ ->
+        val button = remember { FocusRequester() }
+        Rail("Can't decide?", enter) {
+            Row(Modifier.padding(start = GUTTER), verticalAlignment = Alignment.CenterVertically) {
+                TvButton("Press me", { state.restore = "random"; onRandom() }, icon = L.drawable.lucide_ic_dices, primary = true, requester = button)
+                Text("A random film, series or anime, by genre and rating.", Modifier.padding(start = 16.dp), style = Type.meta)
+            }
+        }
+        if (state.restore == "random") {
+            button.claim()
+            LaunchedEffect(Unit) { state.restore = null }
+        }
+    }
     // Each title once, at its soonest date: "Thu 20 Nov · S2 E1".
     val coming = state.upcoming.distinctBy { it.title.imdb }
     if (coming.isNotEmpty()) homeRows += TvRow("upcoming", "Upcoming", "shelf") { _, enter, _ ->
@@ -299,6 +313,8 @@ fun HomeScreen(state: HomeState, watch: Watch, onOpen: (Title) -> Unit, onTop: (
             }
         }
     }
+    // Right under the row the remote starts on, Continue Watching mostly: a row over that one is scrolled off, unseen.
+    if (!Kids.on) homeRows.add(homeRows.indexOfFirst { it.key == "resume" || it.key == "list" || it.key.startsWith("shelf:") } + 1, random)
     val order = arrangeRows(homeRows.map { it.key }, settings.homeOrder)
     val byKey = homeRows.associateBy { it.key }
     val shownRows = order.filter { it !in settings.homeHidden }

@@ -1336,5 +1336,7 @@ Les films et séries de votre propre serveur sont lus directement depuis celui-c
 Scannez avec l'appareil photo de votre téléphone et connectez-vous sur la page qui s'ouvre — le mot de passe enregistré sur votre téléphone y fonctionne. Votre téléphone doit être sur le même Wi-Fi que la TV.
 {1} ajouté sur la TV. Vous pouvez fermer cette page.
 Passer le récap
-Surprenez-moi
+Vous hésitez ?
+Appuyez ici
+Un film, une série ou un anime au hasard, par genre et par note.
 Recherche vocale

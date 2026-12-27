@@ -5,6 +5,7 @@ const CINEMETA = 'https://v3-cinemeta.strem.io';
 const TOP = 'https://cinemeta-catalogs.strem.io/top/catalog';
 const ANIME = 'https://anime-kitsu.strem.fun/catalog/series/kitsu-anime-trending.json';
 const ANIME_TOP = 'https://anime-kitsu.strem.fun/catalog/series/kitsu-anime-rating';
+const ANIME_POPULAR = 'https://anime-kitsu.strem.fun/catalog/series/kitsu-anime-popular';
 const IMG = 'https://images.metahub.space';
 const SUBTITLES_DEFAULT = 'https://opensubtitles-v3.strem.io';
 const STREMIO_API = 'https://api.strem.io/api/';
@@ -572,12 +573,34 @@ function shownList() {
   const seen = id => ticked[id] || syncedFilm(id) || (all[id] && all[id].t / all[id].d >= WATCHED_AT);
   return mine.concat(syncedList().filter(x => !mine.some(y => y.id === x.id))).filter(m => !(m.type === 'movie' && seen(m.id)));
 }
-// Library's "Surprise me" (Store.kt's Surprise): one of them at random, and not the same one twice running.
-let lastPick = null;
-function surprise(from) {
-  const others = from.filter(x => x.id !== lastPick), l = others.length ? others : from, picked = l[Math.floor(Math.random() * l.length)];
-  lastPick = picked.id;
-  return picked;
+/* ---------- Home's "Press me" (PressMe.kt): a title at random, of what is asked for ---------- */
+// The genres the anime catalogue has too, by the same names.
+const PRESS_ANIME = ['Action', 'Adventure', 'Comedy', 'Crime', 'Drama', 'Family', 'Fantasy', 'Horror', 'Mystery', 'Romance', 'Sci-Fi', 'Thriller'];
+function pressGenres(kind) { return kind === 'anime' ? PRESS_ANIME : GENRES.filter(g => g !== ANIME_GENRE); }
+const pressAsked = { kind: 'movie', genre: '', least: 0, decade: null };
+let pressLast = null;
+function pressFits(m, least, decade) {
+  const y = parseInt(m.releaseInfo || m.year, 10);
+  return (!least || Number(m.imdbRating) >= least) && (decade == null || (y < 1990 ? 0 : Math.floor(y / 10) * 10) === decade);
+}
+// One at random, and not the last again while there is another.
+function pressPick(from, last) {
+  const others = from.filter(x => x.id !== last), l = others.length ? others : from;
+  return l[Math.floor(Math.random() * l.length)] || null;
+}
+// { found } or { note }: a few hundred of the most popular, less what was played here or watched elsewhere.
+function pressMe() {
+  const a = Object.assign({}, pressAsked), named = a.genre ? 'genre=' + enc(a.genre) + '&' : '', pages = [];
+  if (a.kind === 'anime') for (let i = 0; i < 10; i++) pages.push(ANIME_POPULAR + '/' + named + 'skip=' + i * 20 + '.json');
+  else for (let i = 0; i < 6; i++) pages.push(TOP + '/' + a.kind + '/top/' + named + 'skip=' + i * 50 + '.json');
+  return Promise.all(pages.map(u => cached(u).then(r => byImdb(u, metasOf(r)), () => []))).then(lists => {
+    const out = {}, ticked = marks();
+    latestPerTitle().forEach(e => { out[e.id] = 1; });
+    const pool = [].concat.apply([], lists), left = pool.filter(m => !out[m.id] && (out[m.id] = 1) && !ticked[m.id] && !syncedFilm(m.id) && pressFits(m, a.least, a.decade));
+    const found = pressPick(left, pressLast);
+    if (found) pressLast = found.id;
+    return found ? { found } : { note: pool.length ? 'Nothing matches the filters' : 'Check the connection and try again.' };
+  });
 }
 function inList(id) { return myList().some(x => x.id === id) || syncedList().some(x => x.id === id); }
 function toggleList(m) {

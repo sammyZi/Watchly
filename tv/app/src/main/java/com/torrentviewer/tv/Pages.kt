@@ -409,11 +409,7 @@ fun LibraryScreen(watch: Watch, me: Profile, onOpen: (Title) -> Unit) {
             Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                 Chip("All ${films + series}", kind == null, onClick = { kind = null })
                 Chip("Movies $films", kind == false, onClick = { kind = false })
-                Chip("Series $series", kind == true, onClick = { kind = true })
-                // Can't decide: one of what is saved to watch — with nothing saved, one worth seeing again.
-                val pool = if (allListed.isEmpty()) watchedList else listed
-                if (pool.isNotEmpty()) Chip("Surprise me", false, onClick = { com.torrentviewer.core.Surprise.pick(pool)?.let(onOpen) }, icon = L.drawable.lucide_ic_dices)
-            }
+                Chip("Series $series", kind == true, onClick = { kind = true })            }
         }
         // Where the history is, the history's sync is offered.
         if (Stremio.available && !stremio && !stremioLater) item(span = { GridItemSpan(maxLineSpan) }) {

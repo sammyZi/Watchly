@@ -1336,5 +1336,7 @@ Films and series on your own server play straight from it, among a title's other
 Scan with your phone's camera and sign in on the page that opens — your phone's saved password works there. Your phone needs to be on the same Wi-Fi as the TV.
 Added {} on the TV. You can close this page.
 Skip recap
-Surprise me
+Can't decide?
+Press me
+A random film, series or anime, by genre and rating.
 Voice search

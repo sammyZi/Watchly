@@ -1336,5 +1336,7 @@ Film dan serial di servermu sendiri diputar langsung dari sana, di antara sumber
 Pindai dengan kamera ponsel dan masuk di halaman yang terbuka — kata sandi yang tersimpan di ponselmu bisa dipakai di sana. Ponselmu harus di Wi-Fi yang sama dengan TV.
 {1} ditambahkan di TV. Kamu bisa menutup halaman ini.
 Lewati rekap
-Beri aku kejutan
+Bingung memilih?
+Tekan aku
+Film, serial, atau anime acak, menurut genre dan rating.
 Pencarian suara

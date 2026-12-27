@@ -135,6 +135,7 @@ object Meta {
     private const val SEARCH = "https://v3-cinemeta.strem.io/catalog"
     private const val ANIME = "https://anime-kitsu.strem.fun/catalog/series/kitsu-anime-trending.json"
     private const val ANIME_TOP = "https://anime-kitsu.strem.fun/catalog/series/kitsu-anime-rating"
+    private const val ANIME_POPULAR = "https://anime-kitsu.strem.fun/catalog/series/kitsu-anime-popular"
     /** 300 of the most popular: past that a genre has nothing left rated high enough to rank. */
     private const val TOP_PAGES = 6
 
@@ -263,9 +264,28 @@ object Meta {
             val named = (if (genre == ANIME_GENRE) "Animation" else genre)?.let { "genre=${enc(it)}&" }.orEmpty()
             (0 until TOP_PAGES).map { "$CATALOG/$type/top/${named}skip=${it * 50}.json" }
         }
+        read(pages, kind).let(::bestRated).also { check(it.isNotEmpty()) { "no top list" } }
+    }
+
+    /** Several pages of a catalogue at once, in their order; one that fails just leaves its titles out. */
+    private suspend fun read(pages: List<String>, kind: String): List<Title> = coroutineScope {
         pages.map { url ->
             async { runCatching { toTitles(JSONObject(cinemeta(url, quiet = true)).optJSONArray("metas") ?: JSONArray(), kind) }.getOrDefault(emptyList()) }
-        }.awaitAll().flatten().let(::bestRated).also { check(it.isNotEmpty()) { "no top list" } }
+        }.awaitAll().flatten()
+    }
+
+    /**
+     * What [PressMe] picks from: a few hundred of the most popular films ("movie"), series ("tv") or anime of a [genre],
+     * whatever they are rated. Kept while the app runs.
+     */
+    suspend fun pool(kind: String, genre: String?): List<Title> {
+        val key = "pool:$kind:${genre.orEmpty()}"
+        @Suppress("UNCHECKED_CAST")
+        (memory[key] as List<Title>?)?.let { return it }
+        val named = genre?.let { "genre=${enc(it)}&" }.orEmpty()
+        val pages = if (kind == PressMe.ANIME) (0 until 10).map { "$ANIME_POPULAR/${named}skip=${it * 20}.json" }
+        else (0 until TOP_PAGES).map { "$CATALOG/${if (kind == "tv") "series" else "movie"}/top/${named}skip=${it * 50}.json" }
+        return read(pages, if (kind == PressMe.ANIME) "tv" else kind).distinctBy { it.imdb }.also { if (it.isNotEmpty()) memory[key] = it }
     }
 
     /** The chart for several [genres] at once. */

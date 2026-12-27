@@ -70,6 +70,7 @@ public static class Meta
     const string SearchUrl = "https://v3-cinemeta.strem.io/catalog";
     const string Anime = "https://anime-kitsu.strem.fun/catalog/series/kitsu-anime-trending.json";
     const string AnimeTop = "https://anime-kitsu.strem.fun/catalog/series/kitsu-anime-rating";
+    const string AnimePopular = "https://anime-kitsu.strem.fun/catalog/series/kitsu-anime-popular";
     /// <summary>300 of the most popular: past that a genre has nothing left rated high enough to rank.</summary>
     const int TopPages = 6;
     const int TopSize = 60;
@@ -447,6 +448,21 @@ public static class Meta
             Settled[key] = titles;
             return titles;
         }, new List<Title>());
+    }
+
+    /// <summary>What <see cref="PressMe"/> picks from (core Meta.pool): a few hundred of the most popular of a kind and genre, whatever they are rated. Kept while the app runs.</summary>
+    public static async Task<List<Title>> LoadPool(string kind, string? genre)
+    {
+        var key = $"press-{kind}-{genre}";
+        if (Settled.TryGetValue(key, out var kept)) return kept;
+        var named = genre is null ? "" : $"genre={Uri.EscapeDataString(genre)}&";
+        var pages = kind == PressMe.Anime
+            ? Enumerable.Range(0, 10).Select(i => $"{AnimePopular}/{named}skip={i * 20}.json")
+            : Enumerable.Range(0, TopPages).Select(i => $"{Catalog}/{(kind == "tv" ? "series" : "movie")}/top/{named}skip={i * 50}.json");
+        var bodies = await Task.WhenAll(pages.Select(async page => { try { return await Net.Json(page, default, true); } catch { return null; } }));
+        var titles = UniqueById(bodies.SelectMany(b => b?["metas"] is JsonArray metas ? ToTitles(metas, kind == PressMe.Anime ? "tv" : kind) : new List<Title>()));
+        if (titles.Count > 0) Settled[key] = titles;
+        return titles;
     }
 
     /// <summary>The chart for several genres at once; none is all of them.</summary>

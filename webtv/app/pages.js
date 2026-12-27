@@ -194,6 +194,17 @@ function homePage() {
     });
   });
 
+  // Not for kids: it picks from every film there is. Right under the row the remote starts on, Continue Watching mostly:
+  // a row over that one is scrolled off, unseen.
+  if (!kids) {
+    rail('random', "Can't decide?", "Can't decide?", into => swap(into, [
+      tvButton('Press me', () => openPage(pressPage()), { icon: 'dices', primary: true }),
+      h('div.t-meta', { text: 'A random film, series or anime, by genre and rating.', style: 'align-self:center' })
+    ]));
+    const row = rows.pop(), at = rows.findIndex(r => r.key === 'resume' ? cw.length + paused.length > 0 : /^(list$|picks$|chart:|shelf:)/.test(r.key));
+    rows.splice(at + 1, 0, row);
+  }
+
   const byKey = {};
   rows.forEach(r => { byKey[r.key] = r; });
   const order = arrangeRows(rows.map(r => r.key), s.homeOrder);
@@ -350,6 +361,42 @@ function topPage(type, heading) {
   const view = { el: page };
   paint();
   return view;
+}
+
+// PressMe.kt: a title at random, of the kind, genre, rating and years picked. Focus stays on the button: OK again is another.
+function pressPage() {
+  const a = pressAsked, genres = h('div'), side = h('div', { style: 'width:130rem;height:195rem;flex:none' }), words = h('div', { style: 'margin-top:14rem' });
+  const row = (values, now, label, pick) => { const r = options(values, now, label, pick); r.style.marginBottom = '12rem'; return r; };
+  function paintGenres() {
+    if (pressGenres(a.kind).indexOf(a.genre) < 0) a.genre = '';
+    const r = row([''].concat(pressGenres(a.kind)), a.genre, v => v || 'Any genre', v => { a.genre = v; });
+    r.classList.add('chips');
+    swap(genres, r);
+  }
+  let busy = false;
+  function press() {
+    if (busy) return;
+    busy = true;
+    if (!side.firstChild) { swap(side, spinner(32)); clear(words); }
+    pressMe().catch(() => ({ note: 'Check the connection and try again.' })).then(r => {
+      busy = false;
+      const m = r.found;
+      swap(side, m ? posterCard(m) : null);
+      swap(words, m ? [h('div.t-title.bold', { text: m.name }), facts(m), m.description ? h('div.t-body.muted.clamp3', { text: m.description, style: 'margin-top:8rem' }) : null] : h('div.note', { text: r.note }));
+    });
+  }
+  const button = tvButton('Press me', press, { icon: 'dices', primary: true });
+  paintGenres();
+  const el = h('div.page.stop', null, vscroll(h('div.pagebody', null, [
+    h('div.t-display', { text: "Can't decide?", style: 'margin-bottom:18rem' }),
+    row(['movie', 'series', 'anime'], a.kind, v => ({ movie: 'Films', series: 'Series', anime: 'Anime' })[v], v => { a.kind = v; paintGenres(); }),
+    row([0, 6, 7, 8, 9], a.least, v => v ? 'IMDb ' + v + '+' : 'Any rating', v => { a.least = v; }),
+    row([null, 2020, 2010, 2000, 1990, 0], a.decade, v => v == null ? 'Any year' : v ? v + 's' : 'Before 1990', v => { a.decade = v; }),
+    genres,
+    h('div', { style: 'display:flex;margin-top:12rem' }, [side, h('div', { style: 'margin-left:24rem;max-width:560rem' }, [button, words])])
+  ])));
+  press(); // pressed on Home already: that press is answered
+  return { el, first: () => button };
 }
 
 /* ---------- A title ---------- */
@@ -829,8 +876,6 @@ function libraryPage() {
     const all = {};
     items.concat(fromStremio).concat(listed).forEach(x => { all[x.id] = x.type === 'series'; });
     const films = Object.keys(all).filter(k => !all[k]).length, seriesN = Object.keys(all).length - films;
-    // Can't decide: one of what is saved to watch — with nothing saved, one worth seeing again.
-    const pool = (listed.length ? listed : watched).filter(x => keep(x.type === 'series'));
     const acct = stremioAccount();
     const kids = [h('div.head', null, [
       h('div.grow', null, [h('div.t-display', { text: 'Library' }), h('div.t-meta', { text: 'Everything you have played, with where you stopped.' })]),
@@ -840,8 +885,7 @@ function libraryPage() {
       const r = h('div.chiprow', { 'data-row': '1', style: 'gap:12rem;margin:10rem 0 16rem' }, [
         chip('All ' + (films + seriesN), kind == null, () => { kind = null; paint(); }),
         chip('Movies ' + films, kind === false, () => { kind = false; paint(); }),
-        chip('Series ' + seriesN, kind === true, () => { kind = true; paint(); }),
-        pool.length ? chip('Surprise me', false, () => openTitle(surprise(pool)), { icon: 'dices' }) : null
+        chip('Series ' + seriesN, kind === true, () => { kind = true; paint(); })
       ]);
       r._last = r.querySelector('.chip.on');
       kids.push(r);
