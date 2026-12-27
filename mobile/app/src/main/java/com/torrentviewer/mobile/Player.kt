@@ -278,11 +278,14 @@ private fun soundOut(audio: android.media.AudioManager): String {
     return audio.getDevices(android.media.AudioManager.GET_DEVICES_OUTPUTS).firstOrNull { it.type in apart }?.productName?.toString() ?: "phone"
 }
 
-private enum class Panel { CHAPTERS, TRACKS, SPEED, ASPECT, FIND, LANG, MORE, EPISODES, PARTY, SOURCES }
+private enum class Panel { CHAPTERS, TRACKS, SPEED, ASPECT, FIND, LANG, MORE, EPISODES, PARTY, SOURCES, EQUALIZER }
 
 private data class Flash(val seconds: Int, val id: Long)
 
-private data class Hud(@DrawableRes val icon: Int?, val text: String, val id: Long = System.nanoTime())
+private data class Hud(@DrawableRes val icon: Int?, val text: String, val tint: Color = Color.White, val id: Long = System.nanoTime())
+
+/** A seek's colour by which way it goes: green on, red back. */
+private fun seekTint(by: Double) = if (by < 0) Color(0xFFFF4D4D) else Color(0xFF22C55E)
 
 private fun rateLabel(r: Float) = "${r.toString().removeSuffix(".0")}×"
 
@@ -479,8 +482,8 @@ private fun Player(watch: Watch, sleepState: MutableState<Int>, sleepEndsState: 
         lastTouch = System.currentTimeMillis()
     }
 
-    fun say(text: String, @DrawableRes icon: Int? = null) {
-        hud = Hud(icon, text)
+    fun say(text: String, @DrawableRes icon: Int? = null, tint: Color = Color.White) {
+        hud = Hud(icon, text, tint)
     }
 
     /** Before the other player takes over mid-film: the subtitle and sound that were on, found again in its own list. */
@@ -1228,7 +1231,7 @@ private fun Player(watch: Watch, sleepState: MutableState<Int>, sleepEndsState: 
                         c.consume()
                         val to = (from + swipeSeconds((c.position.x - x0) / w, duration)).coerceIn(0.0, maxOf(0.0, duration - 1))
                         scrub = to
-                        say("${delta(to - from)}  (${clock(to)})", if (to < from) L.drawable.lucide_ic_chevrons_left else L.drawable.lucide_ic_chevrons_right)
+                        say("${delta(to - from)}  (${clock(to)})", if (to < from) L.drawable.lucide_ic_chevrons_left else L.drawable.lucide_ic_chevrons_right, seekTint(to - from))
                     }
                     // Barely moved, or brought back to where it began: no seek.
                     scrub?.let { if (lifted && abs(it - from) >= 2) seekTo(it) else hud = null }
@@ -1448,6 +1451,8 @@ private fun Player(watch: Watch, sleepState: MutableState<Int>, sleepEndsState: 
                             watch.prev?.takeIf { !guest }?.let { prev -> BarButton(L.drawable.lucide_ic_skip_back, "Previous") { watch.playSibling(prev, at) } }
                             BarButton(L.drawable.lucide_ic_gauge, "Speed (${rateLabel(rate)})", on = rate != 1f) { panel = Panel.SPEED }
                             BarButton(L.drawable.lucide_ic_captions, "Audio & subtitles", on = subtitle != null) { panel = Panel.TRACKS }
+                            // Once it is in use; until then it is under More.
+                            if (eqGains != null && com.torrentviewer.core.equalizerWorks) BarButton(L.drawable.lucide_ic_sliders_vertical, "Equalizer") { panel = Panel.EQUALIZER }
                             if (canPip) BarButton(L.drawable.lucide_ic_picture_in_picture_2, "Mini player") {
                                 pipParams()?.let { p -> runCatching { activity?.enterPictureInPictureMode(p) } }
                             }
@@ -1495,10 +1500,10 @@ private fun Player(watch: Watch, sleepState: MutableState<Int>, sleepEndsState: 
             val h = shownHud ?: return@AnimatedVisibility
             Row(Modifier.clip(CircleShape).background(Color.Black.copy(alpha = 0.78f)).padding(horizontal = 18.dp, vertical = 9.dp), verticalAlignment = Alignment.CenterVertically) {
                 h.icon?.let {
-                    Lc(it, tint = Color.White, size = 16.dp)
+                    Lc(it, tint = h.tint, size = 16.dp)
                     Spacer(Modifier.width(8.dp))
                 }
-                Text(h.text, style = Type.label.copy(fontWeight = FontWeight.SemiBold))
+                Text(h.text, style = Type.label.copy(color = h.tint, fontWeight = FontWeight.SemiBold))
             }
         }
 
@@ -1741,8 +1746,10 @@ private fun Player(watch: Watch, sleepState: MutableState<Int>, sleepEndsState: 
                     view.value?.nightMode = nightMode
                     SettingsStore.save(SettingsStore.value.value.copy(nightMode = nightMode))
                 },
+                equalizer = eqGains != null,
+                onEqualizer = { panel = Panel.EQUALIZER },
                 audioDelay = audioDelay,
-                soundTo = soundTo.takeIf { it != "phone" },
+                soundTo =soundTo.takeIf { it != "phone" },
                 onAudioDelay = { ms ->
                     audioDelay = ms.coerceIn(-AUDIO_MOST, AUDIO_MOST)
                     view.value?.setAudioDelay(audioDelay)
@@ -1832,6 +1839,7 @@ private fun Player(watch: Watch, sleepState: MutableState<Int>, sleepEndsState: 
                 options = listOfNotNull(
                     Option("chapters", "Chapters", chapterAt(chapters, at)?.name).takeIf { chapters.isNotEmpty() },
                     Option("picture", "Picture", SCALES[scale].second),
+                    Option("equalizer", "Equalizer", if (eqGains == null) "Off" else SettingsStore.value.value.eqPreset.label).takeIf { com.torrentviewer.core.equalizerWorks },
                     Option(
                         "sleep", "Sleep timer",
                         when {
@@ -1850,6 +1858,7 @@ private fun Player(watch: Watch, sleepState: MutableState<Int>, sleepEndsState: 
                     when (what) {
                         "chapters" -> panel = Panel.CHAPTERS
                         "picture" -> panel = Panel.ASPECT
+                        "equalizer" -> panel = Panel.EQUALIZER
                         "sleep" -> cycleSleep()
                         // Shut, so the numbers it turns on are in sight over the film.
                         "stats" -> {
@@ -1922,6 +1931,7 @@ private fun Player(watch: Watch, sleepState: MutableState<Int>, sleepEndsState: 
                 },
                 onDismiss = { panel = Panel.FIND },
             )
+            Panel.EQUALIZER -> EqualizerPanel(SettingsStore.value.collectAsState().value, SettingsStore::save) { panel = null }
             Panel.EPISODES -> title?.let { EpisodesPanel(it, episode, ::playEpisode) { panel = null } }
             Panel.SOURCES -> title?.let { t ->
                 SourcesPanel(t, episode, playing = watch.item?.uri, runtime = duration, onPick = { hit ->
@@ -2511,6 +2521,7 @@ private fun BarButton(@DrawableRes icon: Int, label: String, on: Boolean = false
 /**
  * The TV's bar under a finger: the played part red, a knob that swells while held, the
  * time so far and left either side, and while dragging a bubble with the target and the jump.
+ * Dragged, the played part goes white and the stretch jumped is [seekTint]'s: red on red said nothing.
  */
 @Composable
 private fun SeekBar(at: () -> Double, playing: () -> Double, duration: Double, chapters: List<Chapter>, scrubbing: Boolean, onScrub: (Double) -> Unit, onCommit: () -> Unit) {
@@ -2518,8 +2529,9 @@ private fun SeekBar(at: () -> Double, playing: () -> Double, duration: Double, c
     val shown by animateFloatAsState(fraction, if (scrubbing) tween(60) else tween(420, easing = FastOutSlowInEasing), label = "head")
     val lift by animateFloatAsState(if (scrubbing) 1f else 0.4f, tween(200, easing = FastOutSlowInEasing), label = "lift")
     val red = Ink.accent
+    val jump = seekTint(at() - playing())
     Row(Modifier.fillMaxWidth().height(40.dp), verticalAlignment = Alignment.CenterVertically) {
-        Text(clock(at()), Modifier.padding(start = 6.dp, end = 12.dp), style = Type.meta.copy(color = Color.White, fontWeight = FontWeight.SemiBold))
+        Text(clock(at()),Modifier.padding(start = 6.dp, end = 12.dp), style = Type.meta.copy(color = Color.White, fontWeight = FontWeight.SemiBold))
         BoxWithConstraints(Modifier.weight(1f).fillMaxHeight(), contentAlignment = Alignment.CenterStart) {
             val width = maxWidth
             Canvas(
@@ -2544,14 +2556,19 @@ private fun SeekBar(at: () -> Double, playing: () -> Double, duration: Double, c
                 val top = (size.height - thick) / 2
                 val r = CornerRadius(thick / 2)
                 drawRoundRect(Color.White.copy(alpha = 0.28f), Offset(0f, top), Size(size.width, thick), r)
-                drawRoundRect(red, Offset(0f, top), Size(size.width * shown, thick), r)
+                if (scrubbing && duration > 0) {
+                    val was = (playing() / duration).toFloat().coerceIn(0f, 1f)
+                    drawRoundRect(Color.White, Offset(0f, top), Size(size.width * minOf(was, shown), thick), r)
+                    drawRect(jump, Offset(size.width * minOf(was, shown), top), Size(size.width * abs(shown - was), thick))
+                } else drawRoundRect(red, Offset(0f, top), Size(size.width * shown, thick), r)
                 // A gap where each chapter begins.
                 if (duration > 0) chapters.forEach { c ->
                     if (c.at > 1 && c.at < duration) drawRect(Color.Black, Offset((size.width * c.at / duration).toFloat() - 1.dp.toPx(), top), Size(2.dp.toPx(), thick))
                 }
                 val knob = 8.dp.toPx() * (0.6f + 0.6f * lift)
-                drawCircle(red.copy(alpha = 0.28f * lift), knob * 1.9f, Offset(size.width * shown, size.height / 2))
-                drawCircle(red, knob, Offset(size.width * shown, size.height / 2))
+                val held = if (scrubbing) jump else red
+                drawCircle(held.copy(alpha = 0.28f * lift), knob * 1.9f, Offset(size.width * shown, size.height / 2))
+                drawCircle(held, knob, Offset(size.width * shown, size.height / 2))
             }
             // Qualified: inside the Row the RowScope overload would be picked and refused.
             // Unbounded: the bubble is taller than the 40dp bar, which squashed its last line.
@@ -2565,7 +2582,7 @@ private fun SeekBar(at: () -> Double, playing: () -> Double, duration: Double, c
                 Column(horizontalAlignment = Alignment.CenterHorizontally) {
                     chapterAt(chapters, at())?.let { Text(it.name, Modifier.padding(bottom = 4.dp), style = Type.meta.copy(color = Color.White, fontWeight = FontWeight.SemiBold, textAlign = TextAlign.Center), maxLines = 2, overflow = TextOverflow.Ellipsis) }
                     Text(clock(at()), Modifier.clip(RoundedCornerShape(6.dp)).background(Color.White).padding(horizontal = 10.dp, vertical = 3.dp), style = Type.label.copy(color = Color.Black, fontWeight = FontWeight.Bold))
-                    Text(delta(at() - playing()), Modifier.padding(top = 2.dp), style = Type.meta.copy(color = Color.White, fontWeight = FontWeight.SemiBold))
+                    Text(delta(at() - playing()), Modifier.padding(top = 2.dp), style = Type.meta.copy(color = jump,fontWeight = FontWeight.SemiBold))
                 }
             }
         }
@@ -2813,6 +2830,8 @@ private fun TracksPanel(
     audio: Int?,
     nightMode: Boolean,
     onNightMode: () -> Unit,
+    equalizer: Boolean,
+    onEqualizer: () -> Unit,
     audioDelay: Long,
     /** The headphones or speaker the delay is kept for; null is the phone itself. */
     soundTo: String?,
@@ -2828,7 +2847,6 @@ private fun TracksPanel(
     onDismiss: () -> Unit,
 ) {
     BackHandler(onBack = onDismiss)
-    val settings by SettingsStore.value.collectAsState()
     Box(Modifier.fillMaxSize().background(Color.Black.copy(alpha = 0.9f)).pointerInput(Unit) { awaitEachGesture { awaitFirstDown().consume() } }) {
         Row(Modifier.fillMaxSize().windowInsetsPadding(WindowInsets.safeDrawing).padding(start = 32.dp, end = 64.dp, top = 24.dp, bottom = 12.dp)) {
             TrackColumn("Audio", Modifier.weight(1f)) {
@@ -2850,17 +2868,7 @@ private fun TracksPanel(
                     }
                 }
                 soundTo?.let { item { Text("Kept for $it.", Modifier.padding(start = 70.dp), style = Type.meta.copy(color = Color.White.copy(alpha = 0.5f)), maxLines = 1, overflow = TextOverflow.Ellipsis) } }
-                // Switched on in Settings, Experimental: tried out here, where it can be heard.
-                if (settings.equalizer && com.torrentviewer.core.equalizerWorks) {
-                    item { Text("Equalizer", Modifier.padding(start = 14.dp, top = 16.dp, bottom = 4.dp), style = Type.label.copy(color = Color.White, fontWeight = FontWeight.Bold)) }
-                    items(com.torrentviewer.core.EqPreset.entries.size) { i ->
-                        val p = com.torrentviewer.core.EqPreset.entries[i]
-                        TrackRow(p.label, settings.eqPreset == p) { SettingsStore.save(settings.copy(eqPreset = p)) }
-                    }
-                    if (settings.eqPreset == com.torrentviewer.core.EqPreset.OWN) item {
-                        EqBands(settings.eqOwn, Modifier.padding(start = 14.dp), Color.White) { SettingsStore.save(settings.copy(eqOwn = it)) }
-                    }
-                }
+                if (com.torrentviewer.core.equalizerWorks) item { TrackRow("Equalizer", equalizer, icon = L.drawable.lucide_ic_sliders_vertical, onClick = onEqualizer) }
             }
             Spacer(Modifier.width(32.dp))
             TrackColumn("Subtitles", Modifier.weight(1f)) {
@@ -2922,7 +2930,7 @@ private fun TrackColumn(heading: String, modifier: Modifier, content: LazyListSc
 }
 
 @Composable
-private fun TrackRow(label: String, on: Boolean, @DrawableRes icon: Int? = null, onClick: () -> Unit) {
+internal fun TrackRow(label: String, on: Boolean, @DrawableRes icon: Int? = null, onClick: () -> Unit) {
     Tap(onClick, Modifier.fillMaxWidth(), RoundedCornerShape(6.dp)) { pressed ->
         Row(Modifier.background(if (pressed) Color.White.copy(alpha = 0.1f) else Color.Transparent).padding(horizontal = 14.dp, vertical = 10.dp), verticalAlignment = Alignment.CenterVertically) {
             Box(Modifier.size(22.dp)) {

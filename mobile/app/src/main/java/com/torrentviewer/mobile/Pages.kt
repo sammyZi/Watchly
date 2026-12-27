@@ -2614,7 +2614,7 @@ private fun LinkRow(@androidx.annotation.DrawableRes icon: Int, title: String, v
 
 /** A setting that is on or off: the whole row flips it, as the switch does. */
 @Composable
-internal fun SwitchRow(title: String, hint: String, on: Boolean, onChange: (Boolean) -> Unit) {
+private fun SwitchRow(title: String, hint: String, on: Boolean, onChange: (Boolean) -> Unit) {
     Row(
         Modifier.fillMaxWidth().clickable { onChange(!on) }.padding(horizontal = 16.dp, vertical = 14.dp),
         verticalAlignment = Alignment.CenterVertically,
@@ -2635,7 +2635,7 @@ internal fun SwitchRow(title: String, hint: String, on: Boolean, onChange: (Bool
 
 /** A round pick-one mark: a ring, filled with a dot when it is the one. */
 @Composable
-internal fun Radio(on: Boolean) {
+private fun Radio(on: Boolean) {
     val ring by androidx.compose.animation.animateColorAsState(if (on) Ink.accent else Ink.faint, label = "radio")
     val dot by androidx.compose.animation.core.animateFloatAsState(if (on) 1f else 0f, label = "dot")
     Box(Modifier.size(20.dp).border(2.dp, ring, CircleShape), contentAlignment = Alignment.Center) {
