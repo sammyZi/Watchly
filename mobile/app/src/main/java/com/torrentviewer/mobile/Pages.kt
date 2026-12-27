@@ -170,18 +170,20 @@ private fun GenreTile(genre: String, onClick: () -> Unit, modifier: Modifier = M
     // Steps round the colour wheel, so neighbours never look alike.
     val hue = (GENRES.indexOf(genre) * 47 + 350) % 360f
     Tap(onClick, modifier.height(92.dp), RoundedCornerShape(12.dp)) {
-        Box(Modifier.fillMaxSize().background(Brush.linearGradient(listOf(Color.hsv(hue, 0.62f, 0.62f), Color.hsv(hue, 0.7f, 0.3f)))))
-        Artwork(
-            "https://images.metahub.space/poster/small/${GENRE_ART[genre]}/img", "",
-            Modifier.align(Alignment.BottomEnd).offset(x = 8.dp, y = 14.dp).width(60.dp).aspectRatio(2f / 3f).graphicsLayer {
-                rotationZ = 18f
-                shadowElevation = 8.dp.toPx()
-                shape = RoundedCornerShape(6.dp)
-                clip = true
-            },
-            fill = false,
-        )
-        Text(genre, Modifier.align(Alignment.TopStart).padding(start = 12.dp, top = 10.dp, end = 60.dp), style = Type.label.copy(fontSize = 15.sp, color = Color.White, fontWeight = FontWeight.Bold), maxLines = 2, overflow = TextOverflow.Ellipsis)
+        // A box of its own: a Tap hands its size down as a minimum, and the poster would fill the tile.
+        Box(Modifier.fillMaxSize().background(Brush.linearGradient(listOf(Color.hsv(hue, 0.62f, 0.62f), Color.hsv(hue, 0.7f, 0.3f))))) {
+            Artwork(
+                "https://images.metahub.space/poster/small/${GENRE_ART[genre]}/img", "",
+                Modifier.align(Alignment.BottomEnd).offset(x = 8.dp, y = 14.dp).width(60.dp).aspectRatio(2f / 3f).graphicsLayer {
+                    rotationZ = 18f
+                    shadowElevation = 8.dp.toPx()
+                    shape = RoundedCornerShape(6.dp)
+                    clip = true
+                },
+                fill = false,
+            )
+            Text(genre, Modifier.align(Alignment.TopStart).padding(start = 12.dp, top = 10.dp, end = 44.dp), style = Type.label.copy(fontSize = 15.sp, color = Color.White, fontWeight = FontWeight.Bold), maxLines = 2, overflow = TextOverflow.Ellipsis)
+        }
     }
 }
 
