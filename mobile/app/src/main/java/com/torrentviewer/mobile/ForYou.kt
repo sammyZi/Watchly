@@ -107,7 +107,7 @@ fun TopRow(state: LazyListState, titles: List<Title>, onOpen: (Title) -> Unit) {
                 TitleCard(
                     t.poster ?: t.wide, t.title, { onOpen(t) },
                     Modifier.padding(start = if (i < 9) 34.dp else 62.dp).width(poster),
-                    info = t.year?.take(4), rating = t.rating, outline = false,
+                    info = t.year?.take(4), rating = t.rating,
                 )
             }
         }

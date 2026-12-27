@@ -267,8 +267,11 @@ object Tmdb {
     }
 
     /** What the app knows a card by; null if TMDB has none for it, and it can't be opened. */
-    suspend fun imdbOf(card: TmdbCard): String? =
-        runCatching { JSONObject(get("/${card.kind}/${card.id}/external_ids")).str("imdb_id") }.getOrNull()
+    suspend fun imdbOf(card: TmdbCard): String? {
+        val slot = "${card.kind}/${card.id}"
+        return imdbs[slot] ?: runCatching { JSONObject(get("/$slot/external_ids")).str("imdb_id") }.getOrNull()?.also { imdbs[slot] = it }
+    }
+    private val imdbs = java.util.concurrent.ConcurrentHashMap<String, String>()
 
     /** What's trending on TMDB this week, as titles by their IMDb id (one without is left out); empty with no key. */
     suspend fun trending(kind: String): List<Title> {

@@ -42,7 +42,9 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
@@ -178,18 +180,27 @@ fun ReviewsSheet(title: Title, reviews: List<Review>, onDismiss: () -> Unit) {
     }
 }
 
-/** Studios or networks by their logos, each opening what else is theirs. On white: most logos are dark, on nothing. */
+/** Dark under a studio's logo on either page: the logos are white. */
+private val PLATE = Brush.linearGradient(listOf(Color(0xFF34343A), Color(0xFF1B1B1F)))
+
+/** Its logo, or its name when TMDB has none. */
 @Composable
-fun StudioRow(heading: String, studios: List<Studio>, onStudio: (Studio) -> Unit, modifier: Modifier = Modifier) {
+private fun StudioPlate(s: Studio, modifier: Modifier, logo: Modifier) {
+    Box(modifier.background(PLATE), contentAlignment = Alignment.Center) {
+        if (s.logo != null) Artwork(s.logo, s.name, logo, scale = ContentScale.Fit, fill = false)
+        else Text(s.name, Modifier.padding(horizontal = 12.dp), style = Type.label.copy(fontSize = 13.sp, color = Color.White, fontWeight = FontWeight.SemiBold, textAlign = TextAlign.Center), maxLines = 2, overflow = TextOverflow.Ellipsis)
+    }
+}
+
+/** Studios or networks by their logos, each opening what else is theirs. [margin]: the page's own at its sides, which the row runs on through. */
+@Composable
+fun StudioRow(heading: String, studios: List<Studio>, onStudio: (Studio) -> Unit, modifier: Modifier = Modifier, margin: Dp = 0.dp) {
     Column(modifier) {
-        Text(heading, Modifier.padding(bottom = 10.dp), style = Type.title.copy(fontSize = 16.sp, fontWeight = FontWeight.Bold))
-        LazyRow(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+        Text(heading, Modifier.padding(bottom = 10.dp), style = Type.title.copy(fontSize = 17.sp, fontWeight = FontWeight.Bold))
+        LazyRow(Modifier.bleed(margin), contentPadding = PaddingValues(horizontal = margin), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
             items(studios, key = { "${it.network}:${it.id}" }) { s ->
-                Tap({ onStudio(s) }, Modifier.width(112.dp).height(60.dp), RoundedCornerShape(12.dp)) {
-                    Box(Modifier.fillMaxSize().background(Color.White).padding(horizontal = 14.dp, vertical = 12.dp), contentAlignment = Alignment.Center) {
-                        if (s.logo != null) Artwork(s.logo, s.name, Modifier.fillMaxSize(), scale = ContentScale.Fit, fill = false)
-                        else Text(s.name, style = Type.meta.copy(fontSize = 12.sp, color = Color(0xFF141414), fontWeight = FontWeight.SemiBold, textAlign = TextAlign.Center), maxLines = 2, overflow = TextOverflow.Ellipsis)
-                    }
+                Tap({ onStudio(s) }, Modifier.width(128.dp).height(72.dp), RoundedCornerShape(12.dp)) {
+                    StudioPlate(s, Modifier.fillMaxSize(), Modifier.width(84.dp).height(36.dp))
                 }
             }
         }
@@ -226,16 +237,16 @@ fun StudioScreen(studio: Studio, onOpen: (Title) -> Unit, onBack: () -> Unit) {
     val haze = dev.chrisbanes.haze.rememberHazeState()
     Box(Modifier.fillMaxSize()) {
         LazyVerticalGrid(
-            GridCells.Adaptive(110.dp),
+            POSTER,
             Modifier.fillMaxSize().hazeSource(haze),
             grid,
             contentPadding = PaddingValues(start = EDGE, end = EDGE, bottom = 32.dp + LocalTabBarInset.current),
-            horizontalArrangement = Arrangement.spacedBy(10.dp),
-            verticalArrangement = Arrangement.spacedBy(12.dp),
+            horizontalArrangement = Arrangement.spacedBy(12.dp),
+            verticalArrangement = Arrangement.spacedBy(16.dp),
         ) {
             item(span = { GridItemSpan(maxLineSpan) }, key = "head") {
                 Column(Modifier.statusBarsPadding().padding(top = 56.dp)) {
-                    Text(studio.name, style = Type.display, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                    StudioPlate(studio, Modifier.fillMaxWidth().height(132.dp).clip(RoundedCornerShape(16.dp)), Modifier.width(180.dp).height(64.dp))
                     // A network has series alone.
                     if (!studio.network) Row(Modifier.padding(top = 12.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         Chip("Films", kind == "movie", onClick = { kind = "movie" })
@@ -244,15 +255,16 @@ fun StudioScreen(studio: Studio, onOpen: (Title) -> Unit, onBack: () -> Unit) {
                 }
             }
             items(loaded.second, key = { "${it.kind}:${it.id}" }) { card ->
-                TitleCard(card.poster, card.title, { open(card) }, Modifier.fillMaxWidth(), info = card.year)
+                TmdbPoster(card, { open(card) }, Modifier.fillMaxWidth())
             }
+            if (loaded.first == 0 && !ended && !failed) items(12) { CardPlaceholder(Modifier.fillMaxWidth()) }
             item(span = { GridItemSpan(maxLineSpan) }, key = "foot") {
                 when {
                     failed -> Column(Modifier.padding(vertical = 16.dp)) {
                         Note("TMDB can't be reached. Check the connection and try again.")
                         Button("Try again", { failed = false }, Modifier.padding(top = 12.dp))
                     }
-                    !ended -> Box(Modifier.fillMaxWidth().padding(vertical = 24.dp), contentAlignment = Alignment.Center) { Spinner(size = 28.dp) }
+                    !ended -> if (loaded.first > 0) Box(Modifier.fillMaxWidth().padding(vertical = 24.dp), contentAlignment = Alignment.Center) { Spinner(size = 28.dp) }
                     loaded.second.isEmpty() -> Note("Nothing here.", Modifier.padding(vertical = 16.dp))
                 }
             }

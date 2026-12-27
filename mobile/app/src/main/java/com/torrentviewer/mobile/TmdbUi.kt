@@ -80,6 +80,11 @@ fun rememberCardOpener(onOpen: (Title) -> Unit): (TmdbCard) -> Unit {
     }
 }
 
+/** A card from TMDB's lists as Home's are, with IMDb's score rather than TMDB's own. */
+@Composable
+fun TmdbPoster(card: TmdbCard, onClick: () -> Unit, modifier: Modifier = Modifier) =
+    TitleCard(card.poster, card.title, onClick, modifier, info = card.year, rating = imdbScore("${card.kind}:${card.id}", card.kind) { Tmdb.imdbOf(card) })
+
 /** The cast from TMDB: real photos, who each one plays, and a tap through to what else they're in. */
 @Composable
 fun PeopleRow(people: List<CastMember>, onPerson: ((CastMember) -> Unit)?) {
@@ -111,7 +116,7 @@ fun SimilarRail(cards: List<TmdbCard>, onOpen: (Title) -> Unit, modifier: Modifi
         Text("More like this", Modifier.padding(bottom = 10.dp), style = Type.title.copy(fontSize = 16.sp, fontWeight = FontWeight.Bold))
         LazyRow(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
             items(cards, key = { "${it.kind}:${it.id}" }) { card ->
-                TitleCard(card.poster, card.title, { open(card) }, Modifier.width(112.dp), info = card.year)
+                TmdbPoster(card, { open(card) }, Modifier.width(112.dp))
             }
         }
     }
@@ -157,7 +162,7 @@ fun PersonScreen(id: Int, name: String, onOpen: (Title) -> Unit, onBack: () -> U
                 }
             }
             items(p?.credits.orEmpty(), key = { "${it.kind}:${it.id}" }) { card ->
-                TitleCard(card.poster, card.title, { open(card) }, Modifier.fillMaxWidth(), info = card.year)
+                TmdbPoster(card, { open(card) }, Modifier.fillMaxWidth())
             }
         }
         FrostBackBar(haze, grid.scrolled(), name, onBack)

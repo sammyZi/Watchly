@@ -38,6 +38,9 @@ import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.offset
+import androidx.compose.foundation.lazy.LazyRow
+import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
@@ -149,7 +152,44 @@ import kotlinx.coroutines.launch
 import com.composables.icons.lucide.R as L
 
 /** Poster columns: three across a phone held upright. */
-private val POSTER = GridCells.Adaptive(104.dp)
+val POSTER = GridCells.Adaptive(104.dp)
+
+/** A film everyone knows for each genre's tile, by its IMDb id. */
+private val GENRE_ART = mapOf(
+    "Anime" to "tt9335498", "Action" to "tt2911666", "Adventure" to "tt0082971", "Animation" to "tt4633694", "Comedy" to "tt2278388",
+    "Crime" to "tt0068646", "Documentary" to "tt7775622", "Drama" to "tt0111161", "Family" to "tt0099785", "Fantasy" to "tt0241527",
+    "History" to "tt15398776", "Horror" to "tt1396484", "Mystery" to "tt8946378", "Romance" to "tt3783958", "Sci-Fi" to "tt0816692",
+    "Sport" to "tt0075148", "Thriller" to "tt0114369", "War" to "tt8579674", "Western" to "tt1853728",
+)
+/** The tiles a kids profile gets: none whose poster isn't for them. */
+private val KIDS_GENRES = listOf("Animation", "Family", "Adventure", "Fantasy")
+
+/** A genre to browse, on its own colour with a poster leaning out of the corner, as Spotify sets its search page. */
+@Composable
+private fun GenreTile(genre: String, onClick: () -> Unit, modifier: Modifier = Modifier) {
+    // Steps round the colour wheel, so neighbours never look alike.
+    val hue = (GENRES.indexOf(genre) * 47 + 350) % 360f
+    Tap(onClick, modifier.height(92.dp), RoundedCornerShape(12.dp)) {
+        Box(Modifier.fillMaxSize().background(Brush.linearGradient(listOf(Color.hsv(hue, 0.62f, 0.62f), Color.hsv(hue, 0.7f, 0.3f)))))
+        Artwork(
+            "https://images.metahub.space/poster/small/${GENRE_ART[genre]}/img", "",
+            Modifier.align(Alignment.BottomEnd).offset(x = 8.dp, y = 14.dp).width(60.dp).aspectRatio(2f / 3f).graphicsLayer {
+                rotationZ = 18f
+                shadowElevation = 8.dp.toPx()
+                shape = RoundedCornerShape(6.dp)
+                clip = true
+            },
+            fill = false,
+        )
+        Text(genre, Modifier.align(Alignment.TopStart).padding(start = 12.dp, top = 10.dp, end = 60.dp), style = Type.label.copy(fontSize = 15.sp, color = Color.White, fontWeight = FontWeight.Bold), maxLines = 2, overflow = TextOverflow.Ellipsis)
+    }
+}
+
+/** This week's films and series turn about, from what is in memory; empty until [Meta.catalog] has been asked. */
+private fun popularNow(): List<Title> {
+    val lists = listOf("movie", "tv").map { Meta.peekCatalog(it, com.torrentviewer.core.TRENDING_SHELF).orEmpty() }
+    return Kids.only(com.torrentviewer.core.interleave(lists)).take(20)
+}
 
 private fun subOf(t: Title) = listOfNotNull(if (t.isSeries) "Series" else "Film", t.year?.take(4)).joinToString("  ·  ")
 
@@ -332,6 +372,22 @@ fun SearchScreen(watch: Watch, onOpen: (Title) -> Unit, onStudio: (com.torrentvi
     }
 
     val grid = rememberLazyGridState()
+    val scope = rememberCoroutineScope()
+    /** Nothing asked yet: the page is somewhere to look around. */
+    val blank = !torrents && browsing && genre == null && !byRating
+    val wide = isWide()
+    var popular by remember { mutableStateOf(popularNow()) }
+    LaunchedEffect(Unit) {
+        if (popular.isNotEmpty()) return@LaunchedEffect
+        coroutineScope { listOf("movie", "tv").map { async { Meta.catalog(it, com.torrentviewer.core.TRENDING_SHELF) } }.awaitAll() }
+        popular = popularNow()
+    }
+    // Back from what was found is that page again, and only then Home.
+    BackHandler(query.isNotEmpty() || genre != null || byRating) {
+        query = ""; genre = null; atLeast = null
+        if (sort == Sort.RATING) sort = Sort.POPULAR
+        scope.launch { grid.scrollToItem(0) }
+    }
     val haze = dev.chrisbanes.haze.rememberHazeState()
     // The box stays put at the top, on frost, and the results run on under it.
     var pinned by remember { androidx.compose.runtime.mutableIntStateOf(0) }
@@ -342,18 +398,19 @@ fun SearchScreen(watch: Watch, onOpen: (Title) -> Unit, onStudio: (com.torrentvi
         state = grid,
         modifier = Modifier.fillMaxSize().imePadding().hazeSource(haze),
         contentPadding = PaddingValues(start = EDGE, end = EDGE, top = pinnedDp, bottom = 24.dp + LocalTabBarInset.current),
-        horizontalArrangement = Arrangement.spacedBy(10.dp),
-        verticalArrangement = Arrangement.spacedBy(16.dp),
+        horizontalArrangement = Arrangement.spacedBy(12.dp),
+        verticalArrangement = Arrangement.spacedBy(if (blank) 12.dp else 16.dp),
     ) {
         item(span = { GridItemSpan(maxLineSpan) }) {
             Column {
-                // A kids profile searches titles only.
-                if (!Kids.on) Row(Modifier.padding(top = 2.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Chip("Titles", !torrents, onClick = { torrents = false; hits = null })
-                    Chip("Streams", torrents, onClick = { torrents = true; results = null }, icon = L.drawable.lucide_ic_layers)
-                }
-                // One chip per filter, red while it narrows anything.
-                Row(Modifier.padding(top = 10.dp).horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                // One line for it all: what to search, then a chip per filter, red while it narrows anything.
+                Row(Modifier.padding(top = 2.dp).bleed(EDGE).horizontalScroll(rememberScrollState()).padding(horizontal = EDGE), horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+                    // A kids profile searches titles only.
+                    if (!Kids.on) {
+                        Chip("Titles", !torrents, onClick = { torrents = false; hits = null })
+                        Chip("Streams", torrents, onClick = { torrents = true; results = null }, icon = L.drawable.lucide_ic_layers)
+                        Box(Modifier.padding(horizontal = 2.dp).width(1.dp).height(20.dp).background(Ink.stroke))
+                    }
                     if (!torrents) {
                         Chip(when (kind) { "movie" -> "Films"; "tv" -> "Series"; else -> "Films & series" }, kind != null, onClick = { picking = Picking.KIND })
                         Chip(genre ?: "Any genre", genre != null, onClick = { picking = Picking.GENRE })
@@ -368,20 +425,30 @@ fun SearchScreen(watch: Watch, onOpen: (Title) -> Unit, onStudio: (com.torrentvi
                         kind = null; genre = null; decade = null; atLeast = null; sort = Sort.POPULAR; quality = null; order = HitOrder.BEST
                     })
                 }
-                if (recents.isNotEmpty() && results == null && hits == null) {
-                    Row(Modifier.padding(top = 26.dp, bottom = 10.dp), verticalAlignment = Alignment.CenterVertically) {
-                        Text("Recent searches", Modifier.weight(1f), style = Type.title.copy(fontWeight = FontWeight.Bold))
+                val head = Type.title.copy(fontSize = 17.sp, fontWeight = FontWeight.Bold)
+                if (recents.isNotEmpty() && (blank || torrents && query.isBlank())) {
+                    Row(Modifier.padding(top = 20.dp, bottom = 6.dp), verticalAlignment = Alignment.CenterVertically) {
+                        Text("Recent searches", Modifier.weight(1f), style = head)
                         Tap({ recents = Searches.clear() }, shape = CircleShape) { Text("Clear", Modifier.padding(horizontal = 10.dp, vertical = 6.dp), style = Type.meta) }
                     }
-                    FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Row(Modifier.bleed(EDGE).horizontalScroll(rememberScrollState()).padding(horizontal = EDGE), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         recents.forEach { r -> Chip(r, false, onClick = { query = r }, icon = L.drawable.lucide_ic_history) }
                     }
                 }
-                // Nothing asked yet: somewhere to look around. TMDB knows whose is whose, so not without it.
-                if (!torrents && results == null && query.isBlank() && !Kids.on && com.torrentviewer.core.Tmdb.key.isNotEmpty()) {
-                    val (networks, studios) = com.torrentviewer.core.STUDIOS.partition { it.network }
-                    StudioRow("Networks", networks, onStudio, Modifier.padding(top = 26.dp))
-                    StudioRow("Studios", studios, onStudio, Modifier.padding(top = 22.dp))
+                if (blank) {
+                    if (popular.isNotEmpty()) {
+                        Text("Popular right now", Modifier.padding(top = 24.dp, bottom = 10.dp), style = head)
+                        LazyRow(Modifier.bleed(EDGE), contentPadding = PaddingValues(horizontal = EDGE), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                            items(popular, key = { it.imdb }) { t -> PosterCard(t, { onOpen(t) }, Modifier.width(posterWidth()), sub = t.year?.take(4)) }
+                        }
+                    }
+                    // TMDB knows whose is whose, so not without it.
+                    if (!Kids.on && com.torrentviewer.core.Tmdb.key.isNotEmpty()) {
+                        val (networks, studios) = com.torrentviewer.core.STUDIOS.partition { it.network }
+                        StudioRow("Networks", networks, onStudio, Modifier.padding(top = 24.dp), margin = EDGE)
+                        StudioRow("Studios", studios, onStudio, Modifier.padding(top = 24.dp), margin = EDGE)
+                    }
+                    Text("Genres", Modifier.padding(top = 24.dp), style = head)
                 }
                 val q = query.trim()
                 val heading = when {
@@ -389,14 +456,30 @@ fun SearchScreen(watch: Watch, onOpen: (Title) -> Unit, onStudio: (com.torrentvi
                     !torrents && titles != null -> when {
                         titles.isNotEmpty() -> if (browsing) genre ?: "Top results" else "Top results"
                         results!!.isNotEmpty() -> "Nothing matches the filters"
+                        browsing -> "Nothing here."
                         else -> "Nothing found for “$q”"
                     }
                     else -> null
                 }
-                heading?.let { Text(it, Modifier.padding(top = 24.dp), style = Type.title.copy(fontWeight = FontWeight.Bold)) }
+                if (!blank) heading?.let { Text(it, Modifier.padding(top = 20.dp), style = head) }
             }
         }
-        if (torrents) {
+        if (blank) {
+            val across = if (wide) 4 else 2 // Tiles in a row.
+            items((if (Kids.on) KIDS_GENRES else GENRES).chunked(across), key = { "genre:${it.first()}" }, span = { GridItemSpan(maxLineSpan) }) { row ->
+                Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                    row.forEach { g ->
+                        GenreTile(g, {
+                            genre = g
+                            scope.launch { grid.scrollToItem(0) }
+                        }, Modifier.weight(1f))
+                    }
+                    repeat(across - row.size) { Spacer(Modifier.weight(1f)) }
+                }
+            }
+        } else if (!torrents && titles == null && busy) {
+            items(12) { CardPlaceholder(Modifier.fillMaxWidth()) }
+        } else if (torrents) {
             items(releases.orEmpty(), key = { it.id }, span = { GridItemSpan(maxLineSpan) }) { hit ->
                 Source(hit, onDownload = {
                     Downloads.add(downloadJob(hit, null))

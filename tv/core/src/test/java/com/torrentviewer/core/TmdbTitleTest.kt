@@ -40,7 +40,7 @@ class TmdbTitleTest {
               {"author":"Bob","author_details":{"rating":null},"content":"  "}]},
             "videos":{"results":[{"site":"YouTube","type":"Teaser","key":"tease"},{"site":"Vimeo","type":"Trailer","key":"no"},
               {"site":"YouTube","type":"Trailer","key":"fan"},{"site":"YouTube","type":"Trailer","key":"real","official":true}]}}""", "movie")
-        assertEquals(listOf(Studio(3, "Pixar", "https://image.tmdb.org/t/p/w300/p.png", false), Studio(9, "Nobody", null, false)), film.studios)
+        assertEquals(listOf(Studio(3, "Pixar", "https://image.tmdb.org/t/p/w300_filter(duotone,ffffff,bababa)/p.png", false), Studio(9, "Nobody", null, false)), film.studios)
         assertEquals(listOf(Review("Ann", "8", "Good, see this.\n\nGo.", "2024-02-03")), film.reviews)
         assertEquals("real", film.trailer)
         val show = parseTmdbTitle("""{"networks":[{"id":49,"name":"HBO"}],"production_companies":[{"id":3,"name":"X"}]}""", "tv")

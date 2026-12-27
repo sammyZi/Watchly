@@ -40,7 +40,10 @@ val STUDIOS = listOf(
     Studio(41077, "A24", "1ZXsGaFPgrgS6ZZGS37AqD5uU12", false), Studio(10342, "Studio Ghibli", "uFuxPEZRUcBTEiYIxjHJq62Vr77", false),
     Studio(174, "Warner Bros. Pictures", "zhD3hhtKB5qyv7ZeL4uLpNxgMVU", false), Studio(33, "Universal Pictures", "8lvHyhjr8oUKOOy2dKXoALWKdp0", false),
     Studio(2, "Walt Disney Pictures", "wdrCwmRnLFJhEoH8GSfymY85KHT", false), Studio(1, "Lucasfilm Ltd.", "tlVSws0RvvtPBwViUyOFAO0vcQS", false),
-).map { it.copy(logo = image("w300", "/${it.logo}.png")) }
+).map { it.copy(logo = image(LOGO, "/${it.logo}.png")) }
+
+/** A logo redrawn by TMDB in white, its lighter parts in grey: most are dark on nothing, and no two alike. */
+private const val LOGO = "w300_filter(duotone,ffffff,bababa)"
 
 /** "Jonathan Demme" and "jonathan demme" are one name: only letters and digits count. */
 fun sameName(a: String, b: String): Boolean {
@@ -102,7 +105,7 @@ fun parseTmdbTitle(json: String, kind: String): TmdbTitle {
         .map { CastMember(it.optInt("id"), it.optString("name"), null, null) }.distinctBy { it.id }
     // A series by its network: its production companies are names nobody looks for.
     val studios = o.optJSONArray(if (kind == "tv") "networks" else "production_companies")?.objects().orEmpty()
-        .mapNotNull { s -> s.str("name")?.let { Studio(s.optInt("id"), it, image("w300", s.str("logo_path")), kind == "tv") } }.distinctBy { it.id }.take(6)
+        .mapNotNull { s -> s.str("name")?.let { Studio(s.optInt("id"), it, image(LOGO, s.str("logo_path")), kind == "tv") } }.distinctBy { it.id }.take(6)
     val reviews = o.optJSONObject("reviews")?.optJSONArray("results")?.objects().orEmpty().mapNotNull { r ->
         val text = plainReview(r.optString("content")).ifEmpty { return@mapNotNull null }
         val score = r.optJSONObject("author_details")?.optDouble("rating")?.takeIf { it > 0 }?.let { "%.1f".format(java.util.Locale.US, it).removeSuffix(".0") }
