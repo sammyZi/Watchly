@@ -55,7 +55,19 @@ import androidx.compose.ui.unit.sp
 import androidx.compose.ui.viewinterop.AndroidView
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
+import android.graphics.Bitmap
+import coil3.compose.AsyncImage
+import coil3.request.ImageRequest
+import coil3.request.transformations
+import coil3.size.Size
+import coil3.transform.Transformation
 import com.composables.icons.lucide.R as L
+import com.torrentviewer.core.logoOnDark
+import com.torrentviewer.core.DECADES
+import com.torrentviewer.core.studioGenres
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.runtime.CompositionLocalProvider
 import com.torrentviewer.core.Artwork
 import com.torrentviewer.core.Ink
 import com.torrentviewer.core.Lc
@@ -180,14 +192,29 @@ fun ReviewsSheet(title: Title, reviews: List<Review>, onDismiss: () -> Unit) {
     }
 }
 
-/** Dark under a studio's logo on either page: the logos are white. */
+/** Dark under a studio's logo on either page: see [logoOnDark]. */
 private val PLATE = Brush.linearGradient(listOf(Color(0xFF34343A), Color(0xFF1B1B1F)))
 
-/** Its logo, or its name when TMDB has none. */
+private object LogoOnDark : Transformation() {
+    override val cacheKey = "logo-on-dark"
+    override suspend fun transform(input: Bitmap, size: Size): Bitmap {
+        val pixels = IntArray(input.width * input.height)
+        input.getPixels(pixels, 0, input.width, 0, 0, input.width, input.height)
+        logoOnDark(pixels)
+        return Bitmap.createBitmap(pixels, input.width, input.height, Bitmap.Config.ARGB_8888)
+    }
+}
+
+/** Its logo in its own colours, or its name when there is none to show. */
 @Composable
 private fun StudioPlate(s: Studio, modifier: Modifier, logo: Modifier) {
+    val context = LocalContext.current
+    var none by remember(s.logo) { mutableStateOf(s.logo == null) }
     Box(modifier.background(PLATE), contentAlignment = Alignment.Center) {
-        if (s.logo != null) Artwork(s.logo, s.name, logo, scale = ContentScale.Fit, fill = false)
+        if (!none) AsyncImage(
+            remember(s.logo) { ImageRequest.Builder(context).data(s.logo).transformations(LogoOnDark).build() },
+            s.name, logo, contentScale = ContentScale.Fit, onError = { none = true },
+        )
         else Text(s.name, Modifier.padding(horizontal = 12.dp), style = Type.label.copy(fontSize = 13.sp, color = Color.White, fontWeight = FontWeight.SemiBold, textAlign = TextAlign.Center), maxLines = 2, overflow = TextOverflow.Ellipsis)
     }
 }
@@ -215,7 +242,14 @@ private val loadedStudios = HashMap<String, Pair<Int, List<TmdbCard>>>()
 fun StudioScreen(studio: Studio, onOpen: (Title) -> Unit, onBack: () -> Unit) {
     BackHandler(onBack = onBack)
     var kind by rememberSaveable(studio.id) { mutableStateOf(if (studio.network) "tv" else "movie") }
-    val slot = "${studio.network}:${studio.id}:$kind"
+    // Null is any.
+    var genrePicked by rememberSaveable(studio.id) { mutableStateOf<String?>(null) }
+    var decade by rememberSaveable(studio.id) { mutableStateOf<Int?>(null) }
+    var atLeast by rememberSaveable(studio.id) { mutableStateOf<Int?>(null) }
+    var picking by remember { mutableStateOf<String?>(null) }
+    // One films have and series don't is off while series show.
+    val genre = genrePicked?.takeIf { it in studioGenres(kind) }
+    val slot = "${studio.network}:${studio.id}:$kind:$genre:$decade:$atLeast"
     var loaded by remember(slot) { mutableStateOf(loadedStudios[slot] ?: (0 to emptyList())) }
     var ended by remember(slot) { mutableStateOf(false) }
     var failed by remember(slot) { mutableStateOf(false) }
@@ -225,7 +259,7 @@ fun StudioScreen(studio: Studio, onOpen: (Title) -> Unit, onBack: () -> Unit) {
     LaunchedEffect(slot, loaded.first, nearEnd, failed) {
         if (ended || failed || !nearEnd && loaded.first > 0) return@LaunchedEffect
         try {
-            val next = Tmdb.madeBy(studio, kind, loaded.first + 1)
+            val next = Tmdb.madeBy(studio, kind, loaded.first + 1, genre, decade, atLeast)
             if (next.isEmpty()) ended = true
             else loaded = (loaded.first + 1 to (loaded.second + next).distinctBy { it.id }).also { loadedStudios[slot] = it }
         } catch (e: CancellationException) {
@@ -247,10 +281,21 @@ fun StudioScreen(studio: Studio, onOpen: (Title) -> Unit, onBack: () -> Unit) {
             item(span = { GridItemSpan(maxLineSpan) }, key = "head") {
                 Column(Modifier.statusBarsPadding().padding(top = 56.dp)) {
                     StudioPlate(studio, Modifier.fillMaxWidth().height(132.dp).clip(RoundedCornerShape(16.dp)), Modifier.width(180.dp).height(64.dp))
-                    // A network has series alone.
-                    if (!studio.network) Row(Modifier.padding(top = 12.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        Chip("Films", kind == "movie", onClick = { kind = "movie" })
-                        Chip("Series", kind == "tv", onClick = { kind = "tv" })
+                    Row(
+                        Modifier.padding(top = 14.dp).bleed(EDGE).horizontalScroll(rememberScrollState()).padding(horizontal = EDGE),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        // A network has series alone.
+                        if (!studio.network) {
+                            Chip("Films", kind == "movie", onClick = { kind = "movie" })
+                            Chip("Series", kind == "tv", onClick = { kind = "tv" })
+                            Box(Modifier.padding(horizontal = 2.dp).width(1.dp).height(20.dp).background(Ink.stroke))
+                        }
+                        Chip(genre ?: "Any genre", genre != null, onClick = { picking = "genre" })
+                        Chip(DECADES.find { it.first == decade }?.second ?: "Any year", decade != null, onClick = { picking = "year" })
+                        // TMDB's score, as that is what it can narrow by: the cards' own come one at a time, after.
+                        Chip(atLeast?.let { "TMDB $it+" } ?: "Any rating", atLeast != null, onClick = { picking = "rating" })
+                        if (genre != null || decade != null || atLeast != null) Chip("Clear", false, icon = L.drawable.lucide_ic_x, onClick = { genrePicked = null; decade = null; atLeast = null })
                     }
                 }
             }
@@ -270,5 +315,13 @@ fun StudioScreen(studio: Studio, onOpen: (Title) -> Unit, onBack: () -> Unit) {
             }
         }
         FrostBackBar(haze, grid.scrolled(), studio.name, onBack)
+    }
+    CompositionLocalProvider(LocalPageHaze provides haze) {
+        val close = { picking = null }
+        when (picking) {
+            "genre" -> Sheet("Genre", listOf(Option<String?>(null, "Any genre")) + studioGenres(kind).map { Option<String?>(it, it) }, genre, { genrePicked = it; close() }, close)
+            "year" -> Sheet("Year", listOf(Option<Int?>(null, "Any year")) + DECADES.map { (y, label) -> Option<Int?>(y, label) }, decade, { decade = it; close() }, close)
+            "rating" -> Sheet("Top rated",listOf(Option<Int?>(null, "Any rating")) + listOf(6, 7, 8).map { Option<Int?>(it, "TMDB $it+") }, atLeast, { atLeast = it; close() }, close)
+        }
     }
 }

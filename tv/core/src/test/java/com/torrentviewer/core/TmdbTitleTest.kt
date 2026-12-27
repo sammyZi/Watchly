@@ -40,12 +40,34 @@ class TmdbTitleTest {
               {"author":"Bob","author_details":{"rating":null},"content":"  "}]},
             "videos":{"results":[{"site":"YouTube","type":"Teaser","key":"tease"},{"site":"Vimeo","type":"Trailer","key":"no"},
               {"site":"YouTube","type":"Trailer","key":"fan"},{"site":"YouTube","type":"Trailer","key":"real","official":true}]}}""", "movie")
-        assertEquals(listOf(Studio(3, "Pixar", "https://image.tmdb.org/t/p/w300_filter(duotone,ffffff,bababa)/p.png", false), Studio(9, "Nobody", null, false)), film.studios)
+        assertEquals(listOf(Studio(3, "Pixar", "https://image.tmdb.org/t/p/w500/p.png", false), Studio(9, "Nobody", null, false)), film.studios)
         assertEquals(listOf(Review("Ann", "8", "Good, see this.\n\nGo.", "2024-02-03")), film.reviews)
         assertEquals("real", film.trailer)
         val show = parseTmdbTitle("""{"networks":[{"id":49,"name":"HBO"}],"production_companies":[{"id":3,"name":"X"}]}""", "tv")
         assertEquals(listOf(Studio(49, "HBO", null, true)), show.studios)
         assertNull(show.trailer)
+    }
+
+    @Test fun aStudiosPageNarrowed() {
+        val hbo = Studio(49, "HBO", null, true)
+        assertEquals("/discover/tv?with_networks=49&sort_by=popularity.desc&include_adult=false&page=2", studioQuery(hbo, "tv", 2))
+        assertEquals("&with_genres=16&with_original_language=ja&first_air_date.gte=2010-01-01&first_air_date.lte=2019-12-31&vote_average.gte=8&vote_count.gte=50",
+            studioQuery(hbo, "tv", 1, "Anime", 2010, 8).substringAfter("page=1"))
+        assertEquals("&with_genres=27&primary_release_date.lte=1989-12-31", studioQuery(Studio(3, "Pixar", null, false), "movie", 1, "Horror", 0).substringAfter("page=1"))
+        // Every genre offered is one of the app's, so it has its words in every language.
+        assertTrue(GENRES.containsAll(studioGenres("tv") + studioGenres("movie")))
+    }
+
+    @Test fun logosReadOnADarkPlate() {
+        fun shown(vararg argb: Long) = argb.map { it.toInt() }.toIntArray().also(::logoOnDark).map { it.toLong() and 0xFFFFFFFFL }
+        // Black alone goes white, and the white in it black; nothing stays nothing, and an edge keeps its softness.
+        assertEquals(listOf(0xFFFFFFFFL, 0xFFFFFFFFL, 0xFF000000L, 0L, 0x40FFFFFFL), shown(0xFF000000, 0xFF000000, 0xFFFFFFFF, 0L, 0x40000000))
+        // With a colour: that stays, black goes white, and white stays.
+        assertEquals(listOf(0xFFE50914L, 0xFFFFFFFFL, 0xFFFFFFFFL), shown(0xFFE50914, 0xFF000000, 0xFFFFFFFF))
+        // A dim colour is lifted, its hue kept.
+        assertEquals(listOf(0xFF002AD2L), shown(0xFF001464))
+        // White already.
+        assertEquals(listOf(0xFFFFFFFFL), shown(0xFFFFFFFF))
     }
 
     @Test fun episodesInAnotherLanguage() {

@@ -207,10 +207,9 @@ object Tmdb {
         }
     }
 
-    /** A page (from 1) of what [studio] made, or its network shows, best known first. [kind] is "movie" or "tv". Throws when TMDB can't be reached. */
-    suspend fun madeBy(studio: Studio, kind: String, page: Int): List<TmdbCard> = withContext(Dispatchers.Default) {
-        val type = if (kind == "tv") "tv" else "movie"
-        parseCards(get("/discover/$type?${if (studio.network) "with_networks" else "with_companies"}=${studio.id}&sort_by=popularity.desc&include_adult=false&page=$page"), type)
+    /** A page (from 1) of what [studio] made, or its network shows, narrowed as [studioQuery] says. [kind] is "movie" or "tv". Throws when TMDB can't be reached. */
+    suspend fun madeBy(studio: Studio, kind: String, page: Int, genre: String? = null, decade: Int? = null, atLeast: Int? = null): List<TmdbCard> = withContext(Dispatchers.Default) {
+        parseCards(get(studioQuery(studio, kind, page, genre, decade, atLeast)), kind)
     }
 
     private val stills = java.util.concurrent.ConcurrentHashMap<String, Map<Int, String>>()

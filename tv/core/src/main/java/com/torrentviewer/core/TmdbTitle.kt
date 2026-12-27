@@ -42,8 +42,59 @@ val STUDIOS = listOf(
     Studio(2, "Walt Disney Pictures", "wdrCwmRnLFJhEoH8GSfymY85KHT", false), Studio(1, "Lucasfilm Ltd.", "tlVSws0RvvtPBwViUyOFAO0vcQS", false),
 ).map { it.copy(logo = image(LOGO, "/${it.logo}.png")) }
 
-/** A logo redrawn by TMDB in white, its lighter parts in grey: most are dark on nothing, and no two alike. */
-private const val LOGO = "w300_filter(duotone,ffffff,bababa)"
+/** TMDB's numbers for the app's genres, films' and series': it has none for sport, and fewer for series. */
+private val FILM_GENRES = mapOf(
+    ANIME_GENRE to 16, "Action" to 28, "Adventure" to 12, "Animation" to 16, "Comedy" to 35, "Crime" to 80, "Documentary" to 99, "Drama" to 18, "Family" to 10751,
+    "Fantasy" to 14, "History" to 36, "Horror" to 27, "Mystery" to 9648, "Romance" to 10749, "Sci-Fi" to 878, "Thriller" to 53, "War" to 10752, "Western" to 37,
+)
+private val SERIES_GENRES = mapOf(
+    ANIME_GENRE to 16, "Action" to 10759, "Adventure" to 10759, "Animation" to 16, "Comedy" to 35, "Crime" to 80, "Documentary" to 99, "Drama" to 18, "Family" to 10751,
+    "Fantasy" to 10765, "Mystery" to 9648, "Sci-Fi" to 10765, "War" to 10768, "Western" to 37,
+)
+
+/** The genres a studio's or network's page can be narrowed to. */
+fun studioGenres(kind: String): List<String> = (if (kind == "tv") SERIES_GENRES else FILM_GENRES).keys.toList()
+
+/** What to ask TMDB for a page of [studio]'s, best known first; [genre] one of [studioGenres], [decade] one of [DECADES], [atLeast] of its own score. */
+fun studioQuery(studio: Studio, kind: String, page: Int, genre: String? = null, decade: Int? = null, atLeast: Int? = null): String {
+    val tv = kind == "tv"
+    val date = if (tv) "first_air_date" else "primary_release_date"
+    return buildString {
+        append("/discover/${if (tv) "tv" else "movie"}?${if (studio.network) "with_networks" else "with_companies"}=${studio.id}&sort_by=popularity.desc&include_adult=false&page=$page")
+        (if (tv) SERIES_GENRES else FILM_GENRES)[genre]?.let { append("&with_genres=$it") }
+        if (genre == ANIME_GENRE) append("&with_original_language=ja")
+        // 0 is everything before 1990.
+        decade?.let { append(if (it == 0) "&$date.lte=1989-12-31" else "&$date.gte=$it-01-01&$date.lte=${it + 9}-12-31") }
+        // A ten from three voters is no ten.
+        atLeast?.let { append("&vote_average.gte=$it&vote_count.gte=50") }
+    }
+}
+
+private const val LOGO = "w500"
+
+/**
+ * A studio's logo, as ARGB [pixels], made to read on a dark plate: its colours stay its own, the dim ones lifted, and
+ * the black goes white. One with no colour, drawn mostly in black, is turned about whole, so what is white in it still shows.
+ */
+fun logoOnDark(pixels: IntArray) {
+    fun most(p: Int) = maxOf(p shr 16 and 255, p shr 8 and 255, p and 255)
+    fun coloured(p: Int) = most(p).let { it >= 60 && it - minOf(p shr 16 and 255, p shr 8 and 255, p and 255) >= it * 0.3f }
+    val solid = pixels.filter { it ushr 24 >= 128 }
+    val (colour, plain) = solid.partition(::coloured)
+    val hasColour = colour.size > solid.size / 20
+    val turned = !hasColour && plain.count { most(it) < 128 } > plain.size / 2
+    for (i in pixels.indices) {
+        val p = pixels[i]
+        val alpha = p and (255 shl 24)
+        if (alpha == 0) continue
+        if (coloured(p)) {
+            val top = most(p)
+            fun up(shift: Int) = ((p shr shift and 255) * maxOf(top, 210) / top) shl shift
+            pixels[i] = alpha or up(16) or up(8) or up(0)
+        } else if (turned) pixels[i] = p xor 0xFFFFFF
+        else if (hasColour && most(p) < 128) pixels[i] = alpha or 0xFFFFFF
+    }
+}
 
 /** "Jonathan Demme" and "jonathan demme" are one name: only letters and digits count. */
 fun sameName(a: String, b: String): Boolean {
