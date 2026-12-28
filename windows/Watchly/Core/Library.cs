@@ -852,8 +852,7 @@ public static class Profiles
 
 public static class Paths
 {
-    public static readonly string LocalRoot = System.IO.Path.Combine(
-        Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "Watchly");
+    public static readonly string LocalRoot = Store.Folder(Environment.SpecialFolder.LocalApplicationData);
 
     /// <summary>MonoTorrent's own cache: metadata, fast resume, DHT nodes.</summary>
     public static readonly string EngineCache = System.IO.Path.Combine(LocalRoot, "engine");

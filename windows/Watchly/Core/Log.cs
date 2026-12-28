@@ -27,7 +27,7 @@ public static class Log
     static readonly object Gate = new();
 
     /// <summary>Every run's log, kept: the last <see cref="Keep"/> of them, newest by name.</summary>
-    public static readonly string Dir = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "Watchly", "logs");
+    public static readonly string Dir = Path.Combine(Store.Folder(Environment.SpecialFolder.LocalApplicationData), "logs");
     const int Keep = 10;
 
     /// <summary>This run's: watchly-&lt;start&gt;-&lt;pid&gt;.log, its own file, so a restart after a crash wipes nothing.</summary>
