@@ -1440,3 +1440,17 @@ Verborgen, bis du sie siehst.
 Nur Media3: VLC behält seine eigene Schrift.
 Ändert, wie Filme auf diesem Fernseher und den daran angeschlossenen Geräten klingen. Ton, den eine Soundbar oder ein Receiver selbst dekodiert, bleibt, wie er ist. Wechsle den Klang, während ein Film läuft, neben seinen Tonspuren.
 Dieser Fernseher kann den Equalizer nicht ausführen.
+Standard-Audio
+Standard-Untertitel
+Vorgabe der Datei
+Jedes Video startet mit seiner Tonspur in dieser Sprache, falls es eine hat.
+Jedes Video zeigt seine Untertitel in dieser Sprache, falls es welche hat.
+Sprache, Design, Akzentfarbe und Genres der Startseite
+Intros überspringen, Standard-Audio und -Untertitel
+Jeder Film und jede Folge öffnet sich im gewählten Player, gestreamt über Watchly. Er kann nicht melden, wo du aufgehört hast, daher wird das nicht gemerkt. Watchpartys bleiben in Watchly.
+Anderes Programm
+Lässt weg, was für Menschen gedacht ist, die nichts hören, etwa [Tür knarrt] und wer gerade spricht. Nur in Untertiteldateien, nicht in Untertiteln im Film selbst.
+Verzögerung zurücksetzen
+Ton früher
+Ton später
+Ändert, wie Filme hier klingen. Wechsle den Klang, während ein Film läuft, neben den Tonspuren.

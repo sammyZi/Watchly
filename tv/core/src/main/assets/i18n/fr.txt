@@ -1440,3 +1440,17 @@ Masqué jusqu'à ce que vous le regardiez.
 Media3 seulement : VLC garde sa propre police.
 Change le son des films sur ce téléviseur et ce qui y est branché. Le son qu'une barre de son ou un ampli décode lui-même reste tel quel. Changez de son pendant la lecture d'un film, à côté de ses pistes audio.
 Ce téléviseur ne peut pas utiliser l'égaliseur.
+Audio par défaut
+Sous-titres par défaut
+Choix du fichier
+Chaque vidéo démarre sur sa piste dans cette langue, si elle en a une.
+Chaque vidéo active ses sous-titres dans cette langue, si elle en a.
+Langue, thème, couleur d'accent et genres de l'écran d'accueil
+Passer les intros, audio et sous-titres par défaut
+Chaque film et épisode s'ouvre dans le lecteur choisi, diffusé par Watchly. Il ne peut pas dire où vous vous êtes arrêté, donc ce n'est pas retenu. Les séances à plusieurs restent dans Watchly.
+Un autre programme
+Retire ce qui est là pour ceux qui n'entendent pas, comme [la porte grince] et qui parle. Seulement dans les fichiers de sous-titres, pas dans ceux intégrés au film.
+Supprimer le décalage
+Son plus tôt
+Son plus tard
+Change le son des films ici. Changez de son pendant un film, à côté de ses pistes audio.

@@ -1440,3 +1440,17 @@ Disembunyikan sampai kamu menontonnya.
 Hanya Media3: VLC memakai fontnya sendiri.
 Mengubah suara film di TV ini dan perangkat yang terhubung dengannya. Suara yang didekode sendiri oleh soundbar atau receiver tetap seperti semula. Ganti suara saat film diputar, di samping trek audionya.
 TV ini tidak bisa menjalankan ekualiser.
+Audio bawaan
+Subtitle bawaan
+Bawaan file
+Setiap video dimulai dengan trek dalam bahasa ini, jika ada.
+Setiap video menyalakan subtitle dalam bahasa ini, jika ada.
+Bahasa, tema, warna aksen, dan genre layar beranda
+Lewati intro, audio dan subtitle bawaan
+Setiap film dan episode dibuka di pemutar pilihanmu, dialirkan lewat Watchly. Pemutar itu tidak bisa memberi tahu di mana kamu berhenti, jadi tidak disimpan. Nonton bareng tetap di Watchly.
+Program lain
+Menghilangkan yang ditujukan bagi yang tidak bisa mendengar, seperti [pintu berderit] dan siapa yang berbicara. Hanya di file subtitle, bukan subtitle di dalam film.
+Kembali tanpa jeda
+Suara lebih awal
+Suara lebih lambat
+Mengubah suara film di sini. Ganti suara saat film diputar, di samping trek audionya.
