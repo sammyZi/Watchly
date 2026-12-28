@@ -553,3 +553,45 @@ body.playing #app > .page:not(.player), body.playing .rail { visibility: hidden;
 .pslot.next .ln { height: 3rem; background: var(--text); }
 .pslot.wrong .ln { background: var(--danger); }
 .pdash { padding: 0 6rem 12rem; font-size: 22rem; color: var(--faint); }
+
+/* ---------- The player's: seek colours, chapters, subtitle styles, what a film holds, still watching, episodes ---------- */
+.seekbar .leap { position: absolute; top: 0; height: 100%; display: none; background: #22C55E; transition: left 120ms var(--ease), width 120ms var(--ease); }
+.seekbar .tick { position: absolute; top: 0; width: 3rem; height: 100%; margin-left: -1.5rem; background: #000; }
+.seekbar.scrub .leap { display: block; }
+.seekbar.scrub .fill { background: #fff; }
+.seekbar.scrub .knob { background: #22C55E; box-shadow: 0 0 0 9rem rgba(34,197,94,.28); }
+.seekbar.scrub.back .leap { background: #FF4D4D; }
+.seekbar.scrub.back .knob { background: #FF4D4D; box-shadow: 0 0 0 9rem rgba(255,77,77,.28); }
+.seekbar .bubble { width: 220rem; margin-left: 0; }
+.seekbar .bubble .t-label { margin-bottom: 6rem; text-align: center; }
+.seekbar .bubble .d { color: #22C55E; }
+.seekbar.back .bubble .d { color: #FF4D4D; }
+.flash.fwd .pulse { border-color: #22C55E; } .flash.back .pulse { border-color: #FF4D4D; }
+.flash.fwd svg, .flash.fwd .words { color: #22C55E; } .flash.back svg, .flash.back .words { color: #FF4D4D; }
+.player .subs { bottom: calc(8% + var(--raise, 0%)); }
+.player.bar .subs { bottom: 30%; }
+.player .subs.edgeshadow span { text-shadow: 2rem 2rem 3rem #000; }
+.player .subs.edgenone span { text-shadow: none; }
+.player .subs.serif span { font-family: Georgia, "Noto Serif", "Times New Roman", serif !important; }
+.warns { position: absolute; left: var(--sx); top: var(--sy); display: flex; font-size: 16.5rem; line-height: 25.5rem; font-weight: 500 !important; color: rgba(255,255,255,.6); pointer-events: none; z-index: 2; }
+.warns .wbar { width: 3rem; margin-right: 15rem; border-radius: 3rem; background: var(--accent); transform: scaleY(0); transform-origin: 50% 0; opacity: 0; }
+.warns.on .wbar { transform: none; opacity: 1; }
+.warns > div > div { opacity: 0; }
+.warns.on > div > div { opacity: 1; }
+.warns b { color: rgba(255,255,255,.9); font-weight: 600 !important; }
+.warns .wcert { font-size: 18rem; color: #fff; font-weight: 700 !important; }
+.askstill { position: absolute; left: 0; top: 0; width: 100%; height: 100%; background: rgba(0,0,0,.88); display: flex; flex-direction: column; align-items: center; justify-content: center; text-align: center; z-index: 40; animation: fadein 200ms both; }
+.askstill .t-title { margin: 8rem 0 26rem; max-width: 560rem; font-weight: 500 !important; color: rgba(255,255,255,.7); }
+.askstill .tvbtn { margin: 0 7rem; }
+.epsheet > .track { flex: none; margin: -8rem -48rem 4rem -18rem; padding-top: 8rem; padding-bottom: 8rem; }
+.epsheet > .track > .in { gap: 0; }
+.epsheet .chip { margin-right: 10rem; }
+.epsheet .chip svg { margin: 0 0 0 8rem; color: var(--good); }
+.eprow { display: flex; align-items: center; width: 100%; padding: 6rem; border-radius: 8rem; margin-bottom: 8rem; text-align: left; --grow: 1.02; }
+.eprow.on { background: rgba(255,255,255,.12); }
+.eprow .epart { position: relative; width: 132rem; height: 74rem; border-radius: 6rem; overflow: hidden; flex: none; background: #000; }
+.eprow .art { width: 100%; height: 100%; }
+.eprow .progress { position: absolute; left: 0; bottom: 0; }
+.eprow .done { position: absolute; right: 5rem; top: 5rem; width: 20rem; height: 20rem; border-radius: 50%; background: var(--good); color: #fff; display: flex; align-items: center; justify-content: center; }
+.eprow .tx { flex: 1; min-width: 0; margin-left: 12rem; }
+.eprow .tx .t-meta { margin-top: 2rem; }

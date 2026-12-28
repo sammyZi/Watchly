@@ -282,8 +282,24 @@ function clusterIn(b) {
   }
   return -1;
 }
-function tapSubtitles(key, stream) {
+// The film's first bytes as the player reads them, kept for its chapters: asked for again, they would set the torrent
+// back to its start. ponytail: chapters behind more than this much of fonts and covers aren't found, as on Android.
+var HEAD_BYTES = 2 * 1048576;
+function keepHead(key, stream) {
+  var s = subsOf(key), parts = [], n = 0;
+  Object.keys(embedded).forEach(function (k) { if (k !== key) embedded[k].head = null; });
+  stream.on('data', function (d) {
+    if (n >= HEAD_BYTES) return;
+    parts.push(d);
+    n += d.length;
+    if (!s.head || n > s.headSize) { s.head = parts; s.headSize = n; }
+  });
+}
+function chaptersIn(key) { var s = embedded[key]; return s && s.head ? require('./audio/mkv').chaptersOf(Buffer.concat(s.head)) : []; }
+/** from: where in the file [stream] begins. */
+function tapSubtitles(key, stream, from) {
   var s = subsOf(key), t;
+  if (from === 0) keepHead(key, stream);
   if (!SubtitleStream) return;
   try { t = s.last ? new SubtitleStream(s.last) : new SubtitleStream(); } catch (e) { return; }
   s.last = t;
@@ -423,7 +439,7 @@ function serveFile(req, res, file, key) {
   var asked = Date.now();
   stream.once('data', function () { console.log('read ' + (start / 1048576).toFixed(1) + ' MB of ' + (size / 1048576).toFixed(0) + ': first bytes in ' + (Date.now() - asked) + ' ms'); });
   stream.pipe(res);
-  if (ext === 'mkv' && end - start >= 65535) tapSubtitles(key, stream); // less is the sound converter finding its way
+  if (ext === 'mkv' && end - start >= 65535) tapSubtitles(key, stream, start); // less is the sound converter finding its way
   // A read that got all it asked for has only 'finish' on older Nodes; the converter reads the film in such pieces.
   var over = false;
   var done = function () {
@@ -621,7 +637,7 @@ var server = http.createServer(function (req, res) {
   if (u.pathname === '/stop' && sound) sound.stop();
   if (u.pathname === '/stop') return stop(function () { json(res, 200, { ok: true }); }, true); // the app is closing
   // Sound a TV can't play (DTS, TrueHD, FLAC), as Dolby Digital: service/audio/, whose encoder runs in the app (sound.js).
-  // /audio/tracks?url=  →  { tracks }: an .mkv's sound tracks, whatever server it is on.
+  // /audio/tracks?url=  →  { tracks, chapters }: an .mkv's sound tracks, whatever server it is on.
   // /audio/open?url=&track=[&convert=1][&ahead=s]  →  { id, path }: the film at {path}/media.mkv, with that track its
   // only sound — as it is, or converted. One at a time. /audio/stop?id=
   if (parts[0] === 'audio' || parts[0] === 'audio-transcode') {
@@ -629,7 +645,7 @@ var server = http.createServer(function (req, res) {
     if (sound.handle(req, res)) return;
     var no = function (e) { json(res, 422, { error: String(e && e.message || e) }); };
     if (parts[1] === 'stop') return json(res, 200, { ok: sound.stop(u.query.id) });
-    if (parts[1] === 'tracks') return sound.soundTracks(u.query.url).then(function (t) { json(res, 200, { tracks: t }); }, no);
+    if (parts[1] === 'tracks') return sound.soundTracks(u.query.url).then(function (t) { json(res, 200, t); }, no);
     if (parts[1] === 'open') return sound.createSession({ url: u.query.url, track: Number(u.query.track), convert: u.query.convert === '1', ahead: u.query.ahead }).then(function (s) { json(res, 200, s); }, no);
   }
   if (u.pathname === '/link') return require('./link').serve(req, res, u.query);
@@ -703,7 +719,7 @@ var server = http.createServer(function (req, res) {
     if (n >= 0) prefetch(pack, pack.files[n], 0, true);
     return json(res, 200, { ok: n >= 0 });
   }
-  // /{hash}/{idx}/subs[?track=n]  →  { tracks, cues: [[ms, ms, text]] }: the file's own subtitles, as read so far.
+  // /{hash}/{idx}/subs  →  { tracks, chapters }; ?track=n  →  { tracks, cues: [[ms, ms, text]] }: the file's own, as read so far.
   var idx = Number(parts[1]);
   if (parts[2] === 'subs') {
     var s = embedded[hash + '/' + idx] || { tracks: null, cues: {} };
@@ -713,6 +729,7 @@ var server = http.createServer(function (req, res) {
       pg.want = true;
       return json(res, 200, { tracks: s.tracks, audio: s.audio || null, count: pg.sets.length, sets: pg.sets.slice(Number(u.query.since) || 0) });
     }
+    if (!u.query.track) return json(res, 200, { tracks: s.tracks, audio: s.audio || null, chapters: chaptersIn(hash + '/' + idx) });
     var got = s.cues[u.query.track] || {};
     return json(res, 200, { tracks: s.tracks, audio: s.audio || null, cues: Object.keys(got).map(function (k) { return got[k]; }) });
   }
@@ -732,7 +749,7 @@ function start(cb) {
   server.listen(PORT, process.env.WATCHLY_ANY_HOST ? '0.0.0.0' : '127.0.0.1', function () { if (cb) cb(null, PORT); });
 }
 
-module.exports = { start: start, stop: stop, rewindBytes: rewindBytes, port: PORT, tapSubtitles: tapSubtitles, subsOf: subsOf, lead: lead, unzipFirst: unzipFirst, subText: subText };
+module.exports = { start: start, stop: stop, rewindBytes: rewindBytes, port: PORT, tapSubtitles: tapSubtitles, subsOf: subsOf, chaptersIn: chaptersIn, lead: lead, unzipFirst: unzipFirst, subText: subText };
 
 if (require.main === module) {
   start(function (err) {

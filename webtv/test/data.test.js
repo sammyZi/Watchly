@@ -183,7 +183,7 @@ asked.soon.then(r => {
     : Promise.resolve({ intro: { start_sec: 70, end_sec: 100 }, recap: null })`);
   return run('skipsOf("tt1", 1, 2)');
 }).then(r => {
-  deep(r, [{ start: 0, end: 65, recap: true }, { start: 70, end: 100, recap: false }]);
+  deep(r, [{ start: 0, end: 65, span: 'Skip recap' }, { start: 70, end: 100, span: 'Skip intro' }]);
   run('TV.getJSON = () => Promise.reject(new Error("offline"))');
   return run('skipsOf("tt2", 1, 2)');
 }).then(r => { deep(r, []); console.log('skips ok'); }).then(async () => {
