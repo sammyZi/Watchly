@@ -343,7 +343,8 @@ public sealed partial class PlayerView : UserControl, IDisposable, IPartyPlayer
         scaleAfterResize.Tick += (_, _) => { scaleAfterResize.Stop(); ApplyScale(); };
         SizeChanged += (_, _) => { scaleAfterResize.Stop(); scaleAfterResize.Start(); };
 
-        tick.Tick += (_, _) => OnTick();
+        // Caught here: a timer whose tick throws is never started again, and the clock and the saved place stood still from then on.
+        tick.Tick += (_, _) => { try { OnTick(); } catch (Exception e) { Log.Error("player", "tick", e); } };
         hideTimer.Tick += (_, _) =>
         {
             if (disposed) return;
