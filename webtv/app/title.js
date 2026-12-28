@@ -67,6 +67,19 @@ function markAndStudio(m, known) {
   return row;
 }
 
+// "Director: A, B", each name opening their page once TMDB has told us who they are ([known]).
+function crewLine(label, names, known) {
+  const row = h('div.people.crew', null, h('b', { text: label + ': ' }));
+  names.forEach((name, i) => {
+    const p = known.filter(x => sameName(x.name, name))[0];
+    if (i) row.appendChild(asWritten('span', ', '));
+    const el = asWritten(p ? 'button.f.fx' : 'span', name);
+    if (p) { el._key = 'crew' + p.id; el.onclick = () => openPage(personPage(p)); }
+    row.appendChild(el);
+  });
+  return row;
+}
+
 /* ---------- Rails ---------- */
 function studioRail(studios) {
   return h('div.track.prow.tall', { 'data-row': '1' }, feedRow(h('div.in'), studios, s => h('button.f.fx.ring.studiocard', { onclick: () => openStudio(s) }, studioPlate(s))));
@@ -129,4 +142,70 @@ function openTrailer(id) {
     el.insertBefore(frame, cover);
     wait();
   }).catch(elsewhere);
+}
+
+const NO_ADDONS = 'No addons to ask yet. Add one under Settings → Addons, or paste a link.';
+// The qualities to pick from, best first; and past forty sources it is arrows nobody finishes.
+const QUALITY_ORDER = ['4K', '1080p', '720p', 'CAM'], FIRST_SOURCES = 5, MAX_SOURCES = 40;
+
+/* ---------- Where a series stands (Store.kt's continueEpisode and resumeLabel, Meta.kt's absoluteNumbers) ---------- */
+// Long-running anime: a thousand episodes in arc "seasons", listed by the number everyone knows them by instead.
+function numberedThrough(m, eps) { return (m.genres || m.genre || []).some(g => g === ANIME_GENRE || g === 'Animation') && eps.filter(v => v.season > 0).length > 100; }
+// Each regular episode's number through the show, by its id. [eps] in order, as episodesOf gives them.
+function absoluteNumbers(eps) {
+  const seasons = {}, out = {};
+  eps.forEach(v => { if (v.season > 0 && v.episode > 0) (seasons[v.season] = seasons[v.season] || []).push(v); });
+  let last = 0;
+  Object.keys(seasons).map(Number).sort((a, b) => a - b).forEach(s => {
+    const all = seasons[s], offset = all[0].episode > last ? 0 : last;
+    all.forEach(v => { out[v.id] = offset + v.episode; });
+    last = Math.max(last, offset + all[all.length - 1].episode);
+  });
+  return out;
+}
+// The episodes a chip at a time: by season, or [through] the show by the hundred.
+function episodeGroups(eps, through) {
+  const out = [], real = eps.filter(v => v.season > 0);
+  if (through) for (let i = 0; i < real.length; i += 100) out.push(real.slice(i, i + 100));
+  else eps.forEach(v => { const last = out[out.length - 1]; if (last && last[0].season === v.season) last.push(v); else out.push([v]); });
+  return out;
+}
+// Aired by [today], or with no date said.
+function isOut(v, today) { const d = String(v.released || v.firstAired || '').slice(0, 10); return !d || d <= (today || dayOf(Date.now())); }
+// The episode last played here if it was left part-way, else the one after it; nothing played here, an account's: the one
+// paused, else the one after the furthest watched. The first when there is none of these, or the last was the last.
+function continueAt(m, eps) {
+  const real = eps.filter(v => v.season > 0);
+  let latest = null, i = -1;
+  eps.forEach(v => { const e = spotOf(v.id); if (e && (!latest || e.at > latest.at)) latest = e; });
+  if (latest) {
+    if (latest.t / latest.d < WATCHED_AT) return eps.filter(v => v.id === latest.videoId)[0];
+    i = real.findIndex(v => v.id === latest.videoId);
+  } else {
+    const p = syncedPaused().concat(AniList.lib.upNext).filter(x => x.id === m.id && x.ep)[0];
+    const at = p && eps.filter(v => v.season === p.ep.season && v.episode === p.ep.episode)[0];
+    if (at) return at;
+    real.forEach((v, n) => { if (ratioOf(v.id) >= WATCHED_AT) i = n; });
+  }
+  return real[i + 1] || real[0] || eps[0];
+}
+// Where a film, or its episode [v], was left part-way here or on an account: { t, left } in seconds, or null.
+function leftOffAt(m, v) {
+  const e = spotOf(v ? v.id : m.id);
+  if (e) return inProgress(e) ? { t: e.t, left: e.d - e.t } : null;
+  const p = syncedPaused().filter(x => x.id === m.id && x.t > 0 && x.progress > 0 && (v ? x.ep && x.ep.season === v.season && x.ep.episode === v.episode : !x.ep))[0];
+  return p ? { t: p.t, left: p.t / (p.progress / 100) - p.t } : null;
+}
+// "Jonathan Demme" and "jonathan demme" are one name: only letters and digits count.
+function sameName(a, b) {
+  const squash = s => String(s).toLowerCase().replace(/[\s!-/:-@[-`{-~’·]/g, '');
+  return !!squash(a) && squash(a) === squash(b);
+}
+
+/* ---------- A kids profile stops above these; a title with no rating at all goes by the genre rule ---------- */
+const KIDS_CERTIFICATES = ['G', 'PG', 'TV-Y', 'TV-Y7', 'TV-Y7-FV', 'TV-G', 'TV-PG'];
+function tooOldForKids(certificate) { return !!certificate && KIDS_CERTIFICATES.indexOf(certificate) < 0; }
+function tooOldNote(name, certificate, onBack) {
+  return h('div.center.tooold', null, [icon('lock', 40), h('div.t-title.bold', { text: 'Not for this profile' }),
+    h('div.t-meta', { text: (name || 'This title') + ' is rated ' + certificate + '. Switch to a grown-up\'s profile to watch it.' }), tvButton('Go back', onBack, { first: true })]);
 }

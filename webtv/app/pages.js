@@ -468,7 +468,7 @@ function detailPage(preview) {
     build(m);
     refocus(page);
     if (settings().artTint) artTone(cardArt(wideOf(m)) || posterOf(m)).then(rgb => {
-      if (!rgb) return;
+      if (!rgb || page.locked) return;
       const t = pageTones(rgb), top = 'rgb(' + t[0] + ')';
       el.style.setProperty('--page', top);
       el.style.setProperty('--page85', 'rgba(' + t[0] + ',.85)');
@@ -484,8 +484,13 @@ function detailPage(preview) {
     let lang = '';
     let section = series ? 'episodes' : 'sources';
     let qual = null, addonPick = null, showAll = false;
-    let hits = null, busy = false, forEp = null, soon = null, whole = null;
-    let season = null;
+    // picked: the episode chosen here, which Play is then for. wants: the one whose first source the remote goes on to.
+    let hits = null, busy = false, forEp = null, soon = null, whole = null, picked = null, wants = null;
+    // The seasons, specials last; a long-running anime a hundred at a time, by its episodes' numbers through the show.
+    const through = numberedThrough(m, eps), numbers = through ? absoluteNumbers(eps) : {}, num = v => numbers[v.id] || v.episode;
+    const groups = episodeGroups(eps, through), called = v => through ? 'episode ' + num(v) : epCode(v.season, v.episode);
+    let group = 0; // the one on show
+    const toGroup = v => { group = Math.max(0, groups.findIndex(g => g.indexOf(v) >= 0)); };
     const head = h('div.dhead', { 'data-pin': '999' });
     const tabsBlock = h('div.dsec', { 'data-pin': '24' });
     const srcBlock = h('div.dsec');
@@ -498,22 +503,14 @@ function detailPage(preview) {
     function inFocus() { return covered() ? page.layer.last : document.activeElement; }
     function land(to) { if (to && covered()) page.layer.last = to; else TV.focus(to); }
 
-    function upNext() {
-      const real = eps.filter(v => v.season > 0);
-      let next = real[0] || eps[0], latest = null;
-      eps.forEach(v => { const e = spotOf(v.id); if (e && (!latest || e.at > latest.at)) latest = e; });
-      if (latest) {
-        const i = eps.findIndex(v => v.id === latest.videoId);
-        next = latest.t / latest.d >= WATCHED_AT && eps[i + 1] ? eps[i + 1] : eps[i] || next;
-      }
-      return next;
-    }
+    // What the big button plays; null for a film.
+    const upNext = () => series ? picked || continueAt(m, eps) : null;
     function ctxFor(v) {
       return v ? { meta: m, videoId: v.id, season: v.season, episode: v.episode, epTitle: v.name || v.title || '', still: v.thumbnail }
         : { meta: m, videoId: m.id };
     }
-    function resumeAt(videoId) { const e = spotOf(videoId); return e && inProgress(e) ? e.t : 0; }
-    const bestHit = () => shownHits().filter(x => !x.external)[0] || null;
+    function resumeAt(v) { const at = leftOffAt(m, v); return at ? at.t : 0; }
+    const bestHit = () => listedHits().filter(x => !x.external)[0] || null;
     // Resume goes on with the release it was left in, whose pieces may be on this TV still — unless a language was asked
     // for since. A link may have run out: that one is looked for again.
     function leftHit(ctx) {
@@ -533,10 +530,10 @@ function detailPage(preview) {
       soon.then(() => bestHit() || !busy ? null : whole).then(() => {
         waiting = false;
         paintPlay();
-        if (forEp !== ctx.videoId || topLayer() !== page.layer) return; // gone elsewhere meanwhile
+        if (page.locked || forEp !== ctx.videoId || topLayer() !== page.layer) return; // gone elsewhere meanwhile
         const best = bestHit(), what = v ? epCode(v.season, v.episode) : m.name;
         if (best) return playHit(ctx, best, shownHits());
-        toast(!page.addonsFound ? 'No sources found for this one — add an addon in Settings → Addons.'
+        toast(!page.addonsFound ? NO_ADDONS
           : lang ? 'No ' + what + ' in ' + langName(lang) + ' — change the language and try again.' : 'No sources found for ' + what + '.');
       });
     }
@@ -546,9 +543,9 @@ function detailPage(preview) {
     function warm() {
       clearTimeout(warmT);
       warmT = setTimeout(() => {
-        if (playing || topLayer() !== page.layer) return;
-        const ctx = ctxFor(series ? upNext() : null);
-        ctx.start = resumeAt(ctx.videoId);
+        if (playing || page.locked || topLayer() !== page.layer) return;
+        const v = upNext(), ctx = ctxFor(v);
+        ctx.start = resumeAt(v);
         const hit = leftHit(ctx) || (forEp === ctx.videoId ? bestHit() : null);
         if (hit) keepWarm(ctx, hit);
       }, 400);
@@ -559,10 +556,11 @@ function detailPage(preview) {
     const found = {};
     let play = null, waiting = false;
     function paintPlay() {
-      const v = series ? upNext() : null, ctx = ctxFor(v), at = ctx.start = resumeAt(ctx.videoId), code = v ? ' ' + epCode(v.season, v.episode) : '';
-      const now = forEp === ctx.videoId ? hits : found[ctx.videoId], has = (now || []).some(x => !x.external && langMatch(x, lang)) || !!leftHit(ctx);
+      const v = upNext(), ctx = ctxFor(v), left = leftOffAt(m, v), word = (left ? 'Resume' : 'Play') + (v ? ' ' + called(v) : '') + (left ? '  ·  ' + leftLabel(left.left) : '');
+      ctx.start = left ? left.t : 0;
+      const has = (forEp === ctx.videoId ? !!bestHit() : (found[ctx.videoId] || []).some(x => !x.external && langMatch(x, lang))) || !!leftHit(ctx);
       play.none = !has && !!found[ctx.videoId];
-      play.lastChild.textContent = tr(play.none ? 'No sources' : has || (series && !waiting) ? (at ? 'Resume' : 'Play') + code : 'Finding sources…');
+      play.lastChild.textContent = tr(play.none ? 'No sources' : has || (series && !waiting) ? word : 'Finding sources…');
       ['primary', 'ring'].forEach(c => play.classList.toggle(c, !play.none));
       play.classList.toggle('faint', play.none);
     }
@@ -572,38 +570,42 @@ function detailPage(preview) {
     tmdbPlot(m.id, m.type).then(s => { if (s) { story = s; paintHead(); } });
 
     function paintHead() {
-      const resumeVid = series ? upNext() : null;
-      const vid = series ? resumeVid.id : m.id;
-      const at = resumeAt(vid);
-      const watched = !series && ratioOf(m.id) >= WATCHED_AT;
+      const next = upNext(), vid = next ? next.id : m.id, at = resumeAt(next);
+      const done = ratioOf(vid) >= WATCHED_AT, watched = !series && done;
+      const seen = watched && spotOf(m.id), day = seen && seen.t / seen.d >= WATCHED_AT ? new Date(seen.at).toLocaleDateString([], { day: 'numeric', month: 'short', year: 'numeric' }) : '';
       const cert = m.certification || m.certificate;
       const row = h('div.in'), buttons = h('div.track.tall.dbuttons', { 'data-row': '1' }, row), old = head.querySelector('.dbuttons');
       const put = (key, label, onClick, o) => { const b = tvButton(label, onClick, o); b._key = key; row.appendChild(b); return b; };
-      play = put('play', 'Play', () => playBest(resumeVid, at), { icon: 'play', first: true });
+      play = put('play', 'Play', () => playBest(next, at), { icon: 'play', first: true });
       paintPlay();
-      if (at) put('over', 'Start over', () => playBest(resumeVid, 0), { icon: 'rotate-ccw' });
+      if (at) put('over', 'Start over', () => playBest(next, 0), { icon: 'rotate-ccw' });
       const listed = inList(m.id), trailer = trailerOf(m) || (tm && tm.trailer);
       put('list', listed ? 'In My List' : 'My List', () => { toggleList(m); paintHead(); }, { icon: listed ? 'check' : 'plus' });
       if (trailer) put('trailer', 'Trailer', () => openTrailer(trailer), { icon: 'film' });
-      if (!series) put('seen', watched ? 'Watched' : 'Mark watched', () => { setMarked(m, [m.id], !watched); paintHead(); }, { icon: watched ? 'circle-check' : 'circle' });
+      // Watched here and on every account, or off them all. A series' is the episode Play is on, which then goes on to the next.
+      put('seen', done ? 'Watched' : next ? 'Mark ' + called(next) + ' watched' : 'Mark watched', () => {
+        setMarked(m, [vid], !done);
+        marked();
+      }, { icon: 'circle-check' });
       put('lang', 'Language: ' + (lang ? langName(lang) : 'Any'), () => {
-        sheet('Language', [{ value: '', label: 'Any' }].concat(LANGS.map(l => ({ value: l[0], label: l[1] }))), lang, v => { lang = v; paintHead(); paintSources(); });
+        sheet('Release language', [{ value: '', label: 'Any language' }].concat(LANGS.map(l => ({ value: l[0], label: l[1] }))), lang, v => { lang = v; paintHead(); paintSources(); });
       }, { icon: 'languages' });
       // The remote stays on its button, by what it is: others come in beside it.
       const on = inFocus(), held = on && head.contains(on), was = held && on._key ? on : old && old._last;
-      const same = was && Array.prototype.filter.call(row.children, b => b._key === was._key)[0];
-      if (same) buttons._last = same;
+      const twin = (el, of) => of && Array.prototype.filter.call(el.children, b => b._key && b._key === of._key)[0];
+      if (twin(row, was)) buttons._last = twin(row, was);
+      const crew = m.director && m.director.length ? crewLine(series ? 'Creators' : 'Director', [].concat(m.director).slice(0, 2), !kidsOn() && tm ? tm.directors : []) : null;
       swap(head, [
         mark,
         facts(m, '.gap14'),
-        cert || watched ? h('div.row', { style: 'margin-top:12rem' }, [cert ? h('div.cert', { text: cert }) : null, watched ? h('div.watchedbadge', null, [h('div.dot', null, icon('check', 13)), 'Watched']) : null]) : null,
+        cert || watched ? h('div.row', { style: 'margin-top:12rem' }, [cert ? h('div.cert', { text: cert }) : null, watched ? h('div.watchedbadge', null, [h('div.dot', null, icon('check', 13)), 'Watched', day ? h('span.day', { text: '  ·  ' + day }) : null]) : null]) : null,
         story || m.description ? h('div.t-body.plot.clamp4', { text: story || m.description }) : null,
         m.cast && m.cast.length ? h('div.people.one', null, [h('b', { text: 'Starring: ' }), m.cast.slice(0, 4).join(', ')]) : null,
-        (m.director || []).length ? h('div.people.one', null, [h('b', { text: (series ? 'Creators' : 'Director') + ': ' }), [].concat(m.director).slice(0, 2).join(', ')]) : null,
+        crew,
         m.awards ? h('div.people.one', null, [h('b', { text: 'Awards: ' }), m.awards]) : null,
         buttons
       ]);
-      if (held) land(mark.contains(on) ? on : same || play);
+      if (held) land(mark.contains(on) ? on : twin(row, on) || (crew && twin(crew, on)) || play);
     }
 
     // TMDB's cast, makers and recommendations, and a film's collection: they come in after the page.
@@ -638,6 +640,16 @@ function detailPage(preview) {
     function arrived() { if (!tabsBlock.body || !tabsBlock.body.contains(inFocus() || null)) paintTabs(); }
     tmdbIn.then(t => {
       if (!t) return;
+      if (kidsOn() && tooOldForKids(t.cert)) {
+        // The whole page, from wherever it was opened: nothing on it plays or goes on looking.
+        page.locked = true;
+        page.repaint = null;
+        letCool();
+        ['background-color', '--page', '--page85'].forEach(p => el.style.removeProperty(p));
+        swap(el, tooOldNote(m.name, t.cert, () => closePage(page.layer)));
+        if (covered()) page.layer.last = null; else TV.focus(el.querySelector('.tvbtn'));
+        return;
+      }
       tm = t;
       if (!m.certification && t.cert) m.certification = t.cert;
       paintHead();
@@ -671,9 +683,9 @@ function detailPage(preview) {
     // WatchOrders.kt: the films in the order to watch them, this one among them.
     function paintCollection(body) {
       const seen = id => ratioOf(id) >= WATCHED_AT || !!(stremioLib.films[id] || nuvioLib.films[id] || trackLib.films[id]);
-      const row = h('div.in');
+      const row = h('div.in'), at = order.films.indexOf(m.id), done = order.films.filter(seen).length;
       order.films.forEach(() => row.appendChild(h('div.placeholder')));
-      add(body, [h('div.t-title.bold', { text: order.name, style: 'margin-top:18rem' }), h('div.t-meta.faint', { text: orderLine(order, seen) }),
+      add(body, [h('div.t-title.bold', { text: order.name, style: 'margin-top:18rem' }), h('div.t-meta.faint', { text: 'Film ' + (at + 1) + ' of ' + order.films.length + (done ? '  ·  ' + done + ' watched' : '') }),
         order.story ? h('div.t-body.muted.clamp3', { text: order.story, style: 'max-width:860rem;margin-top:6rem' }) : null,
         h('div.track.prow.tall', { 'data-row': '1' }, row)]);
       Promise.all(order.films.map(id => getMeta('movie', id).catch(() => ({ id, type: 'movie', name: id })))).then(ms => {
@@ -681,47 +693,42 @@ function detailPage(preview) {
         const had = row.contains(document.activeElement);
         swap(row, ms.map((x, i) => posterCard(x, { sub: (i + 1) + '  ·  ' + (x.id === m.id ? tr('This film') : seen(x.id) ? tr('Watched') : String(x.releaseInfo || x.year || '').slice(0, 4)),
           onClick: x.id === m.id ? () => TV.focus(head.querySelector('.tvbtn')) : null })));
+        // Opened at the film before this one.
+        const from = row.children[Math.max(0, at - 1)];
+        row.parentNode._last = from.querySelector('.f');
+        slideTo(row, 'x', Math.max(0, Math.min(offsetIn(from, row).x, row.scrollWidth - row.parentNode.clientWidth)));
         if (had) refocus(page);
       });
     }
 
     // [chipsWas] and [rowWas]: the rows this one takes the place of; it stands where they stood.
     function paintEpisodes(body, chipsWas, rowWas) {
-      const seasons = [];
-      eps.forEach(v => { if (seasons.indexOf(v.season) < 0) seasons.push(v.season); });
-      seasons.sort((a, b) => (a || 999) - (b || 999));
-      if (season == null) season = (forEp && eps.filter(v => v.id === forEp)[0] || upNext()).season;
-      const chipsIn = h('div.in');
-      seasons.forEach(sn => {
-        const c = chip(sn ? 'Season ' + sn : 'Specials', sn === season, () => { season = sn; paintSection(); });
-        chipsIn.appendChild(c);
-      });
-      const inSeason = eps.filter(v => v.season === season);
-      const out = inSeason.filter(v => ratioOf(v.id) < WATCHED_AT);
-      const done = !out.length;
-      // A whole season reaches every service signed in: asked first (BulkMarkSheet).
-      chipsIn.appendChild(chip(done ? 'Season ' + season + ' watched' : 'Mark season ' + season + ' watched', done, () => {
-        const ids = (done ? inSeason : out).map(v => v.id);
+      const chipsIn = h('div.in'), inGroup = groups[group], season = inGroup[0].season;
+      // Another season: what was picked and is looked for belongs to the one being left.
+      groups.forEach((g, i) => chipsIn.appendChild(chip(through ? num(g[0]) + '–' + num(g[g.length - 1]) : g[0].season ? 'Season ' + g[0].season : 'Specials', i === group,
+        () => { group = i; picked = forEp = hits = wants = null; busy = false; paintSection(); paintPlay(); })));
+      const ids = through || !season ? [] : inGroup.filter(v => isOut(v)).map(v => v.id), done = ids.every(id => ratioOf(id) >= WATCHED_AT);
+      // A whole season, what is out of it, reaches every service signed in: asked first (BulkMarkSheet).
+      if (ids.length) chipsIn.appendChild(chip(done ? 'Season ' + season + ' watched' : 'Mark season ' + season + ' watched', done, () => {
         sheet(done ? 'Unmark season ' + season + '?' : 'Mark season ' + season + ' watched?', [
           { value: 'yes', label: done ? 'Unmark ' + ids.length + ' episodes' : 'Mark ' + ids.length + ' episodes watched', hint: 'Stremio, Nuvio, AniList, Simkl and MDBList too' },
           { value: 'no', label: 'Cancel' }], undefined, v => {
           if (v !== 'yes') return;
           setMarked(m, ids, !done);
           toast(ids.length + (done ? ' episodes unmarked' : ' episodes marked watched'));
-          paintSection();
-          paintHead();
+          marked();
         });
       }));
       const chips = h('div.track.seasons', { 'data-row': '1' }, chipsIn);
       chips.firstChild._last = null;
       const row = h('div.in');
       const sel = forEp;
-      const sn = season, at = inSeason.findIndex(v => v.id === sel);
-      feed(row, inSeason, v => {
+      const shownGroup = group, at = inGroup.findIndex(v => v.id === sel);
+      feed(row, inGroup, v => {
         const r = ratioOf(v.id);
-        const isSel = v.id === sel, hidden = spoils(v.id), pic = (stills[sn] || {})[v.episode] || cardArt(v.thumbnail || wideOf(m));
+        const isSel = v.id === sel, hidden = spoils(v.id), pic = (stills[v.season] || {})[v.episode] || cardArt(v.thumbnail || wideOf(m));
         const card = h('div.epcard', null, [
-          h('button.f.fx.ring.still.art', { bg: hidden ? null : pic, onclick: () => { forEp = v.id; loadSources(v).then(() => { const f = srcBlock.querySelector('.source'); if (f && episodeOn() === v.id) land(f); }); paintSection(); } }, [
+          h('button.f.fx.ring.still.art', { bg: hidden ? null : pic, onclick: () => { picked = v; wants = v.id; loadSources(v); paintHead(); paintSection(); } }, [
             hidden ? h('div.spoiler.art', { bg: pic }) : null,
             busy && isSel ? h('div.busy', null, spinner(30)) : null,
             isSel && !busy ? h('div.bar4.sel') : r >= WATCHED_AT ? h('div.bar4.done') : r > 0.02 ? h('div.bar4', null, h('i', { style: 'width:' + Math.round(r * 100) + '%' })) : null
@@ -730,25 +737,30 @@ function detailPage(preview) {
         ]);
         card._ep = v.id;
         return card;
-      }, Math.max(at + 1 + ROW_FIRST, rowWas && rowWas._season === sn ? rowWas.children.length : 0), ROW_AHEAD);
-      row._season = sn;
+      }, Math.max(at + 1 + ROW_FIRST, rowWas && rowWas._group === shownGroup ? rowWas.children.length : 0), ROW_AHEAD);
+      row._group = shownGroup;
       if (chipsWas) slideTo(chipsIn, 'x', chipsWas._x);
-      if (rowWas && rowWas._season === sn) slideTo(row, 'x', rowWas._x);
+      if (rowWas && rowWas._group === shownGroup) slideTo(row, 'x', rowWas._x);
       const epsRow = h('div.track.eps.tall', { 'data-row': '1' }, row);
       const remembered = at >= 0 ? row.children[at].querySelector('.still') : null;
       if (remembered) epsRow._last = remembered;
       chips._last = chipsIn.querySelector('.chip.on');
       add(body, [chips, epsRow]);
       // TMDB's stills, where metahub has none (much of anime past season 1): laid on in place, focus kept.
-      const lay = map => Array.prototype.forEach.call(row.querySelectorAll('.still'), (b, i) => { const u = map[inSeason[i].episode]; if (u) (b.querySelector('.spoiler') || b).style.backgroundImage = 'url(' + JSON.stringify(u) + ')'; });
-      if (!stills[sn] && sn > 0) tmdbStills(m.id, sn).then(map => { stills[sn] = map; if (body.contains(row)) lay(map); });
-      // The names and stories in the viewer's language, the same way.
-      if (!words[sn]) episodeWords(m.id, sn).then(map => { words[sn] = map; if (body.contains(row)) Array.prototype.forEach.call(row.children, (c, i) => swap(c.lastChild, epWords(inSeason[i]))); });
+      const cards = (sn, then) => { if (body.contains(row)) Array.prototype.forEach.call(row.children, (c, i) => { if (inGroup[i].season === sn) then(c, inGroup[i]); }); };
+      inGroup.map(v => v.season).filter((sn, i, all) => all.indexOf(sn) === i).forEach(sn => {
+        if (!stills[sn] && sn > 0) tmdbStills(m.id, sn).then(map => {
+          stills[sn] = map;
+          cards(sn, (c, v) => { const b = c.firstChild, u = map[v.episode]; if (u) (b.querySelector('.spoiler') || b).style.backgroundImage = 'url(' + JSON.stringify(u) + ')'; });
+        });
+        // The names and stories in the viewer's language, the same way.
+        if (!words[sn]) episodeWords(m.id, sn).then(map => { words[sn] = map; cards(sn, (c, v) => swap(c.lastChild, epWords(v))); });
+      });
     }
     // Under an episode's picture: its number, name and story; one that would spoil keeps them to itself.
     function epWords(v) {
       const hidden = spoils(v.id), here = (words[v.season] || {})[v.episode] || {}, story = hidden ? 'Hidden until you watch it.' : here.story || v.overview || v.description;
-      return [h('div.line', null, [hidden ? null : h('div.num', { text: String(v.episode) }), h('div.epname.one', { text: !hidden && (here.name || v.name || v.title) || 'Episode ' + v.episode }), ratioOf(v.id) >= WATCHED_AT ? h('div.tick', null, icon('circle-check', 18)) : null]),
+      return [h('div.line', null, [hidden ? null : h('div.num', { text: String(num(v)) }), h('div.epname.one', { text: !hidden && (here.name || v.name || v.title) || 'Episode ' + num(v) }), ratioOf(v.id) >= WATCHED_AT ? h('div.tick', null, icon('circle-check', 18)) : null]),
         story ? h('div.t-meta.ov.clamp2', { text: story }) : null];
     }
 
@@ -781,7 +793,7 @@ function detailPage(preview) {
       delete found[vid];
       paintSources();
       paintPlay();
-      const asked = findSources(m.type, vid, some => { if (forEp === vid) { hits = some; paintSources(); paintPlay(); warm(); } });
+      const asked = findSources(m.type, vid, some => { if (forEp === vid) { hits = some; paintSources(); toSources(vid); paintPlay(); warm(); } });
       soon = asked.soon;
       return whole = asked.then(r => {
         found[vid] = r.hits;
@@ -791,21 +803,39 @@ function detailPage(preview) {
         warm();
         page.addonsFound = r.addons;
         paintSources();
+        toSources(vid);
         if (series && section === 'episodes') paintSection();
       });
     }
+    // An episode was picked: the remote goes on to its first source as it lands, unless it has left the card.
+    function toSources(vid) {
+      const first = wants === vid && srcBlock.querySelector('.source');
+      if (!first) return;
+      wants = null;
+      if (episodeOn() === vid) land(first);
+    }
+    // Marked here: Play goes on to the next, and its sources with it when it is in the season on show. One picked stays.
+    function marked() {
+      const n = upNext();
+      if (n) leftAt = continueAt(m, eps).id;
+      if (n && n.id !== forEp && groups[group].indexOf(n) >= 0) loadSources(n);
+      paintHead();
+      if (section === 'episodes') paintSection();
+    }
     function shownHits() { return (hits || []).filter(x => langMatch(x, lang)); }
+    function listedHits() { return shownHits().filter(x => (!qual || x.quality === qual) && (!addonPick || x.addon === addonPick)); }
 
     function paintSources() {
-      if (series && !forEp) return clear(srcBlock);
-      if (!series && section !== 'sources') return clear(srcBlock);
-      if (series && section !== 'episodes') return clear(srcBlock);
-      const focusedIdx = Array.prototype.indexOf.call(srcBlock.querySelectorAll('.f'), inFocus());
+      if (section !== (series ? 'episodes' : 'sources')) return clear(srcBlock);
+      if (series && !forEp) return swap(srcBlock, h('div.note', { text: 'Choose an episode to see what is available.', style: 'margin-top:22rem' }));
+      // A source by its place among them: more come in, and rows of chips above them.
+      const on = inFocus(), like = on && on.classList.contains('source') ? '.source' : '.f', focusedIdx = Array.prototype.indexOf.call(srcBlock.querySelectorAll(like), on);
       const all = shownHits();
       const quals = [];
       all.forEach(x => { if (x.quality && quals.indexOf(x.quality) < 0) quals.push(x.quality); });
-      const listed = all.filter(x => (!qual || x.quality === qual) && (!addonPick || x.addon === addonPick));
-      const shown = showAll ? listed : listed.slice(0, 5);
+      quals.sort((a, b) => QUALITY_ORDER.indexOf(a) - QUALITY_ORDER.indexOf(b));
+      const fits = listedHits(), listed = fits.slice(0, MAX_SOURCES);
+      const shown = showAll ? listed : listed.slice(0, FIRST_SOURCES);
       const v = series ? eps.filter(x => x.id === forEp)[0] : null;
       const kids = [];
       if (v) kids.push(h('div.t-title.bold', { text: 'Sources for ' + epCode(v.season, v.episode), style: 'margin:22rem 0 4rem' }));
@@ -827,36 +857,38 @@ function detailPage(preview) {
       }
       const box = h('div.sources', { style: 'margin-top:12rem' });
       if (busy && !all.length) box.appendChild(h('div.row', null, [spinner(22), h('div.t-body', { text: '   Asking your addons…' })]));
-      else if (!all.length) box.appendChild(h('div.note', { text: !addons.some(a => a.on && a.resources.some(r => r.name === 'stream')) ? 'No addon here finds streams. Add one in Settings → Addons, or sign in to Stremio to bring yours.' : 'No sources found' + (lang ? ' in ' + langName(lang) : '') + '.' }));
+      else if (busy) box.appendChild(h('div.note', { text: fits.length + ' so far · finding more…', style: 'margin-bottom:10rem' }));
+      else if (!all.length) box.appendChild(h('div.note', { text: !page.addonsFound ? NO_ADDONS : lang ? 'Nothing found in ' + langName(lang) + '. Change the language and try again.' : 'Nothing found. Try another episode, or add another addon under Settings → Addons.' }));
       shown.forEach(x => box.appendChild(sourceRow(x, () => {
         const ctx = ctxFor(v);
-        ctx.start = resumeAt(ctx.videoId);
+        ctx.start = resumeAt(v);
         playHit(ctx, x, all);
       }, { runtime: (parseInt(m.runtime, 10) || 0) * 60 })));
-      if (busy && all.length) box.appendChild(h('div.row', null, [spinner(22), h('div.t-meta', { text: 'Finding more…' })]));
       kids.push(box);
-      if (!showAll && listed.length > 5) kids.push(h('div', { style: 'margin-top:12rem' }, tvButton('Show all ' + listed.length + ' sources', () => {
+      if (listed.length > shown.length) kids.push(h('div', { style: 'margin-top:12rem' }, tvButton('Show all ' + listed.length + ' sources', () => {
         showAll = true; paintSources();
         const rows = srcBlock.querySelectorAll('.source');
-        if (rows[5]) TV.focus(rows[5]);
+        if (rows[FIRST_SOURCES]) TV.focus(rows[FIRST_SOURCES]);
       }, { icon: 'chevron-down' })));
       swap(srcBlock, kids);
       if (focusedIdx < 0) return;
-      const f = srcBlock.querySelectorAll('.f');
+      const f = srcBlock.querySelectorAll(like);
       if (f.length) land(f[Math.min(focusedIdx, f.length - 1)]); else toEpisode(forEp); // another episode's are looked for
     }
 
+    const first = upNext();
+    let leftAt = first && first.id; // where the series stood at the last look
+    if (first) toGroup(first);
     paintHead();
     paintTabs();
-    if (!series) loadSources(null);
-    let leftAt = null;
-    if (series) { const n = upNext(); leftAt = forEp = n.id; season = n.season; loadSources(n); }
+    loadSources(first);
     page.repaint = () => {
       // Back from the player, the page goes on to where it got to: the season and sources stayed at the first episode.
-      const n = series ? upNext() : null;
+      const n = series ? continueAt(m, eps) : null;
       if (n && n.id !== leftAt) {
         leftAt = n.id;
-        if (forEp !== n.id) { season = n.season; loadSources(n); }
+        picked = null;
+        if (forEp !== n.id) { toGroup(n); loadSources(n); }
       }
       paintHead(); if (section === 'episodes') paintSection(); warm(); };
   }

@@ -585,3 +585,12 @@ body.playing #app > .page:not(.player), body.playing .rail { visibility: hidden;
 .trailer { position: absolute; left: 0; top: 0; width: 100%; height: 100%; background: #000; z-index: 60; display: flex; align-items: center; justify-content: center; }
 .trailer iframe, .trailerkeys { position: absolute; left: 0; top: 0; width: 100%; height: 100%; border: 0; }
 .trailer iframe { pointer-events: none; }
+.people.crew { display: flex; flex-wrap: wrap; white-space: pre; }
+.people.crew > * { padding: 3rem 0; }
+.people.crew > .f { padding: 3rem 6rem; border-radius: 6rem; color: var(--text); text-decoration: underline; --grow: 1.06; }
+.people.crew > .f:focus { background: #fff; color: #000; }
+.watchedbadge .day { font-weight: 400 !important; white-space: pre; color: var(--muted); }
+.tooold { flex-direction: column; text-align: center; }
+.tooold > svg { color: var(--muted); }
+.tooold > .t-title { margin-top: 16rem; }
+.tooold > .t-meta { margin: 6rem 0 24rem; color: var(--muted); }

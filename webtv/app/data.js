@@ -73,9 +73,8 @@ function slim(r) {
   if (!r || !Array.isArray(r.metas)) return r;
   return Object.assign({}, r, { metas: r.metas.map(m => {
     if (!m) return m;
-    const out = Object.assign({}, m), n = seasonsOf(m);
+    const out = Object.assign({}, m);
     NOT_KEPT.forEach(k => { delete out[k]; });
-    if (n) out.seasons = n;
     return out;
   }) });
 }
@@ -676,6 +675,7 @@ function stremioLoad() {
       if (st.timeOffset > 0 && st.duration > 0 && st.timeOffset / st.duration < WATCHED_AT) {
         const ep = /:(\d+):(\d+)$/.exec(st.video_id || '');
         m.progress = st.timeOffset / st.duration * 100;
+        m.t = st.timeOffset / 1000;
         m.ep = ep ? { season: Number(ep[1]), episode: Number(ep[2]) } : null;
         m.mtime = Date.parse(it._mtime) || 0;
         stremioLib.paused.push(m);
@@ -955,10 +955,6 @@ function orderOf(imdb) {
   }).catch(() => null);
 }
 // "3 films · 1 watched · more coming".
-function orderLine(o, seen) {
-  const done = o.films.filter(id => seen(id)).length;
-  return [plural(o.films.length, 'film'), done ? done + ' watched' : null, o.more ? 'more coming' : null].filter(Boolean).join('  ·  ');
-}
 
 /* ---------- Recaps and intros (IntroDb): introdb.app, then TheIntroDB ---------- */
 const skips = {};
