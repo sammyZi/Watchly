@@ -109,6 +109,7 @@ public sealed partial class SettingsView : UserControl
             new("lock", "Privacy policy", "What stays here and what is sent", "data", () => Go("Privacy policy")),
             new("file", "Terms and conditions", "The rules for using Watchly", "agreement licence", () => Go("Terms and conditions")),
         });
+        groups.Add(new() { new("sliders", "Experimental", "New things to try, starting with an equalizer", "equalizer sound bass voices", () => Go("Experimental")) });
         if (WhatsNew.Now.Count > 0) groups.Add(new() { new("award", "What's new", $"New in version {Updates.Version}", "update changelog release notes features", shell.ShowWhatsNew) });
         return groups;
     }
@@ -201,6 +202,7 @@ public sealed partial class SettingsView : UserControl
                 page.Children.Add(SubdlGroup());
                 page.Children.Add(TorBoxGroup());
                 break;
+            case "Experimental": ExperimentalPage(); break;
             case "Storage": StoragePage(); break;
             case "Legal notice": page.Children.Add(AgreementView.Sections(Legal.Notice)); break;
             case "Privacy policy":
@@ -219,8 +221,6 @@ public sealed partial class SettingsView : UserControl
         // The one picked by hand isn't among those found.
         var players = OtherPlayers.Found().Select(p => (p.Path, p.Name)).ToList();
         if (S.ExternalPlayer.Length > 0 && players.All(p => p.Path != S.ExternalPlayer)) players.Add((S.ExternalPlayer, OtherPlayers.NameOf(S.ExternalPlayer)));
-        var show = Ui.Button(Ui.Text("Show", "Label", "Accent", 13, FontWeights.SemiBold), shell.ShowStillWatching);
-        show.Margin = new Thickness(0, 0, 16, 0);
         page.Children.Add(Group("Playback", new StackPanel
         {
             Children =
@@ -229,7 +229,7 @@ public sealed partial class SettingsView : UserControl
                     players.Prepend((Path: "", Name: "Watchly's own player")).Append((Own, "Another program")).ToArray(), S.ExternalPlayer,
                     v => { if (v == Own) PickPlayer(); else Set(S with { ExternalPlayer = v }); }, v => v is not ("" or Own)),
                 Row("Are you still watching?", "After three episodes in a row with nobody touching the player, it asks before going on.",
-                    new StackPanel { Orientation = Orientation.Horizontal, Children = { show, Toggle(S.StillWatching, v => Set(S with { StillWatching = v })) } }),
+                    Toggle(S.StillWatching, v => Set(S with { StillWatching = v }))),
                 Row("Content warnings", "As a film or episode starts: its age rating, and how much violence, language and the like viewers say it has.",
                     Toggle(S.ContentWarnings, v => Set(S with { ContentWarnings = v }))),
                 Row("Skip intros automatically", "Where an episode's intro is known, jump past it instead of showing the Skip intro button. Once per episode — seek back to watch it.",

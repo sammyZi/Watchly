@@ -551,7 +551,7 @@ public sealed record AppSettings
     public bool PartyShowReactions { get; init; } = true;
 
     // The phone's newer ones, under its names.
-    /// <summary>Quiet sounds and voices louder, loud ones as they were: see <see cref="PlayerExtras.VlcArgs"/>.</summary>
+    /// <summary>Quiet sounds and voices louder, loud ones as they were: see <see cref="SoundChain"/>.</summary>
     public bool NightMode { get; init; }
     /// <summary>Experimental. <see cref="EqOwn"/> is kept while a ready-made sound is on.</summary>
     public bool EqualizerOn { get; init; }

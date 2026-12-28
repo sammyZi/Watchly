@@ -428,6 +428,15 @@ public sealed partial class PlayerView
 
     void Draw()
     {
+        warnings.Clear = !showUi && !Preparing && !PauseCard && !buffering && !stalled && !showInfo && !SheetOpen && !pip && !askStill && outside is null && hud is null;
+        if (askStill || outside is not null)
+        {
+            overlay.Background = Brushes.Black;
+            controlsLayer.Root = loadingLayer.Root = null;
+            chrome.Children.Add(outside is { } there ? PlayingElsewhere(there.App) : StillWatching(ShownTitle, PlayNext, RequestExit));
+            RenderFailure();
+            return;
+        }
         if (Preparing)
         {
             overlay.Background = Brushes.Black;
@@ -478,6 +487,11 @@ public sealed partial class PlayerView
         if (sourcesOpen) chrome.Children.Add(SourcesPanel());
         if (searchingSubs) chrome.Children.Add(SearchSheet());
         if (langOpen) chrome.Children.Add(LangSheet());
+        if (chaptersOpen) chrome.Children.Add(ChaptersSheet());
+        if (equalizerOpen) chrome.Children.Add(EqualizerCard());
+        if (styleOpen) chrome.Children.Add(StyleSheet());
+        if (fontsOpen) chrome.Children.Add(FontsSheet());
+        if (playersOpen) chrome.Children.Add(PlayersSheet());
         // The party's panel; with no party, the one offering to start one — unless the party was just left, then it shuts.
         if (partyOpen && Party.Room is not null) { partyWasRoom = true; chrome.Children.Add(PartyPanel()); }
         else if (partyOpen && !partyWasRoom) chrome.Children.Add(StartPartyPanel());
@@ -619,6 +633,8 @@ public sealed partial class PlayerView
             Open(() => speedOpen = true);
         });
         Add("captions", "Audio & subtitles", player.Spu >= 0, () => Open(() => picking = true));
+        // Only once it is in use: found the first time beside the audio tracks.
+        if (shell.Settings.EqualizerOn) Add("sliders", "Equalizer", true, () => Open(() => equalizerOpen = true));
         Add("picture-in-picture-2", "Mini player (P)", false, TogglePip);
         Add("ellipsis", "More", scaleIdx != 0 || sleepIdx != 0 || session?.WholeFile == true, () => Open(() => more = true));
         if (series is not null) Add("list", "Episodes", false, () => Open(() => { episodesOpen = true; seriesSeason = null; }));
@@ -809,7 +825,8 @@ public sealed partial class PlayerView
     };
 
     /// <summary>A card with its name and rows.</summary>
-    FrameworkElement Sheet(string title, FrameworkElement rows, FrameworkElement? above = null, double width = 260)
+    /// <param name="start">How far down it opens.</param>
+    FrameworkElement Sheet(string title, FrameworkElement rows, FrameworkElement? above = null, double width = 260, double start = 0)
     {
         var page = new DockPanel();
         foreach (var part in new FrameworkElement?[] { At(WText(title, 14, null, FontWeights.Bold), 14, 0, 14, 6), above })
@@ -818,14 +835,17 @@ public sealed partial class PlayerView
                 DockPanel.SetDock(part, Dock.Top);
                 page.Children.Add(part);
             }
-        page.Children.Add(Scroller(title, rows));
+        page.Children.Add(Scroller(title, rows, start));
         return Card(page, width);
     }
 
     /// <param name="under">The hint on a line of its own, for one too long to stand at the end.</param>
-    FrameworkElement SheetRow(string label, bool on, Action onClick, string? hint = null, bool under = false)
+    /// <param name="named">The label is a name — a chapter's, a font's — which isn't translated.</param>
+    FrameworkElement SheetRow(string label, bool on, Action onClick, string? hint = null, bool under = false, bool named = false)
     {
-        var words = new StackPanel { VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(8, 0, 0, 0), Children = { WText(label, 13, on ? Brushes.White : Muted, on ? FontWeights.Bold : FontWeights.Medium) } };
+        var name = WText(label, 13, on ? Brushes.White : Muted, on ? FontWeights.Bold : FontWeights.Medium);
+        if (named) Words.AsWritten(name);
+        var words = new StackPanel { VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(8, 0, 0, 0), Children = { name } };
         var row = new DockPanel { Children = { Tick(on, Red) } };
         if (hint is not null)
         {
@@ -833,6 +853,8 @@ public sealed partial class PlayerView
             if (under) words.Children.Add(more);
             else
             {
+                // A chapter's name can be a sentence.
+                more.MaxWidth = 150;
                 DockPanel.SetDock(more, Dock.Right);
                 row.Children.Add(At(Place(more, HorizontalAlignment.Right, VerticalAlignment.Center), 10));
             }
@@ -856,15 +878,17 @@ public sealed partial class PlayerView
     /// <summary>Sleep and download are toggles: the sheet stays up, its hint showing the new setting.</summary>
     FrameworkElement MoreSheet()
     {
-        var rows = new List<FrameworkElement>
-        {
-            SheetRow("Picture", false, () => Open(() => pictureOpen = true), Scales[scaleIdx].Label),
-            SheetRow("Sleep timer", false, CycleSleep, SleepLabel),
-        };
+        var rows = new List<FrameworkElement>();
+        if (chapters.Count > 0) rows.Add(SheetRow("Chapters", false, () => Open(() => chaptersOpen = true), ChapterNow is >= 0 and var at ? chapters[at].Name : null));
+        rows.Add(SheetRow("Picture", false, () => Open(() => pictureOpen = true), Scales[scaleIdx].Label));
+        rows.Add(SheetRow("Equalizer", false, () => Open(() => equalizerOpen = true), Sound?.Label ?? "Off"));
+        rows.Add(SheetRow("Sleep timer", false, CycleSleep, SleepLabel));
         if (session is not null && !session.Borrowed) rows.Add(SheetRow("Download ahead", false, ToggleWholeFile, session.WholeFile ? "Whole file" : "Next 5 minutes"));
         // Shut, so the numbers it turns on are in sight over the film.
         rows.Add(SheetRow("Stats", false, () => { more = false; ToggleInfo(); }, showInfo ? "On" : "Off"));
         if (session is not null) rows.Add(SheetRow("Save a copy", false, SaveCopy, "To the Downloads tab"));
+        if (CanGoOut && media is not null && (others ??= OtherPlayers.Found()).Count > 0)
+            rows.Add(SheetRow("Play in another app", false, () => { if (others.Count == 1) GoOutside(others[0].Path); else Open(() => playersOpen = true); }, others.Count == 1 ? others[0].Name : null));
         rows.Add(SheetRow("Keyboard shortcuts", false, () => { more = false; ShowShortcutsHelp(); }, "H"));
         return Sheet("More", Rows(rows));
     }
@@ -900,7 +924,7 @@ public sealed partial class PlayerView
     {
         var audio = player.AudioTrackDescription.Where(t => t.Id >= 0).ToList();
         if (audio.Count == 0) return Rows(new[] { At(WText("No audio tracks detected", 13, Faint), 14, 8) });
-        return Rows(audio.Select(t =>
+        return Rows(audio.Select<LibVLCSharp.Shared.Structures.TrackDescription, FrameworkElement>(t =>
         {
             var label = string.IsNullOrWhiteSpace(t.Name) ? $"Audio Track {t.Id}" : TrackName(t.Name);
             return TrackRow(label, player.AudioTrack == t.Id, () =>
@@ -910,7 +934,7 @@ public sealed partial class PlayerView
                 ShowHud($"Audio: {label}");
                 Render();
             });
-        }));
+        }).Concat(SoundRows()));
     }
 
     StackPanel SubtitleList()
@@ -938,6 +962,7 @@ public sealed partial class PlayerView
             SearchSubs(subQuery);
             Render();
         }, "search"));
+        list.Children.Add(TrackRow("Subtitle style", false, () => Open(() => styleOpen = true), "type"));
         if (on < 0) return list;
         list.Children.Add(TimingRows());
         list.Children.Add(SizeRow());
@@ -1123,13 +1148,14 @@ public sealed partial class PlayerView
         double w = overlay.ActualWidth * 0.4, h = overlay.ActualHeight;
         if (w <= 0 || h <= 0 || pip) return;
         var forward = seconds > 0;
+        var ink = SeekBar.Way(seconds);
         // Straight along the screen's edge, bulging into the picture.
         var bulge = Geometry.Parse(forward
             ? FormattableString.Invariant($"M{w},0 H{w * 0.2} Q{-w * 0.2},{h / 2} {w * 0.2},{h} H{w} Z")
             : FormattableString.Invariant($"M0,0 H{w * 0.8} Q{w * 1.2},{h / 2} {w * 0.8},{h} H0 Z"));
-        var chevrons = WIcon("chevrons-right", 34);
+        var chevrons = WIcon("chevrons-right", 34, ink);
         if (!forward) chevrons.LayoutTransform = new ScaleTransform(-1, 1);
-        var words = new StackPanel { Children = { chevrons, At(Place(WText($"{Math.Abs(seconds)} seconds", 13, null, FontWeights.Medium), HorizontalAlignment.Center, VerticalAlignment.Center), 0, 2) } };
+        var words = new StackPanel { Children = { chevrons, At(Place(WText($"{Math.Abs(seconds)} seconds", 13, ink, FontWeights.Medium), HorizontalAlignment.Center, VerticalAlignment.Center), 0, 2) } };
         words.LayoutTransform = new ScaleTransform(ControlsScale, ControlsScale);
         var flash = new Grid { Width = w, Height = h, Tag = "flash", Children = { new Path { Data = bulge, Fill = Black(0x73) }, Place(words, HorizontalAlignment.Center, VerticalAlignment.Center) } };
         Canvas.SetLeft(flash, forward ? overlay.ActualWidth - w : 0);
@@ -1139,7 +1165,7 @@ public sealed partial class PlayerView
         flash.BeginAnimation(OpacityProperty, fade);
     }
 
-    /// <summary>Skip recap or intro, bottom-right, where Up next sits later.</summary>
+    /// <summary>Skip recap, intro or credits, bottom-right, where Up next sits later and takes over from it.</summary>
     FrameworkElement SkipIntroButton()
     {
         var words = OnNow?.Label ?? "Skip intro";
@@ -1150,6 +1176,13 @@ public sealed partial class PlayerView
     void SkipIntro()
     {
         if (OnNow is not { } i) return;
+        // Nothing after the credits (their end may be infinity): the episode is seen, and the next one is what they skip to.
+        if (i.Span == Core.Span.Credits && i.ToTheEnd(duration / 1000.0))
+        {
+            current = duration;
+            PlayNext();
+            return;
+        }
         SeekTo((long)(i.End * 1000));
         Render();
     }
@@ -1333,7 +1366,13 @@ public sealed class SeekBar : FrameworkElement
     public event Action<double>? Commit;
 
     static Brush Ink(byte a, byte r, byte g, byte b) { var ink = new SolidColorBrush(Color.FromArgb(a, r, g, b)); ink.Freeze(); return ink; }
-    static readonly Brush TrackInk = Ink(0x40, 255, 255, 255), HereInk = Ink(0x70, 255, 255, 255), AheadInk = Ink(0x60, 255, 255, 255), Red = Ink(255, 0xe5, 0x09, 0x14), Halo = Ink(0x47, 0xe5, 0x09, 0x14);
+    static readonly Brush TrackInk = Ink(0x40, 255, 255, 255), HereInk = Ink(0x70, 255, 255, 255), AheadInk = Ink(0x60, 255, 255, 255), Red = Ink(255, 0xe5, 0x09, 0x14);
+    static readonly Brush On = Named(PlayerExtras.SeekOn), Back = Named(PlayerExtras.SeekBack);
+    static Brush Named(string color) { var ink = new SolidColorBrush((Color)ColorConverter.ConvertFromString(color)); ink.Freeze(); return ink; }
+
+    /// <summary>A seek's colour: green going on, red going back.</summary>
+    public static Brush Way(double by) => by < 0 ? Back : On;
+
     static readonly Typeface Bold = new(Ui.Sans, FontStyles.Normal, FontWeights.Bold, FontStretches.Normal), SemiBold = new(Ui.Sans, FontStyles.Normal, FontWeights.SemiBold, FontStretches.Normal);
 
     /// <summary>How far the bar has risen to the mouse: 0.4 at rest, 1 held or under it.</summary>
@@ -1347,6 +1386,9 @@ public sealed class SeekBar : FrameworkElement
 
     /// <summary>In ms, for the time shown over the hovered spot.</summary>
     public long Duration { get; set; }
+
+    /// <summary>The film's chapters, each at its second: a gap in the bar, and the name over the time.</summary>
+    public IReadOnlyList<(string Name, double At)> Chapters { get; set; } = Array.Empty<(string, double)>();
 
     public double Value
     {
@@ -1394,29 +1436,44 @@ public sealed class SeekBar : FrameworkElement
         var at = dragging ?? (IsMouseOver ? hover : null);
         // Hovering ahead of the playhead lights the stretch up to the mouse, as YouTube does.
         if (dragging is null && at is double ahead && ahead > pct) Stretch(AheadInk, pct, ahead);
-        Stretch(Red, 0, pct);
+        // Dragged: what was played in white, and the stretch jumped over in its way's colour.
+        var ink = dragging is null ? Red : Way(pct - start);
+        Stretch(dragging is null ? Red : Brushes.White, 0, dragging is null ? pct : Math.Min(pct, start));
+        if (dragging is not null) Stretch(ink, Math.Min(pct, start), Math.Max(pct, start));
+        if (Duration > 0)
+            foreach (var (_, chapter) in Chapters)
+                if (chapter > 1) dc.DrawRectangle(Brushes.Black, null, new Rect(w * Math.Min(1, chapter * 1000 / Duration) - 1, y - thick / 2, 2, thick));
         var head = new Point(w * pct, y);
         // A soft red halo as it rises — the TV's knob.
         var glow = knob * 1.9 * (lift - Rest) / (1 - Rest);
-        if (glow > knob) dc.DrawEllipse(Halo, null, head, glow, glow);
-        dc.DrawEllipse(Red, null, head, knob, knob);
+        if (glow > knob)
+        {
+            dc.PushOpacity(0.28);
+            dc.DrawEllipse(ink, null, head, glow, glow);
+            dc.Pop();
+        }
+        dc.DrawEllipse(ink, null, head, knob, knob);
         if (at is double r && Duration > 0) DrawPeek(dc, r, w, y);
     }
 
-    /// <summary>Above the bar, over the video: the time at that spot, and how far from here it is.</summary>
+    /// <summary>Above the bar, over the video: the chapter and the time at that spot, and how far from here it is.</summary>
     void DrawPeek(DrawingContext dc, double r, double w, double y)
     {
         var dpi = VisualTreeHelper.GetDpi(this).PixelsPerDip;
         FormattedText Words(string text, Typeface face, double size, Brush ink) => new(text, System.Globalization.CultureInfo.CurrentCulture, FlowDirection.LeftToRight, face, size, ink, dpi);
         var time = Words(Format.Clock(r * Duration / 1000.0), Bold, 15, Brushes.Black);
         var off = (r - (dragging is null ? value : start)) * Duration / 1000.0;
-        var jump = Words($"{(off < 0 ? "−" : "+")}{Format.Clock(Math.Abs(off))}", SemiBold, 13, Brushes.White);
+        var jump = Words($"{(off < 0 ? "−" : "+")}{Format.Clock(Math.Abs(off))}", SemiBold, 13, Way(off));
         var pill = new Rect(0, 0, time.Width + 20, time.Height + 6);
         pill.X = Math.Clamp(w * r - pill.Width / 2, 0, Math.Max(0, w - pill.Width));
         pill.Y = y - 18 - jump.Height - 3 - pill.Height;
         dc.DrawRoundedRectangle(Brushes.White, null, pill, 6, 6);
         dc.DrawText(time, new Point(pill.X + 10, pill.Y + 3));
         dc.DrawText(jump, new Point(pill.X + (pill.Width - jump.Width) / 2, pill.Bottom + 3));
+        if (PlayerView.ChapterAt(Chapters, r * Duration / 1000.0) is not (>= 0 and var i)) return;
+        var name = Words(Chapters[i].Name, SemiBold, 13, Brushes.White);
+        (name.MaxTextWidth, name.MaxLineCount, name.Trimming) = (320, 1, TextTrimming.CharacterEllipsis);
+        dc.DrawText(name, new Point(Math.Clamp(w * r - name.Width / 2, 0, Math.Max(0, w - name.Width)), pill.Y - name.Height - 4));
     }
 
     // The peek is drawn outside the bar; only the bar itself takes the mouse.

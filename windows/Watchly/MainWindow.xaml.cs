@@ -1818,9 +1818,6 @@ public partial class MainWindow : Window
     void OnConfirmBackdrop(object sender, MouseButtonEventArgs e) => TurnDown();
     void OnSwallow(object sender, MouseButtonEventArgs e) => e.Handled = true;
 
-    /// <summary>The player's "Are you still watching?", for Settings to show.</summary>
-    public void ShowStillWatching() => Toast("Are you still watching?");
-
     public void AskClearHistory() => Confirm(
         "Clear watch history?",
         $"{HistoryList.Count} item(s) and their resume points will be deleted.",
