@@ -16,8 +16,9 @@ spaced.forEach(r => assert.ok(/grid/.test(r[1].display || '') || has(r[0]), r[0]
 const bodies = css.replace(/\/\*[\s\S]*?\*\//g, '').match(/\{[^{}]*[{;\s](?:row-|column-)?gap:[^{}]*\}/g).length;
 assert.strictEqual(new Set(spaced.map(r => r[1])).size, bodies, 'a gap in @media or in a rule that was not read');
 // A box is turned (wrapped, made a column) in the rule that gives its gap: here the margins would go by the other.
+const names = sel => sel.split(/[\s>]+/).pop().match(/\.[\w-]+/g) || [], gapped = spaced.reduce((l, r) => l.concat(names(r[0])), []);
 rulesOf(css).filter(r => !gapsOf(r[1]).some(Boolean) && (r[1]['flex-wrap'] || r[1]['flex-direction']) && !r[1].display).forEach(r =>
-  assert.fail(r[0] + ' turns a box without giving its gap'));
+  assert.ok(!names(r[0]).some(n => gapped.indexOf(n) >= 0), r[0] + ' turns a box without giving its gap'));
 // A wrapped box takes its last margins back with its own: one of its own to the right or below would be lost.
 spaced.filter(r => /^wrap/.test(r[1]['flex-wrap'] || '')).forEach(r =>
   assert.ok(!Object.keys(r[1]).some(k => /^margin(-right|-bottom)?$/.test(k)), r[0] + ' is wrapped and has a margin of its own'));

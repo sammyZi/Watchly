@@ -907,8 +907,8 @@ function playHit(ctx, hit, allHits) {
     const quals = ['4K', '2160p', '1080p', '720p', '480p'].filter(q => list.some(x => x.quality === q));
     let qual = null;
     const rows = h('div.in', { style: 'display:flex;flex-direction:column;gap:8rem' });
-    const chips = h('div.chips', { 'data-row': '1', style: 'margin:0 0 16rem;flex:none' });
-    const box = h('div.sheet', { style: 'width:560rem' }, [h('div.t-display', { text: 'Change stream' }), quals.length ? chips : null, h('div.vscroll', { 'data-margin': '80' }, rows)]);
+    const chips = h('div.chips', { 'data-row': '1' });
+    const box = h('div.sheet', { style: 'width:560rem' }, [h('div.t-display', { text: 'Change stream' }), quals.length ? h('div', { style: 'flex:none;margin-bottom:16rem' }, chips) : null, h('div.vscroll', { 'data-margin': '80' }, rows)]);
     const l = { el: h('div.sheetwrap', null, box), root: box, onBack: () => closeLayer(l) };
     function paint() {
       swap(chips, [null].concat(quals).map(q => chip(q || 'All', qual === q, () => { qual = q; paint(); TV.focus(chips.querySelector('.chip.on')); })));
