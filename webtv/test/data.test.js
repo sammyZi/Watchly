@@ -73,9 +73,9 @@ deep(run('arrangeRows')(['resume', 'upcoming', 'a', 'b', 'c'], ['a', 'upcoming',
 deep(run('arrangeRows')(['resume', 'a', 'new', 'b'], ['b', 'a', 'resume']), ['b', 'a', 'new', 'resume']);
 deep(run('arrangeRows')(['resume', 'a'], []), ['resume', 'a']);
 
-// A list is kept without its episodes, the count of seasons in their place.
+// A list is kept without its episodes.
 deep(run('slim')({ metas: [{ id: 'tt1', name: 'A', type: 'series', links: [1], videos: [{ season: 0 }, { season: 1 }, { season: 2 }, { season: 2 }] }, { id: 'tt2', name: 'B' }] }),
-  { metas: [{ id: 'tt1', name: 'A', type: 'series', seasons: 2 }, { id: 'tt2', name: 'B' }] });
+  { metas: [{ id: 'tt1', name: 'A', type: 'series' }, { id: 'tt2', name: 'B' }] });
 
 // The TV's storage full of kept answers: a resume spot is saved all the same, the oldest answers making room.
 {

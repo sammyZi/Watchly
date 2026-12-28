@@ -597,6 +597,44 @@ body.playing #app > .page:not(.player), body.playing .rail { visibility: hidden;
 .eprow .tx { flex: 1; min-width: 0; margin-left: 12rem; }
 .eprow .tx .t-meta { margin-top: 2rem; }
 
+/* ---------- The title page's extras (title.js): studio's logo, buttons that slide, reviews, blurred episodes, trailer ---------- */
+.dmark { display: flex; align-items: center; }
+.dmark > :first-child { min-width: 0; max-width: 440rem; }
+/* On the artwork the logo stands by itself, whatever plate studioPlate gives it. */
+.dmark .markstudio { width: 108rem; height: 61rem; flex: none; margin-left: 24rem; border-radius: 10rem; --grow: 1.08; animation: fadein 300ms both; }
+.dmark .markstudio > * { width: 100%; height: 100%; background: none !important; }
+.dmark .markstudio img { width: 76rem; height: 33rem; }
+/* With a resume there are six buttons: the row runs to the screen's edge and slides past it. */
+.track.dbuttons.tall { width: calc(100vw - var(--sx) + 6rem); margin: 16rem 0 -8rem -18rem; }
+.track.dbuttons > .in { gap: 14rem; }
+.tvbtn.faint { color: var(--faint); }
+.tvbtn.faint:focus { color: #000; }
+.rvcard { width: 380rem; height: 190rem; flex: none; border-radius: 12rem; background: rgba(24,24,24,.92); padding: 18rem; text-align: left; display: flex; flex-direction: column; justify-content: flex-start; --grow: 1.04; }
+.rvcard > .t-meta { margin-top: 8rem; max-height: 108rem; white-space: pre-line; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 6; overflow: hidden; }
+.rvhead { display: flex; align-items: center; max-width: 100%; flex: none; }
+.rvhead > .one { min-width: 0; }
+.rvhead svg { color: var(--imdb); margin: 0 5rem 0 12rem; }
+.rvhead .rvon { margin-left: 12rem; white-space: nowrap; }
+.rvwrap { display: flex; align-items: center; justify-content: center; background: rgba(0,0,0,.6); }
+.rvpage { width: 780rem; max-height: calc(100% - 2 * var(--sy)); padding: 32rem; border-radius: 16rem; background: var(--surface); display: flex; flex-direction: column; }
+.rvtext { margin-top: 14rem; min-height: 0; overflow: hidden; }
+.rvtext > .in { transition: transform 380ms var(--spring); }
+.rvtext .t-body { white-space: pre-line; }
+/* An episode not begun: past the picture's edges, which a blur fades. Drawn once with its row, not on every step of it. */
+.spoiler { position: absolute; left: -24rem; top: -24rem; right: -24rem; bottom: -24rem; filter: blur(10rem); }
+.trailer { position: absolute; left: 0; top: 0; width: 100%; height: 100%; background: #000; z-index: 60; display: flex; align-items: center; justify-content: center; }
+.trailer iframe, .trailerkeys { position: absolute; left: 0; top: 0; width: 100%; height: 100%; border: 0; }
+.trailer iframe { pointer-events: none; }
+.people.crew { display: flex; flex-wrap: wrap; white-space: pre; }
+.people.crew > * { padding: 3rem 0; }
+.people.crew > .f { padding: 3rem 6rem; border-radius: 6rem; color: var(--text); text-decoration: underline; --grow: 1.06; }
+.people.crew > .f:focus { background: #fff; color: #000; }
+.watchedbadge .day { font-weight: 400 !important; white-space: pre; color: var(--text); opacity: .7; }
+.tooold { flex-direction: column; text-align: center; }
+.tooold > svg { color: var(--muted); }
+.tooold > .t-title { margin-top: 16rem; }
+.tooold > .t-meta { margin: 6rem 0 24rem; color: var(--muted); }
+
 /* ---------- Looking around (browse.js): Search's start, a studio's page, a genre's. Margins, not gap: sets before 2021 have none in a flex box ---------- */
 /* Five posters spread across, as Android's grid lays them. */
 .sbody .grid, .nbody .grid { gap: 0; margin-right: calc(-1 * var(--sx)); }

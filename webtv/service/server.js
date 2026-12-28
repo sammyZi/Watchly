@@ -622,6 +622,19 @@ function dropOpen(q, cb) {
   });
 }
 
+/** YouTube's own player, the one way a trailer may be shown: it refuses a page with no address, as the app's is. title.js frames
+ *  this one; it asks 'toggle' or a number of seconds, and is told 'ready', 'playing', 'ended' or 'refused'. */
+function trailerPage(id) {
+  return '<!DOCTYPE html><html><head><style>body{margin:0;background:#000;overflow:hidden}iframe,#p{display:block;border:0;width:100vw;height:100vh}</style></head><body><div id="p"></div><script>' +
+    'var p;function say(w){parent.postMessage(w,"*")}' +
+    'function onYouTubeIframeAPIReady(){p=new YT.Player("p",{videoId:"' + id + '",playerVars:{autoplay:1,playsinline:1,rel:0,fs:0,disablekb:1,origin:location.origin},events:{' +
+    'onReady:function(){say("ready");p.playVideo()},onStateChange:function(e){if(e.data===1)say("playing");if(e.data===0)say("ended")},onError:function(){say("refused")}}})}' +
+    'addEventListener("message",function(e){if(e.source!==parent||!p||!p.seekTo)return;' +
+    'if(e.data==="toggle"){if(p.getPlayerState()===1)p.pauseVideo();else p.playVideo()}else if(typeof e.data==="number")p.seekTo(Math.max(0,p.getCurrentTime()+e.data),true)});' +
+    'document.addEventListener("visibilitychange",function(){if(document.hidden&&p&&p.pauseVideo)p.pauseVideo()});' + // off the screen, it is silent
+    '</script><script src="https://www.youtube.com/iframe_api" onerror="say(\'refused\')"></script></body></html>';
+}
+
 var server = http.createServer(function (req, res) {
   var remote = (req.socket.remoteAddress || '').replace(/^::ffff:/, '');
   // Only this TV's own app may ask: anything on the home network gets nothing.
@@ -649,6 +662,11 @@ var server = http.createServer(function (req, res) {
     if (parts[1] === 'open') return sound.createSession({ url: u.query.url, track: Number(u.query.track), convert: u.query.convert === '1', ahead: u.query.ahead }).then(function (s) { json(res, 200, s); }, no);
   }
   if (u.pathname === '/link') return require('./link').serve(req, res, u.query);
+  if (u.pathname === '/trailer') {
+    if (!/^[A-Za-z0-9_-]{11}$/.test(u.query.v)) return json(res, 400, { error: 'no video' });
+    res.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8', 'Referrer-Policy': 'origin' });
+    return res.end(trailerPage(u.query.v));
+  }
   if (u.pathname === '/plugin/fetch') return require('./relay').serve(req, res);
   // /subfile?url=  →  { text }: a subtitle file found online, unzipped.
   if (u.pathname === '/subfile') {

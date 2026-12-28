@@ -92,6 +92,19 @@ var TV = (function () {
     // A browser: `npm run service` on the same PC.
   }
 
+  /** A video in the TV's own YouTube app; rejects when there is none. */
+  function youtube(id) {
+    return new Promise(function (ok, no) {
+      if (isWebOS) return luna('luna://com.webos.applicationManager/launch', { id: 'youtube.leanback.v4', params: { contentTarget: 'https://www.youtube.com/tv?v=' + id } }, function (r) { if (r.returnValue) ok(); else no(); });
+      if (!isTizen) return window.open('https://www.youtube.com/watch?v=' + id, '_blank') ? ok() : no();
+      var app = function (op, uri, who, data, fail) {
+        try { tizen.application.launchAppControl(new tizen.ApplicationControl('http://tizen.org/appcontrol/operation/' + op, uri, null, null, data), who, ok, fail); } catch (e) { fail(); }
+      };
+      // Samsung's number for YouTube; without it, the TV's browser.
+      app('default', null, '111299001912', [new tizen.ApplicationControlData('PAYLOAD', ['v=' + id])], function () { app('view', 'https://www.youtube.com/watch?v=' + id, null, [], no); });
+    });
+  }
+
   /** Resolves once the service answers; rejects with what to tell the viewer after ~15 s. */
   var ready = null;
   function service() {
@@ -482,6 +495,7 @@ var TV = (function () {
     getJSON: getJSON,
     postJSON: postJSON,
     service: service,
+    youtube: youtube,
     player: function () { return webapisLoaded.then(getPlayer); },
     /** fn(avplay) once Samsung's player can take it; nothing on another TV. */
     avplay: function (fn) { if (player && player.whenFree) player.whenFree(fn); },
