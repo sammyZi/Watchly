@@ -185,6 +185,10 @@ public static class StartKits
     [DllImport("libc", SetLastError = true)]
     static extern int fcntl(int fd, int cmd, long r2, long r3, long r4, long r5, long r6, long r7, ref PunchHole hole);
 
+    // An Intel Mac has it in the next register, as any other argument.
+    [DllImport("libc", SetLastError = true)]
+    static extern int fcntl(int fd, int cmd, ref PunchHole hole);
+
     [StructLayout(LayoutKind.Sequential)]
     struct PunchHole { public uint Flags, Reserved; public long Offset, Length; }
 
@@ -204,7 +208,9 @@ public static class StartKits
         stream.Flush();
         if (last == first) return true;
         var hole = new PunchHole { Offset = first, Length = last - first };
-        return fcntl((int)stream.SafeFileHandle.DangerousGetHandle(), 99 /* F_PUNCHHOLE */, 0, 0, 0, 0, 0, 0, ref hole) == 0;
+        const int Punch = 99; // F_PUNCHHOLE
+        var fd = (int)stream.SafeFileHandle.DangerousGetHandle();
+        return (RuntimeInformation.ProcessArchitecture == Architecture.Arm64 ? fcntl(fd, Punch, 0, 0, 0, 0, 0, 0, ref hole) : fcntl(fd, Punch, ref hole)) == 0;
     }
 
     [StructLayout(LayoutKind.Sequential)]
