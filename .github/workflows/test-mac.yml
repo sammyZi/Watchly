@@ -7,7 +7,7 @@ name: Test Mac app
 on:
   push:
     branches:
-      - mac-check
+      - mac-check-2
   workflow_dispatch:
 
 permissions:
@@ -38,6 +38,7 @@ jobs:
       # Not a key: with one there, the studios show, and samples.json answers for TMDB.
       - run: echo 'TMDB_KEY=samples' > mobile/.env
       - run: python macos/build-app.py "$RUNNER_TEMP/rc/rcodesign.exe"
+      - run: python macos/build-app.py "$RUNNER_TEMP/rc/rcodesign.exe" x64
       - uses: actions/upload-artifact@v4
         with:
           name: watchly-mac
@@ -75,7 +76,14 @@ jobs:
     name: Run on a Mac
     needs: [build, linux]
     if: always() && needs.build.result == 'success'
-    runs-on: macos-15
+    # Two other kinds of Mac, for when macos-15 has a long queue: the newest, and an Intel one.
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { os: macos-26, app: mac }
+          - { os: macos-15-intel, app: intel-mac }
+    runs-on: ${{ matrix.os }}
     timeout-minutes: 15
     steps:
       - uses: actions/download-artifact@v4
@@ -83,7 +91,7 @@ jobs:
           merge-multiple: true
       - name: Unpack, check the signature
         run: |
-          ditto -xk Beta-Watchly-mac-*.zip .
+          ditto -xk Beta-Watchly-${{ matrix.app }}-*.zip .
           codesign --verify --deep --strict --verbose=2 Watchly.app
       - name: Self-test
         run: |
@@ -115,5 +123,5 @@ jobs:
       - uses: actions/upload-artifact@v4
         if: always()
         with:
-          name: mac-shots
+          name: mac-shots-${{ matrix.os }}
           path: shots
