@@ -92,7 +92,12 @@ import com.torrentviewer.core.quality
 import com.torrentviewer.core.bytes
 import com.torrentviewer.core.playedSize
 import com.torrentviewer.core.remoteArt
+import com.torrentviewer.core.ADDON_SHELF
+import com.torrentviewer.core.RENEW_LOOK_MS
 import com.torrentviewer.core.TOP_SHELF
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.compose.LocalLifecycleOwner
+import androidx.lifecycle.repeatOnLifecycle
 import com.torrentviewer.core.TRENDING_SHELF
 import kotlinx.coroutines.delay
 import androidx.compose.foundation.interaction.collectIsDraggedAsState
@@ -247,6 +252,7 @@ fun HomeScreen(state: HomeState, watch: Watch, who: Profile, onOpen: (Title) -> 
         settings.genres.ifEmpty { listOf("") }.map { Shelf("", kind, TOP_SHELF + it) }
     }
 
+    val lifecycle = LocalLifecycleOwner.current.lifecycle
     // Top-down, not all at once: a phone on mobile data and a burst of parallel fetches do not mix.
     // A kids profile's rows are filtered again once the family list is in.
     LaunchedEffect(shelves, tops, online, kids.allowed) {
@@ -256,6 +262,19 @@ fun HomeScreen(state: HomeState, watch: Watch, who: Profile, onOpen: (Title) -> 
             if (state.loaded[shelf.key].isNullOrEmpty() || kids.on) {
                 val titles = kids.only(Meta.peekCatalog(shelf.kind, shelf.genre) ?: Meta.catalog(shelf.kind, shelf.genre))
                 if (titles.isNotEmpty()) state.loaded[shelf.key] = titles
+            }
+        }
+        // The addons' and media servers' rows follow what is new there: as Home comes up, and while it stays up.
+        lifecycle.repeatOnLifecycle(Lifecycle.State.STARTED) {
+            while (true) {
+                for (shelf in shelves) {
+                    val titles = Meta.renewed(shelf.kind, shelf.genre?.takeIf { it.startsWith(ADDON_SHELF) } ?: continue)
+                    if (titles.isEmpty() || titles == state.loaded[shelf.key]) continue
+                    state.loaded[shelf.key] = titles
+                    // A row holds on to the card at its edge: what is new came in before it, out of sight.
+                    state.row(shelf.key).let { if (it.firstVisibleItemIndex == 0) it.requestScrollToItem(0) }
+                }
+                delay(RENEW_LOOK_MS)
             }
         }
     }

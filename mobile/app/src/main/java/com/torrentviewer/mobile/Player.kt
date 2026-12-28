@@ -141,6 +141,17 @@ import com.torrentviewer.core.Chapter
 import com.torrentviewer.core.chapterAt
 import com.torrentviewer.core.ContentGuide
 import com.torrentviewer.core.ContentWarning
+import com.torrentviewer.core.AUDIO_MOST
+import com.torrentviewer.core.AUDIO_STEP
+import com.torrentviewer.core.STARTED
+import com.torrentviewer.core.STILL_AFTER
+import com.torrentviewer.core.SpoilerArt
+import com.torrentviewer.core.Warnings
+import com.torrentviewer.core.appName
+import com.torrentviewer.core.playIntent
+import com.torrentviewer.core.playedElsewhere
+import com.torrentviewer.core.seekTint
+import com.torrentviewer.core.soundOut
 import com.torrentviewer.core.Tmdb
 import com.torrentviewer.core.Lc
 import com.torrentviewer.core.LocalFileServer
@@ -260,32 +271,11 @@ private const val SEEK_CHECK_MS = 2500L
 /** A seek that has not landed: the player goes on reporting the old time until it does. */
 private class Seeking(val target: Double, val from: Double, val since: Long, val connections: Long)
 
-/** Episodes in a row with nobody touching the player, the one ending included, before it asks whether anyone is there. */
-private const val STILL_AFTER = 3
-/** How long what a film holds stays up as it starts, once all of it is there. */
-private const val WARNINGS_MS = 5_000L
-/** The sound's step against the picture, and how far it goes either way. */
-private const val AUDIO_STEP = 50L
-private const val AUDIO_MOST = 5_000L
-
-/** Where the sound comes out: a delay set for one pair of headphones is not the speaker's. */
-private fun soundOut(audio: android.media.AudioManager): String {
-    val apart = setOf(
-        android.media.AudioDeviceInfo.TYPE_BLUETOOTH_A2DP, android.media.AudioDeviceInfo.TYPE_WIRED_HEADSET, android.media.AudioDeviceInfo.TYPE_WIRED_HEADPHONES,
-        android.media.AudioDeviceInfo.TYPE_USB_HEADSET, android.media.AudioDeviceInfo.TYPE_USB_DEVICE, android.media.AudioDeviceInfo.TYPE_HDMI,
-        android.media.AudioDeviceInfo.TYPE_HEARING_AID, 26 /* TYPE_BLE_HEADSET */, 27 /* TYPE_BLE_SPEAKER */,
-    )
-    return audio.getDevices(android.media.AudioManager.GET_DEVICES_OUTPUTS).firstOrNull { it.type in apart }?.productName?.toString() ?: "phone"
-}
-
 private enum class Panel { CHAPTERS, TRACKS, SPEED, ASPECT, FIND, LANG, MORE, EPISODES, PARTY, SOURCES, EQUALIZER }
 
 private data class Flash(val seconds: Int, val id: Long)
 
 private data class Hud(@DrawableRes val icon: Int?, val text: String, val tint: Color = Color.White, val id: Long = System.nanoTime())
-
-/** A seek's colour by which way it goes: green on, red back. */
-private fun seekTint(by: Double) = if (by < 0) Color(0xFFFF4D4D) else Color(0xFF22C55E)
 
 private fun rateLabel(r: Float) = "${r.toString().removeSuffix(".0")}×"
 
@@ -965,7 +955,7 @@ private fun Player(watch: Watch, sleepState: MutableState<Int>, sleepEndsState: 
         val audioManager = context.getSystemService(Context.AUDIO_SERVICE) as android.media.AudioManager
         val listener = object : android.media.AudioDeviceCallback() {
             private fun look() {
-                soundTo = soundOut(audioManager)
+                soundTo = soundOut(audioManager) ?: "phone"
                 audioDelay = Kv.global("audio-delay:$soundTo")?.toLongOrNull()?.coerceIn(-AUDIO_MOST, AUDIO_MOST) ?: 0L
                 view.value?.setAudioDelay(audioDelay)
             }
@@ -2204,50 +2194,6 @@ private fun FloatingReaction(f: Floater, onDone: () -> Unit) {
         ) {
             Text(f.emoji, fontSize = 34.sp)
             Text(f.from, style = Type.meta.copy(color = Color.White, fontSize = 11.sp))
-        }
-    }
-}
-
-/**
- * What the film holds: the bar draws itself down, then the lines come one by one; they leave the same way backwards.
- * Gone at once when something else needs the corner ([clear] false), and back after unless it had all been shown.
- */
-@Composable
-private fun Warnings(certificate: String?, list: List<ContentWarning>, clear: Boolean, onDone: () -> Unit, modifier: Modifier = Modifier) {
-    // Up to 1 is the bar; each whole number after it, one more line.
-    val shown = remember { Animatable(0f) }
-    val all = 1f + list.size + if (certificate != null) 1 else 0
-    var read by remember { mutableStateOf(false) }
-    LaunchedEffect(clear) {
-        if (clear && !read) {
-            shown.animateTo(all, tween((all * 300).toInt(), easing = LinearEasing))
-            read = true
-            delay(WARNINGS_MS)
-            shown.animateTo(0f, tween((all * 200).toInt(), easing = LinearEasing))
-        } else shown.animateTo(0f, tween(150))
-        if (read) onDone()
-    }
-    fun line(i: Int) = Modifier.graphicsLayer { alpha = (shown.value - 1 - i).coerceIn(0f, 1f) }
-    val small = Type.meta.copy(fontSize = 11.sp, lineHeight = 17.sp, color = Color.White.copy(alpha = 0.6f))
-    val strong = SpanStyle(color = Color.White.copy(alpha = 0.9f), fontWeight = FontWeight.SemiBold)
-    Row(modifier.height(IntrinsicSize.Min)) {
-        Box(
-            Modifier.width(2.dp).fillMaxHeight().graphicsLayer {
-                scaleY = FastOutSlowInEasing.transform(shown.value.coerceIn(0f, 1f))
-                transformOrigin = TransformOrigin(0.5f, 0f)
-            }.background(Ink.accent, CircleShape),
-        )
-        Column(Modifier.padding(start = 10.dp)) {
-            certificate?.let { Text(it, line(0), style = small.copy(fontSize = 12.sp, color = Color.White, fontWeight = FontWeight.Bold)) }
-            list.forEachIndexed { i, w ->
-                Text(
-                    buildAnnotatedString {
-                        withStyle(strong) { append(com.torrentviewer.core.tr(w.what)) }
-                        append("  ·  " + com.torrentviewer.core.tr(w.word))
-                    },
-                    line(if (certificate != null) i + 1 else i), style = small,
-                )
-            }
         }
     }
 }

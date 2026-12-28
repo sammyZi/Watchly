@@ -186,15 +186,27 @@ function homePage() {
     : s.genres.map(g => ({ key: 'shelf:' + (g === ANIME_GENRE ? 'series' : 'movie') + ':' + g, title: g, url: shelfUrl(g === ANIME_GENRE ? 'series' : 'movie', g) }))
       .concat(serverShelves(), addonShelves())
       .concat(SHELVES.map(x => ({ key: 'shelf:' + x[1] + ':' + (x[2] || ''), title: x[0], url: x[0] === 'Trending Movies' ? TRENDING : shelfUrl(x[1], x[2]) })));
-  const taken = {};
+  const taken = {}, follow = [];
   shelves.forEach(sh => {
     if (taken[sh.key]) return;
     taken[sh.key] = 1;
     rail(sh.key, sh.title, sh.title, into => {
       const known = peekCatalog(sh.url);
-      const fill = metas => { metas = claim(metas); feedRow(into, metas, card); if (!heroWant && metas[0]) setHero(metas[0], true); };
+      let shown = [], asked = 0;
+      const fill = metas => { shown = claim(metas); feedRow(into, shown, card); if (!heroWant && shown[0]) setHero(shown[0], true); };
+      const ask = () => { const p = catalog(sh.url); asked = Date.now(); return p; };
       if (known && known.length) fill(known);
-      return catalog(sh.url).then(m => { if (!known || !known.length) fill(m); });
+      if (!/^(addon|server):/.test(sh.key)) return ask().then(m => { if (!shown.length) fill(m); });
+      // An addon's or a media server's row follows what is new there, not only at the next start.
+      const turn = m => {
+        if (!m.length) return;
+        const was = shown;
+        was.forEach(x => { delete onHome[x.id]; });
+        shown = claim(m);
+        if (shown.map(x => x.id).join() !== was.map(x => x.id).join()) refill(into, was, shown, at => feed(into, shown, card, Math.max(ROW_FIRST, at + 1), ROW_AHEAD));
+      };
+      follow.push(() => { if (Date.now() - asked >= RENEW) ask().then(turn, () => {}); });
+      return ask().then(m => { if (shown.length) turn(m); else fill(m); });
     });
   });
 
@@ -330,6 +342,7 @@ function homePage() {
     if (resumeBox && leftOff() !== resumeShown) refill(resumeBox, left, cw.concat(paused), () => byKey.resume.fill(resumeBox));
     listed = shownList();
     if (listBox && ids(listed) !== ids(list)) refill(listBox, list, listed, at => feed(listBox, listed, card, Math.max(ROW_FIRST, at + 1), ROW_AHEAD));
+    follow.forEach(f => f());
   }
   const view = { el, first: () => list.querySelector('.lcard, .seeall'), waits: true, onShow, edit: editHome };
   return view;

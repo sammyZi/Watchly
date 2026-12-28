@@ -622,6 +622,8 @@ public sealed class MainWindow : Window
     public void OpenRandom() => PushLayer(new PressMeView());
     public void OpenOrder(WatchOrder order) => PushLayer(new WatchOrderView(order));
     public void OpenPerson(int id, string name) => PushLayer(new PersonView(id, name));
+    /// <summary>Not for kids: a studio's list can't be held to the family one.</summary>
+    public void OpenStudio(Studio studio) { if (!KidsMode.On) PushLayer(new StudioView(studio)); }
 
     public void GoBack()
     {
@@ -687,6 +689,7 @@ public sealed class MainWindow : Window
         var themeChanged = next.ThemeMode != Settings.ThemeMode;
         if (next.Accent != Settings.Accent) Watchly.Theme.SetAccent(next.Accent);
         if (next.Amoled != Settings.Amoled) Watchly.Theme.SetAmoled(next.Amoled);
+        Watchly.Theme.SetTint(next.TintPages);
         var languageChanged = (next.Language ?? "") != (Settings.Language ?? "");
         var limitsChanged = next.MaxDownloadKbps != Settings.MaxDownloadKbps || next.MaxUploadKbps != Settings.MaxUploadKbps;
         Settings = next;
@@ -1441,6 +1444,7 @@ public sealed class MainWindow : Window
         Watchly.Theme.Apply(Settings.ThemeMode);
         Watchly.Theme.SetAmoled(Settings.Amoled);
         Watchly.Theme.SetAccent(Settings.Accent);
+        Watchly.Theme.SetTint(Settings.TintPages);
         LibraryChanged?.Invoke();
         SettingsChanged?.Invoke();
         RefreshNotificationsBadge();

@@ -15,7 +15,10 @@ import androidx.compose.animation.core.spring
 import androidx.compose.animation.scaleIn
 import androidx.compose.animation.scaleOut
 import androidx.compose.foundation.border
+import androidx.compose.foundation.layout.wrapContentHeight
 import androidx.compose.foundation.layout.wrapContentSize
+import androidx.compose.ui.focus.focusProperties
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.snapshotFlow
 import androidx.compose.runtime.withFrameNanos
@@ -193,19 +196,22 @@ private fun delta(seconds: Double): String {
 
 private enum class Band { SLIDER, TRANSPORT }
 
-private enum class Panel { TRACKS, SPEED, ASPECT, FIND, LANG, EPISODES, PARTY, SOURCES, MORE }
+private enum class Panel { TRACKS, SPEED, ASPECT, FIND, LANG, EPISODES, PARTY, SOURCES, MORE, CHAPTERS, EQUALIZER }
 
 @Composable
 fun PlayerScreen(watch: Watch) {
     // The sleep timer outlives the episode, as on the phone: a timed one still pauses the next.
     val sleep = remember { mutableIntStateOf(0) }
     val sleepEnds = remember { mutableLongStateOf(0L) }
+    /** Episodes that came on by themselves since the remote was last touched: see [STILL_AFTER]. */
+    val untouched = remember { mutableIntStateOf(0) }
     // Everything else resets per file — a new episode is a new player.
-    key(watch.playId) { Player(watch, sleep, sleepEnds) }
+    key(watch.playId) { Player(watch, sleep, sleepEnds, untouched) }
 }
 
 @Composable
-private fun Player(watch: Watch, sleepState: MutableState<Int>, sleepEndsState: MutableState<Long>) {
+private fun Player(watch: Watch, sleepState: MutableState<Int>, sleepEndsState: MutableState<Long>, untouched: MutableState<Int>) {
+    val context = LocalContext.current
     val engine = watch.engine
     val scope = rememberCoroutineScope()
     val ready by engine.ready.collectAsState()
@@ -217,6 +223,8 @@ private fun Player(watch: Watch, sleepState: MutableState<Int>, sleepEndsState: 
     val episode = remember(file, title) { watch.playingEpisode(file) }
     val next = watch.next
     val nextEpisode = remember(next, title) { watch.episodeOf(next) }
+    /** The next one's name and picture give something away, and the viewer asked for neither. */
+    val hideNext = SettingsStore.value.collectAsState().value.hideSpoilers
     val startAt = remember { watch.startAt() }
     val bitrate = remember { file?.size?.let { size -> watch.item?.durations?.get(watch.playingIndex)?.takeIf { it > 0 }?.let { size / it } } ?: 0.0 }
 
@@ -263,6 +271,17 @@ private fun Player(watch: Watch, sleepState: MutableState<Int>, sleepEndsState: 
     var finding by remember { mutableStateOf(false) }
     var advanced by remember { mutableStateOf(false) }
     val openedAt = remember { android.os.SystemClock.elapsedRealtime() }
+    var chapters by remember { mutableStateOf<List<Chapter>>(emptyList()) }
+    /** The episode is over, and whether anyone is still there is being asked. */
+    var askStill by remember { mutableStateOf(false) }
+    var nightMode by remember { mutableStateOf(SettingsStore.value.value.nightMode) }
+    val eqGains = SettingsStore.value.collectAsState().value.eqGains
+    LaunchedEffect(eqGains) { view.value?.equalizer = eqGains }
+    /** What the sound comes out of, null for the TV's own speakers, and how much later than the picture it plays there. */
+    var soundTo by remember { mutableStateOf<String?>(null) }
+    var audioDelay by remember { mutableLongStateOf(0L) }
+    /** Handed to the app picked in Settings instead of playing here. */
+    var outside by remember { mutableStateOf(SettingsStore.value.value.externalPlayer.takeIf { it.isNotEmpty() && Party.room == null }) }
 
     val root = remember { FocusRequester() }
     /** Whether the bar holds focus — plain, read only by the focus retry. */
@@ -381,14 +400,39 @@ private fun Player(watch: Watch, sleepState: MutableState<Int>, sleepEndsState: 
         )
     }
 
-    fun goNext() {
+    /** Out of the film is out of the party — ended, for its leader. */
+    fun leave() {
+        Party.leave()
+        // Before exit() lets go of the film: the save on closing finds none, and a seek just before Back was lost.
+        if (at > 0) watch.savePosition(at)
+        watch.exit()
+    }
+
+    /** [done]: the rest of this one was skipped, so it counts as watched however long its credits are. */
+    fun goNext(done: Boolean = false) {
         // A guest goes on when the leader does.
         if (next == null || advanced || guest) return
         // A new player, its guard down: a second press while the next episode was still opening went on again.
         if (!loaded && android.os.SystemClock.elapsedRealtime() - openedAt < NEXT_SETTLE_MS) return
         advanced = true
         // Next late in an episode is done with it: an anime's ending and preview are skipped before the watched mark.
-        watch.playSibling(next, if (duration > 0 && at / duration >= NEXT_FINISHES) duration else at)
+        watch.playSibling(next, if (duration > 0 && (done || at / duration >= NEXT_FINISHES)) duration else at)
+    }
+
+    /** On by itself as an episode ends — but not all night: see [STILL_AFTER]. */
+    fun autoNext() {
+        if (next == null || advanced || askStill || guest) return
+        if (SettingsStore.value.value.stillWatching && untouched.value >= STILL_AFTER - 1 && Party.room == null) {
+            askStill = true
+            controls = false
+            panel = null
+            view.value?.setPaused(true)
+            paused = true
+            if (at > 0) watch.savePosition(at)
+            return
+        }
+        untouched.value++
+        goNext()
     }
 
     /** Picked from the list: from this torrent if it holds the episode, else found online. */
@@ -461,11 +505,29 @@ private fun Player(watch: Watch, sleepState: MutableState<Int>, sleepEndsState: 
 
     /* ------------------------------------------------------------ effects */
 
+    // The other app says where it got to, if it says anything: that is this film's spot, and the end of it here.
+    // One that answers at once with nothing is still playing, and needs this stream: the card stays.
+    val elsewhere = androidx.activity.compose.rememberLauncherForActivityResult(androidx.activity.result.contract.ActivityResultContracts.StartActivityForResult()) { result ->
+        val (ms, of) = playedElsewhere(result.data) ?: return@rememberLauncherForActivityResult
+        if (of > 0) watch.saveDuration(of / 1000.0)
+        at = ms / 1000.0
+        watch.savePosition(at)
+        watch.exit()
+    }
+
     // The stream arrives: hand it to the player, with the torrent's own subtitle files.
     // From where it is, not startAt: a fallback to VLC picks up mid-film.
-    LaunchedEffect(ready, view.value) {
+    LaunchedEffect(ready, view.value, outside) {
         val r = ready ?: return@LaunchedEffect
         val v = view.value ?: return@LaunchedEffect
+        outside?.let { app ->
+            // A link whose server wants headers with each request: another app has no way to be told them.
+            val opened = r.headers.isEmpty() && playIntent(context, r.url, r.name, at)?.let { runCatching { elsewhere.launch(it.setPackage(app)) }.isSuccess } == true
+            if (opened) return@LaunchedEffect
+            watch.notes.tryEmit("That player couldn't open it, so it plays here.")
+            outside = null
+            return@LaunchedEffect
+        }
         v.headers = r.headers
         v.open(r.url, (at * 1000).toLong(), cacheMsFor(bitrate), r.subtitleFiles + external.map { it.path })
     }
@@ -481,6 +543,25 @@ private fun Player(watch: Watch, sleepState: MutableState<Int>, sleepEndsState: 
         }
         lifecycle.addObserver(observer)
         onDispose { lifecycle.removeObserver(observer) }
+    }
+
+    // The TV's speakers, a soundbar, headphones: each has its own delay. Told of what is there now as it begins.
+    DisposableEffect(Unit) {
+        val audioManager = context.getSystemService(android.content.Context.AUDIO_SERVICE) as android.media.AudioManager
+        val listener = object : android.media.AudioDeviceCallback() {
+            private fun look() {
+                soundTo = soundOut(audioManager)
+                audioDelay = Kv.global("audio-delay:${soundTo ?: "tv"}")?.toLongOrNull()?.coerceIn(-AUDIO_MOST, AUDIO_MOST) ?: 0L
+                view.value?.setAudioDelay(audioDelay)
+            }
+            override fun onAudioDevicesAdded(added: Array<out android.media.AudioDeviceInfo>) = look()
+            override fun onAudioDevicesRemoved(removed: Array<out android.media.AudioDeviceInfo>) = look()
+        }
+        audioManager.registerAudioDeviceCallback(listener, android.os.Handler(android.os.Looper.getMainLooper()))
+        onDispose { audioManager.unregisterAudioDeviceCallback(listener) }
+    }
+    LaunchedEffect(loaded, vlc) {
+        if (loaded) chapters = withContext(Dispatchers.Default) { view.value?.chapters() }.orEmpty()
     }
 
     // The bar comes up with the first frame, focus on Play, then steps aside.
@@ -504,8 +585,8 @@ private fun Player(watch: Watch, sleepState: MutableState<Int>, sleepEndsState: 
     }
     // Focus follows the bar: up lands on the scrubber, down on the buttons, hidden on the
     // picture. Retried, because the buttons are still being composed on the first frame.
-    LaunchedEffect(controls, band, panel, scrub, waiting) {
-        if (panel != null || waiting) return@LaunchedEffect
+    LaunchedEffect(controls, band, panel, scrub, waiting, askStill) {
+        if (panel != null || waiting || askStill) return@LaunchedEffect
         val target = when {
             !controls -> root
             band == Band.SLIDER -> slider
@@ -615,10 +696,10 @@ private fun Player(watch: Watch, sleepState: MutableState<Int>, sleepEndsState: 
     LaunchedEffect(offerNext) {
         if (!offerNext) return@LaunchedEffect
         snapshotFlow { duration - at }.first { it <= 0.5 }
-        goNext()
+        autoNext()
     }
 
-    // This episode's or film's recap and intro, once they're answered for; until then, an intro marked before.
+    // This episode's or film's recap, intro and credits, once they're answered for; until then, an intro marked before.
     val introKey = remember(title, file) {
         if (title?.isSeries == true || parseEpisode(file?.name.orEmpty()) != null) title?.imdb ?: watch.item?.imdb ?: title?.title else null
     }
@@ -627,13 +708,21 @@ private fun Player(watch: Watch, sleepState: MutableState<Int>, sleepEndsState: 
     val introEp = remember(episode, file) { episode?.let { Ep(it.season, it.episode) } ?: parseEpisode(file?.name.orEmpty()) }
     LaunchedEffect(imdb, introEp) {
         if (imdb == null) return@LaunchedEffect
-        val found = (if (introEp != null) IntroDb.skips(imdb, introEp.season, introEp.episode) else if (title?.isSeries == false) IntroDb.skips(imdb) else emptyList())
-            .filter { it.span != Span.CREDITS } // the phone's alone so far
-        // Only a recap known: an intro marked before still stands.
-        if (found.isNotEmpty()) skips = found + if (found.all { it.span == Span.RECAP }) skips.filter { it.span == Span.INTRO } else emptyList()
+        val found = if (introEp != null) IntroDb.skips(imdb, introEp.season, introEp.episode) else if (title?.isSeries == false) IntroDb.skips(imdb) else emptyList()
+        // No intro among them: one marked before still stands.
+        if (found.isNotEmpty()) skips = found + if (found.none { it.span == Span.INTRO }) skips.filter { it.span == Span.INTRO } else emptyList()
     }
-    /** The recap or the intro, while it is on. */
-    val skip by remember { derivedStateOf { if (loaded) skips.firstOrNull { it.covers(at) } else null } }
+    /** The recap, the intro or the credits, while they are on. */
+    val skip by remember(next, guest) { derivedStateOf { if (loaded) skipAt(skips, at, duration, next != null && !noNext && SLEEP[sleep] >= 0 && !guest) else null } }
+    // What the film holds, as it starts from the top; not again on Resume.
+    var warnings by remember { mutableStateOf<Pair<String?, List<ContentWarning>>?>(null) }
+    LaunchedEffect(loaded, imdb) {
+        if (!loaded || imdb == null || at > 60 || !SettingsStore.value.value.contentWarnings) return@LaunchedEffect
+        val held = ContentGuide.of(imdb).take(3)
+        val certificate = Tmdb.title(imdb, title?.kind ?: if (introEp != null) "tv" else "movie")?.certificate
+        if (held.isEmpty() && certificate == null) return@LaunchedEffect
+        warnings = certificate to held
+    }
     // Once per intro: scrubbing back into it to watch it is not undone.
     var autoSkipped by remember(skips) { mutableStateOf(false) }
     LaunchedEffect(skip) {
@@ -651,8 +740,8 @@ private fun Player(watch: Watch, sleepState: MutableState<Int>, sleepEndsState: 
     // A TorBox stream that hasn't moved goes to Watchly's own engine: a video this TV can't decode
     // left VLC silent, with no error to fall back on, and the film never started. Counted again from
     // the switch to VLC: Media3's failed attempt used 4–6 s of VLC's time.
-    LaunchedEffect(watch.via, vlc) {
-        if (watch.via == null) return@LaunchedEffect
+    LaunchedEffect(watch.via, vlc, outside) {
+        if (watch.via == null || outside != null) return@LaunchedEffect
         // Time played, not how far on it is: a rewind in these seconds looked like a stream that never moved.
         var last = at
         var played = 0.0
@@ -678,13 +767,7 @@ private fun Player(watch: Watch, sleepState: MutableState<Int>, sleepEndsState: 
             }
             controls -> hide()
             info -> info = false
-            // Out of the film is out of the party — ended, for its leader.
-            else -> {
-                Party.leave()
-                // Before exit() lets go of the film: the save on closing finds none, and a seek just before Back was lost.
-                if (at > 0) watch.savePosition(at)
-                watch.exit()
-            }
+            else -> leave()
         }
     }
 
@@ -698,8 +781,9 @@ private fun Player(watch: Watch, sleepState: MutableState<Int>, sleepEndsState: 
                 if (e.type != KeyEventType.KeyDown) return@onPreviewKeyEvent false
                 val code = e.nativeKeyEvent.keyCode
                 val repeat = e.nativeKeyEvent.repeatCount
-                // A party card up takes the remote: its buttons, not the film.
-                if (panel != null || offerNext || wp.ask != null || wp.choice != null) return@onPreviewKeyEvent false
+                untouched.value = 0
+                // A card up takes the remote: its buttons, not the film.
+                if (panel != null || offerNext || askStill || outside != null || wp.ask != null || wp.choice != null) return@onPreviewKeyEvent false
                 when (code) {
                     KeyEvent.KEYCODE_MEDIA_PLAY_PAUSE, KeyEvent.KEYCODE_MEDIA_PLAY, KeyEvent.KEYCODE_MEDIA_PAUSE, KeyEvent.KEYCODE_SPACE -> {
                         togglePause()
@@ -718,7 +802,9 @@ private fun Player(watch: Watch, sleepState: MutableState<Int>, sleepEndsState: 
                         // OK is play/pause with the bar down — or Skip intro while that is up; up/down only peek, as Android TV asks.
                         KeyEvent.KEYCODE_DPAD_CENTER, KeyEvent.KEYCODE_ENTER, KeyEvent.KEYCODE_NUMPAD_ENTER -> {
                             val on = skip
-                            if (on != null) seekTo(on.end)
+                            // Nothing after the credits: skipping them is the next episode.
+                            if (on?.span == Span.CREDITS && on.toTheEnd(duration)) goNext(done = true)
+                            else if (on != null) seekTo(on.end)
                             else {
                                 togglePause()
                                 show()
@@ -750,6 +836,10 @@ private fun Player(watch: Watch, sleepState: MutableState<Int>, sleepEndsState: 
                     v.setRate(rate)
                     // The TV never applied the Settings style: Media3 drew its own default.
                     v.subtitleStyle = SettingsStore.value.value.subtitles
+                    v.hideSounds = SettingsStore.value.value.hideSounds
+                    v.nightMode = nightMode
+                    v.setAudioDelay(audioDelay)
+                    v.equalizer = SettingsStore.value.value.eqGains
                     v.setSubtitleDelay(subDelay)
                     // Paused, or playing on a TV by Cast: the player taking over doesn't start aloud here.
                     if (paused) v.setPaused(true)
@@ -836,7 +926,8 @@ private fun Player(watch: Watch, sleepState: MutableState<Int>, sleepEndsState: 
                         }
                         if (!langDone[1] && t.subtitles.isNotEmpty()) {
                             langDone[1] = true
-                            if (prefs.subLang.isNotEmpty()) trackForLang(t.subtitles, prefs.subLang)?.let { s ->
+                            // The second language only where the first isn't.
+                            listOf(prefs.subLang, prefs.subLang2).filter { it.isNotEmpty() }.firstNotNullOfOrNull { trackForLang(t.subtitles, it) }?.let { s ->
                                 subtitle = s.id
                                 v.setSubtitleTrack(s.id)
                             }
@@ -848,7 +939,7 @@ private fun Player(watch: Watch, sleepState: MutableState<Int>, sleepEndsState: 
                         if (duration > 0 && at < duration - EARLY_END_SECONDS && recoveries < MAX_RECOVERIES) {
                             recoveries++
                             v.reload((at * 1000).toLong())
-                        } else if (next != null && !noNext && SLEEP[sleep] >= 0) goNext() else watch.exit()
+                        } else if (next != null && !noNext && SLEEP[sleep] >= 0) autoNext() else watch.exit()
                     }
                     v.onFailed = { message ->
                         engine.note("player: failed — $message")
@@ -884,7 +975,7 @@ private fun Player(watch: Watch, sleepState: MutableState<Int>, sleepEndsState: 
         }
 
         // The clock as a lambda: read here, every libVLC tick recomposed the whole player.
-        PausedCard(paused && !controls && panel == null && !waiting, title, episode, watch, { at }, duration)
+        PausedCard(paused && !controls && panel == null && !waiting && !askStill, title, episode, watch, { at }, duration)
 
         // Controls: a scrim top and bottom, title up top, the bar and buttons below.
         val barUp = (controls || scrub != null) && !offerNext && !waiting
@@ -903,6 +994,7 @@ private fun Player(watch: Watch, sleepState: MutableState<Int>, sleepEndsState: 
                         at = { scrub ?: at },
                         playing = { at },
                         duration = duration,
+                        chapters = chapters,
                         scrubbing = scrub != null,
                         modifier = Modifier
                             .focusRequester(slider)
@@ -953,6 +1045,8 @@ private fun Player(watch: Watch, sleepState: MutableState<Int>, sleepEndsState: 
                                 } else panel = Panel.PARTY
                             }
                             Control(L.drawable.lucide_ic_gauge, "Speed ${rateLabel(rate)}", on = rate != 1f, onFocus = toTransport) { panel = Panel.SPEED }
+                            // Within reach while it is on; turned on from Audio & subtitles or More.
+                            if (eqGains != null && equalizerWorks) Control(L.drawable.lucide_ic_sliders_vertical, "Equalizer", on = true, onFocus = toTransport) { panel = Panel.EQUALIZER }
                             // Another release of what is playing, from where it is — as the phone's; not a guest's, who follows the leader.
                             if (title != null && !guest) Control(L.drawable.lucide_ic_layers, "Change stream", onFocus = toTransport) { panel = Panel.SOURCES }
                             // Picture and the stats, under More as on the phone.
@@ -965,7 +1059,7 @@ private fun Player(watch: Watch, sleepState: MutableState<Int>, sleepEndsState: 
 
         if (!waiting) SeekFlash(flash)
 
-        // Skip recap or intro, bottom-right, drawn as the focused button: with the bar down, OK presses it. The last one's word stays while it fades.
+        // Skip recap, intro or credits, bottom-right, drawn as the focused button: with the bar down, OK presses it. The last one's word stays while it fades.
         val lastSkip = remember { arrayOf(skip) }
         skip?.let { lastSkip[0] = it }
         AnimatedVisibility(
@@ -993,13 +1087,33 @@ private fun Player(watch: Watch, sleepState: MutableState<Int>, sleepEndsState: 
             StatsPanel(stats, progressState.value, file, duration, ahead)
         }
 
-        if (offerNext && next != null) {
+        // As Netflix opens a film: its certificate, and what it holds. Once the controls are out of the way.
+        warnings?.let { (certificate, list) ->
+            Warnings(
+                certificate, list, clear = !controls && !waiting && !info && panel == null && hud == null && !offerNext,
+                onDone = { warnings = null },
+                Modifier.align(Alignment.TopStart).padding(start = Safe.x, top = Safe.y),
+                scale = 1.5f,
+            )
+        }
+
+        if (askStill) CardOver(
+            "Are you still watching?", title?.title ?: watch.item?.label.orEmpty(),
+            "Keep watching", {
+                untouched.value = 0
+                askStill = false
+                goNext()
+            },
+            "I'm done", ::leave,
+        )
+
+        if (offerNext && next != null && !askStill) {
             UpNext(
-                name = nextEpisode?.let { "E${it.episode} · ${it.name}" } ?: searchableName(next.name).ifBlank { next.name },
-                still = nextEpisode?.thumbnail ?: title?.backdrop,
+                name = nextEpisode?.let { "E${it.episode}" + if (hideNext) "" else " · ${it.name}" } ?: searchableName(next.name).ifBlank { next.name },
+                still = nextEpisode?.thumbnail?.takeUnless { hideNext } ?: title?.backdrop,
                 fallback = title?.backdrop,
                 seconds = { (duration - at).toInt().coerceAtLeast(0) },
-                onPlay = ::goNext,
+                onPlay = { goNext() },
                 onCancel = { noNext = true },
                 modifier = Modifier.align(Alignment.BottomEnd).padding(end = Safe.x, bottom = Safe.y),
             )
@@ -1008,6 +1122,13 @@ private fun Player(watch: Watch, sleepState: MutableState<Int>, sleepEndsState: 
         AnimatedVisibility(waiting, enter = fadeIn(), exit = fadeOut(tween(500))) {
             Loading(title, episode, file, ready != null, !waiting, progressState.value, watch.via, watch.askingTorBox) { view.value?.startFill ?: 0f }
         }
+
+        // Playing in the app picked in Settings: this keeps the stream going for it.
+        if (outside != null && ready != null) CardOver(
+            "Playing in ${appName(context, outside.orEmpty())}", "Watchly keeps the stream going for it. Leave this open until you're done.",
+            "Play here instead", { outside = null },
+            "Stop", ::leave,
+        )
 
         /** Online subtitles in the chosen language — again whenever it is changed from the sheet. */
         fun findSubs() {
@@ -1064,6 +1185,31 @@ private fun Player(watch: Watch, sleepState: MutableState<Int>, sleepEndsState: 
                 canSync = subtitle != null && (ready?.subtitleFiles.orEmpty().isNotEmpty() || external.isNotEmpty()),
                 syncNote = syncNote,
                 onSync = ::syncToLine,
+                nightMode = nightMode,
+                onNightMode = {
+                    nightMode = !nightMode
+                    view.value?.nightMode = nightMode
+                    SettingsStore.save(SettingsStore.value.value.copy(nightMode = nightMode))
+                },
+                onEqualizer = { panel = Panel.EQUALIZER },
+                audioDelay = audioDelay,
+                soundTo = soundTo,
+                onAudioDelay = { ms ->
+                    audioDelay = ms.coerceIn(-AUDIO_MOST, AUDIO_MOST)
+                    view.value?.setAudioDelay(audioDelay)
+                    Kv.setGlobal("audio-delay:${soundTo ?: "tv"}", audioDelay.toString())
+                },
+                onDismiss = ::closePanel,
+            )
+            Panel.EQUALIZER -> EqualizerPanel(SettingsStore.value.collectAsState().value, SettingsStore::save, ::closePanel)
+            Panel.CHAPTERS -> Sheet(
+                title = "Chapters",
+                options = chapters.map { Option(it, it.name, clock(it.at)) },
+                selected = chapterAt(chapters, at),
+                onPick = {
+                    closePanel()
+                    seekTo(it.at)
+                },
                 onDismiss = ::closePanel,
             )
             Panel.SPEED -> Sheet(
@@ -1132,7 +1278,9 @@ private fun Player(watch: Watch, sleepState: MutableState<Int>, sleepEndsState: 
             Panel.EPISODES -> title?.let { EpisodesPanel(it, episode, ::playEpisode, ::closePanel) }
             Panel.MORE -> Sheet(
                 title = "More",
-                options = listOf(
+                options = listOfNotNull(
+                    Option("chapters", "Chapters", chapterAt(chapters, at)?.name).takeIf { chapters.isNotEmpty() },
+                    Option("equalizer", "Equalizer", if (eqGains == null) "Off" else SettingsStore.value.value.eqPreset.label).takeIf { equalizerWorks },
                     Option("picture", "Picture", SCALES[scale].second),
                     Option("stats", "Stats for nerds", if (info) "On" else "Off"),
                     Option("sleep", "Sleep timer", sleepLabel(sleep, sleepEnds)),
@@ -1140,6 +1288,8 @@ private fun Player(watch: Watch, sleepState: MutableState<Int>, sleepEndsState: 
                 selected = null,
                 onPick = { what ->
                     when (what) {
+                        "chapters" -> panel = Panel.CHAPTERS
+                        "equalizer" -> panel = Panel.EQUALIZER
                         "picture" -> panel = Panel.ASPECT
                         "sleep" -> cycleSleep()
                         // Shut, so the numbers it turns on are in sight over the film.
@@ -1179,6 +1329,24 @@ private fun Player(watch: Watch, sleepState: MutableState<Int>, sleepEndsState: 
 }
 
 private fun rateLabel(r: Float) = "${r.toString().removeSuffix(".0")}×"
+
+/** A question or a notice over the whole picture, its buttons holding the remote; Back is the second. */
+@Composable
+private fun CardOver(heading: String, words: String, yes: String, onYes: () -> Unit, no: String, onNo: () -> Unit) {
+    BackHandler(onBack = onNo)
+    val first = remember { FocusRequester() }
+    Box(Modifier.fillMaxSize().background(Color.Black.copy(alpha = 0.88f)), contentAlignment = Alignment.Center) {
+        Column(Modifier.widthIn(max = 560.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+            Text(heading, style = Type.display.copy(color = Color.White, textAlign = TextAlign.Center))
+            Text(words, Modifier.padding(top = 8.dp, bottom = 26.dp), style = Type.title.copy(color = Color.White.copy(alpha = 0.7f), fontWeight = FontWeight.Medium, textAlign = TextAlign.Center))
+            Row(Modifier.focusProperties { onExit = { cancelFocusChange() } }.focusGroup(), horizontalArrangement = Arrangement.spacedBy(14.dp)) {
+                TvButton(yes, onYes, icon = L.drawable.lucide_ic_play, primary = true, requester = first)
+                TvButton(no, onNo)
+            }
+        }
+    }
+    first.claim()
+}
 
 /* ----------------------------------------------------------- watch party */
 
@@ -1502,15 +1670,17 @@ private fun TopBar(title: Title?, episode: Episode?, file: TorrentFile?, progres
 /**
  * Netflix's bar: the played part red, what is on disk lighter, a knob that swells
  * when the remote is on it, the time so far on the left and left on the right, and while scrubbing a bubble
- * with where the press has got to and how far that is from now.
+ * with where the press has got to and how far that is from now. The played part goes white then, and the stretch
+ * jumped is [seekTint]'s: red on red said nothing.
  */
 @Composable
-private fun SeekBar(at: () -> Double, playing: () -> Double, duration: Double, scrubbing: Boolean, focused: Boolean, modifier: Modifier) {
+private fun SeekBar(at: () -> Double, playing: () -> Double, duration: Double, chapters: List<Chapter>, scrubbing: Boolean, focused: Boolean, modifier: Modifier) {
     val fraction = if (duration > 0) (at() / duration).toFloat().coerceIn(0f, 1f) else 0f
     // Glides to a seek rather than jumping; follows a held key closely while scrubbing.
     val shown by animateFloatAsState(fraction, if (scrubbing) tween(120, easing = FastOutSlowInEasing) else tween(420, easing = FastOutSlowInEasing), label = "head")
     val lift by animateFloatAsState(if (focused || scrubbing) 1f else 0f, tween(200, easing = FastOutSlowInEasing), label = "lift")
     val red = Ink.accent
+    val jump = seekTint(at() - playing())
     // Fixed height: the bubble floats above, so scrubbing never moves the buttons below.
     Row(modifier.fillMaxWidth().height(28.dp), verticalAlignment = Alignment.CenterVertically) {
         Text(
@@ -1526,23 +1696,34 @@ private fun SeekBar(at: () -> Double, playing: () -> Double, duration: Double, s
                 val top = (size.height - thick) / 2
                 val r = CornerRadius(thick / 2)
                 drawRoundRect(Color.White.copy(alpha = 0.28f), Offset(0f, top), Size(size.width, thick), r)
-                drawRoundRect(red, Offset(0f, top), Size(size.width * shown, thick), r)
+                if (scrubbing && duration > 0) {
+                    val was = (playing() / duration).toFloat().coerceIn(0f, 1f)
+                    drawRoundRect(Color.White, Offset(0f, top), Size(size.width * minOf(was, shown), thick), r)
+                    drawRect(jump, Offset(size.width * minOf(was, shown), top), Size(size.width * abs(shown - was), thick))
+                } else drawRoundRect(red, Offset(0f, top), Size(size.width * shown, thick), r)
+                // A gap where each chapter begins.
+                if (duration > 0) chapters.forEach { c ->
+                    if (c.at > 1 && c.at < duration) drawRect(Color.Black, Offset((size.width * c.at / duration).toFloat() - 1.5.dp.toPx(), top), Size(3.dp.toPx(), thick))
+                }
                 val knob = 10.dp.toPx() * lift
                 if (knob > 0.5f) {
+                    val held = if (scrubbing) jump else red
                     // A soft halo under the knob while it is held.
-                    drawCircle(red.copy(alpha = 0.28f * lift), knob * 1.9f, Offset(size.width * shown, size.height / 2))
-                    drawCircle(red, knob, Offset(size.width * shown, size.height / 2))
+                    drawCircle(held.copy(alpha = 0.28f * lift), knob * 1.9f, Offset(size.width * shown, size.height / 2))
+                    drawCircle(held, knob, Offset(size.width * shown, size.height / 2))
                 }
             }
             androidx.compose.animation.AnimatedVisibility(
                 scrubbing,
-                Modifier.align(Alignment.BottomStart).offset(x = (width * shown - 60.dp).coerceIn(0.dp, width - 120.dp), y = (-34).dp).width(120.dp),
+                // Unbounded: with a chapter's name it is taller than the bar, which squashed it.
+                Modifier.align(Alignment.BottomStart).offset(x = (width * shown - 110.dp).coerceIn(0.dp, width - 220.dp), y = (-34).dp).width(220.dp).wrapContentHeight(Alignment.Bottom, unbounded = true),
                 enter = fadeIn(tween(140)) + scaleIn(tween(180, easing = FastOutSlowInEasing), 0.8f, TransformOrigin(0.5f, 1f)),
                 exit = fadeOut(tween(220)) + scaleOut(tween(220), 0.9f, TransformOrigin(0.5f, 1f)),
             ) {
-                Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                Column(Modifier.fillMaxWidth(), horizontalAlignment = Alignment.CenterHorizontally) {
+                    chapterAt(chapters, at())?.let { Text(it.name, Modifier.padding(bottom = 6.dp), style = Type.label.copy(color = Color.White, fontWeight = FontWeight.SemiBold, textAlign = TextAlign.Center), maxLines = 2, overflow = TextOverflow.Ellipsis) }
                     Text(clock(at()), Modifier.clip(RoundedCornerShape(6.dp)).background(Color.White).padding(horizontal = 12.dp, vertical = 4.dp), style = Type.title.copy(color = Color.Black, fontWeight = FontWeight.Bold))
-                    Text(delta(at() - playing()), Modifier.padding(top = 3.dp), style = Type.meta.copy(color = Color.White, fontWeight = FontWeight.SemiBold))
+                    Text(delta(at() - playing()), Modifier.padding(top = 3.dp), style = Type.meta.copy(color = jump, fontWeight = FontWeight.SemiBold))
                 }
             }
         }
@@ -1652,6 +1833,7 @@ private fun SeekFlash(flash: Flash?, modifier: Modifier = Modifier) {
     }
     val f = last ?: return
     val forward = f.seconds >= 0
+    val tint = seekTint(f.seconds.toDouble())
     Box(modifier.fillMaxSize().padding(horizontal = 150.dp), contentAlignment = if (forward) Alignment.CenterEnd else Alignment.CenterStart) {
         AnimatedVisibility(
             visible,
@@ -1667,13 +1849,13 @@ private fun SeekFlash(flash: Flash?, modifier: Modifier = Modifier) {
                             scaleX = s
                             scaleY = s
                             alpha = 0.55f * (1f - pulse.value)
-                        }.border(2.dp, Color.White, CircleShape),
+                        }.border(2.dp, tint, CircleShape),
                     )
                     Box(Modifier.size(104.dp).clip(CircleShape).background(Color.Black.copy(alpha = 0.55f)), contentAlignment = Alignment.Center) {
                         Lc(
                             if (forward) L.drawable.lucide_ic_rotate_cw else L.drawable.lucide_ic_rotate_ccw,
                             Modifier.graphicsLayer { rotationZ = spin.value },
-                            tint = Color.White,
+                            tint = tint,
                             size = 58.dp,
                         )
                         Text("${abs(f.seconds)}", style = Type.label.copy(fontWeight = FontWeight.Bold, fontSize = 13.sp))
@@ -1682,7 +1864,7 @@ private fun SeekFlash(flash: Flash?, modifier: Modifier = Modifier) {
                 Text(
                     "${if (forward) "+" else "−"}${abs(f.seconds)} seconds",
                     Modifier.padding(top = 6.dp).clip(CircleShape).background(Color.Black.copy(alpha = 0.55f)).padding(horizontal = 14.dp, vertical = 5.dp),
-                    style = Type.label.copy(fontWeight = FontWeight.SemiBold),
+                    style = Type.label.copy(color = tint, fontWeight = FontWeight.SemiBold),
                 )
             }
         }
@@ -1836,6 +2018,13 @@ private fun TracksPanel(
     canSync: Boolean,
     syncNote: String?,
     onSync: () -> Unit,
+    nightMode: Boolean,
+    onNightMode: () -> Unit,
+    onEqualizer: () -> Unit,
+    audioDelay: Long,
+    /** What the sound comes out of when not the TV itself: the delay is kept for it. */
+    soundTo: String?,
+    onAudioDelay: (Long) -> Unit,
     onDismiss: () -> Unit,
 ) {
     BackHandler(onBack = onDismiss)
@@ -1848,6 +2037,15 @@ private fun TracksPanel(
                 itemsIndexed(list) { i, t ->
                     TrackRow(t.name, t.id == audio, if (i == 0) first else null) { onAudio(t.id) }
                 }
+                item {
+                    Spacer(Modifier.height(10.dp))
+                    TrackRow(if (nightMode) "Night mode on" else "Night mode off", nightMode, null, icon = L.drawable.lucide_ic_moon, onClick = onNightMode)
+                    Text("Voices and quiet sounds louder, loud scenes held back.", Modifier.padding(start = 46.dp, bottom = 4.dp), style = Type.meta.copy(color = Ink.muted))
+                }
+                if (equalizerWorks) item { TrackRow("Equalizer", false, null, icon = L.drawable.lucide_ic_sliders_vertical, onClick = onEqualizer) }
+                // Sound against picture, as the subtitles' own timing.
+                item { TimingRow("%+.2f s", audioDelay, AUDIO_STEP, onAudioDelay) }
+                soundTo?.let { item { Text("Kept for $it.", Modifier.padding(start = 78.dp, top = 4.dp), style = Type.meta.copy(color = Ink.muted), maxLines = 1, overflow = TextOverflow.Ellipsis) } }
             }
             Spacer(Modifier.width(48.dp))
             TrackColumn("Subtitles", Modifier.weight(1f)) {
@@ -1865,22 +2063,7 @@ private fun TracksPanel(
                         SizeStep(L.drawable.lucide_ic_a_arrow_up) { onSubSize(1) }
                     }
                 }
-                // Off a tenth of a second at a time; the middle puts it back.
-                item {
-                    Row(Modifier.padding(start = 14.dp, top = 10.dp), verticalAlignment = Alignment.CenterVertically) {
-                        Text("Timing", Modifier.width(64.dp), style = Type.title.copy(color = Ink.muted, fontWeight = FontWeight.Medium))
-                        SizeStep(L.drawable.lucide_ic_minus) { onDelay(delay - 100) }
-                        Focusable({ onDelay(0) }, shape = CircleShape, scale = 1.06f, ring = false) { focused ->
-                            Text(
-                                "%+.1f s".format(delay / 1000.0),
-                                Modifier.width(96.dp).background(if (focused) Color.White else Color.Transparent).padding(vertical = 6.dp),
-                                style = Type.title.copy(color = if (focused) Color.Black else if (delay != 0L) Ink.accent else Color.White, fontWeight = FontWeight.Bold),
-                                textAlign = TextAlign.Center,
-                            )
-                        }
-                        SizeStep(L.drawable.lucide_ic_plus) { onDelay(delay + 100) }
-                    }
-                }
+                item { TimingRow("%+.1f s", delay, 100, onDelay) }
                 if (canSync) item {
                     Spacer(Modifier.height(6.dp))
                     TrackRow("Sync to this line — press as someone starts speaking", false, null, icon = L.drawable.lucide_ic_audio_lines, onClick = onSync)
@@ -1890,6 +2073,24 @@ private fun TracksPanel(
         }
     }
     first.claim()
+}
+
+/** Later or earlier than the picture, [step] ms a press; the middle puts it back. */
+@Composable
+private fun TimingRow(format: String, delay: Long, step: Long, onDelay: (Long) -> Unit) {
+    Row(Modifier.padding(start = 14.dp, top = 10.dp), verticalAlignment = Alignment.CenterVertically) {
+        Text("Timing", Modifier.width(64.dp), style = Type.title.copy(color = Ink.muted, fontWeight = FontWeight.Medium))
+        SizeStep(L.drawable.lucide_ic_minus) { onDelay(delay - step) }
+        Focusable({ onDelay(0) }, shape = CircleShape, scale = 1.06f, ring = false) { focused ->
+            Text(
+                format.format(delay / 1000.0),
+                Modifier.width(96.dp).background(if (focused) Color.White else Color.Transparent).padding(vertical = 6.dp),
+                style = Type.title.copy(color = if (focused) Color.Black else if (delay != 0L) Ink.accent else Color.White, fontWeight = FontWeight.Bold),
+                textAlign = TextAlign.Center,
+            )
+        }
+        SizeStep(L.drawable.lucide_ic_plus) { onDelay(delay + step) }
+    }
 }
 
 @Composable
@@ -1902,7 +2103,7 @@ private fun SizeStep(@DrawableRes icon: Int, onClick: () -> Unit) {
 }
 
 @Composable
-private fun TrackColumn(heading: String, modifier: Modifier, content: androidx.compose.foundation.lazy.LazyListScope.() -> Unit) {
+internal fun TrackColumn(heading: String, modifier: Modifier, content: androidx.compose.foundation.lazy.LazyListScope.() -> Unit) {
     Column(modifier) {
         Text(heading, Modifier.padding(start = 14.dp, bottom = 14.dp), style = Type.display.copy(fontSize = 22.sp))
         LazyColumn(Modifier.focusGroup(), verticalArrangement = Arrangement.spacedBy(2.dp), content = content)
@@ -1910,7 +2111,7 @@ private fun TrackColumn(heading: String, modifier: Modifier, content: androidx.c
 }
 
 @Composable
-private fun TrackRow(label: String, on: Boolean, requester: FocusRequester?, @DrawableRes icon: Int? = null, onClick: () -> Unit) {
+internal fun TrackRow(label: String, on: Boolean, requester: FocusRequester?, @DrawableRes icon: Int? = null, onClick: () -> Unit) {
     Focusable(onClick, Modifier.fillMaxWidth(), RoundedCornerShape(6.dp), 1.02f, ring = false, requester = requester) { focused ->
         Row(Modifier.background(if (focused) Color.White else Color.Transparent).fillMaxWidth().padding(horizontal = 14.dp, vertical = 10.dp), verticalAlignment = Alignment.CenterVertically) {
             Box(Modifier.size(22.dp)) {
@@ -2040,6 +2241,7 @@ private fun EpisodesPanel(title: Title, playing: Episode?, onPlay: (Episode) -> 
     val history by History.items.collectAsState()
     val library by WatchedEverywhere.collectAsState(Stremio.library.value)
     val seen = remember(history, library, title.episodes) { episodeProgress(history, title.imdb, library, title.episodes) }
+    val hideUnseen = SettingsStore.value.collectAsState().value.hideSpoilers
     // Specials after the seasons.
     val seasons = remember(title.episodes) { title.episodes.map { it.season }.distinct().sortedBy { if (it == 0) Int.MAX_VALUE else it } }
     val start = remember { playing?.season ?: seasons.first() }
@@ -2070,20 +2272,21 @@ private fun EpisodesPanel(title: Title, playing: Episode?, onPlay: (Episode) -> 
                 androidx.compose.runtime.CompositionLocalProvider(androidx.compose.foundation.gestures.LocalBringIntoViewSpec provides rememberMinimalScroll(24.dp)) {
                     LazyColumn(Modifier.weight(1f).focusRestorer(), state = rememberLazyListState(aim), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                         itemsIndexed(shown, key = { _, e -> e.id }) { i, ep ->
+                            val part = seen[Ep(ep.season, ep.episode)] ?: 0.0
+                            val hidden = hideUnseen && ep.id != playing?.id && part < STARTED
                             Focusable({ onPlay(ep) }, Modifier.fillMaxWidth(), RoundedCornerShape(8.dp), 1.02f, requester = if (i == aim && season == start) target else null) {
                                 Row(Modifier.fillMaxWidth().background(if (ep.id == playing?.id) Color.White.copy(alpha = 0.12f) else Color.Transparent).padding(6.dp), verticalAlignment = Alignment.CenterVertically) {
                                     Box(Modifier.width(132.dp).aspectRatio(16f / 9f).clip(RoundedCornerShape(6.dp)).background(Color.Black)) {
                                         val fallback = stills[ep.episode] ?: title.wide
-                                        Artwork(ep.thumbnail ?: fallback, ep.name, Modifier.fillMaxSize(), fill = false, fallback = fallback)
-                                        val part = seen[Ep(ep.season, ep.episode)] ?: 0.0
+                                        SpoilerArt(ep.thumbnail ?: fallback, ep.name, fallback, hidden)
                                         if (part > 0 && !isWatched(part)) ProgressLine(part.toFloat(), Modifier.align(Alignment.BottomStart))
                                         if (isWatched(part)) Box(Modifier.align(Alignment.TopEnd).padding(5.dp).size(20.dp).clip(CircleShape).background(Ink.good), contentAlignment = Alignment.Center) {
                                             Lc(L.drawable.lucide_ic_check, tint = Color.White, size = 13.dp)
                                         }
                                     }
                                     Column(Modifier.padding(start = 12.dp).weight(1f)) {
-                                        Text("${ep.episode}. ${ep.name}", style = Type.label.copy(color = Color.White, fontWeight = FontWeight.SemiBold), maxLines = 2, overflow = TextOverflow.Ellipsis)
-                                        if (isWatched(seen[Ep(ep.season, ep.episode)] ?: 0.0)) Row(Modifier.padding(top = 2.dp), verticalAlignment = Alignment.CenterVertically) {
+                                        Text(if (hidden) "Episode ${ep.episode}" else "${ep.episode}. ${ep.name}", style = Type.label.copy(color = Color.White, fontWeight = FontWeight.SemiBold), maxLines = 2, overflow = TextOverflow.Ellipsis)
+                                        if (isWatched(part)) Row(Modifier.padding(top = 2.dp), verticalAlignment = Alignment.CenterVertically) {
                                             Lc(L.drawable.lucide_ic_check, tint = Ink.good, size = 14.dp)
                                             Text(" Watched", style = Type.meta.copy(color = Ink.good, fontWeight = FontWeight.SemiBold))
                                         }

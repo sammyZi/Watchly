@@ -269,6 +269,22 @@ public static class Ui
         SmoothScroll(rail, target);
     }
 
+    /// <summary>A rail's titles as they are now, in place. At its start it stays there, showing what is new; moved along, it holds on to the card at its edge.</summary>
+    public static void Refill(Control rail, List<Core.Title> now)
+    {
+        var inner = (ScrollViewer)((Grid)rail).Children[0];
+        var list = (ItemsControl)inner.Content!;
+        var old = list.Items.Cast<Core.Title>().ToList();
+        var offset = inner.Offset.X;
+        var at = Math.Min((int)(offset / CardStep), old.Count - 1);
+        list.ItemsSource = now;
+        if (offset < 1 || at < 0) return;
+        var to = now.FindIndex(t => t.Imdb == old[at].Imdb);
+        // Laid out first: the offset is held to the row's length, and the new row's is not known until then.
+        rail.UpdateLayout();
+        inner.Offset = new Vector(to < 0 ? offset : offset + (to - at) * CardStep, 0);
+    }
+
     static readonly Dictionary<ScrollViewer, double> animating = new();
 
     static void SmoothScroll(ScrollViewer rail, double to)
@@ -476,24 +492,6 @@ public static class Ui
         var grid = new Grid { Height = height, Children = { tint } };
         if (Core.History.IsRemote(t.Poster))
             grid.Children.Add(new Border { CornerRadius = new CornerRadius(radius), ClipToBounds = true, Child = Images.View(t.Poster, 300) });
-        if (t.Rating is { } rating)
-            grid.Children.Add(new Border
-            {
-                HorizontalAlignment = HorizontalAlignment.Left,
-                VerticalAlignment = VerticalAlignment.Bottom,
-                Margin = new Thickness(6),
-                CornerRadius = new CornerRadius(5),
-                Background = new SolidColorBrush(Color.Parse("#B8000000")),
-                Child = new StackPanel
-                {
-                    Orientation = Orientation.Horizontal,
-                    Children =
-                    {
-                        new Border { CornerRadius = new CornerRadius(5), Padding = new Thickness(4, 1), Background = Theme.Brush("Imdb"), Child = new TextBlock { Text = "IMDb", FontSize = 9, FontWeight = FontWeight.Black, Foreground = Brushes.Black } },
-                        new TextBlock { Text = rating, Foreground = Brushes.White, FontSize = 11, FontWeight = FontWeight.Bold, Margin = new Thickness(4, 0, 5, 0), VerticalAlignment = VerticalAlignment.Center },
-                    },
-                },
-            });
         return grid;
     }
 
@@ -504,7 +502,7 @@ public static class Ui
         name.TextTrimming = TextTrimming.CharacterEllipsis;
         var sub = Text(under, "Meta", "Faint", 12);
         sub.TextTrimming = TextTrimming.CharacterEllipsis;
-        var b = Button(new StackPanel { Children = { Poster(t, posterHeight), name, sub } }, () => MainWindow.Shell.OpenTitle(t), "Lift", t.Name);
+        var b = Button(new StackPanel { Children = { new Grid { Children = { Poster(t, posterHeight), Score.Mark(t) } }, name, sub } }, () => MainWindow.Shell.OpenTitle(t), "Lift", t.Name);
         b.Width = width;
         b.Margin = new Thickness(0, 0, right, 0);
         b.VerticalAlignment = VerticalAlignment.Top;

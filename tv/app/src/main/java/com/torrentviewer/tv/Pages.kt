@@ -26,6 +26,7 @@ import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.GridItemSpan
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.items
+import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -168,7 +169,7 @@ private object LastSearch {
  */
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
-fun SearchScreen(watch: Watch, onOpen: (Title) -> Unit) {
+fun SearchScreen(watch: Watch, onOpen: (Title) -> Unit, onStudio: (Studio) -> Unit, onGenre: (String) -> Unit) {
     var query by rememberSaveable { mutableStateOf("") }
     // Off again whenever kids mode changes, so a kids profile never lands on the torrent list.
     var torrents by rememberSaveable(Kids.on) { mutableStateOf(false) }
@@ -180,7 +181,20 @@ fun SearchScreen(watch: Watch, onOpen: (Title) -> Unit) {
     var busy by remember { mutableStateOf(false) }
     var recents by remember { mutableStateOf(Searches.load()) }
     val field = remember { FocusRequester() }
-    if (opened == null) field.claim()
+    /** With nothing asked yet the page is somewhere to look around: this week's titles, studios, genres. */
+    val blank = !torrents && query.trim().length < 2
+    var popular by remember { mutableStateOf(popularNow()) }
+    LaunchedEffect(Unit) {
+        if (popular.isNotEmpty()) return@LaunchedEffect
+        coroutineScope { listOf("movie", "tv").forEach { launch { Meta.catalog(it, TRENDING_SHELF) } } }
+        popular = popularNow()
+    }
+    /** What on it opened another page; back from that, the remote goes to it. */
+    var left by rememberSaveable { mutableStateOf<String?>(null) }
+    val aim = remember { left.takeIf { blank } }
+    LaunchedEffect(Unit) { left = null }
+    val aimed = remember { FocusRequester() }
+    if (aim != null) aimed.claim() else if (opened == null) field.claim()
     val keyboard = androidx.compose.ui.platform.LocalSoftwareKeyboardController.current
     /** On the first card or release in the results, when there are any. */
     val firstResult = remember { FocusRequester() }
@@ -308,7 +322,33 @@ fun SearchScreen(watch: Watch, onOpen: (Title) -> Unit) {
                 heading?.let { Text(it, Modifier.padding(top = 30.dp), style = Type.title.copy(fontWeight = FontWeight.Bold)) }
             }
         }
-        if (torrents) {
+        if (blank && !toResults) {
+            // The rails run through the page's margins, to the screen's edge.
+            val rail = Modifier.bleed(GUTTER, Safe.x).padding(top = 10.dp)
+            if (popular.isNotEmpty()) item(key = "popular", span = { GridItemSpan(maxLineSpan) }) {
+                CardRail("Popular right now", rail, GUTTER) {
+                    items(popular, key = { it.imdb }) { t ->
+                        PosterCard(t, { left = t.imdb; onOpen(t) }, sub = t.year?.take(4), requester = aimed.takeIf { t.imdb == aim })
+                    }
+                }
+            }
+            // TMDB knows whose is whose, so not without it.
+            if (!Kids.on && Tmdb.key.isNotEmpty()) listOf("Networks", "Studios").forEach { name ->
+                item(key = name, span = { GridItemSpan(maxLineSpan) }) {
+                    StudioRail(name, STUDIOS.filter { it.network == (name == "Networks") }, { left = it.key; onStudio(it) }, rail, GUTTER, aim, aimed)
+                }
+            }
+            item(key = "genres", span = { GridItemSpan(maxLineSpan) }) { Text("Genres", Modifier.padding(top = 10.dp), style = Type.title.copy(fontWeight = FontWeight.Bold)) }
+            val across = 4 // Tiles in a row.
+            items((if (Kids.on) KIDS_GENRES else GENRES).chunked(across), key = { "genre:${it.first()}" }, span = { GridItemSpan(maxLineSpan) }) { row ->
+                Row(horizontalArrangement = Arrangement.spacedBy(16.dp)) {
+                    row.forEach { g ->
+                        Focusable({ left = g; onGenre(g) }, Modifier.weight(1f).aspectRatio(2f), RoundedCornerShape(12.dp), 1.05f, requester = aimed.takeIf { g == aim }) { GenreFace(g) }
+                    }
+                    repeat(across - row.size) { Spacer(Modifier.weight(1f)) }
+                }
+            }
+        } else if (torrents) {
             items(hits.orEmpty(), key = { it.id }, span = { GridItemSpan(maxLineSpan) }) { hit ->
                 Source(hit, requester = firstResult.takeIf { hit.id == hits?.firstOrNull()?.id }) {
                     recents = Searches.remember(query)
@@ -625,12 +665,13 @@ fun SettingsScreen(who: Profile, onSwitchProfile: () -> Unit) {
                         Entry(L.drawable.lucide_ic_users, "Switch profile", "Change to a different profile", onClick = onSwitchProfile),
                     ),
                     listOf(
-                        Entry(L.drawable.lucide_ic_palette, "Appearance", "Language, accent colour and home screen genres", "theme language accent colour") { page = "Appearance" },
+                        Entry(L.drawable.lucide_ic_palette, "Appearance", "Language, accent colour and home screen genres", "theme language accent colour tint spoilers stories") { page = "Appearance" },
                         Entry(L.drawable.lucide_ic_chart_no_axes_column, "Your stats", "Hours watched, favourites and streaks", "statistics year recap hours") { page = "Your stats" },
                     ),
                     listOfNotNull(
                         Entry(L.drawable.lucide_ic_radio, "Streaming", "Storage, buffer and trackers", "cache magnet") { page = "Streaming" },
-                        Entry(L.drawable.lucide_ic_play, "Playback", "Player and skip intro", "vlc media3") { page = "Playback" },
+                        Entry(L.drawable.lucide_ic_play, "Playback", "Player and skip intro", "vlc media3 subtitles font content warnings still watching external app") { page = "Playback" },
+                        Entry(L.drawable.lucide_ic_flask_conical, "Experimental", "New things to try, starting with an equalizer", "sound audio bass voices tuning eq labs") { page = "Experimental" },
                         if (Party.available && !Kids.on) Entry(L.drawable.lucide_ic_popcorn, "Watch party", "Join one, and how yours runs", "together friends group sync invite") { page = "Watch party" } else null,
                         // A kids profile plays what it can browse to; where streams come from is the grown-ups' call.
                         if (Kids.on) null else Entry(L.drawable.lucide_ic_puzzle, "Addons", "Where streams and subtitles come from", "stremio debrid") { page = "Addons" },
@@ -715,18 +756,57 @@ fun SettingsScreen(who: Profile, onSwitchProfile: () -> Unit) {
                 if (me.pin != null) "Asked for before this profile opens. Remove it to unlock."
                 else "Four digits, asked for before this profile opens. A lock for a shared TV — not a password.",
             ) {
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    Field(pin, { pin = it.filter(Char::isDigit).take(4) }, if (me.pin != null) "••••" else "– – – –", Modifier.width(180.dp), secret = true, digits = true, keyboardOnFocus = false)
-                    Spacer(Modifier.width(14.dp))
-                    TvButton(if (pin.length == 4) "Set PIN" else "Enter 4 digits", {
-                        if (pin.length == 4) {
-                            Profiles.setPin(me.id, pin)
-                            pin = ""
-                        }
-                    }, icon = L.drawable.lucide_ic_lock)
-                    if (me.pin != null) {
-                        Spacer(Modifier.width(10.dp))
-                        TvButton("Remove", { Profiles.setPin(me.id, "") })
+                // A lock that anyone holding the remote could lift is no lock: changing or removing it
+                // asks for the PIN there is now.
+                val locked = me.pin != null
+                var current by remember { mutableStateOf("") }
+                var pinHint by remember(me.id) { mutableStateOf("") }
+                var tries by remember { mutableStateOf(0) }
+                val wait = pinWaitSeconds(me.id, tries)
+                // One try per press, and each counts, as on the way in: or this box would be the one to guess at.
+                fun unlocked(): Boolean {
+                    if (!locked) return true
+                    if (wait > 0) return false // The line below the box says so.
+                    if (Profiles.tryPin(me.id, current)) return true
+                    tries++
+                    current = ""
+                    say("That's not the PIN")
+                    return false
+                }
+                Column {
+                    if (locked) {
+                        Text("Current PIN", Modifier.padding(bottom = 6.dp), style = Type.overline)
+                        Field(current, { current = it.filter(Char::isDigit).take(4) }, "• • • •", Modifier.width(180.dp), secret = true, digits = true, keyboardOnFocus = false)
+                        if (wait > 0) Text(tooManyTries(wait), Modifier.padding(top = 6.dp), style = Type.meta.copy(color = Ink.danger))
+                        Text("New PIN", Modifier.padding(top = 14.dp, bottom = 6.dp), style = Type.overline)
+                    }
+                    Field(pin, { pin = it.filter(Char::isDigit).take(4) }, "– – – –", Modifier.width(180.dp), secret = true, digits = true, keyboardOnFocus = false)
+                    Text("Hint (optional)", Modifier.padding(top = 14.dp, bottom = 6.dp), style = Type.overline)
+                    Field(pinHint, { pinHint = it.take(60) }, "Everyone can see it", Modifier.widthIn(max = 460.dp).fillMaxWidth(), keyboardOnFocus = false)
+                    Row(Modifier.padding(top = 16.dp), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                        TvButton(if (locked) "Change PIN" else "Set PIN", {
+                            when {
+                                locked && current.length != 4 -> say("Enter the current PIN first")
+                                pin.length != 4 -> say("Enter four digits for the new PIN")
+                                pin in pinHint -> say("The hint can't contain the PIN")
+                                unlocked() -> {
+                                    Profiles.setPin(me.id, pin, pinHint)
+                                    pin = ""
+                                    current = ""
+                                    say("PIN set for ${me.name}")
+                                }
+                            }
+                        }, icon = L.drawable.lucide_ic_lock)
+                        if (locked) TvButton("Remove PIN", {
+                            when {
+                                current.length != 4 -> say("Enter the current PIN to remove it")
+                                unlocked() -> {
+                                    Profiles.setPin(me.id, "")
+                                    current = ""
+                                    say("PIN removed")
+                                }
+                            }
+                        }, icon = L.drawable.lucide_ic_lock_open)
                     }
                 }
             }
@@ -766,6 +846,18 @@ fun SettingsScreen(who: Profile, onSwitchProfile: () -> Unit) {
             Options(listOf(false, true), settings.vlcPlayer, { if (it) "VLC" else "Media3" }) { set(settings.copy(vlcPlayer = it)) }
         }
 
+        Section("Play in another app", "Every film and episode opens in the player you pick, streamed through Watchly. What it says of where you stopped is kept, if it says anything. Watch parties and casting stay in Watchly.") {
+            Chip(if (settings.externalPlayer.isEmpty()) "Watchly's own player" else appName(context, settings.externalPlayer), settings.externalPlayer.isNotEmpty(), onClick = { picking = "app-player" })
+        }
+
+        Section("Are you still watching?", "After three episodes in a row with nobody touching the player, it asks before going on.") {
+            Options(listOf(true, false), settings.stillWatching, { if (it) "On" else "Off" }) { set(settings.copy(stillWatching = it)) }
+        }
+
+        Section("Content warnings", "As a film or episode starts: its age rating, and how much violence, language and the like viewers say it has.") {
+            Options(listOf(true, false), settings.contentWarnings, { if (it) "On" else "Off" }) { set(settings.copy(contentWarnings = it)) }
+        }
+
         Section("Skip intro", "Where an episode's intro is known, jump past it by itself instead of showing the Skip intro button. Once per episode — rewind to watch it.") {
             Options(listOf(true, false), settings.autoSkipIntro, { if (it) "Automatically" else "Show the button" }) { set(settings.copy(autoSkipIntro = it)) }
         }
@@ -775,6 +867,8 @@ fun SettingsScreen(who: Profile, onSwitchProfile: () -> Unit) {
             Row(Modifier.focusRow(langLead), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                 Chip("Audio: " + if (settings.audioLang.isEmpty()) "file's default" else langName(settings.audioLang), settings.audioLang.isNotEmpty(), onClick = { picking = "audio" }, requester = langLead)
                 Chip("Subtitles: " + if (settings.subLang.isEmpty()) "off" else langName(settings.subLang), settings.subLang.isNotEmpty(), onClick = { picking = "subs" })
+                // Only once there is a first for it to stand in for.
+                if (settings.subLang.isNotEmpty()) Chip("If missing: " + if (settings.subLang2.isEmpty()) "off" else langName(settings.subLang2), settings.subLang2.isNotEmpty(), onClick = { picking = "subs2" })
             }
         }
 
@@ -788,8 +882,39 @@ fun SettingsScreen(who: Profile, onSwitchProfile: () -> Unit) {
                     Chip("Yellow", style.yellow, onClick = { set(settings.copy(subtitles = style.copy(yellow = true))) }, requester = colourLead.takeIf { style.yellow })
                     Chip("Box behind", style.box, onClick = { set(settings.copy(subtitles = style.copy(box = !style.box))) })
                 }
+                // The box takes the place of an edge.
+                if (!style.box) Options(SUB_EDGES.keys.toList(), style.edge, { SUB_EDGES[it].orEmpty() }) { set(settings.copy(subtitles = style.copy(edge = it))) }
             }
         }
+
+        Section("Subtitle position", "How far up the picture the words sit.") {
+            Options(SUB_RAISES.keys.toList(), settings.subtitles.raise, { SUB_RAISES[it].orEmpty() }) { set(settings.copy(subtitles = settings.subtitles.copy(raise = it))) }
+        }
+
+        Section("Subtitle font", "Media3 only: VLC keeps its own font.") {
+            Options(listOf("", "serif"), settings.subtitles.font, { if (it.isEmpty()) "Standard" else "Serif" }) { set(settings.copy(subtitles = settings.subtitles.copy(font = it))) }
+        }
+
+        Section("Hide sound descriptions", "Leaves out what is there for those who can't hear, such as [door creaks] and who is speaking. Media3 only.") {
+            Options(listOf(true, false), settings.hideSounds, { if (it) "On" else "Off" }) { set(settings.copy(hideSounds = it)) }
+        }
+        }
+
+        if (page == "Experimental") Section(
+            "Equalizer",
+            if (equalizerWorks) "Changes how films sound on this TV and what is plugged into it. Sound that a soundbar or receiver decodes itself stays as it is. Switch between sounds while a film plays, beside its audio tracks."
+            else "This TV can't run the equalizer.",
+        ) {
+            val soundLead = remember { FocusRequester() }
+            if (equalizerWorks) Column {
+                FlowRow(Modifier.widthIn(max = 900.dp).focusRow(soundLead), horizontalArrangement = Arrangement.spacedBy(10.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    // Your own opens its ten bars: up and down move a band there, which on this page is the way on.
+                    SOUNDS.forEach { s ->
+                        Chip(s?.label ?: "Off", settings.sound == s, onClick = { set(settings.withSound(s)); if (s == EqPreset.OWN) picking = "eq" }, requester = soundLead.takeIf { settings.sound == s })
+                    }
+                }
+                settings.sound?.let { Text(it.about, Modifier.padding(top = 12.dp), style = Type.meta.copy(color = Ink.muted)) }
+            }
         }
 
         if (page == "Watch party") {
@@ -952,6 +1077,15 @@ fun SettingsScreen(who: Profile, onSwitchProfile: () -> Unit) {
         if (page == "Appearance") Section("Colours from artwork", "A title's page takes on the colours of its picture.") {
             Options(listOf(true, false), settings.artTint, { if (it) "On" else "Off" }) { set(settings.copy(artTint = it)) }
         }
+        if (page == "Appearance") Section("Tint the pages", "Backgrounds and cards take on a little of the accent colour too.") {
+            Options(listOf(true, false), settings.tintPages, { if (it) "On" else "Off" }) { set(settings.copy(tintPages = it)) }
+        }
+        if (page == "Appearance") Section("Hide spoilers", "Episodes you haven't begun keep their picture blurred, and their name and story hidden.") {
+            Options(listOf(true, false), settings.hideSpoilers, { if (it) "On" else "Off" }) { set(settings.copy(hideSpoilers = it)) }
+        }
+        if (page == "Appearance") Section("Stories in your language", "What a film or episode is about, and episodes' names, where TMDB has them translated.") {
+            Options(listOf(true, false), settings.localDetails, { if (it) "On" else "Off" }) { set(settings.copy(localDetails = it)) }
+        }
         if (page == "Appearance") Section("Genres on the home screen", "Leave all off to build the home screen from what you have watched.") {
             FlowRow(horizontalArrangement = Arrangement.spacedBy(10.dp), verticalArrangement = Arrangement.spacedBy(10.dp), modifier = Modifier.widthIn(max = 900.dp)) {
                 GENRES.forEach { g ->
@@ -981,14 +1115,15 @@ fun SettingsScreen(who: Profile, onSwitchProfile: () -> Unit) {
             },
             onDismiss = { picking = null },
         )
-    } else picking?.let { which ->
-        val audio = which == "audio"
+    } else if (picking == "eq") EqualizerPanel(settings, ::set, { picking = null }, behind = Ink.bg)
+    else picking?.let { which ->
         Sheet(
-            title = if (audio) "Audio language" else "Subtitle language",
-            options = listOf(Option("", if (audio) "The file's default" else "Off")) + LANGS.map { Option(it.code, it.name) },
-            selected = if (audio) settings.audioLang else settings.subLang,
+            title = when (which) { "audio" -> "Audio language"; "subs" -> "Subtitle language"; "subs2" -> "Second subtitle language"; else -> "Play in another app" },
+            options = if (which == "app-player") listOf(Option("", "Watchly's own player")) + remember { videoApps(context) }.map { (pkg, name) -> Option(pkg, name) }
+            else listOf(Option("", if (which == "audio") "The file's default" else "Off")) + LANGS.map { Option(it.code, it.name) },
+            selected = when (which) { "audio" -> settings.audioLang; "subs" -> settings.subLang; "subs2" -> settings.subLang2; else -> settings.externalPlayer },
             onPick = {
-                set(if (audio) settings.copy(audioLang = it) else settings.copy(subLang = it))
+                set(when (which) { "audio" -> settings.copy(audioLang = it); "subs" -> settings.copy(subLang = it); "subs2" -> settings.copy(subLang2 = it); else -> settings.copy(externalPlayer = it) })
                 picking = null
             },
             onDismiss = { picking = null },
@@ -1771,25 +1906,39 @@ private fun Editor(profile: Profile?, canCancel: Boolean, onSave: (String, Strin
 private fun PinPad(profile: Profile, onOk: () -> Unit, onBack: () -> Unit) {
     var pin by remember { mutableStateOf("") }
     var wrong by remember { mutableStateOf(false) }
+    var tries by remember { mutableStateOf(0) }
+    var hinted by remember { mutableStateOf(false) }
+    val wait = pinWaitSeconds(profile.id, tries)
     val field = remember { FocusRequester() }
     Column(horizontalAlignment = Alignment.CenterHorizontally) {
         Avatar(profile, 110.dp)
         Text(profile.name, Modifier.padding(top = 16.dp), style = Type.display)
-        Text(if (wrong) "That's not the PIN. Try again." else "Enter your PIN to open this profile.", Modifier.padding(top = 6.dp, bottom = 22.dp), style = Type.body.copy(color = if (wrong) Ink.danger else Ink.muted), textAlign = TextAlign.Center)
+        Text(if (wait > 0) tooManyTries(wait) else if (wrong) "That's not the PIN. Try again." else "Enter your PIN to open this profile.", Modifier.padding(top = 6.dp, bottom = 22.dp), style = Type.body.copy(color = if (wrong || wait > 0) Ink.danger else Ink.muted), textAlign = TextAlign.Center)
         Field(pin, { v ->
+            if (wait > 0) return@Field
             val digits = v.filter(Char::isDigit).take(4)
             pin = digits
             wrong = false
             // Opens on the fourth digit — nobody wants to reach for OK after a PIN.
             if (digits.length == 4) {
-                if (digits == profile.pin) onOk() else {
+                if (Profiles.tryPin(profile.id, digits)) onOk() else {
                     wrong = true
+                    tries++
                     pin = ""
                 }
             }
         }, "• • • •", Modifier.width(220.dp), requester = field, secret = true, digits = true)
+        if (hinted) profile.hint?.let { Text(it, Modifier.padding(top = 16.dp).widthIn(max = 420.dp), style = Type.body, textAlign = TextAlign.Center) }
         Spacer(Modifier.height(24.dp))
-        TvButton("Back", onBack)
+        val back = remember { FocusRequester() }
+        Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+            if (profile.hint != null && !hinted) TvButton("Show hint", {
+                // Gone once pressed: the remote goes on to what stays.
+                runCatching { back.requestFocus() }
+                hinted = true
+            })
+            TvButton("Back", onBack, requester = back)
+        }
     }
     field.claim()
 }

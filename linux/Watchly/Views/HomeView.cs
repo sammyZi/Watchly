@@ -169,8 +169,51 @@ public sealed class HomeView : UserControl, IDisposable
         Net.OnlineChanged += OnOnline;
         // The player checkpoints history every few seconds; a hidden page must not
         // rebuild seven shelves each time. It catches up when it is shown again.
-        this.OnShown(() => { if (IsEffectivelyVisible && dirty) Refresh(); });
+        this.OnShown(() =>
+        {
+            var on = IsLoaded && IsEffectivelyVisible;
+            if (IsEffectivelyVisible && dirty) Refresh();
+            renewal.IsEnabled = on;
+            if (on) Renew();
+        });
+        DetachedFromVisualTree += (_, _) => renewal.Stop();
+        renewal.Tick += (_, _) => { if ((TopLevel.GetTopLevel(this) as Window)?.WindowState != WindowState.Minimized) Renew(); };
         Refresh();
+    }
+
+    readonly DispatcherTimer renewal = new() { Interval = Meta.RenewLook };
+    bool renewing;
+
+    /// <summary>The addons' and media servers' rows follow what is new there: as Home comes up, and while it stays up (mobile Home.kt).</summary>
+    async void Renew()
+    {
+        if (renewing) return;
+        renewing = true;
+        try
+        {
+            foreach (var shelf in AllShelves().Where(s => s.Genre?.StartsWith(Addons.ShelfPrefix) == true))
+            {
+                // The day's copy first: a row still on its way is not asked for twice.
+                await Meta.LoadCatalog(shelf.Kind, shelf.Genre);
+                var titles = KidsMode.Only(await Meta.Renewed(shelf.Kind, shelf.Genre!) ?? new());
+                // Runs only while this is on screen.
+                if (!renewal.IsEnabled) return;
+                if (titles.Count > 0) Follow(shelf, titles);
+            }
+        }
+        finally { renewing = false; }
+    }
+
+    void Follow(Shelf shelf, List<Title> titles)
+    {
+        if (loaded.TryGetValue(shelf.Key, out var had) && had.Select(t => t.Imdb).SequenceEqual(titles.Select(t => t.Imdb))) return;
+        if (!shelfControls.TryGetValue(shelf.Key, out var row)) return;
+        // Not from under the mouse: the next look does it.
+        if (row.Body.IsPointerOver) return;
+        loaded[shelf.Key] = titles;
+        var watched = shell.HistoryList.Select(h => h.Imdb).Where(i => i is not null).ToHashSet();
+        if (row.Body.Content is Grid { Children.Count: > 0 } rail) Ui.Refill(rail, Today(shelf, titles, watched));
+        else Fill(shelf, row.Container, row.Body, watched);
     }
 
     void OnKids() => Dispatcher.UIThread.Post(() =>
@@ -192,6 +235,7 @@ public sealed class HomeView : UserControl, IDisposable
         shell.SettingsChanged -= Refresh;
         Net.OnlineChanged -= OnOnline;
         heroTimer?.Stop();
+        renewal.Stop();
     }
 
     /// <summary>The wordmark's fade: from black on a dark page, from the page's own colour on a light one (black read as a dirty band).</summary>

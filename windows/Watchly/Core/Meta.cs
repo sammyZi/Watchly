@@ -35,6 +35,8 @@ public sealed record Title
     /// <summary>The title's logo, set over its art in place of the name when there is one.</summary>
     public string? Logo { get; init; }
     public string? Runtime { get; init; }
+    /// <summary>A YouTube video id.</summary>
+    public string? Trailer { get; init; }
     /// <summary>Cinemeta's release date, an ISO timestamp: a film's comes to Upcoming.</summary>
     public string? Released { get; init; }
     public List<Episode> Episodes { get; init; } = new();
@@ -108,11 +110,11 @@ public static class Meta
     sealed record Stored<T>(long At, T Value);
 
     /// <summary>Memory cache over a disk cache over the network; a stale copy beats an error.</summary>
-    static async Task<T> Remember<T>(string key, Func<Task<T>> fetcher)
+    static async Task<T> Remember<T>(string key, Func<Task<T>> fetcher, TimeSpan? keep = null)
     {
         var storeKey = StorePrefix + key;
         var stored = Store.Load<Stored<T>?>(storeKey, null);
-        if (stored is not null && Store.Now - stored.At < Ttl.TotalMilliseconds) return stored.Value;
+        if (stored is not null && Store.Now - stored.At < (keep ?? Ttl).TotalMilliseconds) return stored.Value;
         try
         {
             var value = await fetcher();
@@ -220,6 +222,23 @@ public static class Meta
             return new();
         }
     }
+
+    /// <summary>A page of cards asks for all of its scores together: a few at a time.</summary>
+    static readonly SemaphoreSlim Rating = new(4);
+
+    /// <summary>Just a title's IMDb score, for a card or a filter whose list came without one (core Meta.ratingOf). Null when IMDb has none.</summary>
+    public static Task<string?> RatingOf(string imdb, string kind) => Once<string?>($"rating-{imdb}", () => Remember<string?>($"rating-{imdb}", async () =>
+    {
+        await Rating.WaitAsync();
+        try
+        {
+            using var res = await Net.Send($"{Base}/{(kind == "tv" ? "series" : "movie")}/{imdb}.json", quiet: true);
+            // Busy or broken is not "no score": thrown, it is asked again next time.
+            if ((int)res.StatusCode is 429 or >= 500) throw new System.Net.Http.HttpRequestException($"Cinemeta returned {(int)res.StatusCode}");
+            return res.IsSuccessStatusCode ? S(JsonNode.Parse(await res.Content.ReadAsStringAsync())?["meta"]?["imdbRating"]) : null;
+        }
+        finally { Rating.Release(); }
+    }), null);
 
     static async Task<Title?> FromAddons(string id, string kind)
     {
@@ -356,15 +375,7 @@ public static class Meta
         if (genre?.StartsWith(Addons.ShelfPrefix) == true)
             return Once(key, async () =>
             {
-                var titles = await Remember("pool-" + key, async () =>
-                {
-                    if (MediaServers.Shelf(genre) is var (server, library)) return await MediaServers.Newest(server, library);
-                    var (addon, list) = Addons.Shelf(genre) ?? throw new InvalidOperationException("addon gone");
-                    var body = await Net.Json($"{addon.Url}/catalog/{list.Type}/{Uri.EscapeDataString(list.Id)}.json", default, true);
-                    var found = body?["metas"] is JsonArray metas ? ToTitles(metas, Addons.KindOfType(list.Type), anyId: true, type: list.Type) : new List<Title>();
-                    if (found.Count == 0) throw new InvalidOperationException("empty shelf");
-                    return found;
-                });
+                var titles = await Remember("pool-" + key, () => AddonShelf(genre));
                 Settled[key] = titles;
                 return titles;
             }, new List<Title>());
@@ -394,6 +405,40 @@ public static class Meta
             return titles;
         }, new List<Title>());
     }
+
+    static async Task<List<Title>> AddonShelf(string genre)
+    {
+        if (MediaServers.Shelf(genre) is var (server, library)) return await MediaServers.Newest(server, library);
+        var (addon, list) = Addons.Shelf(genre) ?? throw new InvalidOperationException("addon gone");
+        var body = await Net.Json($"{addon.Url}/catalog/{list.Type}/{Uri.EscapeDataString(list.Id)}.json", default, true);
+        var found = body?["metas"] is JsonArray metas ? ToTitles(metas, Addons.KindOfType(list.Type), anyId: true, type: list.Type) : new List<Title>();
+        if (found.Count == 0) throw new InvalidOperationException("empty shelf");
+        return found;
+    }
+
+    /// <summary>An addon's list can be of what came out in the last hour: kept a day, it looked as if it never changed.</summary>
+    static readonly TimeSpan RenewAfter = TimeSpan.FromMinutes(20);
+
+    /// <summary>How often Home, while it is on screen, looks whether an addon's row is old enough to be asked for again.</summary>
+    public static readonly TimeSpan RenewLook = TimeSpan.FromMinutes(5);
+
+    /// <summary>
+    /// An addon's or a media server's row as it is now, asked for again once it is 20 minutes old; as it was if that fails,
+    /// and null when there is nothing. <see cref="LoadCatalog"/> still answers with the day's copy, so a row is up at once
+    /// and this then puts right what changed.
+    /// </summary>
+    public static Task<List<Title>?> Renewed(string kind, string genre) => Task.Run(async () =>
+    {
+        var key = $"shelf-{kind}-{genre}";
+        try
+        {
+            var titles = await Remember("pool-" + key, () => AddonShelf(genre), RenewAfter);
+            // What was loaded before answers from memory for as long as the app runs.
+            Cache.TryRemove(key, out _);
+            return Settled[key] = titles;
+        }
+        catch { return PeekCatalog(kind, genre); }
+    });
 
     static async Task<List<Title>> Trending(string kind, string key)
     {
@@ -628,6 +673,18 @@ public static class Meta
     }
 
     /// <summary>
+    /// Two shapes in the wild: trailerStreams on newer records, trailers (with clips mixed in) on older ones.
+    /// Only what looks like a video's id: it goes into a web address, and an addon may say anything.
+    /// </summary>
+    static string? TrailerOf(JsonNode m)
+    {
+        var id = S(m["trailer"])
+            ?? (m["trailerStreams"] as JsonArray)?.Select(t => S(t?["ytId"])).FirstOrDefault(t => t is not null)
+            ?? S((m["trailers"] as JsonArray)?.FirstOrDefault(t => S(t?["type"]) == "Trailer")?["source"]);
+        return id is not null && Regex.IsMatch(id, @"^[\w-]{6,20}$") ? id : null;
+    }
+
+    /// <summary>
     /// Rows without art are unusable on a shelf. One row per id. Episodes only from /meta.
     /// Cinemeta's own lists keep IMDb ids only; an addon's (<paramref name="anyId"/>) are whatever it uses.
     /// </summary>
@@ -664,6 +721,7 @@ public static class Meta
                 Backdrop = S(m["background"]),
                 Logo = S(m["logo"]),
                 Runtime = S(m["runtime"]),
+                Trailer = TrailerOf(m),
                 Released = S(m["released"]),
                 Episodes = episodes,
             });

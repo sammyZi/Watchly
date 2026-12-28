@@ -50,13 +50,11 @@ import com.torrentviewer.core.EqPreset
 import com.torrentviewer.core.Ink
 import com.torrentviewer.core.Settings
 import com.torrentviewer.core.Type
+import com.torrentviewer.core.SOUNDS
 import com.torrentviewer.core.equalizerWorks
+import com.torrentviewer.core.sound
+import com.torrentviewer.core.withSound
 import kotlin.math.roundToInt
-
-/** The sounds to pick from, Off first. */
-private val SOUNDS = listOf<EqPreset?>(null) + EqPreset.entries
-private val Settings.sound: EqPreset? get() = eqPreset.takeIf { equalizer }
-private fun Settings.with(sound: EqPreset?) = copy(equalizer = sound != null, eqPreset = sound ?: eqPreset)
 
 /** Settings, Experimental: the equalizer, off until asked for. */
 @Composable
@@ -72,7 +70,7 @@ internal fun ExperimentalPage(settings: Settings, set: (Settings) -> Unit) {
             Modifier.padding(top = 4.dp, bottom = 14.dp), style = Type.meta.copy(color = Ink.faint),
         )
         FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            SOUNDS.forEach { s -> Chip(s?.label ?: "Off", settings.sound == s, onClick = { set(settings.with(s)) }) }
+            SOUNDS.forEach { s -> Chip(s?.label ?: "Off", settings.sound == s, onClick = { set(settings.withSound(s)) }) }
         }
         EqBars(settings, Modifier.padding(top = 18.dp).fillMaxWidth().height(220.dp), Ink.text, set)
         EqFoot(settings, Ink.faint, set)
@@ -88,7 +86,7 @@ internal fun EqualizerPanel(settings: Settings, set: (Settings) -> Unit, onDismi
             Column(Modifier.weight(1f)) {
                 Text("Equalizer", Modifier.padding(start = 14.dp, bottom = 10.dp), style = Type.display.copy(fontSize = 20.sp))
                 Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                    SOUNDS.forEach { s -> TrackRow(s?.label ?: "Off", settings.sound == s) { set(settings.with(s)) } }
+                    SOUNDS.forEach { s -> TrackRow(s?.label ?: "Off", settings.sound == s) { set(settings.withSound(s)) } }
                 }
             }
             Column(Modifier.weight(1.7f)) {

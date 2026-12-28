@@ -615,6 +615,8 @@ public partial class MainWindow : Window
     public void OpenRandom() => PushLayer(new PressMeView());
     public void OpenOrder(WatchOrder order) => PushLayer(new WatchOrderView(order));
     public void OpenPerson(int id, string name) => PushLayer(new PersonView(id, name));
+    /// <summary>Not for kids: a studio's list can't be held to the family one.</summary>
+    public void OpenStudio(Studio studio) { if (!KidsMode.On) PushLayer(new StudioView(studio)); }
 
     public void GoBack()
     {
@@ -750,6 +752,7 @@ public partial class MainWindow : Window
         var themeChanged = next.ThemeMode != Settings.ThemeMode;
         if (next.Accent != Settings.Accent) Theme.SetAccent(next.Accent);
         if (next.Amoled != Settings.Amoled) Theme.SetAmoled(next.Amoled);
+        Theme.SetTint(next.TintPages);
         var languageChanged = (next.Language ?? "") != (Settings.Language ?? "");
         var limitsChanged = next.MaxDownloadKbps != Settings.MaxDownloadKbps || next.MaxUploadKbps != Settings.MaxUploadKbps;
         Settings = next;
@@ -1603,6 +1606,7 @@ public partial class MainWindow : Window
         Theme.Apply(Settings.ThemeMode);
         Theme.SetAmoled(Settings.Amoled);
         Theme.SetAccent(Settings.Accent);
+        Theme.SetTint(Settings.TintPages);
         LibraryChanged?.Invoke();
         SettingsChanged?.Invoke();
         RefreshNotificationsBadge();

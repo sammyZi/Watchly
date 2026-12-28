@@ -1404,7 +1404,7 @@ Les épisodes non commencés gardent leur image floutée, leur nom et leur résu
 Teinter les pages
 Les fonds et les cartes prennent aussi un peu de la couleur d'accent.
 Icône de l'app
-L'icône sur votre écran d'accueil. Le changement peut prendre quelques secondes, Watchly peut se fermer à ce moment-là, et certains téléphones demandent de remettre l'icône sur l'écran d'accueil.
+L'icône sur votre écran d'accueil. Elle change une fois que vous quittez Watchly, et certains téléphones demandent de remettre l'icône sur l'écran d'accueil.
 Rouge
 Noir
 Océan
@@ -1434,3 +1434,23 @@ Moins de basses à travers les murs, des voix toujours claires.
 Réglez chaque bande vous-même.
 Ce téléphone ne peut pas utiliser l'égaliseur.
 Réinitialiser
+Bande-annonce
+Cette bande-annonce ne se lit que dans YouTube, qui n'est pas sur ce téléviseur.
+Masqué jusqu'à ce que vous le regardiez.
+Media3 seulement : VLC garde sa propre police.
+Change le son des films sur ce téléviseur et ce qui y est branché. Le son qu'une barre de son ou un ampli décode lui-même reste tel quel. Changez de son pendant la lecture d'un film, à côté de ses pistes audio.
+Ce téléviseur ne peut pas utiliser l'égaliseur.
+Audio par défaut
+Sous-titres par défaut
+Choix du fichier
+Chaque vidéo démarre sur sa piste dans cette langue, si elle en a une.
+Chaque vidéo active ses sous-titres dans cette langue, si elle en a.
+Langue, thème, couleur d'accent et genres de l'écran d'accueil
+Passer les intros, audio et sous-titres par défaut
+Chaque film et épisode s'ouvre dans le lecteur choisi, diffusé par Watchly. Il ne peut pas dire où vous vous êtes arrêté, donc ce n'est pas retenu. Les séances à plusieurs restent dans Watchly.
+Un autre programme
+Retire ce qui est là pour ceux qui n'entendent pas, comme [la porte grince] et qui parle. Seulement dans les fichiers de sous-titres, pas dans ceux intégrés au film.
+Supprimer le décalage
+Son plus tôt
+Son plus tard
+Change le son des films ici. Changez de son pendant un film, à côté de ses pistes audio.

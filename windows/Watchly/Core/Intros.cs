@@ -3,11 +3,24 @@ using System.Text.Json.Nodes;
 
 namespace Watchly.Core;
 
-/// <summary>Where an episode's opening titles sit, in seconds, or its "previously on" (Recap). See the phone's Intro.</summary>
-public sealed record Intro(double Start, double End, bool Recap = false)
+/// <summary>A stretch worth skipping. Core's Span.</summary>
+public enum Span { Recap, Intro, Credits }
+
+/// <summary>Where an episode's opening titles, "previously on" or end credits sit, in seconds. See the phone's Intro.</summary>
+public sealed record Intro(double Start, double End, Span Span = Span.Intro)
 {
-    /// <summary>Inside the intro, with a moment's lead so the button is up as it starts.</summary>
-    public bool Covers(double at) => at >= Start - 2 && at < End - 1;
+    /// <summary>Inside it, with a moment's lead so the button is up as an intro starts — never over the last line before the credits.</summary>
+    public bool Covers(double at) => at >= Start - (Span == Span.Credits ? 0 : 2) && at < End - 1;
+
+    /// <summary>Nothing after it: credits with no scene behind them, whose skip is the next episode.</summary>
+    public bool ToTheEnd(double duration) => duration > 0 && End > duration - 15;
+
+    /// <summary>Its button's words.</summary>
+    public string Label => Span switch { Span.Recap => "Skip recap", Span.Credits => "Skip credits", _ => "Skip intro" };
+
+    /// <summary>What there is a button for at <paramref name="at"/>. Credits running to the end with nothing <paramref name="next"/> have none: they are the end.</summary>
+    public static Intro? At(IEnumerable<Intro> skips, double at, double duration, bool next) =>
+        skips.FirstOrDefault(i => i.Covers(at) && (i.Span != Span.Credits || (at > duration / 2 && (next || !i.ToTheEnd(duration)))));
 }
 
 /// <summary>
@@ -21,14 +34,14 @@ public static class IntroDb
     const string TheIntroDb = "https://api.theintrodb.org/v2/media";
     static readonly Dictionary<string, List<Intro>> cache = new();
 
-    static async Task<List<Intro>> Ask(string url, Func<string, bool, Intro?> parse)
+    static async Task<List<Intro>> Ask(string url, Func<string, Span, Intro?> parse)
     {
         try
         {
             using var res = await Net.Send(url, quiet: true);
             if (!res.IsSuccessStatusCode) return new();
             var json = await res.Content.ReadAsStringAsync();
-            return new[] { parse(json, true), parse(json, false) }.OfType<Intro>().ToList();
+            return Enum.GetValues<Span>().Select(span => parse(json, span)).OfType<Intro>().ToList();
         }
         catch
         {
@@ -36,7 +49,7 @@ public static class IntroDb
         }
     }
 
-    /// <summary>The recap and the intro, whichever are known, in the order they come. Both are asked at once: a recap is often the first thing on.</summary>
+    /// <summary>The recap, the intro and the credits, whichever are known, in the order they come. Both are asked at once: a recap is often the first thing on.</summary>
     public static async Task<List<Intro>> Find(string imdb, int? season = null, int? episode = null)
     {
         if (!imdb.StartsWith("tt")) return new();
@@ -47,26 +60,30 @@ public static class IntroDb
         var both = await Task.WhenAll(
             season is null ? Task.FromResult(new List<Intro>()) : Ask($"{Base}/segments?imdb_id={id}{at}", Parse),
             Ask($"{TheIntroDb}?imdb_id={id}{at}", ParseTheIntroDb));
-        var found = both.SelectMany(x => x).DistinctBy(x => x.Recap).OrderBy(x => x.Start).ToList();
+        var found = both.SelectMany(x => x).DistinctBy(x => x.Span).OrderBy(x => x.Start).ToList();
         if (found.Count > 0) lock (cache) cache[key] = found;
         return found;
     }
 
-    /// <summary>The first "intro" (or "recap") of a TheIntroDB answer. A start of null is the very beginning; an end of null isn't a window.</summary>
-    public static Intro? ParseTheIntroDb(string json, bool recap = false)
+    /// <summary>
+    /// The first <paramref name="span"/> of a TheIntroDB answer. A start of null is the very beginning, which credits can't be;
+    /// an end of null is the end of the file, which only credits can be.
+    /// </summary>
+    public static Intro? ParseTheIntroDb(string json, Span span = Span.Intro)
     {
+        var credits = span == Span.Credits;
         JsonNode? seg;
-        try { seg = (JsonNode.Parse(json)?[recap ? "recap" : "intro"] as JsonArray)?.FirstOrDefault(); } catch { return null; }
-        if (seg is not JsonObject || Num(seg["end_ms"]) is not { } end) return null;
-        var start = Num(seg["start_ms"]) ?? 0;
-        return start >= 0 && end > start ? new Intro(start / 1000, end / 1000, recap) : null;
+        try { seg = (JsonNode.Parse(json)?[credits ? "credits" : span == Span.Recap ? "recap" : "intro"] as JsonArray)?.FirstOrDefault(); } catch { return null; }
+        if (seg is not JsonObject) return null;
+        if ((Num(seg["start_ms"]) ?? (credits ? null : 0)) is not { } start || (Num(seg["end_ms"]) ?? (credits ? double.PositiveInfinity : null)) is not { } end) return null;
+        return start >= 0 && end > start ? new Intro(start / 1000, end / 1000, span) : null;
     }
 
-    /// <summary>The "intro" (or "recap") segment of a /segments answer, in seconds (start_sec, else start_ms).</summary>
-    public static Intro? Parse(string json, bool recap = false)
+    /// <summary>The <paramref name="span"/> segment of a /segments answer, in seconds (start_sec, else start_ms).</summary>
+    public static Intro? Parse(string json, Span span = Span.Intro)
     {
         JsonNode? seg;
-        try { seg = JsonNode.Parse(json)?[recap ? "recap" : "intro"]; } catch { return null; }
+        try { seg = JsonNode.Parse(json)?[span switch { Span.Credits => "outro", Span.Recap => "recap", _ => "intro" }]; } catch { return null; }
         if (seg is not JsonObject) return null;
         double? Seconds(string name)
         {
@@ -74,7 +91,7 @@ public static class IntroDb
             return v is { } d && double.IsFinite(d) ? d : null;
         }
         if (Seconds("start") is not { } start || Seconds("end") is not { } end) return null;
-        return start >= 0 && end > start ? new Intro(start, end, recap) : null;
+        return start >= 0 && end > start ? new Intro(start, end, span) : null;
     }
 
     static double? Num(JsonNode? n)

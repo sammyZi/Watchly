@@ -1404,7 +1404,7 @@ Episódios que você não começou ficam com a imagem borrada, e o nome e a hist
 Tingir as páginas
 Os fundos e cartões também ganham um pouco da cor de destaque.
 Ícone do app
-O ícone na sua tela inicial. Pode levar alguns segundos para mudar, o Watchly pode fechar nessa hora e alguns celulares pedem para colocar o ícone de volta na tela inicial.
+O ícone na sua tela inicial. Ele muda depois que você sai do Watchly, e alguns celulares pedem para colocar o ícone de volta na tela inicial.
 Vermelho
 Preto
 Oceano
@@ -1434,3 +1434,23 @@ Menos graves pelas paredes, com vozes ainda claras.
 Ajuste cada faixa você mesmo.
 Este celular não consegue usar o equalizador.
 Redefinir
+Trailer
+Este trailer só toca no YouTube, que não está nesta TV.
+Oculto até você assistir.
+Só no Media3: o VLC usa a própria fonte.
+Muda o som dos filmes nesta TV e no que estiver ligado a ela. O som que uma soundbar ou um receiver decodifica por conta própria fica como está. Troque de som enquanto um filme toca, ao lado das faixas de áudio.
+Esta TV não consegue usar o equalizador.
+Áudio padrão
+Legendas padrão
+O do arquivo
+Cada vídeo começa na faixa deste idioma, se tiver uma.
+Cada vídeo ativa as legendas deste idioma, se tiver.
+Idioma, tema, cor de destaque e gêneros da tela inicial
+Pular aberturas, áudio e legendas padrão
+Cada filme e episódio abre no player que você escolher, transmitido pelo Watchly. Ele não informa onde você parou, então isso não fica salvo. As sessões em grupo continuam no Watchly.
+Outro programa
+Tira o que está ali para quem não pode ouvir, como [porta range] e quem está falando. Só em arquivos de legenda, não nas legendas dentro do filme.
+Voltar a sem atraso
+Som mais cedo
+Som mais tarde
+Muda o som dos filmes aqui. Troque de som enquanto um filme toca, ao lado das faixas de áudio.

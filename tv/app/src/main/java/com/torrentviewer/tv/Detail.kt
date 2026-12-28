@@ -59,7 +59,7 @@ private val QUALITY_ORDER = listOf("4K", "1080p", "720p", "CAM")
 
 /** The tabs under a title's buttons, in the order they stand. */
 private enum class Section(val label: String) {
-    SOURCES("Sources"), EPISODES("Episodes"), FRANCHISE("Collection"), CAST("Cast"), SIMILAR("More like this")
+    SOURCES("Sources"), EPISODES("Episodes"), FRANCHISE("Collection"), CAST("Cast"), SIMILAR("More like this"), REVIEWS("Reviews"), STUDIOS("Studios"), NETWORK("Network")
 }
 
 /** Past forty it is D-pad scrolling nobody finishes. */
@@ -73,7 +73,7 @@ private const val FIRST_SOURCES = 5
 
 @OptIn(androidx.compose.foundation.ExperimentalFoundationApi::class)
 @Composable
-fun DetailScreen(initial: Title, watch: Watch, onBack: () -> Unit, onOrder: (WatchOrder) -> Unit, onOpen: (Title) -> Unit, onPerson: (CastMember) -> Unit) {
+fun DetailScreen(initial: Title, watch: Watch, onBack: () -> Unit, onOrder: (WatchOrder) -> Unit, onOpen: (Title) -> Unit, onPerson: (CastMember) -> Unit, onStudio: (Studio) -> Unit) {
     val scope = rememberCoroutineScope()
     var title by remember(initial.imdb) { mutableStateOf(initial) }
     LaunchedEffect(initial.imdb) { Meta.title(initial.imdb, initial.kind)?.let { title = it } }
@@ -89,6 +89,10 @@ fun DetailScreen(initial: Title, watch: Watch, onBack: () -> Unit, onOrder: (Wat
     }
     val people = tmdb?.cast.orEmpty()
     val similar = tmdb?.similar.orEmpty().takeUnless { Kids.on }.orEmpty()
+    val reviews = tmdb?.reviews.orEmpty().takeUnless { Kids.on }.orEmpty()
+    val studios = tmdb?.studios.orEmpty().takeUnless { Kids.on }.orEmpty()
+    /** The YouTube id of the trailer playing over the page. */
+    var trailer by remember { mutableStateOf<String?>(null) }
     val saved by SavedStore.items.collectAsState()
     // On this TV's list or in the Stremio or Nuvio library: ticked, and the tick takes it off everywhere.
     val accounts by com.torrentviewer.core.Synced.collectAsState(com.torrentviewer.core.syncedNow())
@@ -118,6 +122,16 @@ fun DetailScreen(initial: Title, watch: Watch, onBack: () -> Unit, onOrder: (Wat
     }
     val episodes = if (through) blocks.getOrNull(block).orEmpty() else title.episodes.filter { it.season == season }
     val progress = remember(history, title.imdb, stremio, title.episodes) { episodeProgress(history, title.imdb, stremio, title.episodes) }
+    val prefs by SettingsStore.value.collectAsState()
+    // The story and the episodes in the app's language, where TMDB has them; until then, and without, as they came.
+    val plotHere by produceState<String?>(null, title.imdb, prefs.localDetails) {
+        value = if (prefs.localDetails) Tmdb.plot(title.imdb, title.kind) else null
+    }
+    val words by produceState(emptyMap<Int, Pair<String?, String?>>(), title.imdb, season, prefs.localDetails) {
+        // The last season's go first: they would stand under this one's numbers while it loads.
+        value = emptyMap()
+        value = season?.takeIf { title.isSeries && prefs.localDetails }?.let { Tmdb.episodeWords(title.imdb, it) }.orEmpty()
+    }
 
     var episode by remember(title.imdb) { mutableStateOf<Episode?>(null) }
     // Back from the player: the episode that was picked, once the list is in.
@@ -229,9 +243,47 @@ fun DetailScreen(initial: Title, watch: Watch, onBack: () -> Unit, onOrder: (Wat
         else -> "No $what in ${langName(lang)} — change the language and try again."
     }
 
+    /** Play's episode has its sources looked for as the page opens, so the button needn't start by searching. */
+    val early = remember(title.imdb) { mutableStateOf<Pair<String, kotlinx.coroutines.Deferred<List<Hit>>>?>(null) }
+    /** The [ticket] of the request it was taken up for: the rows that land after that are the page's. */
+    var earlyTicket by remember(title.imdb) { mutableIntStateOf(-1) }
+    /** The episode that look found nothing for: Play is grey for it. */
+    var earlyNone by remember(title.imdb) { mutableStateOf<String?>(null) }
+    LaunchedEffect(title.imdb, upNext?.id, lang) {
+        early.value = null
+        earlyNone = null
+        if (upNext != null) {
+            val asked = scope.quickest({ searchEpisode(title, upNext.season, upNext.episode, it, searchLang()) }) { rows ->
+                if (ticket == earlyTicket && episode?.id == upNext.id) hits = rows
+            }
+            early.value = upNext.id to asked
+            if (asked.await().isEmpty()) earlyNone = upNext.id
+        }
+    }
+
     /** [fromTop]: Start over — from its start, whatever this TV or Stremio kept. */
     fun playEpisode(ep: Episode, fromTop: Boolean = false) = scope.launch {
-        val ready = if (episode?.id == ep.id && shown.isNotEmpty()) shown else findSources(ep).await()
+        val asked = early.value?.takeIf { it.first == ep.id }?.second
+        val ready = when {
+            episode?.id == ep.id && shown.isNotEmpty() -> shown
+            asked != null -> {
+                // Under way since the page opened, so ahead of a search begun now; the button says so meanwhile.
+                val mine = ++ticket
+                earlyTicket = mine
+                episode = ep
+                episodeId = ep.id
+                hits = null
+                quality = null
+                addon = null
+                busy = true
+                val found = try { asked.await() } finally { if (mine == ticket) busy = false }
+                // Another episode or season was picked while it looked.
+                if (mine != ticket) return@launch
+                if (found.isNotEmpty() && hits.isNullOrEmpty()) hits = found
+                found.ifEmpty { findSources(ep).await() }
+            }
+            else -> findSources(ep).await()
+        }
         ready.firstOrNull()?.let {
             if (fromTop) watch.streamFromTop(it, title, episodeTag(ep.season, ep.episode), ep) else watch.stream(it, title, episodeTag(ep.season, ep.episode), ep)
         } ?: watch.notes.tryEmit(noneFound(episodeTag(ep.season, ep.episode)))
@@ -277,6 +329,8 @@ fun DetailScreen(initial: Title, watch: Watch, onBack: () -> Unit, onOrder: (Wat
             Section.FRANCHISE.takeIf { inOrder != null },
             Section.CAST.takeIf { people.isNotEmpty() },
             Section.SIMILAR.takeIf { similar.isNotEmpty() },
+            Section.REVIEWS.takeIf { reviews.isNotEmpty() },
+            (if (title.isSeries) Section.NETWORK else Section.STUDIOS).takeIf { studios.isNotEmpty() },
         )
         val current = tabs.firstOrNull { it.name == section } ?: tabs.first()
         val playing = current == Section.EPISODES || current == Section.SOURCES
@@ -326,7 +380,11 @@ fun DetailScreen(initial: Title, watch: Watch, onBack: () -> Unit, onOrder: (Wat
             item(key = "head") {
                 Column(Modifier.onFocusEnter { pin(0) }) {
                     Column(Modifier.padding(start = Safe.x + 12.dp, end = Safe.x).widthIn(max = 600.dp)) {
-                        TitleMark(title, Modifier.widthIn(max = 440.dp), maxHeight = 110.dp)
+                        MarkAndStudio(title, studios, Modifier, maxWidth = 440.dp, maxHeight = 110.dp, Type.hero, apart = 24.dp) { s ->
+                            Focusable({ onStudio(s) }, Modifier.width(108.dp).height(61.dp), RoundedCornerShape(10.dp), 1.08f) {
+                                StudioPlate(s, Modifier.fillMaxSize(), Modifier.width(76.dp).height(33.dp))
+                            }
+                        }
                         Facts(title, Modifier.padding(top = 16.dp))
                         val finished = history.filter { it.imdb == title.imdb && it.ratio >= WATCHED_AT }.maxOfOrNull { it.at }
                         val seen = !title.isSeries && (finished != null || title.imdb in stremio.films)
@@ -334,7 +392,7 @@ fun DetailScreen(initial: Title, watch: Watch, onBack: () -> Unit, onOrder: (Wat
                             certificate?.let { CertificateBadge(it) }
                             if (seen) WatchedBadge(finished)
                         }
-                        title.plot?.let { Text(it, Modifier.padding(top = 12.dp), style = Type.body.copy(color = Ink.text.copy(alpha = 0.82f)), maxLines = 4, overflow = TextOverflow.Ellipsis) }
+                        (plotHere ?: title.plot)?.let { Text(it, Modifier.padding(top = 12.dp), style = Type.body.copy(color = Ink.text.copy(alpha = 0.82f)), maxLines = 4, overflow = TextOverflow.Ellipsis) }
                         if (title.cast.isNotEmpty()) People("Starring", title.cast.take(4).joinToString(", "))
                         if (title.directors.isNotEmpty()) Crew(if (title.isSeries) "Creators" else "Director", title.directors.take(2), tmdb?.directors.orEmpty(), onPerson.takeUnless { Kids.on })
                         title.awards?.let { People("Awards", it) }
@@ -350,17 +408,21 @@ fun DetailScreen(initial: Title, watch: Watch, onBack: () -> Unit, onOrder: (Wat
                         horizontalArrangement = Arrangement.spacedBy(14.dp),
                     ) {
                         if (!title.isSeries) {
+                            // Not looked yet is still looking: or the button showed grey for the page's first frame.
+                            val looking = busy || hits == null
+                            val none = shown.isEmpty() && !looking
                             // Never disabled: a disabled view cannot hold focus, and the remote would open elsewhere.
                             TvButton(
                                 // Left part-way here or on Stremio: Resume — the release picked starts at that spot.
                                 label = when {
                                     shown.isNotEmpty() -> resumeLabel(title.imdb, history, stremio) ?: "Play"
-                                    busy -> "Finding sources…"
+                                    looking -> "Finding sources…"
                                     else -> "No sources"
                                 },
-                                onClick = { shown.firstOrNull()?.let { watch.stream(it, title) } ?: watch.notes.tryEmit(if (busy) "Still finding sources…" else noneFound(title.title)) },
+                                onClick = { shown.firstOrNull()?.let { watch.stream(it, title) } ?: watch.notes.tryEmit(if (looking) "Still finding sources…" else noneFound(title.title)) },
                                 icon = L.drawable.lucide_ic_play,
-                                primary = true,
+                                primary = !none,
+                                faint = none,
                                 requester = play,
                             )
                             // Part-way, here or on another device: from the start instead.
@@ -370,16 +432,20 @@ fun DetailScreen(initial: Title, watch: Watch, onBack: () -> Unit, onOrder: (Wat
                                 icon = L.drawable.lucide_ic_rotate_ccw,
                             )
                         } else if (upNext != null) {
+                            val picked = episode?.id == upNext.id
+                            val none = shown.isEmpty() && !(busy && picked) && (earlyNone == upNext.id || picked && hits != null)
                             TvButton(
-                                label = if (busy && episode?.id == upNext.id && shown.isEmpty()) "Finding sources…"
+                                label = if (busy && picked && shown.isEmpty()) "Finding sources…"
+                                    else if (none) "No sources"
                                     else {
                                         val which = if (through) "episode ${numbered[upNext.id] ?: upNext.episode}" else "S${upNext.season}:E${upNext.episode}"
                                         resumeLabel(title.imdb, history, stremio, Ep(upNext.season, upNext.episode))
                                             ?.let { "Resume $which" + it.removePrefix("Resume") } ?: "Play $which"
                                     },
-                                onClick = { playEpisode(upNext) },
+                                onClick = { playEpisode(upNext) }, // Grey, it looks once more, and says so if there are still none.
                                 icon = L.drawable.lucide_ic_play,
-                                primary = true,
+                                primary = !none,
+                                faint = none,
                                 requester = play,
                             )
                             if (resumeLabel(title.imdb, history, stremio, Ep(upNext.season, upNext.episode)) != null) TvButton(
@@ -394,6 +460,7 @@ fun DetailScreen(initial: Title, watch: Watch, onBack: () -> Unit, onOrder: (Wat
                             icon = if (inList) L.drawable.lucide_ic_check else L.drawable.lucide_ic_plus,
                             requester = if (title.isSeries && upNext == null) play else null,
                         )
+                        (title.trailer ?: tmdb?.trailer)?.let { id -> TvButton("Trailer", { trailer = id }, icon = L.drawable.lucide_ic_film) }
                         // Ticked: watched here and on every account; unticked: off them all. A series' is the episode Play is on.
                         val markEp = if (title.isSeries) upNext?.let { Ep(it.season, it.episode) } else null
                         if (!title.isSeries || markEp != null) {
@@ -481,6 +548,8 @@ fun DetailScreen(initial: Title, watch: Watch, onBack: () -> Unit, onOrder: (Wat
                                         selected = episode?.id == ep.id,
                                         busy = busy && episode?.id == ep.id,
                                         seen = progress[Ep(ep.season, ep.episode)] ?: 0.0,
+                                        words = words[ep.episode].takeIf { ep.season == season },
+                                        hideUnseen = prefs.hideSpoilers,
                                         requester = if (i == 0) fallback else null,
                                         // Focus goes on to the sources as they land.
                                         onClick = {
@@ -573,10 +642,20 @@ fun DetailScreen(initial: Title, watch: Watch, onBack: () -> Unit, onOrder: (Wat
                 SimilarRail(similar, { leftFrom = "similar"; onOpen(it) }, Modifier.focusRequester(here).onFocusEnter { pin(tabsAt) }.padding(top = 16.dp), heading = false)
                 if (backTo == "similar") here.claim()
             }
+            if (current == Section.REVIEWS) item(key = "reviews") {
+                ReviewRail(reviews, Modifier.onFocusEnter { pin(tabsAt) }.padding(top = 16.dp))
+            }
+            if (current == Section.STUDIOS || current == Section.NETWORK) item(key = "studios") {
+                val here = remember { FocusRequester() }
+                StudioRail(null, studios, { leftFrom = "studios"; onStudio(it) }, Modifier.focusRequester(here).onFocusEnter { pin(tabsAt) }.padding(top = 16.dp))
+                if (backTo == "studios") here.claim()
+            }
         }
         }
 
         }
+
+        trailer?.let { TrailerDialog(it, { note -> watch.notes.tryEmit(note) }) { trailer = null } }
 
         bulk?.let { (question, eps, on) ->
             Sheet(
@@ -665,7 +744,16 @@ private fun Crew(label: String, names: List<String>, known: List<CastMember>, on
 
 /** Netflix's episode tile: the still, a number and name, and the synopsis under it. */
 @Composable
-private fun EpisodeCard(ep: Episode, number: Int, fallback: String?, selected: Boolean, busy: Boolean, seen: Double, requester: FocusRequester?, onClick: () -> Unit) {
+private fun EpisodeCard(
+    ep: Episode, number: Int, fallback: String?, selected: Boolean, busy: Boolean, seen: Double,
+    /** Its name and story in the app's language, where there are any. */
+    words: Pair<String?, String?>?,
+    /** One not begun yet keeps its picture, name and story to itself. */
+    hideUnseen: Boolean,
+    requester: FocusRequester?, onClick: () -> Unit,
+) {
+    val hidden = hideUnseen && seen < STARTED
+    val name = words?.first ?: ep.name
     Column(Modifier.width(240.dp)) {
         Focusable(
             onClick,
@@ -674,7 +762,7 @@ private fun EpisodeCard(ep: Episode, number: Int, fallback: String?, selected: B
             1.07f,
             requester = requester,
         ) {
-            Artwork(ep.thumbnail ?: fallback, ep.name, Modifier.fillMaxSize(), fallback = fallback)
+            SpoilerArt(ep.thumbnail ?: fallback, name, fallback, hidden)
             if (busy) Box(Modifier.fillMaxSize().background(Color.Black.copy(alpha = 0.5f)), contentAlignment = Alignment.Center) { Spinner(size = 30.dp) }
             if (selected && !busy) Box(Modifier.align(Alignment.BottomStart).fillMaxWidth().height(4.dp).background(Ink.accent))
             // How far it got, as on Continue watching; watched through, the bar runs green end to end.
@@ -684,12 +772,14 @@ private fun EpisodeCard(ep: Episode, number: Int, fallback: String?, selected: B
             }
         }
         Row(Modifier.padding(top = 10.dp), verticalAlignment = Alignment.CenterVertically) {
-            Text("$number", style = Type.title.copy(color = Ink.muted, fontWeight = FontWeight.Bold))
-            Spacer(Modifier.width(10.dp))
-            Text(ep.name, Modifier.weight(1f, fill = false), style = Type.label.copy(fontWeight = FontWeight.SemiBold), maxLines = 1, overflow = TextOverflow.Ellipsis)
+            if (!hidden) {
+                Text("$number", style = Type.title.copy(color = Ink.muted, fontWeight = FontWeight.Bold))
+                Spacer(Modifier.width(10.dp))
+            }
+            Text(if (hidden) "Episode $number" else name, Modifier.weight(1f, fill = false), style = Type.label.copy(fontWeight = FontWeight.SemiBold), maxLines = 1, overflow = TextOverflow.Ellipsis)
             if (seen >= WATCHED_AT) Lc(L.drawable.lucide_ic_circle_check, Modifier.padding(start = 8.dp), tint = Ink.good, size = 18.dp)
         }
-        ep.overview?.let { Text(it, Modifier.padding(top = 4.dp), style = Type.meta.copy(color = Ink.faint), maxLines = 2, overflow = TextOverflow.Ellipsis) }
+        (if (hidden) "Hidden until you watch it." else words?.second ?: ep.overview)?.let { Text(it, Modifier.padding(top = 4.dp), style = Type.meta.copy(color = Ink.faint), maxLines = 2, overflow = TextOverflow.Ellipsis) }
     }
 }
 

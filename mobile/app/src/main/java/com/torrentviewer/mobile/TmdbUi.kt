@@ -51,6 +51,7 @@ import com.torrentviewer.core.Tmdb
 import com.torrentviewer.core.TmdbCard
 import com.torrentviewer.core.TmdbPerson
 import com.torrentviewer.core.Type
+import com.torrentviewer.core.imdbScore
 import kotlinx.coroutines.launch
 
 /** Instead of a title's page, on a kids profile, for what is rated above it. */

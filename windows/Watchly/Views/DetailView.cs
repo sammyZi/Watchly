@@ -14,7 +14,7 @@ namespace Watchly.Views;
 /// Detail.kt): the backdrop on the right, the logo, facts and Play down the left, the
 /// actions under them, then the episodes of a series and the releases to play.
 /// </summary>
-public sealed class DetailView : UserControl, IDisposable
+public sealed partial class DetailView : UserControl, IDisposable
 {
     static readonly string[] Qualities = { "4K", "1080p", "720p", "CAM" };
     /// <summary>Calibration knob, the phone's PLAY_GRACE_MS: the first addon's releases wait this long for better ones.</summary>
@@ -113,6 +113,7 @@ public sealed class DetailView : UserControl, IDisposable
         Render();
         LoadFull();
         LoadTmdb();
+        LoadPlot();
         FindReleases();
     }
 
@@ -333,6 +334,11 @@ public sealed class DetailView : UserControl, IDisposable
         return lang is null ? $"No sources found for {what}" : $"No {what} in {lang.Name} — change the language and try again";
     }
 
+    /// <summary>The addons are still being asked: nothing found yet is not nothing to be found.</summary>
+    bool looking;
+    /// <summary>Play was pressed with nothing found: they are asked once more, and this plays what comes.</summary>
+    bool again;
+
     /// <summary>Releases for the selected episode (or the film), debounced across season flips.</summary>
     void FindReleases(bool debounce = false)
     {
@@ -349,6 +355,8 @@ public sealed class DetailView : UserControl, IDisposable
         var mine = ++searchGen;
         var key = PickKey;
         error = null;
+        looking = true;
+        again = false;
         // What the quick addons have, a moment after the first answers (for another to beat it), not when the slowest has.
         List<Hit>? partial = null;
         var done = false;
@@ -367,8 +375,13 @@ public sealed class DetailView : UserControl, IDisposable
         {
             if (mine != searchGen) return;
             done = true;
+            looking = false;
             if (t.IsFaulted) error = t.Exception?.GetBaseException().Message;
             Show(t.IsCompletedSuccessfully ? t.Result : new List<Hit>());
+            if (!again || closed || !IsVisible) return;
+            again = false;
+            if (sources is { Count: > 0 }) Start(sources[0], false);
+            else shell.Toast(NoneFound(), true);
         }));
 
         void Show(List<Hit> hits)
@@ -430,10 +443,14 @@ public sealed class DetailView : UserControl, IDisposable
             : Trackers.Synced.PausedAt(title.Imdb, null) ?? 0;
         var canResume = seen >= 1 && seen < EpisodeLinks.Watched;
         var wait = shell.IsOpening || saving;
-        var live = best is not null && !wait;
+        // Nothing to play: Play is grey. Never while the addons are being asked, nor with a copy here already.
+        var none = best is null && fresh && sources is not null && !looking;
+        var own = none ? OwnCopy() : null;
+        none &= own is null;
+        var live = (best is not null || own is not null) && !wait;
 
         var head = new StackPanel { Width = Column, HorizontalAlignment = HorizontalAlignment.Left };
-        head.Children.Add(Ui.TitleMark(title, 80, 320));
+        head.Children.Add(MarkAndStudio());
         var facts = Ui.Facts(title);
         facts.Margin = new Thickness(0, 12, 0, 16);
         head.Children.Add(facts);
@@ -445,15 +462,24 @@ public sealed class DetailView : UserControl, IDisposable
 
         // The one thing most people want: start the healthiest release — or carry on.
         var label = wait ? saving ? "Starting download…" : "Opening…"
-            : best is null ? fresh && sources is not null ? "No sources" : "Finding sources…"
+            : best is null && own is null ? none ? "No sources" : "Finding sources…"
             : canResume ? "Resume  ·  " + (picked is null ? "" : Short(picked) + "  ·  ") + (TimeLeft() ?? $"{Math.Round(seen)}%")
             : picked is not null ? $"Play {Short(picked)}" : "Play";
         var play = Ui.Action(label, "play", () =>
         {
             if (best is not null) Start(best, false);
-            else if (fresh && sources is not null) shell.Toast(NoneFound(), true);
-            else shell.Toast("Still finding sources…");
-        }, primary: true);
+            else if (own is not null) own();
+            else if (!none) shell.Toast("Still finding sources…");
+            else if (picked is null) shell.Toast(NoneFound(), true);
+            else
+            {
+                // An episode is looked for once more, as on the phone: it may have come out since.
+                wanted = wantedAddon = null;
+                FindReleases();
+                again = true;
+                Render();
+            }
+        }, primary: !none);
         play.IsHitTestVisible = !wait;
         play.Opacity = live ? 1 : 0.6;
         // The Watched tick at Play's right: the film, or every episode of the series that is out.
@@ -472,7 +498,7 @@ public sealed class DetailView : UserControl, IDisposable
         {
             var over = Ui.Action("Start over", "rotate-ccw", () => { if (best is not null) Start(best, true); });
             over.Margin = new Thickness(0, 8, 0, 0);
-            over.IsEnabled = live;
+            over.IsEnabled = best is not null && !wait;
             head.Children.Add(over);
         }
 
@@ -484,9 +510,9 @@ public sealed class DetailView : UserControl, IDisposable
             head.Children.Add(new StackPanel { Margin = new Thickness(0, 10, 0, 0), Children = { Ui.Bar(seen, 3), line } });
         }
 
-        if (title.Plot is not null)
+        if ((plotHere ?? title.Plot) is { } story)
         {
-            var plot = Ui.Text(title.Plot, "Body", "Text");
+            var plot = Words.AsWritten(Ui.Text(story, "Body", "Text"));
             plot.Opacity = 0.85;
             if (!plotOpen)
             {
@@ -537,12 +563,16 @@ public sealed class DetailView : UserControl, IDisposable
                     ScrollToSources();
                 }
             }, width: double.NaN));
+        // In the browser: YouTube's own player is the one way a trailer may be shown, and there is none in here.
+        if ((title.Trailer ?? tmdb?.Trailer) is { } trailer)
+            actions.Children.Add(Ui.IconAction("film", "Trailer", () => Ui.Open("https://www.youtube.com/watch?v=" + Uri.EscapeDataString(trailer)), width: double.NaN));
         actions.Children.Add(LanguageAction());
         head.Children.Add(actions);
 
         if (tmdb?.Cast.Count > 0) head.Children.Add(PeopleRow(tmdb.Cast));
         else if (title.Cast.Count > 0) head.Children.Add(CastRow());
         if (title.Awards is not null) head.Children.Add(AwardsCard(title.Awards));
+        if (tmdb?.Studios.Count > 0 && !KidsMode.On) head.Children.Add(StudioRow(tmdb.Studios));
         content.Children.Add(head);
 
         if (inOrder is { } order) content.Children.Add(FranchiseRail(order));
@@ -908,11 +938,15 @@ public sealed class DetailView : UserControl, IDisposable
         var done = seen >= EpisodeLinks.Watched;
         var on = picked?.Id == ep.Id;
         var busy = on && sourceKey != PickKey;
+        // One not begun yet keeps its picture, name and story to itself.
+        var hidden = IsHidden(ep, seen);
+        LoadWords(ep.Season);
+        var words = episodeWords.GetValueOrDefault(ep.Season)?.GetValueOrDefault(ep.Number);
 
         var still = new Grid { Width = 132, Height = 74, ClipToBounds = true };
         LoadStills(title.Imdb, ep.Season);
         var backup = StillOf(ep) ?? (title.Wide is { } wide ? ImageUrl.SmallArt(wide) : null);
-        still.Children.Add(Ui.Art(ep.Thumbnail ?? backup, ep.Name, 132, 74, 6, 264, backup));
+        still.Children.Add(hidden ? SpoilerArt(ep.Thumbnail ?? backup, ep.Name, backup) : Ui.Art(ep.Thumbnail ?? backup, ep.Name, 132, 74, 6, 264, backup));
         still.Children.Add(new Border { CornerRadius = new CornerRadius(6), Background = new SolidColorBrush(Color.FromArgb((byte)(busy ? 0x80 : 0x33), 0, 0, 0)) });
         if (busy) still.Children.Add(Ui.Spinner(24, "Accent"));
         else
@@ -932,7 +966,8 @@ public sealed class DetailView : UserControl, IDisposable
         if (done)
             still.Children.Add(Ui.Brushed(new Border { Width = 18, Height = 18, CornerRadius = new CornerRadius(9), HorizontalAlignment = HorizontalAlignment.Right, VerticalAlignment = VerticalAlignment.Top, Margin = new Thickness(4), Child = Ui.Glyph("check", 11, "OnAccent") }, "Accent"));
 
-        var name = Ui.Text($"{number ?? ep.Number}. {ep.Name}", "Label", "Text", 15, FontWeights.SemiBold);
+        var name = Ui.Text(hidden ? $"Episode {number ?? ep.Number}" : $"{number ?? ep.Number}. {words?.Name ?? ep.Name}", "Label", "Text", 15, FontWeights.SemiBold);
+        if (!hidden) Words.AsWritten(name);
         name.TextWrapping = TextWrapping.Wrap;
         name.MaxHeight = 40;
         var when = Ui.Text(done ? "Watched" : seen > 0 ? $"{Math.Round(seen)}% watched" : ep.Released is { Length: >= 10 } rel ? rel[..10] : "", "Meta", "Faint", 12);
@@ -957,9 +992,16 @@ public sealed class DetailView : UserControl, IDisposable
         top.Children.Add(tick);
         top.Children.Add(text);
         var body = new StackPanel { Children = { top } };
-        if (ep.Overview is not null)
+        if (hidden)
         {
-            var overview = Ui.Text(ep.Overview, "Meta", "Faint", 12);
+            var show = Ui.Button(Ui.Text("Hidden until you watch it. Tap to show.", "Meta", "Faint", 12), () => { peeked.Add(captured.Id); Render(); });
+            show.HorizontalAlignment = HorizontalAlignment.Left;
+            show.Margin = new Thickness(0, 6, 0, 0);
+            body.Children.Add(show);
+        }
+        else if ((words?.Plot ?? ep.Overview) is { } story)
+        {
+            var overview = Words.AsWritten(Ui.Text(story, "Meta", "Faint", 12));
             overview.TextWrapping = TextWrapping.Wrap;
             overview.MaxHeight = 36;
             overview.TextTrimming = TextTrimming.WordEllipsis;
@@ -1037,7 +1079,7 @@ public sealed class DetailView : UserControl, IDisposable
             return new StackPanel { Orientation = Orientation.Horizontal, Margin = new Thickness(0, 4, 0, 12), Children = { Ui.Spinner(24), words } };
         }
         if (wait) block.Children.Add(Busy(saving ? "Starting download…" : "Opening…"));
-        if (sources is null || !fresh) block.Children.Add(Busy("Asking your addons…"));
+        if (sources is null || !fresh || looking && sources.Count == 0) block.Children.Add(Busy("Asking your addons…"));
         else if (error is not null) block.Children.Add(Note(error, "Danger"));
         else if (sources.Count == 0) block.Children.Add(Note(
             !Addons.HasStreams ? Addons.NoneYet
@@ -1109,7 +1151,7 @@ public sealed class DetailView : UserControl, IDisposable
         return row;
     }
 
-    /// <summary>Where to read what other people thought.</summary>
+    /// <summary>What other people thought: TMDB's reviews, then the sites with more. Nobody checks what reviewers write: a kids profile gets the links alone.</summary>
     void RenderReviews()
     {
         var links = new WrapPanel();
@@ -1128,7 +1170,10 @@ public sealed class DetailView : UserControl, IDisposable
             link.SetResourceReference(BackgroundProperty, "TintLo");
             links.Children.Add(link);
         }
-        content.Children.Add(new StackPanel { Margin = new Thickness(0, 26, 0, 0), Width = ListWidth, HorizontalAlignment = HorizontalAlignment.Left, Children = { Heading("Reviews"), links } });
+        var block = new StackPanel { Margin = new Thickness(0, 26, 0, 0), Width = ListWidth, HorizontalAlignment = HorizontalAlignment.Left, Children = { Heading("Reviews") } };
+        if (tmdb?.Reviews.Count > 0 && !KidsMode.On) block.Children.Add(ReviewCards(tmdb.Reviews));
+        block.Children.Add(links);
+        content.Children.Add(block);
     }
 
     /// <summary>An addon's size is one file; a pack's torrent is that times its episodes.</summary>

@@ -1404,7 +1404,7 @@ Episode yang belum dimulai gambarnya diburamkan, nama dan ceritanya disembunyika
 Warnai halaman
 Latar dan kartu juga mendapat sedikit warna aksen.
 Ikon aplikasi
-Ikon di layar utama. Perubahannya bisa beberapa detik, Watchly mungkin tertutup saat itu, dan sebagian ponsel meminta ikon dipasang lagi di layar utama.
+Ikon di layar utama. Berubah setelah kamu keluar dari Watchly, dan sebagian ponsel meminta ikon dipasang lagi di layar utama.
 Merah
 Hitam
 Samudra
@@ -1434,3 +1434,23 @@ Bass yang menembus dinding berkurang, percakapan tetap jelas.
 Atur setiap pita sendiri.
 Ponsel ini tidak bisa menjalankan ekualiser.
 Atur ulang
+Trailer
+Trailer ini hanya bisa diputar di YouTube, yang tidak ada di TV ini.
+Disembunyikan sampai kamu menontonnya.
+Hanya Media3: VLC memakai fontnya sendiri.
+Mengubah suara film di TV ini dan perangkat yang terhubung dengannya. Suara yang didekode sendiri oleh soundbar atau receiver tetap seperti semula. Ganti suara saat film diputar, di samping trek audionya.
+TV ini tidak bisa menjalankan ekualiser.
+Audio bawaan
+Subtitle bawaan
+Bawaan file
+Setiap video dimulai dengan trek dalam bahasa ini, jika ada.
+Setiap video menyalakan subtitle dalam bahasa ini, jika ada.
+Bahasa, tema, warna aksen, dan genre layar beranda
+Lewati intro, audio dan subtitle bawaan
+Setiap film dan episode dibuka di pemutar pilihanmu, dialirkan lewat Watchly. Pemutar itu tidak bisa memberi tahu di mana kamu berhenti, jadi tidak disimpan. Nonton bareng tetap di Watchly.
+Program lain
+Menghilangkan yang ditujukan bagi yang tidak bisa mendengar, seperti [pintu berderit] dan siapa yang berbicara. Hanya di file subtitle, bukan subtitle di dalam film.
+Kembali tanpa jeda
+Suara lebih awal
+Suara lebih lambat
+Mengubah suara film di sini. Ganti suara saat film diputar, di samping trek audionya.

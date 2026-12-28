@@ -141,6 +141,8 @@ object Meta {
 
     /** A day: charts move slowly and ratings slower. */
     private const val TTL = 24 * 60 * 60 * 1000L
+    /** An addon's list can be of what came out in the last hour: kept a day, it looked as if it never changed. */
+    private const val RENEW_AFTER = 20 * 60 * 1000L
     /** Bumped whenever Title gains a field, so old snapshots are never read back. */
     private const val STORE = "meta:tv7:"
 
@@ -182,16 +184,16 @@ object Meta {
      * thread past the memory: callers are on it, and a chart alone parses megabytes of JSON, which
      * on the TV held pages still and left a third of the frames late.
      */
-    private suspend fun <T> remember(key: String, read: (String) -> T, write: (T) -> String, fetch: suspend () -> T): T {
+    private suspend fun <T> remember(key: String, read: (String) -> T, write: (T) -> String, ttl: Long = TTL, fetch: suspend () -> T): T {
         @Suppress("UNCHECKED_CAST")
-        (memory[key] as T?)?.let { if (System.currentTimeMillis() - (fetchedAt[key] ?: 0L) < TTL) return it }
+        (memory[key] as T?)?.let { if (System.currentTimeMillis() - (fetchedAt[key] ?: 0L) < ttl) return it }
         return withContext(Dispatchers.Default) {
             var stale: T? = null
             Kv.cached(STORE + key)?.let { raw ->
                 runCatching {
                     val o = JSONObject(raw)
                     val value = read(o.getString("value"))
-                    if (System.currentTimeMillis() - o.getLong("at") < TTL) {
+                    if (System.currentTimeMillis() - o.getLong("at") < ttl) {
                         memory[key] = value as Any
                         fetchedAt[key] = o.getLong("at")
                         return@withContext value
@@ -223,6 +225,12 @@ object Meta {
     suspend fun catalog(kind: String, genre: String? = null): List<Title> =
         shelf(kind, genre).ifEmpty { if (genre == TRENDING_SHELF) catalog(kind) else if (genre == ANIME_GENRE || genre?.startsWith(ADDON_SHELF) == true || genre?.startsWith(TOP_SHELF) == true) emptyList() else standInShelf(kind, genre) }
 
+    /**
+     * An addon's or a media server's row as it is now, asked for again once it is [RENEW_AFTER] old; as it was if that
+     * fails. [catalog] still answers with the day's copy, so a row is up at once and this then puts right what changed.
+     */
+    suspend fun renewed(kind: String, genre: String): List<Title> = shelf(kind, genre, RENEW_AFTER)
+
     private suspend fun standInShelf(kind: String, genre: String?): List<Title> = runCatching {
         val key = "standin:$kind:${genre.orEmpty()}"
         @Suppress("UNCHECKED_CAST")
@@ -232,12 +240,12 @@ object Meta {
         toTitles(metas ?: JSONArray(), kindOfType(c.type), anyId = true, type = c.type).also { if (it.isNotEmpty()) memory[key] = it }
     }.getOrDefault(emptyList())
 
-    private suspend fun shelf(kind: String, genre: String?): List<Title> = runCatching {
+    private suspend fun shelf(kind: String, genre: String?, ttl: Long = TTL): List<Title> = runCatching {
         // Kitsu's catalogue is series: asked for as films too (Search's anime filter, films and series), the same
         // anime came back labelled films, won the de-duplication, and opened as film pages with no seasons.
         // Before the cache, as what was kept under that key is that list.
         if (genre == ANIME_GENRE && kind != "tv") return@runCatching emptyList()
-        remember("shelf:$kind:${genre.orEmpty()}", ::titlesFrom, ::titlesJson) {
+        remember("shelf:$kind:${genre.orEmpty()}", ::titlesFrom, ::titlesJson, ttl) {
             if (genre?.startsWith(ADDON_SHELF) == true) {
                 MediaServers.shelf(genre)?.let { (server, library) -> return@remember MediaServers.newest(server, library) }
                 val (addon, list) = Addons.shelf(genre) ?: error("addon gone")

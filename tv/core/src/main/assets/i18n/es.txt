@@ -1404,7 +1404,7 @@ Los episodios que no has empezado tienen la imagen borrosa, y el nombre y el arg
 Teñir las páginas
 Los fondos y las tarjetas también toman un poco del color de acento.
 Icono de la app
-El icono de tu pantalla de inicio. Puede tardar unos segundos en cambiar, Watchly puede cerrarse al hacerlo y algunos teléfonos piden volver a poner el icono en la pantalla de inicio.
+El icono de tu pantalla de inicio. Cambia cuando sales de Watchly, y algunos teléfonos piden volver a poner el icono en la pantalla de inicio.
 Rojo
 Negro
 Océano
@@ -1434,3 +1434,23 @@ Menos graves a través de las paredes, con voces claras.
 Ajusta cada banda a tu gusto.
 Este teléfono no puede usar el ecualizador.
 Restablecer
+Tráiler
+Este tráiler solo se reproduce en YouTube, que no está en este televisor.
+Oculto hasta que lo veas.
+Solo Media3: VLC usa su propia fuente.
+Cambia cómo suenan las películas en este televisor y en lo que tenga conectado. El sonido que decodifica la propia barra de sonido o el receptor se queda como está. Cambia de sonido mientras se reproduce una película, junto a sus pistas de audio.
+Este televisor no puede usar el ecualizador.
+Audio predeterminado
+Subtítulos predeterminados
+El del archivo
+Cada video empieza con su pista en este idioma, si la tiene.
+Cada video activa sus subtítulos en este idioma, si los tiene.
+Idioma, tema, color de acento y géneros de la pantalla de inicio
+Saltar intros, audio y subtítulos predeterminados
+Cada película y episodio se abre en el reproductor que elijas, transmitido por Watchly. No puede decir dónde lo dejaste, así que eso no se guarda. Las sesiones en grupo se quedan en Watchly.
+Otro programa
+Quita lo que está ahí para quienes no pueden oír, como [la puerta cruje] y quién habla. Solo en archivos de subtítulos, no en los que van dentro de la película.
+Quitar el retraso
+Sonido antes
+Sonido después
+Cambia cómo suenan las películas aquí. Cambia de sonido mientras se reproduce una película, junto a sus pistas de audio.

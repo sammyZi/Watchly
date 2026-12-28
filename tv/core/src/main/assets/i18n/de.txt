@@ -1404,7 +1404,7 @@ Bei noch nicht begonnenen Folgen ist das Bild unscharf, Name und Handlung sind v
 Seiten einfärben
 Auch Hintergründe und Karten nehmen etwas von der Akzentfarbe an.
 App-Symbol
-Das Symbol auf deinem Startbildschirm. Der Wechsel kann einige Sekunden dauern, Watchly kann sich dabei schließen, und bei manchen Handys musst du das Symbol neu auf den Startbildschirm legen.
+Das Symbol auf deinem Startbildschirm. Es wechselt, nachdem du Watchly verlassen hast, und bei manchen Handys musst du das Symbol neu auf den Startbildschirm legen.
 Rot
 Schwarz
 Ozean
@@ -1434,3 +1434,23 @@ Weniger Bass durch die Wände, Stimmen bleiben klar.
 Stelle jedes Band selbst ein.
 Dieses Telefon kann den Equalizer nicht ausführen.
 Zurücksetzen
+Trailer
+Dieser Trailer läuft nur in YouTube, und das gibt es auf diesem Fernseher nicht.
+Verborgen, bis du sie siehst.
+Nur Media3: VLC behält seine eigene Schrift.
+Ändert, wie Filme auf diesem Fernseher und den daran angeschlossenen Geräten klingen. Ton, den eine Soundbar oder ein Receiver selbst dekodiert, bleibt, wie er ist. Wechsle den Klang, während ein Film läuft, neben seinen Tonspuren.
+Dieser Fernseher kann den Equalizer nicht ausführen.
+Standard-Audio
+Standard-Untertitel
+Vorgabe der Datei
+Jedes Video startet mit seiner Tonspur in dieser Sprache, falls es eine hat.
+Jedes Video zeigt seine Untertitel in dieser Sprache, falls es welche hat.
+Sprache, Design, Akzentfarbe und Genres der Startseite
+Intros überspringen, Standard-Audio und -Untertitel
+Jeder Film und jede Folge öffnet sich im gewählten Player, gestreamt über Watchly. Er kann nicht melden, wo du aufgehört hast, daher wird das nicht gemerkt. Watchpartys bleiben in Watchly.
+Anderes Programm
+Lässt weg, was für Menschen gedacht ist, die nichts hören, etwa [Tür knarrt] und wer gerade spricht. Nur in Untertiteldateien, nicht in Untertiteln im Film selbst.
+Verzögerung zurücksetzen
+Ton früher
+Ton später
+Ändert, wie Filme hier klingen. Wechsle den Klang, während ein Film läuft, neben den Tonspuren.

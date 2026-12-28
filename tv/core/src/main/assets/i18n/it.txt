@@ -1404,7 +1404,7 @@ Gli episodi non iniziati hanno l'immagine sfocata, e nome e trama nascosti.
 Colora le pagine
 Anche sfondi e schede prendono un po' del colore principale.
 Icona dell'app
-L'icona nella schermata Home. Il cambio può richiedere qualche secondo, Watchly potrebbe chiudersi e alcuni telefoni chiedono di rimettere l'icona nella schermata Home.
+L'icona nella schermata Home. Cambia dopo che esci da Watchly, e alcuni telefoni chiedono di rimettere l'icona nella schermata Home.
 Rosso
 Nero
 Oceano
@@ -1434,3 +1434,23 @@ Meno bassi attraverso i muri, voci sempre chiare.
 Regola tu ogni banda.
 Questo telefono non può usare l'equalizzatore.
 Reimposta
+Trailer
+Questo trailer si vede solo su YouTube, che non è su questa TV.
+Nascosto finché non lo guardi.
+Solo Media3: VLC usa il proprio carattere.
+Cambia il suono dei film su questa TV e su ciò che vi è collegato. L'audio che una soundbar o un ricevitore decodifica da sé resta com'è. Cambia suono mentre un film è in riproduzione, accanto alle sue tracce audio.
+Questa TV non può usare l'equalizzatore.
+Audio predefinito
+Sottotitoli predefiniti
+Quello del file
+Ogni video parte con la sua traccia in questa lingua, se ce l'ha.
+Ogni video attiva i suoi sottotitoli in questa lingua, se li ha.
+Lingua, tema, colore d'accento e generi della schermata iniziale
+Salta le intro, audio e sottotitoli predefiniti
+Ogni film ed episodio si apre nel lettore che scegli, trasmesso da Watchly. Non può dire dove ti sei fermato, quindi non viene ricordato. Le visioni di gruppo restano in Watchly.
+Un altro programma
+Toglie ciò che serve a chi non può sentire, come [la porta cigola] e chi sta parlando. Solo nei file di sottotitoli, non in quelli dentro il film.
+Azzera il ritardo
+Audio prima
+Audio dopo
+Cambia il suono dei film qui. Cambia suono mentre un film è in riproduzione, accanto alle sue tracce audio.

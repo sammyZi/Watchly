@@ -19,8 +19,14 @@ enum class EqPreset(val label: String, val about: String, val gains: List<Int>) 
     CINEMA("Cinema", "Deep bass and bright detail, for big films.", listOf(4, 3, 1, -1, -1, 0, 2, 2, 3, 2)),
     SOFT("Less harsh", "Takes the edge off sharp, piercing sound.", listOf(0, 0, 0, 0, 0, -1, -2, -4, -4, -3)),
     LATE("Late night", "Less bass through the walls, voices still clear.", listOf(-8, -7, -4, -1, 1, 2, 3, 2, 0, -2)),
-    OWN("Your own", "Set each band yourself.", List(EQ_BANDS.size) { 0 }),
+    // Its ten written out, not EQ_BANDS.size: SOUNDS below needs these first, and each waiting on the other is a crash.
+    OWN("Your own", "Set each band yourself.", listOf(0, 0, 0, 0, 0, 0, 0, 0, 0, 0)),
 }
+
+/** The sounds to pick from, Off first. */
+val SOUNDS = listOf<EqPreset?>(null) + EqPreset.entries
+val Settings.sound: EqPreset? get() = eqPreset.takeIf { equalizer }
+fun Settings.withSound(sound: EqPreset?) = copy(equalizer = sound != null, eqPreset = sound ?: eqPreset)
 
 /** What the player is to be tuned to; null with the equalizer off. */
 val Settings.eqGains: List<Int>? get() = if (!equalizer) null else if (eqPreset == EqPreset.OWN) eqOwn else eqPreset.gains
@@ -38,7 +44,7 @@ internal val EQ_EDGES: List<Float> = EQ_BANDS.zipWithNext { a, b -> kotlin.math.
  */
 internal fun eqRoom(gains: List<Int>): Float = -maxOf(0, gains.max()) / 2f
 
-/** Whether this phone has the effect at all: Android 9, and a maker that left it in. */
+/** Whether this phone or TV has the effect at all: Android 9, and a maker that left it in. */
 val equalizerWorks: Boolean by lazy {
     Build.VERSION.SDK_INT >= 28 && runCatching { AudioEffect.queryEffects().any { it.type == AudioEffect.EFFECT_TYPE_DYNAMICS_PROCESSING } }.getOrDefault(false)
 }

@@ -41,7 +41,8 @@ public static class Theme
         if (hwnd == IntPtr.Zero) return;
         var dark = IsLight ? 0 : 1;
         DwmSetWindowAttribute(hwnd, 20, ref dark, sizeof(int)); // DWMWA_USE_IMMERSIVE_DARK_MODE
-        var caption = IsLight ? 0x00EEF2F6 : 0x00000000;        // COLORREF, 0x00BBGGRR
+        var page = (Color)Application.Current.Resources["BgColor"];
+        var caption = IsLight ? page.B << 16 | page.G << 8 | page.R : 0; // COLORREF, 0x00BBGGRR
         DwmSetWindowAttribute(hwnd, 35, ref caption, sizeof(int)); // DWMWA_CAPTION_COLOR
         var text = IsLight ? 0x001A1412 : 0x00FAF5F3;
         DwmSetWindowAttribute(hwnd, 36, ref text, sizeof(int));    // DWMWA_TEXT_COLOR
@@ -86,30 +87,52 @@ public static class Theme
         PaintAccent();
     }
 
-    /// <summary>core's BLACK: the page black, cards only just above it, to be told apart. No grain, which would grey it.</summary>
-    static void PaintBlack()
+    static bool tinted;
+
+    /// <summary>Pages, cards and lines with a little of the accent in them — core Theme.kt's Ink.tinted.</summary>
+    public static void SetTint(bool on)
     {
-        var res = Application.Current.Resources;
-        var keys = new[] { "BgColor", "Bg", "Surface", "SurfaceAlt", "Line" };
-        if (amoled && !IsLight)
-        {
-            res["BgColor"] = Colors.Black;
-            res["Bg"] = Frozen(Colors.Black);
-            res["Surface"] = Frozen(Color.FromRgb(0x0a, 0x0a, 0x0a));
-            res["SurfaceAlt"] = Frozen(Color.FromRgb(0x16, 0x16, 0x16));
-            res["Line"] = Frozen(Color.FromRgb(0x24, 0x24, 0x24));
-            res["PageBg"] = Frozen(Colors.Black);
-            black = true;
-            return;
-        }
-        if (!black) return;
-        black = false;
-        foreach (var k in keys) res.Remove(k);
-        res["PageBg"] = PageBrush((Color)res["BgColor"]);
+        if (tinted == on) return;
+        tinted = on;
+        PaintAccent();
+        Changed?.Invoke();
     }
 
-    /// <summary>The black overrides are in: taking them out puts the palette's own page back.</summary>
-    static bool black;
+    /// <summary>
+    /// core's BLACK: the page black, cards only just above it, to be told apart. No grain, which would grey it. And the
+    /// tint, in core's amounts; pure black pages stay black, their cards take it.
+    /// </summary>
+    static void PaintPages()
+    {
+        var res = Application.Current.Resources;
+        var pure = amoled && !IsLight;
+        if (!pure && !tinted)
+        {
+            if (!painted) return;
+            painted = false;
+            foreach (var k in new[] { "BgColor", "Bg", "Surface", "SurfaceAlt", "Line" }) res.Remove(k);
+            res["PageBg"] = PageBrush((Color)res["BgColor"]);
+            return;
+        }
+        // From the palette itself: asked of the app, it would be what was painted over it last time.
+        var palette = res.MergedDictionaries[0];
+        Color Page(string key, byte black, double accent)
+        {
+            var c = pure ? Color.FromRgb(black, black, black) : ((SolidColorBrush)palette[key]).Color;
+            return tinted ? Lerp(c, AccentColor, accent) : c;
+        }
+        var bg = pure ? Colors.Black : Page("Bg", 0, 0.06);
+        res["BgColor"] = bg;
+        res["Bg"] = Frozen(bg);
+        res["Surface"] = Frozen(Page("Surface", 0x0a, 0.10));
+        res["SurfaceAlt"] = Frozen(Page("SurfaceAlt", 0x16, 0.14));
+        res["Line"] = Frozen(Page("Line", 0x24, 0.18));
+        res["PageBg"] = pure ? Frozen(bg) : PageBrush(bg);
+        painted = true;
+    }
+
+    /// <summary>The overrides above are in: taking them out puts the palette's own page back.</summary>
+    static bool painted;
 
     static int accent;
 
@@ -118,6 +141,8 @@ public static class Theme
     {
         accent = argb;
         PaintAccent();
+        // The pages took the new colour too, and what is painted by hand follows them.
+        if (tinted) Changed?.Invoke();
     }
 
     static Color AccentColor => accent == 0 ? Color.FromRgb(0xb8, 0x1d, 0x24) : Color.FromRgb((byte)(accent >> 16), (byte)(accent >> 8), (byte)accent);
@@ -128,7 +153,7 @@ public static class Theme
     /// </summary>
     static void PaintAccent()
     {
-        PaintBlack();
+        PaintPages();
         var res = Application.Current.Resources;
         res["AccentGlow"] = AccentGlow();
         if (accent == 0)

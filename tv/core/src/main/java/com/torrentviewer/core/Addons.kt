@@ -16,6 +16,8 @@ fun kindOfType(type: String) = if (type == "movie" || type == "tv") "movie" else
 
 /** The home row's key for one of an addon's catalogues: a hash, so the link (and any key in it) stays out of storage keys. */
 const val ADDON_SHELF = "addon:"
+/** How often Home, left open, looks whether one of those rows is due again: see [Meta.renewed], which asks far less often. */
+const val RENEW_LOOK_MS = 5 * 60 * 1000L
 
 /**
  * A Stremio-protocol addon, added by its manifest link. Watchly ships none: the streams and

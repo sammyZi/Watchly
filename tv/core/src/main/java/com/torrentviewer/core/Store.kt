@@ -225,7 +225,7 @@ data class Settings(
     val nuvioEngine: Boolean = false,
     /** Quiet sounds and voices louder, loud ones as they were: see [Video.nightMode]. */
     val nightMode: Boolean = false,
-    /** Experimental, the phone's alone: see [Video.equalizer]. [eqOwn] is kept while a ready-made sound is on. */
+    /** Experimental, on the phone and the TV: see [Video.equalizer]. [eqOwn] is kept while a ready-made sound is on. */
     val equalizer: Boolean = false,
     val eqPreset: EqPreset = EqPreset.VOICES,
     val eqOwn: List<Int> = EqPreset.OWN.gains,

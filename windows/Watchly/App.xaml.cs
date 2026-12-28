@@ -63,6 +63,7 @@ public partial class App : Application
         Theme.Apply(settings.ThemeMode);
         Theme.SetAmoled(settings.Amoled);
         Theme.SetAccent(settings.Accent);
+        Theme.SetTint(settings.TintPages);
         // The words, before the first window: every TextBlock is translated as it loads.
         I18n.Use(settings.Language ?? "");
         Controls.Words.Start();
