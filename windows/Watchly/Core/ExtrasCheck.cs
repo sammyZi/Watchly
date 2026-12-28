@@ -85,6 +85,9 @@ static class ExtrasCheck
         var red = new uint[] { 0xFFE50914, 0xFF000000 };
         Tmdb.LogoOnDark(red);
         Eq(string.Join(" ", red.Select(p => p.ToString("X8"))), "FFE50914 FFFFFFFF", "logo: its colour kept, the black white");
+        var white = new uint[] { 0xFFFFFFFF, 0xFFFFFFFF, 0xFF000000, 0xFFE50914, 0 };
+        Tmdb.LogoOnLight(white);
+        Eq(string.Join(" ", white.Select(p => p.ToString("X8"))), "FF000000 FF000000 FFFFFFFF FFE50914 00000000", "logo: a white one dark on a light page");
         return failed;
     }
 }

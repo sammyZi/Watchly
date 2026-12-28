@@ -21,18 +21,18 @@ public static class StudioLogo
     }
 
     /// <summary>The finished pictures. A failure is not kept: the next showing tries again.</summary>
-    static readonly ConcurrentDictionary<string, Task<BitmapSource?>> made = new();
+    static readonly ConcurrentDictionary<(string, bool), Task<BitmapSource?>> made = new();
 
-    static Task<BitmapSource?> Load(string url) => made.GetOrAdd(url, _ => Task.Run(async () =>
+    static Task<BitmapSource?> Load(string url, bool light) => made.GetOrAdd((url, light), slot => Task.Run(async () =>
     {
         var logo = await ImageUrl.Fetch(url);
-        if (logo is null) { made.TryRemove(url, out var gone); return null; }
-        // Straight alpha: what LogoOnDark reads.
+        if (logo is null) { made.TryRemove(slot, out var gone); return null; }
+        // Straight alpha: what LogoOnDark and LogoOnLight read.
         var straight = new FormatConvertedBitmap(logo, PixelFormats.Bgra32, null, 0);
         int w = straight.PixelWidth, h = straight.PixelHeight;
         var pixels = new uint[w * h];
         straight.CopyPixels(pixels, w * 4, 0);
-        Tmdb.LogoOnDark(pixels);
+        if (light) Tmdb.LogoOnLight(pixels); else Tmdb.LogoOnDark(pixels);
         var done = BitmapSource.Create(w, h, 96, 96, PixelFormats.Bgra32, null, pixels, w * 4);
         done.Freeze();
         return (BitmapSource?)done;
@@ -41,17 +41,16 @@ public static class StudioLogo
     /// <summary>
     /// The logo, no larger than <paramref name="maxWidth"/> by <paramref name="maxHeight"/>, or the studio's name when there
     /// is none to show. <paramref name="plate"/>: on a dark rounded plate, every one of a size whatever the logo's shape,
-    /// half as wide again as the logo may be and twice as tall. Otherwise bare, which reads only over dark art.
+    /// half as wide again as the logo may be and twice as tall. Otherwise bare, made for the theme's light or dark page.
     /// </summary>
     public static FrameworkElement Make(Studio studio, double maxWidth, double maxHeight, bool plate)
     {
         var box = new Grid { HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center };
-        // On a light page the title's own logo has this too (Ui.TitleMark): this one is made for dark.
-        if (!plate && Theme.IsLight) box.Effect = new System.Windows.Media.Effects.DropShadowEffect { Color = Colors.Black, BlurRadius = 16, ShadowDepth = 0, Opacity = 0.7 };
+        var light = !plate && Theme.IsLight;
         System.Windows.Automation.AutomationProperties.SetName(box, studio.Name);
         void Name()
         {
-            var name = new TextBlock { Text = studio.Name, Foreground = Brushes.White, FontSize = 14, FontWeight = FontWeights.SemiBold, TextAlignment = TextAlignment.Center, TextWrapping = TextWrapping.Wrap, TextTrimming = TextTrimming.CharacterEllipsis, MaxWidth = maxWidth, MaxHeight = Math.Max(maxHeight, 42) };
+            var name = new TextBlock { Text = studio.Name, Foreground = light ? Brushes.Black : Brushes.White, FontSize = 14, FontWeight = FontWeights.SemiBold, TextAlignment = TextAlignment.Center, TextWrapping = TextWrapping.Wrap, TextTrimming = TextTrimming.CharacterEllipsis, MaxWidth = maxWidth, MaxHeight = Math.Max(maxHeight, 42) };
             box.Children.Add(Words.AsWritten(name));
         }
         void Show(BitmapSource? logo)
@@ -67,8 +66,8 @@ public static class StudioLogo
             catch (Exception e) when (e is not OutOfMemoryException) { Name(); }
         }
         if (studio.Logo is null) Name();
-        else if (Load(studio.Logo) is { IsCompletedSuccessfully: true } ready) Show(ready.Result);
-        else Later(Load(studio.Logo));
+        else if (Load(studio.Logo, light) is { IsCompletedSuccessfully: true } ready) Show(ready.Result);
+        else Later(Load(studio.Logo, light));
         return plate ? new Border { Width = Math.Round(maxWidth * 1.52), Height = maxHeight * 2, CornerRadius = new CornerRadius(12), Background = Plate, Child = box } : box;
     }
 }
