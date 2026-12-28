@@ -70,6 +70,9 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.compose.LocalLifecycleOwner
+import androidx.lifecycle.repeatOnLifecycle
 import kotlinx.coroutines.delay
 
 data class Shelf(val title: String, val kind: String, val genre: String? = null, val note: String? = null) {
@@ -187,6 +190,7 @@ fun HomeScreen(state: HomeState, watch: Watch, onOpen: (Title) -> Unit, onTop: (
         settings.genres.ifEmpty { listOf("") }.map { Shelf("", kind, TOP_SHELF + it) }
     }
 
+    val lifecycle = LocalLifecycleOwner.current.lifecycle
     // Top-down, not all at once: a 2GB television and a burst of parallel fetches do not mix.
     // A kids profile's rows are filtered again once the family list is in.
     LaunchedEffect(shelves, tops, online, Kids.allowed) {
@@ -195,6 +199,25 @@ fun HomeScreen(state: HomeState, watch: Watch, onOpen: (Title) -> Unit, onTop: (
             if (state.loaded[shelf.key].isNullOrEmpty() || Kids.on) {
                 val titles = Kids.only(Meta.peekCatalog(shelf.kind, shelf.genre) ?: Meta.catalog(shelf.kind, shelf.genre))
                 if (titles.isNotEmpty()) state.loaded[shelf.key] = titles
+            }
+        }
+        // The addons' and media servers' rows follow what is new there: as Home comes up, and while it stays up.
+        lifecycle.repeatOnLifecycle(Lifecycle.State.STARTED) {
+            while (true) {
+                for (shelf in shelves) {
+                    val titles = Meta.renewed(shelf.kind, shelf.genre?.takeIf { it.startsWith(ADDON_SHELF) } ?: continue)
+                    val before = state.loaded[shelf.key].orEmpty()
+                    if (titles.isEmpty() || titles == before) continue
+                    // Not while it would take the card the remote is on away — from here, or, a title showing once
+                    // on Home, from a row below. The next look does it.
+                    val on = state.aim?.imdb
+                    val here = before.any { it.imdb == on }
+                    if (here != titles.any { it.imdb == on }) continue
+                    state.loaded[shelf.key] = titles
+                    // A row holds on to the card at its edge: what is new came in before it, out of sight.
+                    if (!here) state.row(shelf.key).let { if (it.firstVisibleItemIndex == 0) it.requestScrollToItem(0) }
+                }
+                delay(RENEW_LOOK_MS)
             }
         }
     }

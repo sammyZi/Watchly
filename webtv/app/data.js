@@ -46,13 +46,17 @@ function logoOf(m) { return m.logo || (isImdb(m.id) ? IMG + '/logo/medium/' + m.
 
 /* ---------- Network with a memory: what came last time shows at once, offline included ---------- */
 let online = true;
-const memo = {};
-function cached(url, ms) {
-  if (memo[url]) return memo[url];
+const memo = {}, askedAt = {};
+// An addon's list can be of what came out in the last hour: kept as long as the rest, it looked as if it never changed (Meta.kt's RENEW_AFTER).
+const RENEW = 20 * 60e3;
+// [renew]: asked for again once it is that old. The rest stay for as long as the app is open.
+function cached(url, ms, renew) {
+  if (memo[url] && !(renew && Date.now() - askedAt[url] >= renew)) return memo[url];
+  askedAt[url] = Date.now();
   const p = TV.getJSON(url, ms || 15000).then(r => {
     online = true;
     // Once a day each: written again at every start, they were megabytes for the TV to store before anything else.
-    if (Date.now() - store.at('c.' + url) > 864e5) store.set('c.' + url, { at: Date.now(), r: slim(r) });
+    if (Date.now() - store.at('c.' + url) > (renew || 864e5)) store.set('c.' + url, { at: Date.now(), r: slim(r) });
     return r;
   }, e => {
     delete memo[url];
@@ -141,8 +145,9 @@ function shelfUrl(type, genre) {
 }
 // Meta.kt toTitles: Cinemeta's and Kitsu's lists are kept by IMDb id only, so an anime opens as Cinemeta's
 // series, seasons and all, with no Kitsu addon; one IMDb id once (Kitsu lists each season apart). Addons' own lists keep their ids.
+function ofAddon(url) { return !!(url.indexOf(TOP) && url.indexOf(CINEMETA) && url.indexOf('https://anime-kitsu.strem.fun/')); }
 function byImdb(url, metas) {
-  if (url.indexOf(TOP) && url.indexOf(CINEMETA) && url.indexOf('https://anime-kitsu.strem.fun/')) return metas;
+  if (ofAddon(url)) return metas;
   const seen = {};
   return metas.map(m => m.imdb_id && m.imdb_id !== m.id ? Object.assign({}, m, { id: m.imdb_id }) : m)
     .filter(m => isImdb(m.id) && m.poster && !seen[m.id] && (seen[m.id] = 1));
@@ -151,7 +156,7 @@ function catalog(url) {
   // No key, no answer: Cinemeta's popular list stands in, as on Android.
   if (url === TRENDING) return tmdbTrending().catch(() => (store.get('k.trending', null) || { v: [] }).v).then(l => l.length ? kidsOnly(l) : catalog(shelfUrl('movie')));
   if (/^server:/.test(url)) return serverCatalog(url).then(kidsOnly);
-  return cached(url).then(r => kidsOnly(byImdb(url, metasOf(r))));
+  return cached(url, 0, ofAddon(url) && RENEW).then(r => kidsOnly(byImdb(url, metasOf(r))));
 }
 function peekCatalog(url) {
   if (url === TRENDING) { const o = store.get('k.trending', null); return o ? kidsOnly(o.v) : null; }

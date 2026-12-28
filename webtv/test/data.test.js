@@ -186,6 +186,24 @@ asked.soon.then(r => {
   deep(r, [{ start: 0, end: 65, recap: true }, { start: 70, end: 100, recap: false }]);
   run('TV.getJSON = () => Promise.reject(new Error("offline"))');
   return run('skipsOf("tt2", 1, 2)');
-}).then(r => { deep(r, []); console.log('skips ok'); }).catch(e => { console.error(e); process.exit(1); });
+}).then(r => { deep(r, []); console.log('skips ok'); }).then(async () => {
+  // An addon's list is asked for again once it is 20 minutes old, and kept then; Cinemeta's stays as it is.
+  const now = Date.now, own = 'https://new.example/catalog/movie/new.json', theirs = run('shelfUrl("movie")');
+  let day = 1, clock = now();
+  Date.now = () => clock;
+  ctx.TV.getJSON = () => Promise.resolve({ metas: [{ id: 'tt' + day, name: 'Day ' + day, poster: 'p' }] });
+  const ids = async url => (await run('catalog')(url)).map(x => x.id).join();
+  assert.strictEqual(await ids(own) + await ids(theirs), 'tt1tt1');
+  day = 2; clock += 19 * 60e3;
+  assert.strictEqual(await ids(own), 'tt1', 'not at every look');
+  clock += 2 * 60e3;
+  assert.strictEqual(await ids(own) + await ids(theirs), 'tt2tt1');
+  assert.strictEqual(run('peekCatalog')(own)[0].id, 'tt2', 'what the next start shows');
+  ctx.TV.getJSON = () => Promise.reject(new Error('offline'));
+  clock += 21 * 60e3;
+  assert.strictEqual(await ids(own), 'tt2', 'offline: as it was');
+  Date.now = now;
+  console.log('addon lists ok');
+}).catch(e => { console.error(e); process.exit(1); });
 
 console.log('data ok');
