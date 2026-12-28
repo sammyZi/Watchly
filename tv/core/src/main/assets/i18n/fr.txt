@@ -1454,3 +1454,14 @@ Supprimer le décalage
 Son plus tôt
 Son plus tard
 Change le son des films ici. Changez de son pendant un film, à côté de ses pistes audio.
+Calendrier
+Regardez une série ou enregistrez un film, et ses prochaines dates s'afficheront ici.
+Plus aucune sortie ce mois-ci.
+Mois précédent
+Mois suivant
+Aucune appli ici ne peut ouvrir un fichier de calendrier
+S'ouvre sur ce téléphone, prêt à être ajouté.
+Envoyez le fichier à votre iPhone, iPad ou Mac, par e-mail par exemple, et ouvrez-le là-bas.
+Autre calendrier
+Choisissez une appli de calendrier sur ce téléphone.
+Ce sont les dates connues aujourd'hui. Ajoutez-les à nouveau plus tard pour avoir les nouvelles.

@@ -526,7 +526,7 @@ private const val PHONE = "phone"
 
 /** Everything played (the only way back to a magnet watched once), and the two saved lists. */
 @Composable
-fun LibraryScreen(watch: Watch, me: Profile, onOpen: (Title) -> Unit, onDownloads: () -> Unit) {
+fun LibraryScreen(watch: Watch, me: Profile, onOpen: (Title) -> Unit, onCalendar: () -> Unit, onDownloads: () -> Unit) {
     val downloading by Downloads.live.collectAsState()
     val stremio by Stremio.connected.collectAsState()
     /** Per profile; the guest is offered nothing it would lose on exit. */
@@ -651,6 +651,9 @@ fun LibraryScreen(watch: Watch, me: Profile, onOpen: (Title) -> Unit, onDownload
             Heading("Library") {
                 if (shelf == Shelfs.HISTORY && items.isNotEmpty()) Tap({ clearing = true }, shape = CircleShape) {
                     Lc(L.drawable.lucide_ic_trash_2, Modifier.padding(8.dp), tint = Ink.muted, size = 20.dp)
+                }
+                Tap(onCalendar, Modifier.named("Calendar"), CircleShape) {
+                    Lc(L.drawable.lucide_ic_calendar_days, Modifier.padding(8.dp), tint = Ink.muted, size = 22.dp)
                 }
                 // Downloads live here now, off the tab bar; the dot says one is running.
                 Tap(onDownloads, shape = CircleShape) {

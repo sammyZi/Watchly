@@ -1454,3 +1454,14 @@ Voltar a sem atraso
 Som mais cedo
 Som mais tarde
 Muda o som dos filmes aqui. Troque de som enquanto um filme toca, ao lado das faixas de áudio.
+Calendário
+Assista a uma série ou salve um filme, e as próximas datas aparecem aqui.
+Nada mais estreia este mês.
+Mês anterior
+Próximo mês
+Nenhum app aqui abre um arquivo de calendário
+Abre neste celular, pronto para adicionar.
+Envie o arquivo para seu iPhone, iPad ou Mac, por e-mail por exemplo, e abra-o lá.
+Outro calendário
+Escolha qualquer app de calendário neste celular.
+Estas são as datas conhecidas hoje. Adicione-as de novo mais tarde para receber as novas.

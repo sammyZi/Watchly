@@ -1454,3 +1454,14 @@ Gecikmeyi sıfırla
 Ses daha erken
 Ses daha geç
 Filmlerin burada nasıl duyulduğunu değiştirir. Film oynarken ses parçalarının yanından sesler arasında geçiş yap.
+Takvim
+Bir dizi izle ya da bir film kaydet, yaklaşan tarihleri burada görünsün.
+Bu ay başka bir şey çıkmıyor.
+Önceki ay
+Sonraki ay
+Burada takvim dosyası açabilen bir uygulama yok
+Bu telefonda açılır, eklenmeye hazırdır.
+Dosyayı örneğin e-postayla iPhone, iPad veya Mac'ine gönder ve orada aç.
+Başka bir takvim
+Bu telefondaki herhangi bir takvim uygulamasını seç.
+Bunlar bugünkü tarihler. Yenileri için daha sonra tekrar ekle.

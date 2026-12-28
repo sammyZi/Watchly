@@ -1454,3 +1454,14 @@ Verzögerung zurücksetzen
 Ton früher
 Ton später
 Ändert, wie Filme hier klingen. Wechsle den Klang, während ein Film läuft, neben den Tonspuren.
+Kalender
+Sieh dir eine Serie an oder speichere einen Film, dann stehen die kommenden Termine hier.
+Diesen Monat erscheint nichts mehr.
+Vorheriger Monat
+Nächster Monat
+Keine App hier kann eine Kalenderdatei öffnen
+Öffnet sich auf diesem Handy, bereit zum Hinzufügen.
+Schicke die Datei an dein iPhone, iPad oder deinen Mac, etwa per E-Mail, und öffne sie dort.
+Anderer Kalender
+Wähle eine beliebige Kalender-App auf diesem Handy.
+Das sind die Termine von heute. Füge sie später noch einmal hinzu, um neue zu bekommen.

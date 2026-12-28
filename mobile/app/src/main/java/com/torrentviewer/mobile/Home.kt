@@ -157,19 +157,6 @@ class HomeState {
     fun row(key: String) = rows.getOrPut(key) { LazyListState() }
 }
 
-private fun dayLabel(date: String) = com.torrentviewer.core.Upcoming.label(date)
-
-/** The .ics of [items], handed to whichever calendar app the viewer picks. */
-private fun shareCalendar(context: android.content.Context, items: List<com.torrentviewer.core.Coming>) {
-    val file = java.io.File(java.io.File(context.filesDir, "calendar").apply { mkdirs() }, "watchly-upcoming.ics")
-    file.writeText(com.torrentviewer.core.Upcoming.ics(items))
-    val uri = androidx.core.content.FileProvider.getUriForFile(context, "${context.packageName}.files", file)
-    val open = android.content.Intent(android.content.Intent.ACTION_VIEW).setDataAndType(uri, "text/calendar").addFlags(android.content.Intent.FLAG_GRANT_READ_URI_PERMISSION)
-    val send = android.content.Intent(android.content.Intent.ACTION_SEND).setType("text/calendar").putExtra(android.content.Intent.EXTRA_STREAM, uri).addFlags(android.content.Intent.FLAG_GRANT_READ_URI_PERMISSION)
-    // Opened straight in a calendar app where one takes .ics; else to Files, mail, Drive…
-    runCatching { context.startActivity(android.content.Intent.createChooser(open, "Add to calendar").putExtra(android.content.Intent.EXTRA_INITIAL_INTENTS, arrayOf(send))) }
-}
-
 private fun inProgress(item: Item): Boolean {
     val r = item.ratio
     return r > 0.02 && r < 0.95
@@ -198,7 +185,7 @@ fun posterWidth() = if (isWide()) 156.dp else 120.dp
 private val CARD_GAP = 12.dp
 
 @Composable
-fun HomeScreen(state: HomeState, watch: Watch, who: Profile, onOpen: (Title) -> Unit, onShelf: (Shelf) -> Unit, onTop: (String) -> Unit, onRandom: () -> Unit, onProfile: () -> Unit, onNotifications: () -> Unit) {
+fun HomeScreen(state: HomeState, watch: Watch, who: Profile, onOpen: (Title) -> Unit, onShelf: (Shelf) -> Unit, onTop: (String) -> Unit, onRandom: () -> Unit, onCalendar: () -> Unit, onProfile: () -> Unit, onNotifications: () -> Unit) {
     val history by History.items.collectAsState()
     val saved by SavedStore.items.collectAsState()
     val settings by SettingsStore.value.collectAsState()
@@ -226,9 +213,8 @@ fun HomeScreen(state: HomeState, watch: Watch, who: Profile, onOpen: (Title) -> 
     }
     // What's coming: the same followed series' next episodes, and saved films not out yet.
     LaunchedEffect(history.size, saved.size, online) {
-        val shows = history.filter { it.kind == "tv" }.sortedByDescending { it.at }.mapNotNull { it.imdb } + saved.filter { it.kind == "tv" }.map { it.imdb }
-        val films = saved.filter { it.kind == "movie" }.map { it.imdb }
-        state.upcoming = runCatching { com.torrentviewer.core.Upcoming.load(shows.filter { it.startsWith("tt") }, films.filter { it.startsWith("tt") }) }.getOrDefault(state.upcoming)
+        val (shows, films) = withDates(history, saved)
+        state.upcoming = runCatching { com.torrentviewer.core.Upcoming.load(shows, films) }.getOrDefault(state.upcoming)
     }
     val chosen = settings.genres.map { Shelf(if (it == ANIME_GENRE) "Anime" else it, kindOfGenre(it), it) }
     val kids = com.torrentviewer.core.Kids
@@ -289,7 +275,6 @@ fun HomeScreen(state: HomeState, watch: Watch, who: Profile, onOpen: (Title) -> 
     // This phone's list with the Stremio and Nuvio libraries: a title saved in either app shows here too.
     val watchlist = com.torrentviewer.core.myList(saved, stremio.seen, com.torrentviewer.core.watchedFilms(history, stremio))
     var menu by remember { mutableStateOf<Item?>(null) }
-    var comingAll by remember { mutableStateOf(false) }
     var releases by remember { mutableStateOf<List<Item>?>(null) }
     // Nothing already played, seen elsewhere or saved is a suggestion.
     // A series ticked watched, or watched on Stremio, Nuvio or a tracker, is only ever its episodes: those count too.
@@ -375,10 +360,10 @@ fun HomeScreen(state: HomeState, watch: Watch, who: Profile, onOpen: (Title) -> 
     }
     if (state.upcoming.isNotEmpty()) homeRows += HomeRow("upcoming", "Upcoming") {
         item(key = "upcoming") {
-            Rail("Upcoming", onMore = { comingAll = true }) {
+            Rail("Upcoming", onMore = onCalendar) {
                 LazyRow(state = state.row("upcoming"), contentPadding = PaddingValues(horizontal = EDGE), horizontalArrangement = Arrangement.spacedBy(CARD_GAP)) {
                     items(state.upcoming.distinctBy { it.title.imdb }, key = { "coming:${it.title.imdb}" }) { c ->
-                        TitleCard(c.title.poster ?: c.title.wide, c.title.title, { onOpen(c.title) }, Modifier.width(posterWidth()), info = "${dayLabel(c.date)}  ·  ${c.what}")
+                        TitleCard(c.title.poster ?: c.title.wide, c.title.title, { onOpen(c.title) }, Modifier.width(posterWidth()), info = "${com.torrentviewer.core.Upcoming.label(c.date)}  ·  ${c.what}")
                     }
                 }
             }
@@ -511,24 +496,6 @@ fun HomeScreen(state: HomeState, watch: Watch, who: Profile, onOpen: (Title) -> 
     releases?.let { all -> ReleasesSheet(all, watch) { releases = null } }
     if (joiningParty) JoinPartySheet(who) { joiningParty = false }
     if (state.editing) BottomSheet("Edit Home", { state.editing = false }) { HomeEditor(order.map { it to byKey.getValue(it).name }, settings) }
-    if (comingAll) BottomSheet("Upcoming", { comingAll = false }) {
-        Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).padding(horizontal = EDGE, vertical = 4.dp)) {
-            Text("The next ${com.torrentviewer.core.Upcoming.DAYS} days of the series you follow and the films you saved.", Modifier.padding(bottom = 12.dp), style = Type.meta)
-            Button("Add to calendar", { shareCalendar(context, state.upcoming) }, icon = L.drawable.lucide_ic_calendar_plus, primary = true, compact = true)
-            state.upcoming.groupBy { it.date }.forEach { (date, items) ->
-                Text(dayLabel(date), Modifier.padding(top = 18.dp, bottom = 6.dp), style = Type.overline)
-                items.forEach { c ->
-                    Tap({ comingAll = false; onOpen(c.title) }, Modifier.fillMaxWidth(), RoundedCornerShape(8.dp)) {
-                        Column(Modifier.padding(vertical = 6.dp)) {
-                            Text(c.title.title, style = Type.label.copy(fontSize = 15.sp, fontWeight = FontWeight.SemiBold), maxLines = 1, overflow = TextOverflow.Ellipsis)
-                            Text(c.what, style = Type.meta, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                        }
-                    }
-                }
-            }
-            Spacer(Modifier.height(12.dp))
-        }
-    }
     }
 }
 

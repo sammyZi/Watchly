@@ -263,22 +263,40 @@ data class Coming(val title: Title, val date: String, val episode: Episode?) {
  * were out, from the metadata's day-long cache. Cinemeta lists episodes with their air dates ahead of time.
  */
 object Upcoming {
-    /** How far ahead the page and the calendar file look. */
+    /** How far ahead Home's row looks. */
     const val DAYS = 60
     private const val MAX_TITLES = 40
 
     private fun day() = SimpleDateFormat("yyyy-MM-dd", Locale.US).apply { timeZone = TimeZone.getTimeZone("UTC") }
 
-    fun today(now: Long = System.currentTimeMillis()): String = day().format(Date(now))
+    /** The day it is where the viewer is. */
+    fun today(now: Long = System.currentTimeMillis()): String = SimpleDateFormat("yyyy-MM-dd", Locale.US).format(Date(now))
 
     /** "Thu 20 Nov" for a yyyy-MM-dd day; today and tomorrow by name. */
-    fun label(date: String, now: Long = System.currentTimeMillis()): String {
+    fun label(date: String, now: Long = System.currentTimeMillis(), locale: Locale = Locale.getDefault()): String {
         val today = today(now)
         if (date == today) return "Today"
         if (date == nextDay(today)) return "Tomorrow"
-        return runCatching {
-            SimpleDateFormat("EEE d MMM", Locale.getDefault()).apply { timeZone = TimeZone.getTimeZone("UTC") }.format(day().parse(date)!!)
-        }.getOrDefault(date)
+        return written(date, "EEE d MMM", locale)
+    }
+
+    /** A yyyy-MM-dd day in [pattern]. */
+    fun written(date: String, pattern: String, locale: Locale): String = runCatching {
+        SimpleDateFormat(pattern, locale).apply { timeZone = TimeZone.getTimeZone("UTC") }.format(day().parse(date)!!)
+    }.getOrDefault(date)
+
+    /** The yyyy-MM month [n] after [month]. */
+    fun monthAfter(month: String, n: Int): String {
+        val at = month.take(4).toInt() * 12 + month.takeLast(2).toInt() - 1 + n
+        return String.format(Locale.US, "%04d-%02d", at / 12, at % 12 + 1)
+    }
+
+    /** A month's page of a calendar: six weeks of days, the first the [firstDay] (java.util.Calendar's) on or before the 1st. */
+    fun page(month: String, firstDay: Int): List<String> {
+        val fmt = day()
+        val at = java.util.Calendar.getInstance(TimeZone.getTimeZone("UTC"), Locale.US).apply { time = fmt.parse("$month-01")!! }
+        at.add(java.util.Calendar.DATE, -((at.get(java.util.Calendar.DAY_OF_WEEK) - firstDay + 7) % 7))
+        return List(42) { fmt.format(at.time).also { at.add(java.util.Calendar.DATE, 1) } }
     }
 
     /** The day after [date], for an all-day event's end. */
@@ -293,12 +311,13 @@ object Upcoming {
         else listOfNotNull(t.released?.take(10)?.takeIf { it in today..until }?.let { Coming(t, it, null) })
     }.sortedWith(compareBy({ it.date }, { it.title.title }, { it.episode?.season }, { it.episode?.episode }))
 
-    suspend fun load(shows: List<String>, films: List<String>, now: Long = System.currentTimeMillis()): List<Coming> {
-        val today = today(now)
-        val until = day().format(Date(now + DAYS * 24 * 60 * 60 * 1000L))
+    suspend fun load(
+        shows: List<String>, films: List<String>,
+        from: String = today(), until: String = today(System.currentTimeMillis() + DAYS * 24 * 60 * 60 * 1000L),
+    ): List<Coming> {
         val titles = shows.distinct().take(MAX_TITLES).mapNotNull { Meta.title(it, "tv") } +
             films.distinct().take(MAX_TITLES).mapNotNull { Meta.title(it, "movie") }
-        return ahead(titles, today, until)
+        return ahead(titles, from, until)
     }
 
     /**

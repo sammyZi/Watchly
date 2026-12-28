@@ -1454,3 +1454,14 @@ Back to no delay
 Sound earlier
 Sound later
 Changes how films sound here. Switch between sounds while a film plays, beside its audio tracks.
+Calendar
+Watch a series or save a film, and its coming dates show here.
+Nothing more out this month.
+Previous month
+Next month
+No app here can open a calendar file
+Opens on this phone, ready to add.
+Send the file to your iPhone, iPad or Mac, by mail for example, and open it there.
+Another calendar
+Pick any calendar app on this phone.
+These are the dates as they stand today. Add them again later to get new ones.

@@ -1454,3 +1454,14 @@ Azzera il ritardo
 Audio prima
 Audio dopo
 Cambia il suono dei film qui. Cambia suono mentre un film è in riproduzione, accanto alle sue tracce audio.
+Calendario
+Guarda una serie o salva un film e le prossime date appariranno qui.
+Nient'altro in uscita questo mese.
+Mese precedente
+Mese successivo
+Nessuna app qui può aprire un file di calendario
+Si apre su questo telefono, pronto da aggiungere.
+Invia il file al tuo iPhone, iPad o Mac, per esempio via mail, e aprilo lì.
+Un altro calendario
+Scegli un'app di calendario su questo telefono.
+Queste sono le date note oggi. Aggiungile di nuovo più avanti per avere quelle nuove.

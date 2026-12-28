@@ -1454,3 +1454,14 @@ Quitar el retraso
 Sonido antes
 Sonido después
 Cambia cómo suenan las películas aquí. Cambia de sonido mientras se reproduce una película, junto a sus pistas de audio.
+Calendario
+Mira una serie o guarda una película y sus próximas fechas aparecerán aquí.
+No se estrena nada más este mes.
+Mes anterior
+Mes siguiente
+Ninguna app de aquí puede abrir un archivo de calendario
+Se abre en este teléfono, listo para añadir.
+Envía el archivo a tu iPhone, iPad o Mac, por correo por ejemplo, y ábrelo allí.
+Otro calendario
+Elige cualquier app de calendario de este teléfono.
+Estas son las fechas tal como están hoy. Vuelve a añadirlas más adelante para tener las nuevas.

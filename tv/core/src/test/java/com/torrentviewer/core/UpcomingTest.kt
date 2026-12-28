@@ -27,6 +27,24 @@ class UpcomingTest {
         assertEquals("2026-12-01", Upcoming.nextDay("2026-11-30"))
     }
 
+    @Test fun aMonthsPageStartsOnTheWeeksFirstDayAndHoldsTheWholeMonth() {
+        val monday = Upcoming.page("2026-12", java.util.Calendar.MONDAY)
+        assertEquals(42, monday.size)
+        assertEquals("2026-11-30", monday.first())
+        assertEquals("2027-01-10", monday.last())
+        assertEquals("2026-11-29", Upcoming.page("2026-12", java.util.Calendar.SUNDAY).first())
+        // The 1st on the week's first day: no week of the month before.
+        assertEquals("2027-02-01", Upcoming.page("2027-02", java.util.Calendar.MONDAY).first())
+        assertEquals(31, monday.count { it.startsWith("2026-12") })
+    }
+
+    @Test fun monthsGoOnAcrossAYear() {
+        assertEquals("2027-01", Upcoming.monthAfter("2026-12", 1))
+        assertEquals("2026-12", Upcoming.monthAfter("2026-12", 0))
+        assertEquals("2027-11", Upcoming.monthAfter("2026-12", 11))
+        assertEquals("2025-12", Upcoming.monthAfter("2026-01", -1))
+    }
+
     @Test fun calendarFileHasOneEventEachWithEscapedText() {
         val ics = Upcoming.ics(listOf(Coming(film.copy(title = "Film; Part 1, Again"), "2026-12-18", null)), now = 0)
         assertTrue(ics.startsWith("BEGIN:VCALENDAR\r\n"))

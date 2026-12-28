@@ -1454,3 +1454,14 @@ Kembali tanpa jeda
 Suara lebih awal
 Suara lebih lambat
 Mengubah suara film di sini. Ganti suara saat film diputar, di samping trek audionya.
+Kalender
+Tonton serial atau simpan film, dan tanggal tayangnya akan muncul di sini.
+Tidak ada lagi yang tayang bulan ini.
+Bulan sebelumnya
+Bulan berikutnya
+Tidak ada aplikasi di sini yang bisa membuka file kalender
+Terbuka di ponsel ini, siap ditambahkan.
+Kirim file ke iPhone, iPad, atau Mac Anda, misalnya lewat email, lalu buka di sana.
+Kalender lain
+Pilih aplikasi kalender apa pun di ponsel ini.
+Ini tanggal per hari ini. Tambahkan lagi nanti untuk mendapatkan yang baru.

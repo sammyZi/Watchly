@@ -157,6 +157,7 @@ sealed interface Page {
     data class Top(val kind: String) : Page
     data object Random : Page
     data object Notifications : Page
+    data object Calendar : Page
 }
 
 private fun keyOf(index: Int, page: Page) = when (page) {
@@ -170,6 +171,7 @@ private fun keyOf(index: Int, page: Page) = when (page) {
     is Page.Top -> "top:$index"
     Page.Random -> "random:$index"
     Page.Notifications -> "notifications:$index"
+    Page.Calendar -> "calendar:$index"
 }
 
 /** The profile opened last on this phone, so a phone with one owner never asks. */
@@ -598,6 +600,7 @@ private fun Shell(watch: Watch, incoming: MutableState<Uri?>, barHaze: dev.chris
                     is Page.Studio -> StudioScreen(top.studio, onOpen = openTitle, onBack = ::pop)
                     is Page.Person -> PersonScreen(top.id, top.name, onOpen = openTitle, onBack = ::pop)
                     is Page.Top -> TopScreen(top.kind, onOpen = openTitle, onBack = ::pop)
+                    Page.Calendar -> CalendarScreen(home.upcoming, watch, onOpen = openTitle, onBack = ::pop)
                     Page.Random -> PressMeScreen(onOpen = openTitle, onBack = ::pop)
                     is Page.Catalog -> CatalogScreen(top.shelf, onOpen = openTitle, onBack = ::pop)
                     Page.Downloads -> DownloadsScreen(watch, onBack = ::pop)
@@ -620,10 +623,10 @@ private fun Shell(watch: Watch, incoming: MutableState<Uri?>, barHaze: dev.chris
                 holder.SaveableStateProvider(t.name) {
                     when (t) {
                         Tab.HOME -> androidx.compose.runtime.key(home) {
-                            HomeScreen(home, watch, me, onOpen = openTitle, onShelf = { pages.add(Page.Catalog(it)) }, onTop = { pages.add(Page.Top(it)) }, onRandom = { com.torrentviewer.core.PressMe.clear(); pages.add(Page.Random) }, onProfile = { switching = true }, onNotifications = { pages.add(Page.Notifications) })
+                            HomeScreen(home, watch, me, onOpen = openTitle, onShelf = { pages.add(Page.Catalog(it)) }, onTop = { pages.add(Page.Top(it)) }, onRandom = { com.torrentviewer.core.PressMe.clear(); pages.add(Page.Random) }, onCalendar = { pages.add(Page.Calendar) }, onProfile = { switching = true }, onNotifications = { pages.add(Page.Notifications) })
                         }
                         Tab.SEARCH -> SearchScreen(watch, onOpen = openTitle, onStudio = { pages.add(Page.Studio(it)) })
-                        Tab.LIBRARY -> LibraryScreen(watch, me, onOpen = openTitle, onDownloads = { pages.add(Page.Downloads) })
+                        Tab.LIBRARY -> LibraryScreen(watch, me, onOpen = openTitle, onCalendar = { pages.add(Page.Calendar) }, onDownloads = { pages.add(Page.Downloads) })
                         Tab.SETTINGS -> SettingsScreen(watch, me, onSwitchProfile = { switching = true }, onEditHome = { home.editing = true; tab = Tab.HOME })
                     }
                 }
