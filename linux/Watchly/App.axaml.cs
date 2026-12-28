@@ -74,6 +74,7 @@ public partial class App : Application
         {
             Store.Save("legal-accepted", Legal.Updated);
             if (Profiles.Load().Count == 0) Store.Save("last-profile", Profiles.Add("Me", Profiles.Colours[0], "").Id);
+            WhatsNew.Seen(); // it would lie over every screen
         }
         var window = new MainWindow(Args.FirstOrDefault(Opens));
         desktop.MainWindow = window;
