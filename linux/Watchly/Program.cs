@@ -49,6 +49,11 @@ static class Program
 
     public static AppBuilder BuildAvaloniaApp() => AppBuilder.Configure<App>()
         .UsePlatformDetect()
-        .With(new FontManagerOptions { DefaultFamilyName = "avares://Watchly/Assets/Fonts#Poppins" })
+        .With(new FontManagerOptions
+        {
+            DefaultFamilyName = "avares://Watchly/Assets/Fonts#Poppins",
+            // Left to itself, a Mac draws Arabic as boxes. Every Mac has this one.
+            FontFallbacks = OperatingSystem.IsMacOS() ? new[] { new FontFallback { FontFamily = new FontFamily("Geeza Pro"), UnicodeRange = UnicodeRange.Parse("U+0600-06FF, U+0750-077F, U+FB50-FDFF, U+FE70-FEFF") } } : null,
+        })
         .LogToTrace();
 }

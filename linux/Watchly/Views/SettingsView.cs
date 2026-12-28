@@ -1249,7 +1249,8 @@ public sealed partial class SettingsView : UserControl, IDisposable
             dock.Children.Add(t);
         }
         dock.Children.Add(text);
-        return dock;
+        // On a wide window a switch at the far edge is a long way from its words.
+        return new Grid { ColumnDefinitions = { new ColumnDefinition { MaxWidth = 760 } }, Children = { dock } };
     }
 
     /// <summary>The phone's and TV's accents (core Theme.kt's ACCENTS), as ARGB; 0 is the red.</summary>
