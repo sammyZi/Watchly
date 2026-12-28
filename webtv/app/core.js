@@ -57,6 +57,29 @@ function tr(s) {
 }
 
 /* ---------- DOM ---------- */
+// Chrome before 84 (webOS 4 to 6, Tizen 5.5 and 6) knows no gap in a flex box: there GAP_CSS, which build.mjs makes from
+// style.css (gap.js), gives the same room as margins, and a gap in an element's own style gets a class of it.
+const NO_GAP = (() => {
+  try {
+    const box = document.createElement('div');
+    box.style.cssText = 'position:absolute;display:flex;flex-direction:column;row-gap:9px';
+    box.appendChild(document.createElement('div'));
+    box.appendChild(document.createElement('div'));
+    document.body.appendChild(box);
+    const none = box.offsetHeight === 0;
+    document.body.removeChild(box);
+    if (none && typeof GAP_CSS === 'string') {
+      const css = document.createElement('style');
+      css.textContent = GAP_CSS;
+      document.head.insertBefore(css, document.head.querySelector('link')); // before style.css, whose own margins win
+    }
+    return none;
+  } catch (e) { return false; }
+})();
+function gapClass(style) {
+  const m = /(?:^|;)\s*gap:\s*([^;]+)/.exec(style);
+  return m ? 'g' + (m[1].trim() + (/column/.test(style) ? 'c' : '') + (/flex-wrap/.test(style) ? 'w' : '')).replace(/\W/g, '_') : '';
+}
 function h(tag, props, kids) {
   const bits = tag.split('.');
   const el = document.createElement(bits[0] || 'div');
@@ -67,7 +90,10 @@ function h(tag, props, kids) {
     if (k === 'text') el.textContent = tr(String(v));
     else if (k === 'placeholder') el.setAttribute(k, tr(v));
     else if (k === 'bg') { if (v) el.style.backgroundImage = 'url(' + JSON.stringify(v) + ')'; }
-    else if (k === 'style') el.style.cssText += ';' + v; // added: a [bg] given before it was wiped, and the services' logos with it
+    else if (k === 'style') {
+      el.style.cssText += ';' + v; // added: a [bg] given before it was wiped, and the services' logos with it
+      if (NO_GAP && gapClass(v)) el.classList.add(gapClass(v));
+    }
     else if (k.indexOf('on') === 0) el[k] = v;
     else el.setAttribute(k, v === true ? '' : v);
   }

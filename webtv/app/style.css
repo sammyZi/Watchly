@@ -362,7 +362,6 @@ svg.i { display: block; flex: none; fill: none; stroke: currentColor; stroke-wid
 .addon { display: flex; align-items: center; margin-bottom: 10rem; gap: 10rem; max-width: 860rem; }
 .addon .info { flex: 1; min-width: 0; margin-right: 4rem; }
 .row { display: flex; align-items: center; gap: 10rem; }
-.row.wrap { flex-wrap: wrap; }
 .qrbox { display: flex; align-items: center; margin-bottom: 14rem; }
 .qrbox .code { font-size: 28rem; line-height: 34rem; font-weight: 700 !important; margin: 8rem 0; letter-spacing: 2rem; }
 .qr { display: block; flex: none; border-radius: 8rem; background: #fff; }
