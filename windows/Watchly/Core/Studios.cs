@@ -162,9 +162,6 @@ public static partial class Tmdb
     /// </summary>
     public static void LogoOnDark(uint[] pixels)
     {
-        static int Most(uint p) => Math.Max(Math.Max((int)(p >> 16 & 255), (int)(p >> 8 & 255)), (int)(p & 255));
-        static int Least(uint p) => Math.Min(Math.Min((int)(p >> 16 & 255), (int)(p >> 8 & 255)), (int)(p & 255));
-        static bool Coloured(uint p) => Most(p) is var top && top >= 60 && top - Least(p) >= top * 0.3f;
         int solid = 0, colour = 0, dark = 0;
         foreach (var p in pixels)
         {
@@ -190,4 +187,19 @@ public static partial class Tmdb
             else if (hasColour && Most(p) < 128) pixels[i] = alpha | 0xFFFFFF;
         }
     }
+
+    /// <summary>The same bare on a light page: what has no colour is turned about when most of it is white; colours stay.</summary>
+    public static void LogoOnLight(uint[] pixels)
+    {
+        int white = 0, dark = 0;
+        foreach (var p in pixels)
+            if (p >> 24 >= 128 && !Coloured(p)) { if (Most(p) < 128) dark++; else white++; }
+        if (white <= dark) return;
+        for (var i = 0; i < pixels.Length; i++)
+            if (pixels[i] >> 24 != 0 && !Coloured(pixels[i])) pixels[i] ^= 0xFFFFFF;
+    }
+
+    static int Most(uint p) => Math.Max(Math.Max((int)(p >> 16 & 255), (int)(p >> 8 & 255)), (int)(p & 255));
+    static int Least(uint p) => Math.Min(Math.Min((int)(p >> 16 & 255), (int)(p >> 8 & 255)), (int)(p & 255));
+    static bool Coloured(uint p) => Most(p) is var top && top >= 60 && top - Least(p) >= top * 0.3f;
 }
