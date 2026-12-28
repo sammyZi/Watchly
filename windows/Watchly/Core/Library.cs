@@ -551,7 +551,7 @@ public sealed record AppSettings
     public bool PartyShowReactions { get; init; } = true;
 
     // The phone's newer ones, under its names.
-    /// <summary>Quiet sounds and voices louder, loud ones as they were: see <see cref="PlayerExtras.VlcArgs"/>.</summary>
+    /// <summary>Quiet sounds and voices louder, loud ones as they were: see <see cref="SoundChain"/>.</summary>
     public bool NightMode { get; init; }
     /// <summary>Experimental. <see cref="EqOwn"/> is kept while a ready-made sound is on.</summary>
     public bool EqualizerOn { get; init; }
@@ -852,8 +852,7 @@ public static class Profiles
 
 public static class Paths
 {
-    public static readonly string LocalRoot = System.IO.Path.Combine(
-        Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "Watchly");
+    public static readonly string LocalRoot = Store.Folder(Environment.SpecialFolder.LocalApplicationData);
 
     /// <summary>MonoTorrent's own cache: metadata, fast resume, DHT nodes.</summary>
     public static readonly string EngineCache = System.IO.Path.Combine(LocalRoot, "engine");

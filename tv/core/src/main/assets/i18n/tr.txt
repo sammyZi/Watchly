@@ -1440,3 +1440,17 @@ Bu fragman yalnızca YouTube'da oynuyor, o da bu TV'de yok.
 Yalnızca Media3: VLC kendi yazı tipini kullanır.
 Filmlerin bu TV'de ve ona bağlı cihazlarda nasıl duyulduğunu değiştirir. Ses çubuğunun ya da alıcının kendi çözdüğü ses olduğu gibi kalır. Film oynarken ses parçalarının yanından sesler arasında geçiş yap.
 Bu TV ekolayzeri çalıştıramıyor.
+Varsayılan ses
+Varsayılan altyazılar
+Dosyanın varsayılanı
+Her video, varsa bu dildeki ses parçasıyla başlar.
+Her video, varsa bu dildeki altyazılarını açar.
+Dil, tema, vurgu rengi ve ana ekran türleri
+Girişleri atlama, varsayılan ses ve altyazılar
+Her film ve bölüm, seçtiğin oynatıcıda Watchly üzerinden akışla açılır. Nerede kaldığını bildiremediği için bu kaydedilmez. İzleme partileri Watchly'de kalır.
+Başka bir program
+Duyamayanlar için eklenenleri çıkarır: [kapı gıcırdar] gibi sesler ve kimin konuştuğu. Yalnızca altyazı dosyalarında, filmin içindeki altyazılarda değil.
+Gecikmeyi sıfırla
+Ses daha erken
+Ses daha geç
+Filmlerin burada nasıl duyulduğunu değiştirir. Film oynarken ses parçalarının yanından sesler arasında geçiş yap.

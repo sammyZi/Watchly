@@ -338,6 +338,20 @@ public static class Ui
         SmoothScroll(rail, Math.Clamp(target, 0, rail.ScrollableWidth));
     }
 
+    /// <summary>A rail's titles as they are now, in place. At its start it stays there, showing what is new; moved along, it holds on to the card at its edge.</summary>
+    public static void Refill(FrameworkElement rail, List<Core.Title> now)
+    {
+        var list = (ItemsControl)((Grid)rail).Children[0];
+        var old = list.Items.Cast<Core.Title>().ToList();
+        var inner = VisualTreeHelper.GetChildrenCount(list) > 0 ? VisualTreeHelper.GetChild(list, 0) as ScrollViewer : null;
+        var offset = inner?.HorizontalOffset ?? 0;
+        var at = Math.Min((int)(offset / CardStep), old.Count - 1);
+        list.ItemsSource = now;
+        if (offset < 1 || at < 0) return;
+        var to = now.FindIndex(t => t.Imdb == old[at].Imdb);
+        inner!.ScrollToHorizontalOffset(to < 0 ? offset : offset + (to - at) * CardStep);
+    }
+
     static readonly Dictionary<ScrollViewer, double> animating = new();
 
     static void SmoothScroll(ScrollViewer rail, double to)

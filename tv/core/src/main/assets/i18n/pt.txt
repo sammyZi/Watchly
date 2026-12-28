@@ -1440,3 +1440,17 @@ Oculto até você assistir.
 Só no Media3: o VLC usa a própria fonte.
 Muda o som dos filmes nesta TV e no que estiver ligado a ela. O som que uma soundbar ou um receiver decodifica por conta própria fica como está. Troque de som enquanto um filme toca, ao lado das faixas de áudio.
 Esta TV não consegue usar o equalizador.
+Áudio padrão
+Legendas padrão
+O do arquivo
+Cada vídeo começa na faixa deste idioma, se tiver uma.
+Cada vídeo ativa as legendas deste idioma, se tiver.
+Idioma, tema, cor de destaque e gêneros da tela inicial
+Pular aberturas, áudio e legendas padrão
+Cada filme e episódio abre no player que você escolher, transmitido pelo Watchly. Ele não informa onde você parou, então isso não fica salvo. As sessões em grupo continuam no Watchly.
+Outro programa
+Tira o que está ali para quem não pode ouvir, como [porta range] e quem está falando. Só em arquivos de legenda, não nas legendas dentro do filme.
+Voltar a sem atraso
+Som mais cedo
+Som mais tarde
+Muda o som dos filmes aqui. Troque de som enquanto um filme toca, ao lado das faixas de áudio.

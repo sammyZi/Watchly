@@ -74,18 +74,18 @@ public sealed partial class SettingsView : UserControl
             });
         groups.Add(new()
         {
-            new("user", "Account", "Profile, PIN, Stremio and Nuvio", "lock sign in login", () => Go("Account")),
+            new("user", "Account", "Profile, PIN, Stremio and Nuvio", "lock sign in login hint", () => Go("Account")),
             new("users", "Switch profile", "Change to a different profile", "", shell.ShowProfiles),
         });
         groups.Add(new()
         {
-            new("palette", "Appearance", "Language, theme, accent colour and home screen genres", "light dark language accent colour amoled", () => Go("Appearance")),
+            new("palette", "Appearance", "Language, theme, accent colour and home screen genres", "light dark language accent colour amoled stories in your language hide spoilers tint the pages", () => Go("Appearance")),
             new("award", "Your stats", "Hours watched, favourites and streaks", "statistics year recap hours", () => Go("Your stats")),
         });
         groups.Add(new()
         {
             new("radio", "Streaming", "Trackers and how the cache works", "magnet storage", () => Go("Streaming")),
-            new("play", "Playback", "Skip intros, default audio and subtitles", "player audio subtitles language track", () => Go("Playback")),
+            new("play", "Playback", "Skip intros, default audio and subtitles", "player audio subtitles language track play in another app vlc mpv are you still watching? content warnings age rating night mode loud quiet second subtitle language style outline shadow position subtitle font hide sound descriptions", () => Go("Playback")),
             // ponytail: shown whether or not this build has the relay; the page says when it hasn't.
             new("users", "Watch party", "Join one, and how yours runs", "together friends group sync invite", () => Go("Watch party")),
             new("download", "Downloads", "Folder, speed limits and seeding", "upload", () => Go("Downloads")),
@@ -109,6 +109,7 @@ public sealed partial class SettingsView : UserControl
             new("lock", "Privacy policy", "What stays here and what is sent", "data", () => Go("Privacy policy")),
             new("file", "Terms and conditions", "The rules for using Watchly", "agreement licence", () => Go("Terms and conditions")),
         });
+        groups.Add(new() { new("sliders", "Experimental", "New things to try, starting with an equalizer", "equalizer sound bass voices", () => Go("Experimental")) });
         if (WhatsNew.Now.Count > 0) groups.Add(new() { new("award", "What's new", $"New in version {Updates.Version}", "update changelog release notes features", shell.ShowWhatsNew) });
         return groups;
     }
@@ -191,22 +192,7 @@ public sealed partial class SettingsView : UserControl
                     Row("Add public trackers", "Bare magnet links resolve much faster than over DHT alone",
                         Toggle(S.AddTrackers, v => Set(S with { AddTrackers = v })))));
                 break;
-            case "Playback":
-                page.Children.Add(Group("Playback",
-                    Row("Skip intros automatically", "Where an episode's intro is known, jump past it instead of showing the Skip intro button. Once per episode — seek back to watch it.",
-                        Toggle(S.AutoSkipIntro, v => Set(S with { AutoSkipIntro = v })))));
-                var langs = Lang.All.Select(l => (l.Code, l.Name));
-                page.Children.Add(Group("Languages", new StackPanel
-                {
-                    Children =
-                    {
-                        ChoiceRow("Default audio", "Each video starts on its track in this language, where it has one.",
-                            new[] { ("", "File's default") }.Concat(langs).ToArray(), S.AudioLang, v => Set(S with { AudioLang = v })),
-                        ChoiceRow("Default subtitles", "Each video turns on its subtitles in this language, where it has them.",
-                            new[] { ("", "Off") }.Concat(langs).ToArray(), S.DefaultSubLang, v => Set(S with { DefaultSubLang = v })),
-                    },
-                }));
-                break;
+            case "Playback": PlaybackPage(); break;
             case "Watch party": PartyPage(); break;
             case "Downloads": DownloadsPage(); break;
             case "Media servers": MediaServersPage(); break;
@@ -216,6 +202,7 @@ public sealed partial class SettingsView : UserControl
                 page.Children.Add(SubdlGroup());
                 page.Children.Add(TorBoxGroup());
                 break;
+            case "Experimental": ExperimentalPage(); break;
             case "Storage": StoragePage(); break;
             case "Legal notice": page.Children.Add(AgreementView.Sections(Legal.Notice)); break;
             case "Privacy policy":
@@ -224,6 +211,105 @@ public sealed partial class SettingsView : UserControl
                 break;
             case "Terms and conditions": page.Children.Add(AgreementView.Sections(Legal.Terms)); break;
         }
+    }
+
+    /// <summary>The chip that asks for a program or a font of one's own: no path or font is called this.</summary>
+    const string Own = "?";
+
+    void PlaybackPage()
+    {
+        // The one picked by hand isn't among those found.
+        var players = OtherPlayers.Found().Select(p => (p.Path, p.Name)).ToList();
+        if (S.ExternalPlayer.Length > 0 && players.All(p => p.Path != S.ExternalPlayer)) players.Add((S.ExternalPlayer, OtherPlayers.NameOf(S.ExternalPlayer)));
+        page.Children.Add(Group("Playback", new StackPanel
+        {
+            Children =
+            {
+                ChoiceRow("Play in another app", "Every film and episode opens in the player you pick, streamed through Watchly. It can't say where you stopped, so that isn't kept. Watch parties stay in Watchly.",
+                    players.Prepend((Path: "", Name: "Watchly's own player")).Append((Own, "Another program")).ToArray(), S.ExternalPlayer,
+                    v => { if (v == Own) PickPlayer(); else Set(S with { ExternalPlayer = v }); }, v => v is not ("" or Own)),
+                Row("Are you still watching?", "After three episodes in a row with nobody touching the player, it asks before going on.",
+                    Toggle(S.StillWatching, v => Set(S with { StillWatching = v }))),
+                Row("Content warnings", "As a film or episode starts: its age rating, and how much violence, language and the like viewers say it has.",
+                    Toggle(S.ContentWarnings, v => Set(S with { ContentWarnings = v }))),
+                Row("Skip intros automatically", "Where an episode's intro is known, jump past it instead of showing the Skip intro button. Once per episode — seek back to watch it.",
+                    Toggle(S.AutoSkipIntro, v => Set(S with { AutoSkipIntro = v }))),
+                Row(S.NightMode ? "Night mode on" : "Night mode off", "Voices and quiet sounds louder, loud scenes held back.",
+                    Toggle(S.NightMode, v => Set(S with { NightMode = v }))),
+            },
+        }));
+
+        var langs = Lang.All.Select(l => (l.Code, l.Name));
+        var languages = new StackPanel
+        {
+            Children =
+            {
+                ChoiceRow("Default audio", "Each video starts on its track in this language, where it has one.",
+                    new[] { ("", "File's default") }.Concat(langs).ToArray(), S.AudioLang, v => Set(S with { AudioLang = v })),
+                ChoiceRow("Default subtitles", "Each video turns on its subtitles in this language, where it has them.",
+                    new[] { ("", "Off") }.Concat(langs).ToArray(), S.DefaultSubLang, v => Set(S with { DefaultSubLang = v })),
+            },
+        };
+        // Only once there is a first for it to stand in for.
+        if (S.DefaultSubLang.Length > 0)
+            languages.Children.Add(ChoiceRow("Second subtitle language", S.DefaultSubLang2.Length == 0 ? "If missing: off" : $"If missing: {langs.FirstOrDefault(l => l.Code == S.DefaultSubLang2).Name}",
+                new[] { ("", "Off") }.Concat(langs).ToArray(), S.DefaultSubLang2, v => Set(S with { DefaultSubLang2 = v })));
+        page.Children.Add(Group("Languages", languages));
+
+        var ownFont = S.SubFont is not ("" or "serif");
+        var subtitles = new StackPanel
+        {
+            Children =
+            {
+                ChoiceRow("Subtitle style", null, AppSettings.SubEdges, S.SubEdge, v => Set(S with { SubEdge = v })),
+                ChoiceRow("Subtitle position", "How far up the picture the words sit.",
+                    AppSettings.SubRaises.Select(r => (r.Key.ToString(), r.Label)).ToArray(), S.SubRaise.ToString(), v => Set(S with { SubRaise = int.Parse(v) })),
+                ChoiceRow("Subtitle font", null, new[] { ("", "Standard"), ("serif", "Serif"), ownFont ? (S.SubFont, S.SubFont) : (Own, "Your own font") }, S.SubFont, v =>
+                {
+                    pickingFont = v is not ("" or "serif") && !pickingFont;
+                    if (v is "" or "serif") Set(S with { SubFont = v });
+                    else Render();
+                }, v => ownFont && v == S.SubFont),
+            },
+        };
+        if (pickingFont) subtitles.Children.Add(FontList());
+        subtitles.Children.Add(Row("Hide sound descriptions", "Leaves out what is there for those who can't hear, such as [door creaks] and who is speaking. In subtitle files only, not in subtitles inside the film.",
+            Toggle(S.HideSounds, v => Set(S with { HideSounds = v }))));
+        page.Children.Add(Group("Subtitles", subtitles));
+    }
+
+    void PickPlayer()
+    {
+        var dialog = new OpenFileDialog { Filter = "Programs|*.exe", Title = "Play in another app" };
+        if (dialog.ShowDialog() == true) Set(S with { ExternalPlayer = dialog.FileName });
+    }
+
+    /// <summary>The list of fonts is open, and what is typed over it: both kept across the page being drawn again.</summary>
+    bool pickingFont;
+    string fontQuery = "";
+
+    /// <summary>The fonts on this computer, hundreds on some: narrowed by typing, in a box that scrolls on its own.</summary>
+    FrameworkElement FontList()
+    {
+        // "Global …" are Windows' own mixtures of several fonts, which the player doesn't know.
+        var fonts = Fonts.SystemFontFamilies.Select(f => f.Source).Where(f => !f.StartsWith("Global ")).Distinct().Order(StringComparer.CurrentCultureIgnoreCase).ToList();
+        var scroll = new ScrollViewer { VerticalScrollBarVisibility = ScrollBarVisibility.Auto, MaxHeight = 264, Margin = new Thickness(0, 12, 0, 0) };
+        void Show()
+        {
+            // A new panel each time: the last one may still be filling.
+            var chips = new WrapPanel();
+            scroll.Content = chips;
+            Ui.Fill(chips, fonts.Where(f => f.Contains(fontQuery.Trim(), StringComparison.CurrentCultureIgnoreCase)).ToList(), f => chips.Children.Add(Choice(f, f == S.SubFont, () =>
+            {
+                pickingFont = false;
+                Set(S with { SubFont = f });
+            }, named: true)));
+        }
+        var (box, input, _) = Ui.SearchField("Search", 44, 10);
+        input.Text = fontQuery;
+        input.TextChanged += (_, _) => { fontQuery = input.Text; Show(); };
+        Show();
+        return new StackPanel { Margin = new Thickness(0, 0, 0, 12), Children = { box, scroll } };
     }
 
     /// <summary>Joining a party by its link, and how one led from here runs — the phone's and TV's settings.</summary>
@@ -382,10 +468,16 @@ public sealed partial class SettingsView : UserControl
     void Appearance()
     {
         // Every language at once, each in its own words: on a wide window the whole list fits, nothing to scroll.
-        page.Children.Add(Group("App language",
-            ChoiceRow("App language", "Watchly's words in your language. Titles and descriptions come from the catalogues as they are.",
-                new[] { ("", "Device language") }.Concat(I18n.Languages.Select(l => (l.Tag, l.Name))).ToArray(),
-                S.Language ?? "", v => Set(S with { Language = v }))));
+        page.Children.Add(Group("App language", new StackPanel
+        {
+            Children =
+            {
+                ChoiceRow("App language", "Watchly's words in your language.",
+                    new[] { ("", "Device language") }.Concat(I18n.Languages.Select(l => (l.Tag, l.Name))).ToArray(),
+                    S.Language ?? "", v => Set(S with { Language = v })),
+                Row("Stories in your language", "What a film or episode is about, and episodes' names, where TMDB has them translated.", Toggle(S.LocalDetails, v => Set(S with { LocalDetails = v }))),
+            },
+        }));
 
         page.Children.Add(Group("Appearance", new StackPanel
         {
@@ -397,8 +489,10 @@ public sealed partial class SettingsView : UserControl
                 ChoiceRow("Title page", S.Cinematic ? "A soft, blurred copy of the title's picture behind the page." : S.ArtTint ? "The page takes on the colours of its picture." : "The theme's own background.",
                     new[] { ("cinematic", "Cinematic"), ("tint", "Colours from artwork"), ("plain", "Plain") }, S.Cinematic ? "cinematic" : S.ArtTint ? "tint" : "plain",
                     v => Set(v == "cinematic" ? S with { Cinematic = true } : S with { Cinematic = false, ArtTint = v == "tint" })),
+                Row("Hide spoilers", "Episodes you haven't begun keep their picture blurred, and their name and story hidden.", Toggle(S.HideSpoilers, v => Set(S with { HideSpoilers = v }))),
                 Divider(),
                 AccentPicker(),
+                Row("Tint the pages", "Backgrounds and cards take on a little of the accent colour too.", Toggle(S.TintPages, v => Set(S with { TintPages = v }))),
             },
         }));
 
@@ -948,37 +1042,105 @@ public sealed partial class SettingsView : UserControl
         DockPanel.SetDock(face, Dock.Left);
         if (!me.IsGuest)
         {
-            var box = ProfilesView.PinBox();
-            box.FontSize = 18;
-            box.Width = 90;
-            var set = Ui.Button(Ui.Text("Set PIN", "Label", "Accent", 13, FontWeights.SemiBold), () =>
-            {
-                if (box.Password.Length != 4) { shell.Toast("A PIN is four digits", true); return; }
-                shell.ProfileEdited(Profiles.SetPin(me.Id, box.Password));
-                shell.Toast($"{me.Name} now asks for a PIN");
-                Render();
-            });
-            set.Margin = new Thickness(14, 0, 0, 0);
-            var controls = new StackPanel { Orientation = Orientation.Horizontal, Children = { Ui.Card(box, "SurfaceAlt", 6, new Thickness(8, 2, 8, 2)), set } };
-            if (me.Pin is not null)
-            {
-                var remove = Ui.Button(Ui.Text("Remove", "Label", "Muted", 13), () =>
-                {
-                    shell.ProfileEdited(Profiles.SetPin(me.Id, ""));
-                    Render();
-                });
-                remove.Margin = new Thickness(16, 0, 0, 0);
-                controls.Children.Add(remove);
-            }
             rows.Children.Add(Divider());
             rows.Children.Add(Row("Profile PIN",
-                me.Pin is not null ? "Asked for before this profile opens. Remove it to unlock." : "Four digits, asked for before this profile opens. A lock for a shared PC — not a password.",
-                controls));
+                me.Pin is not null ? "Asked for before this profile opens. Remove it to unlock." : "Four digits, asked for before this profile opens. A lock for a shared PC — not a password."));
+            rows.Children.Add(PinForm(me));
         }
         var heading = Ui.Text("Profile", "TitleText", "Text", 18, FontWeights.Bold);
         heading.Margin = new Thickness(0, 0, 0, 12);
         var card = Ui.Card(rows, "Surface", 14, new Thickness(22, 8, 22, 8));
         return new StackPanel { Margin = new Thickness(0, 0, 0, 28), Children = { heading, card } };
+    }
+
+    /// <summary>
+    /// The PIN and its hint. A lock that anyone at the PC could lift is no lock: changing or removing it asks for the PIN
+    /// there is now, and wrong ones count as on the way in, or this would be the box to guess at.
+    /// </summary>
+    FrameworkElement PinForm(Profile me)
+    {
+        var locked = me.Pin is not null;
+        var form = new StackPanel { Margin = new Thickness(0, 0, 0, 14) };
+        void Label(string text)
+        {
+            var label = Ui.Text(text, "Meta", "Faint", 13);
+            label.Margin = new Thickness(0, 0, 0, 6);
+            form.Children.Add(label);
+        }
+        void Boxed(FrameworkElement field, double width)
+        {
+            field.Width = width;
+            var card = Ui.Card(field, "SurfaceAlt", 8, new Thickness(12, 6, 12, 6));
+            card.HorizontalAlignment = HorizontalAlignment.Left;
+            card.Margin = new Thickness(0, 0, 0, 14);
+            form.Children.Add(card);
+        }
+        PasswordBox Digits()
+        {
+            var box = ProfilesView.PinBox();
+            box.FontSize = 18;
+            Boxed(box, 90);
+            return box;
+        }
+
+        PasswordBox? old = null;
+        Action? look = null;
+        if (locked)
+        {
+            Label("Current PIN");
+            old = Digits();
+            var wait = Ui.Text("", "Meta", "Danger", 13);
+            wait.Margin = new Thickness(0, -6, 0, 14);
+            look = ProfilesView.PinWait(wait, me.Id, words =>
+            {
+                wait.Text = words ?? "";
+                wait.Visibility = words is null ? Visibility.Collapsed : Visibility.Visible;
+            });
+            form.Children.Add(wait);
+            Label("New PIN");
+        }
+        var pin = Digits();
+        Label("Hint (optional)");
+        var hint = new TextBox { Style = (Style)FindResource("Field"), Tag = "Everyone can see it", FontSize = 15, Text = me.Hint ?? "", MaxLength = 60 };
+        Boxed(hint, 420);
+
+        // One try a press.
+        bool Unlocked()
+        {
+            if (old is null) return true;
+            if (Profiles.PinWaitLeft(me.Id) > 0) return false; // The line under the box says so.
+            if (Profiles.TryPin(me.Id, old.Password)) return true;
+            old.Clear();
+            look?.Invoke();
+            shell.Toast("That's not the PIN", true);
+            return false;
+        }
+        void Change()
+        {
+            if (old is { Password.Length: < 4 }) shell.Toast("Enter the current PIN first", true);
+            else if (pin.Password.Length != 4) shell.Toast("Enter four digits for the new PIN", true);
+            else if (hint.Text.Contains(pin.Password)) shell.Toast("The hint can't contain the PIN", true);
+            else if (Unlocked())
+            {
+                shell.ProfileEdited(Profiles.SetPin(me.Id, pin.Password, hint.Text));
+                shell.Toast($"PIN set for {me.Name}");
+                Render();
+            }
+        }
+        hint.KeyDown += (_, e) => { if (e.Key == System.Windows.Input.Key.Enter) Change(); };
+        var buttons = Actions(Pill(locked ? "Change PIN" : "Set PIN", Change, primary: true));
+        if (old is not null) buttons.Children.Add(Pill("Remove PIN", () =>
+        {
+            if (old.Password.Length < 4) shell.Toast("Enter the current PIN to remove it", true);
+            else if (Unlocked())
+            {
+                shell.ProfileEdited(Profiles.SetPin(me.Id, ""));
+                shell.Toast("PIN removed");
+                Render();
+            }
+        }));
+        form.Children.Add(buttons);
+        return form;
     }
 
     /// <summary>Keyboard focus in one of this page's boxes.</summary>
@@ -1089,16 +1251,20 @@ public sealed partial class SettingsView : UserControl
         return box;
     }
 
-    static FrameworkElement ChoiceRow(string title, string subtitle, (string Value, string Label)[] choices, string current, Action<string> pick)
+    /// <param name="named">The values whose label is a program's or a font's name, which isn't translated.</param>
+    static FrameworkElement ChoiceRow(string title, string? subtitle, (string Value, string Label)[] choices, string current, Action<string> pick, Func<string, bool>? named = null)
     {
         var chips = new WrapPanel { Margin = new Thickness(0, 0, 0, 8) };
-        foreach (var (value, label) in choices)
-        {
-            var chip = Ui.Chip(label, value == current, () => pick(value), style: "ChoiceChip");
-            chip.Margin = new Thickness(0, 0, 8, 8);
-            chips.Children.Add(chip);
-        }
+        foreach (var (value, label) in choices) chips.Children.Add(Choice(label, value == current, () => pick(value), named?.Invoke(value) == true));
         return new StackPanel { Children = { Row(title, subtitle), chips } };
+    }
+
+    static FrameworkElement Choice(string label, bool on, Action pick, bool named = false)
+    {
+        var chip = Ui.Chip(label, on, pick, style: "ChoiceChip");
+        chip.Margin = new Thickness(0, 0, 8, 8);
+        if (named) Words.AsWritten(((StackPanel)chip.Content).Children.OfType<TextBlock>().First());
+        return chip;
     }
 
     static CheckBox Toggle(bool value, Action<bool> change)

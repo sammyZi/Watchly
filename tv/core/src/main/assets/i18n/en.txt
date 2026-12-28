@@ -1440,3 +1440,17 @@ Hidden until you watch it.
 Media3 only: VLC keeps its own font.
 Changes how films sound on this TV and what is plugged into it. Sound that a soundbar or receiver decodes itself stays as it is. Switch between sounds while a film plays, beside its audio tracks.
 This TV can't run the equalizer.
+Default audio
+Default subtitles
+File's default
+Each video starts on its track in this language, where it has one.
+Each video turns on its subtitles in this language, where it has them.
+Language, theme, accent colour and home screen genres
+Skip intros, default audio and subtitles
+Every film and episode opens in the player you pick, streamed through Watchly. It can't say where you stopped, so that isn't kept. Watch parties stay in Watchly.
+Another program
+Leaves out what is there for those who can't hear, such as [door creaks] and who is speaking. In subtitle files only, not in subtitles inside the film.
+Back to no delay
+Sound earlier
+Sound later
+Changes how films sound here. Switch between sounds while a film plays, beside its audio tracks.

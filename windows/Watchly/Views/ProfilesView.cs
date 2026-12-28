@@ -304,22 +304,34 @@ public sealed class ProfilesView : UserControl
     FrameworkElement PinPad()
     {
         var p = target!;
-        var hint = Ui.Text("Enter your PIN to open this profile.", "Body", "Muted", 15);
-        hint.HorizontalAlignment = HorizontalAlignment.Center;
-        hint.Margin = new Thickness(0, 6, 0, 22);
+        var line = Ui.Text("", "Body", null, 15);
+        line.HorizontalAlignment = HorizontalAlignment.Center;
+        line.Margin = new Thickness(0, 6, 0, 22);
         var box = PinBox();
+        var card = Ui.Card(box, "Surface", 8, new Thickness(12, 6, 12, 6));
+        var wrong = false;
+        var shut = false;
+        var look = PinWait(line, p.Id, wait =>
+        {
+            shut = wait is not null;
+            // Dimmed rather than disabled, which would drop the keyboard, and Escape with it.
+            card.Opacity = shut ? 0.4 : 1;
+            line.Text = wait ?? (wrong ? "That's not the PIN. Try again." : "Enter your PIN to open this profile.");
+            line.SetResourceReference(TextBlock.ForegroundProperty, shut || wrong ? "Danger" : "Muted");
+        });
         // Opens on the fourth digit — nobody wants to reach for Enter after a PIN.
         box.PasswordChanged += (_, _) =>
         {
+            if (shut && box.Password.Length > 0) box.Clear();
             if (box.Password.Length < 4) return;
-            if (box.Password == p.Pin)
+            if (Profiles.TryPin(p.Id, box.Password))
             {
                 Unlocked(p);
                 return;
             }
-            hint.Text = "That's not the PIN. Try again.";
-            hint.SetResourceReference(TextBlock.ForegroundProperty, "Danger");
+            wrong = true;
             box.Clear();
+            look();
         };
         box.Loaded += (_, _) => box.Focus();
         var name = Ui.Text(p.Name, "Display", "Text", 32, FontWeights.Bold);
@@ -330,7 +342,50 @@ public sealed class ProfilesView : UserControl
         var back = Ui.Action("Back", "arrow-left", () => Go(Mode.Pick));
         back.HorizontalAlignment = HorizontalAlignment.Center;
         back.Margin = new Thickness(0, 24, 0, 0);
-        return Centered(new StackPanel { Children = { face, name, hint, Ui.Card(box, "Surface", 8, new Thickness(12, 6, 12, 6)), back } });
+        var pad = new StackPanel { Children = { face, name, line, card } };
+        if (p.Hint is { } words)
+        {
+            var hint = Words.AsWritten(Ui.Text(words, "Body", "Text", 15));
+            hint.MaxWidth = 300;
+            hint.TextAlignment = TextAlignment.Center;
+            hint.HorizontalAlignment = HorizontalAlignment.Center;
+            hint.Margin = new Thickness(0, 14, 0, 0);
+            hint.Visibility = Visibility.Collapsed;
+            Button show = null!;
+            show = Ui.Button(Ui.Text("Show hint", "Label", "Text", 14), () =>
+            {
+                show.Visibility = Visibility.Collapsed;
+                hint.Visibility = Visibility.Visible;
+                box.Focus();
+            }, "Row");
+            show.Padding = new Thickness(14, 8, 14, 8);
+            show.Tag = 999;
+            show.HorizontalAlignment = HorizontalAlignment.Center;
+            show.Margin = new Thickness(0, 8, 0, 0);
+            pad.Children.Add(show);
+            pad.Children.Add(hint);
+        }
+        pad.Children.Add(back);
+        return Centered(pad);
+    }
+
+    /// <summary>
+    /// Tells <paramref name="show"/> how long <paramref name="id"/>'s PIN can't be tried for, in words, twice a second until
+    /// it can, then null. Told once here; the answer looks again, after a wrong try. Stops with <paramref name="on"/>.
+    /// </summary>
+    public static Action PinWait(FrameworkElement on, string id, Action<string?> show)
+    {
+        var timer = new System.Windows.Threading.DispatcherTimer { Interval = TimeSpan.FromMilliseconds(500) };
+        void Look()
+        {
+            var left = Profiles.PinWaitLeft(id);
+            timer.IsEnabled = left > 0;
+            show(left > 0 ? $"Too many wrong tries. Try again in {Format.Clock((left + 999) / 1000)}" : null);
+        }
+        timer.Tick += (_, _) => Look();
+        on.Unloaded += (_, _) => timer.Stop();
+        Look();
+        return Look;
     }
 
     /// <summary>Four digits, shown as dots.</summary>

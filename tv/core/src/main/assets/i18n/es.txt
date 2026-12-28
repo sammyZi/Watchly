@@ -1440,3 +1440,17 @@ Oculto hasta que lo veas.
 Solo Media3: VLC usa su propia fuente.
 Cambia cómo suenan las películas en este televisor y en lo que tenga conectado. El sonido que decodifica la propia barra de sonido o el receptor se queda como está. Cambia de sonido mientras se reproduce una película, junto a sus pistas de audio.
 Este televisor no puede usar el ecualizador.
+Audio predeterminado
+Subtítulos predeterminados
+El del archivo
+Cada video empieza con su pista en este idioma, si la tiene.
+Cada video activa sus subtítulos en este idioma, si los tiene.
+Idioma, tema, color de acento y géneros de la pantalla de inicio
+Saltar intros, audio y subtítulos predeterminados
+Cada película y episodio se abre en el reproductor que elijas, transmitido por Watchly. No puede decir dónde lo dejaste, así que eso no se guarda. Las sesiones en grupo se quedan en Watchly.
+Otro programa
+Quita lo que está ahí para quienes no pueden oír, como [la puerta cruje] y quién habla. Solo en archivos de subtítulos, no en los que van dentro de la película.
+Quitar el retraso
+Sonido antes
+Sonido después
+Cambia cómo suenan las películas aquí. Cambia de sonido mientras se reproduce una película, junto a sus pistas de audio.

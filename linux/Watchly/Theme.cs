@@ -51,7 +51,24 @@ public static class Theme
 
     public static void SetAmoled(bool on) { amoled = on; Paint(); }
 
-    public static void SetAccent(int argb) { accent = argb; Paint(); }
+    public static void SetAccent(int argb)
+    {
+        accent = argb;
+        Paint();
+        // The pages took the new colour too, and what is painted by hand follows them.
+        if (tinted) Changed?.Invoke();
+    }
+
+    static bool tinted;
+
+    /// <summary>Pages, cards and lines with a little of the accent in them — core Theme.kt's Ink.tinted.</summary>
+    public static void SetTint(bool on)
+    {
+        if (tinted == on) return;
+        tinted = on;
+        Paint();
+        Changed?.Invoke();
+    }
 
     static void Paint()
     {
@@ -65,6 +82,11 @@ public static class Theme
             res["Line"] = new SolidColorBrush(Color.FromRgb(0x24, 0x24, 0x24));
         }
         var a = AccentColor;
+        // In core's amounts; pure black pages stay black, their cards take it.
+        if (tinted)
+            foreach (var (key, much) in new[] { ("Bg", 0.06), ("Surface", 0.10), ("SurfaceAlt", 0.14), ("Line", 0.18) })
+                if ((key != "Bg" || !amoled || IsLight) && res[key] is ISolidColorBrush { Color: var c })
+                    res[key] = new SolidColorBrush(Color.FromRgb((byte)(c.R + (a.R - c.R) * much), (byte)(c.G + (a.G - c.G) * much), (byte)(c.B + (a.B - c.B) * much)));
         if (accent != 0)
         {
             res["Accent"] = new SolidColorBrush(a);
