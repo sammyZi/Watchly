@@ -17,10 +17,13 @@ function landscapeCard(m, o) {
     o.rank ? h('div.rank', { text: String(o.rank) }) : null
   ]);
 }
+// o.card: what TMDB knows it by, where its IMDb id is still to be asked for.
 function posterCard(m, o) {
   o = o || {};
+  const face = h('button.f.fx.ring.poster.art', { bg: posterOf(m), onclick: o.onClick || (() => openTitle(m)), 'data-first': o.first }, imdbMark(m.imdbRating));
+  if (!m.imdbRating) scoreLater(face, m, o.card);
   return h('div.pcard', null, [
-    h('button.f.fx.ring.poster.art', { bg: posterOf(m), onclick: o.onClick || (() => openTitle(m)), 'data-first': o.first }, imdbMark(m.imdbRating)),
+    face,
     h('div.name.one', { text: m.name }),
     o.sub ? h('div.sub.one', { text: o.sub }) : null
   ]);
@@ -384,7 +387,6 @@ function topPage(type, heading) {
 // Focus stays on the button under the words: OK again skips to another.
 function pressPage() {
   const a = pressAsked, art = h('div.bbart.heroscrims'), words = h('div');
-  const pairs = (values, label) => values.map(v => ({ value: v, label: label(v) }));
   const lists = {
     kind: ["Can't decide?", () => pairs(['movie', 'series', 'anime'], v => ({ movie: 'Films', series: 'Series', anime: 'Anime' })[v])],
     genres: ['Genre', () => pairs([''].concat(pressGenres(a.kind)), v => v || 'Any genre')],
@@ -729,7 +731,7 @@ function detailPage(preview) {
       for (let i = 0; i < 5; i++) row.appendChild(h('div.placeholder'));
       body.appendChild(h('div.track.prow.tall', { 'data-row': '1' }, row));
       // TMDB's recommendations for this title; without them, its first genre's catalogue.
-      if (tm && tm.similar.length) return swap(row, tm.similar.map(c => posterCard({ name: c.name, poster: c.poster, imdbRating: c.rating }, { sub: c.year, onClick: () => openTmdbCard(c) })));
+      if (tm && tm.similar.length) return swap(row, tm.similar.map(tmdbPoster));
       const g = (m.genres || m.genre || [])[0];
       catalog(shelfUrl(m.type, g)).then(list => {
         swap(row, list.filter(x => x.id !== m.id).slice(0, 20).map(x => landscapeCard(x)));
@@ -833,7 +835,7 @@ function personPage(p) {
     swap(top.lastChild, [h('div.t-display', { text: o.name }), o.knownFor ? h('div.t-meta.faint', { text: o.knownFor, style: 'margin-top:4rem' }) : null,
       o.about ? h('div.t-body.muted.clamp4', { text: o.about, style: 'margin-top:10rem' }) : null]);
     if (o.photo) top.firstChild.style.backgroundImage = 'url(' + JSON.stringify(o.photo) + ')';
-    if (o.credits.length) feedGrid(grid, o.credits, (c, i) => posterCard({ name: c.name, poster: c.poster, imdbRating: c.rating }, { sub: c.year, first: i === 0, onClick: () => openTmdbCard(c) }));
+    if (o.credits.length) feedGrid(grid, o.credits, tmdbPoster);
     else swap(grid, h('div.note', { text: 'Nothing listed.' }));
     refocus(view);
   }, () => swap(grid, h('div.note', { text: 'Couldn’t reach TMDB.' })));
@@ -843,38 +845,53 @@ function personPage(p) {
 /* ---------- Search ---------- */
 function searchPage() {
   let streams = false, timer, seq = 0, results = null, hits = null, busy = false, q = '';
+  let going = false; // Search pressed: on to the first result, once it is in
+  let painted = null;
   const recentsBox = h('div');
   const heading = h('div');
-  const grid = h('div');
-  const f = field('Movies, shows, anime', { icon: 'search', onInput: v => { q = v; clearTimeout(timer); timer = setTimeout(run, 450); }, onSubmit: v => { q = v; rememberSearch(q); clearTimeout(timer); run(true); }, first: true });
+  const grid = h('div', { 'data-row': '1' }); // down from the box is the first result, not the one under its middle
+  const around = lookAround();
+  const f = field('Movies, shows, anime', { icon: 'search', onInput: v => { q = v; going = false; blankOr(); clearTimeout(timer); timer = setTimeout(run, 450); }, onSubmit: v => { q = v; rememberSearch(q); go(); }, first: true });
   f.style.flex = '1'; f.style.maxWidth = '640rem';
-  const toggle = chip('Streams', false, () => { streams = !streams; toggle.classList.toggle('on', streams); f.input.placeholder = streams ? 'A film, or a link to play' : 'Movies, shows, anime'; results = hits = null; run(); }, { icon: 'layers' });
-  const el = h('div', null, vscroll(h('div.pagebody', null, [
+  const toggle = chip('Streams', false, () => { streams = !streams; toggle.classList.toggle('on', streams); f.input.placeholder = tr(streams ? 'A film, or a link to play' : 'Movies, shows, anime'); results = hits = null; run(); }, { icon: 'layers' });
+  const el = h('div', null, vscroll(h('div.pagebody.sbody', null, [
     h('div.t-display', { text: 'Search', style: 'margin-bottom:18rem' }),
     h('div.row', { style: 'gap:14rem' }, [f, kidsOn() ? null : toggle]),
-    recentsBox, heading, grid
+    recentsBox, heading, grid, around
   ])));
+  function blankOr() { around.style.display = !streams && q.trim().length < 2 ? '' : 'none'; }
+  function go() { going = true; clearTimeout(timer); timer = setTimeout(run, 0); } // after the keys' own step from the keyboard to the box
   function paintRecents() {
     const r = searches();
-    if (!r.length || results || hits) return clear(recentsBox);
-    const row = h('div.chiprow', { 'data-row': '1' }, r.map(x => chip(x, false, () => { f.input.value = q = x; rememberSearch(x); run(true); }, { icon: 'history' })).concat([chip('Clear', false, () => { pstore.set('searches', []); paintRecents(); TV.focus(f); })]));
+    if (going && recentsBox.contains(document.activeElement)) return; // the one pressed keeps the remote until there is a result to go to
+    if (!r.length || !going && (results || hits)) return clear(recentsBox);
+    const row = h('div.srecents', { 'data-row': '1' }, r.map(x => chip(x, false, () => { f.input.value = q = x; rememberSearch(x); go(); }, { icon: 'history' })).concat([chip('Clear', false, () => { pstore.set('searches', []); paintRecents(); TV.focus(f); })]));
     swap(recentsBox, [h('div.t-title.bold', { text: 'Recent searches', style: 'margin:30rem 0 12rem' }), row]);
   }
-  function paint(toFirst) {
-    paintRecents();
+  function paint() {
     const t = q.trim();
     const text = streams && hits ? (hits.length ? hits.length + ' releases for “' + t + '”' + (busy ? '  ·  finding more…' : '') : busy ? 'Searching…' : 'No releases for “' + t + '”')
       : !streams && results ? (results.length ? 'Top results' : 'Nothing found for “' + t + '”') : '';
     swap(heading, text ? h('div.t-title.bold', { text, style: 'margin:30rem 0 20rem' }) : null);
-    if (streams) swap(grid, h('div.sources', null, (hits || []).map(x => sourceRow(x, () => { rememberSearch(q); playHit({ meta: x.meta, videoId: x.meta.id, start: 0 }, x, hits); }))));
-    else swap(grid, feedGrid(h('div.grid'), results || [], m => posterCard(m, { sub: kindYear(m), onClick: () => { rememberSearch(q); openTitle(m); } })));
+    const now = streams ? hits : results;
+    if (now !== painted) {
+      painted = now;
+      const box = grid.firstChild, at = box ? Array.prototype.indexOf.call(box.children, document.activeElement) : -1; // more releases, after those there
+      if (streams) swap(grid, h('div.sources', null, (hits || []).map(x => sourceRow(x, () => { rememberSearch(q); playHit({ meta: x.meta, videoId: x.meta.id, start: 0 }, x, hits); }))));
+      else swap(grid, feedGrid(h('div.grid'), results || [], m => posterCard(m, { sub: kindYear(m), onClick: () => { rememberSearch(q); openTitle(m); } })));
+      if (at >= 0 && grid.firstChild.children[at]) TV.focus(grid.firstChild.children[at]);
+    }
     if (f.spin) f.spin.remove();
     if (busy) { f.spin = spinner(22); f.trail.appendChild(f.spin); }
-    if (toFirst) { const first = grid.querySelector('.f'); if (first) TV.focus(first); }
+    blankOr();
+    const l = view.layer, mine = l && l === topLayer(), first = grid.querySelector('.f');
+    if (going && !busy) { going = false; if (mine && first) TV.focus(first); }
+    paintRecents();
+    if (mine && !l.el.contains(document.activeElement)) TV.focus(first || f); // it was on a recent search
   }
-  function run(toFirst) {
+  function run() {
     const t = q.trim(), my = ++seq;
-    if (t.length < 2) { results = hits = null; busy = false; return paint(); }
+    if (t.length < 2) { results = hits = null; busy = going = false; return paint(); }
     busy = true;
     paint();
     if (streams) {
@@ -885,7 +902,7 @@ function searchPage() {
         const stream = hash ? { infoHash: hash.toLowerCase() } : { url: t };
         hits = toHits([Object.assign({ name: 'Link', title: t }, stream)], 'movie', { name: 'Link' }).map(x => { x.meta = meta; return x; });
         busy = false;
-        return paint(toFirst);
+        return paint();
       }
       hits = [];
       searchAll(t).then(found => {
@@ -895,13 +912,14 @@ function searchPage() {
           hits = hits.concat(r.hits.map(x => { x.meta = m; x.name = x.name || m.name; return x; }));
           paint();
         })));
-      }).then(() => { if (my === seq) { busy = false; paint(toFirst); } });
+      }).then(() => { if (my === seq) { busy = false; paint(); } });
     } else {
-      searchAll(t).then(found => { if (my !== seq) return; results = found; busy = false; paint(toFirst); }, () => { if (my === seq) { results = []; busy = false; paint(); } });
+      searchAll(t).then(found => { if (my !== seq) return; results = found; busy = false; paint(); }, () => { if (my === seq) { results = []; busy = false; paint(); } });
     }
   }
   paintRecents();
-  return { el, first: () => f };
+  const view = { el, first: () => f };
+  return view;
 }
 
 /* ---------- Library ---------- */
@@ -1339,27 +1357,28 @@ function trackerCard(t) {
 }
 
 function settingsPage() {
-  let page = null, query = '', opened = null, picking = null;
+  let page = null, query = '', opened = null, shown;
   const body = h('div');
   const el = h('div', null, vscroll(h('div.pagebody', null, body)));
-  const view = { el, first: () => body.querySelector('.srow, .tvbtn') || body.querySelector('.f'), onBack: null, onClose: () => { const s = body.querySelector('div'); stopAll(); } };
+  const view = { el, first: () => body.querySelector('[data-first]') || body.querySelector('.srow, .tvbtn') || body.querySelector('.f'), onBack: null, onClose: stopAll };
   function stopAll() { Array.prototype.forEach.call(body.querySelectorAll('*'), n => { if (n._stop) n._stop(); }); }
   function entry(ic, title, hint, words, go) { return { ic, title, hint, words: words || '', go }; }
   function groups() {
     return (newVersion ? [[entry('download', 'Update available', 'Version ' + newVersion, 'new version upgrade', () => open('Update available'))]] : []).concat([
       [entry('user', 'Account','Profile, PIN, Stremio and Nuvio', 'lock sign in login', () => open('Account')),
         entry('users', 'Switch profile', 'Change to a different profile', '', () => switchProfile())],
-      [entry('palette', 'Appearance', 'Accent colour and home screen genres', 'theme accent colour rows order rearrange continue watching', () => open('Appearance')),
+      [entry('palette', 'Appearance', 'Accent colour and home screen genres', 'theme language accent colour tint spoilers stories rows order rearrange continue watching', () => open('Appearance')),
         entry('chart-no-axes-column', 'Your stats', 'Hours watched, favourites and streaks', 'statistics hours', () => open('Your stats'))],
       [entry('radio', 'Streaming', 'Buffer and trackers', 'cache magnet torrent engine', () => open('Streaming')),
-        entry('play', 'Playback', 'Languages and subtitle style', 'subtitles audio', () => open('Playback')),
+        entry('play', 'Playback', 'Languages and subtitle style', 'subtitles audio font content warnings still watching skip intro', () => open('Playback')),
         Party.available() && !kidsOn() ? entry('popcorn', 'Watch party', 'Join one, and how yours runs', 'together friends group sync invite', () => open('Watch party')) : null,
         kidsOn() ? null : entry('puzzle', 'Addons', 'Where streams and subtitles come from', 'stremio debrid', () => open('Addons')),
         kidsOn() ? null : entry('server', 'Media servers', servers.map(s => s.name).join(' · ') || 'Play from your own Jellyfin, Emby or Plex', 'jellyfin emby plex library nas home', () => open('Media servers')),
         kidsOn() ? null : entry('blocks', 'Plugins', pluginSaved.repos.map(r => r.name).join(' · ') || 'Find streams with Nuvio plugins', 'nuvio repository scrapers providers streams', () => open('Plugins'))].filter(Boolean),
       [entry('link', 'Integrations', 'Simkl, MDBList and AniList', 'tracking watched sync anime', () => open('Integrations')),
         kidsOn() ? null : entry('key', 'Services', 'SubDL and TorBox keys', 'debrid subtitles api key', () => open('Services')),
-        pstore.who.guest ? null : entry('smartphone', 'Copy from phone', 'Settings, lists and history from Watchly on your phone', 'backup restore import transfer', () => open('Copy from phone'))].filter(Boolean),
+        // It replaces the library and the addons: not a kids profile's to do.
+        pstore.who.guest || kidsOn() ? null : entry('smartphone', 'Copy from phone', 'Settings, lists and history from Watchly on your phone', 'backup restore import transfer', () => open('Copy from phone'))].filter(Boolean),
       TV.platform === 'browser' ? null : [entry('refresh-cw', 'Check for updates', 'You have version ' + KEY.VERSION, 'new version upgrade', () => findUpdate().then(
         v => v ? open('Update available') : toast('You\'re on the latest version'), () => toast('Couldn\'t check for updates')))],
       [entry('globe', 'Watchly website', 'Downloads for every device, and how Watchly works', 'site download homepage', () => open('Watchly website'))],
@@ -1374,6 +1393,11 @@ function settingsPage() {
   function paint() {
     stopAll();
     const s = settings();
+    const onOff = k => options([true, false], s[k], v => v ? 'On' : 'Off', v => setSettings({ [k]: v }));
+    // The same page again: the remote stays where it was on it.
+    const held = shown === page && body.contains(document.activeElement) && document.activeElement.closest('.f');
+    const at = held ? Array.prototype.indexOf.call(body.querySelectorAll('.f'), held) : -1;
+    shown = page;
     const kids = [];
     if (!page) {
       kids.push(h('div.t-display', { text: 'Settings' }));
@@ -1401,15 +1425,7 @@ function settingsPage() {
         const me = pstore.who;
         kids.push(section('Profile', me.guest ? 'Guest keeps nothing — history and My List go when the app closes.' : 'Library, My List and resume points belong to this profile.',
           h('div.row', { style: 'gap:16rem' }, [avatar(me, 44), tvButton('Watching as ' + me.name + ' — switch', () => switchProfile(), { icon: 'users' })])));
-        if (!me.guest) {
-          const pin = field(me.pin ? '••••' : '– – – –', { secret: true, digits: true, width: 180 });
-          kids.push(section('Profile PIN', me.pin ? 'Asked for before this profile opens. Remove it to unlock.' : 'Four digits, asked for before this profile opens. A lock for a shared TV — not a password.',
-            h('div.row', { 'data-row': '1', style: 'gap:14rem' }, [pin, tvButton('Set PIN', () => {
-              const v = pin.input.value.replace(/\D/g, '').slice(0, 4);
-              if (v.length !== 4) return toast('Enter 4 digits');
-              updateProfile(me.id, { pin: v }); toast('PIN set'); paint();
-            }, { icon: 'lock' }), me.pin ? tvButton('Remove', () => { updateProfile(me.id, { pin: null }); paint(); }) : null])));
-        }
+        if (!me.guest) kids.push(pinSection());
       }
       if (page === 'Appearance') {
         const row = h('div.accents', { 'data-row': '1' });
@@ -1421,8 +1437,6 @@ function settingsPage() {
           if (on) b.querySelector('svg').style.color = c === '#F5F5F5' ? '#141414' : '#fff';
           row.appendChild(b);
         });
-        kids.push(section('Accent colour', 'The colour of buttons, highlights and progress bars, in place of the red.', row));
-        kids.push(section('Colours from artwork', 'A title’s page takes on the colours of its picture.', options([true, false], s.artTint, v => v ? 'On' : 'Off', v => setSettings({ artTint: v }))));
         const own = LANGUAGES[String(navigator.language || 'en').slice(0, 2).toLowerCase()] || 'English';
         kids.push(section('App language', 'Watchly\'s words in your language. Titles and descriptions come from the catalogues as they are.',
           h('div.chiprow', { 'data-row': '1' }, chip(pickedLanguage() ? LANGUAGES[pickedLanguage()] : tr('Device language') + '  ·  ' + own, true, () => {
@@ -1431,6 +1445,11 @@ function settingsPage() {
               loadLanguage().then(() => refreshTab());
             });
           }, { icon: 'languages' }))));
+        kids.push(section('Accent colour', 'The colour of buttons, highlights and progress bars, in place of the red.', row));
+        kids.push(section('Colours from artwork', 'A title’s page takes on the colours of its picture.', onOff('artTint')));
+        kids.push(section('Tint the pages', 'Backgrounds and cards take on a little of the accent colour too.', onOff('tintPages')));
+        kids.push(section('Hide spoilers', 'Episodes you haven’t begun keep their picture blurred, and their name and story hidden.', onOff('hideSpoilers')));
+        kids.push(section('Stories in your language', 'What a film or episode is about, and episodes’ names, where TMDB has them translated.', onOff('localDetails')));
         kids.push(section('Home screen rows', 'Move rows up or down, or switch them off. Each profile keeps its own.',
           tvButton('Edit Home', () => { showTab('Home'); tabLayer.view.edit(); }, { icon: 'settings-2' })));
         kids.push(section('Genres on the home screen', 'Leave all off to build the home screen from what you have watched.', h('div.chips', { style: 'max-width:900rem' }, GENRES.map(g => {
@@ -1453,22 +1472,34 @@ function settingsPage() {
         kids.push(section('Torrent engine', 'Watchly’s own engine runs on this TV and streams from peers as the film plays.', status));
       }
       if (page === 'Playback') {
+        kids.push(section('Are you still watching?', 'After three episodes in a row with nobody touching the player, it asks before going on.', onOff('stillWatching')));
+        kids.push(section('Content warnings', 'As a film or episode starts: its age rating, and how much violence, language and the like viewers say it has.', onOff('contentWarnings')));
+        kids.push(section('Skip intro', 'Where an episode\'s intro is known, jump past it by itself instead of showing the Skip intro button. Once per episode — rewind to watch it.',
+          options([true, false], s.autoSkipIntro, v => v ? 'Automatically' : 'Show the button', v => setSettings({ autoSkipIntro: v }))));
         const langs = h('div.chiprow', { 'data-row': '1' }, [
           chip('Audio: ' + (s.audioLang ? langName(s.audioLang) : 'file’s default'), !!s.audioLang, () => pickLang('audio')),
-          chip('Subtitles: ' + (s.subLang ? langName(s.subLang) : 'off'), !!s.subLang, () => pickLang('subs'))
+          chip('Subtitles: ' + (s.subLang ? langName(s.subLang) : 'off'), !!s.subLang, () => pickLang('subs')),
+          // Only once there is a first for it to stand in for.
+          s.subLang ? chip('If missing: ' + (s.subLang2 ? langName(s.subLang2) : 'off'), !!s.subLang2, () => pickLang('subs2')) : null
         ]);
         kids.push(section('Languages', 'A matching track comes on by itself when a video opens; picking one yourself wins. Online subtitle search looks in the subtitle language.', langs));
         const st = s.subtitles;
-        const colours = h('div.chiprow', { 'data-row': '1' }, [
-          chip('White', !st.yellow, () => { setSettings({ subtitles: Object.assign({}, st, { yellow: false }) }); paint(); }),
-          chip('Yellow', st.yellow, () => { setSettings({ subtitles: Object.assign({}, st, { yellow: true }) }); paint(); }),
-          chip('Box behind', st.box, () => { setSettings({ subtitles: Object.assign({}, st, { box: !st.box }) }); paint(); })
+        const sub = patch => setSettings({ subtitles: Object.assign({}, settings().subtitles, patch) });
+        const colours = h('div.chiprow', { 'data-row': '1', style: 'margin-top:10rem' }, [
+          chip('White', !st.yellow, () => { sub({ yellow: false }); paint(); }),
+          chip('Yellow', st.yellow, () => { sub({ yellow: true }); paint(); }),
+          chip('Box behind', st.box, () => { sub({ box: !st.box }); paint(); })
         ]);
-        kids.push(section('Subtitle style', 'Size, colour and a box behind the words.', h('div', { style: 'display:flex;flex-direction:column;gap:10rem' }, [
-          options(Object.keys(SUB_SIZES), st.size, v => v.charAt(0).toUpperCase() + v.slice(1), v => setSettings({ subtitles: Object.assign({}, settings().subtitles, { size: v }) })), colours])));
+        colours._last = colours.children[st.yellow ? 1 : 0];
+        // The box takes the place of an edge.
+        const edges = st.box ? null : options(Object.keys(SUB_EDGES), st.edge, v => SUB_EDGES[v], v => sub({ edge: v }));
+        if (edges) edges.style.marginTop = '10rem';
+        kids.push(section('Subtitle style', 'Size, colour and a box behind the words.', [
+          options(Object.keys(SUB_SIZES), st.size, v => v.charAt(0).toUpperCase() + v.slice(1), v => sub({ size: v })), colours, edges]));
+        kids.push(section('Subtitle position', 'How far up the picture the words sit.', options(Object.keys(SUB_RAISES).map(Number), st.raise, v => SUB_RAISES[v], v => sub({ raise: v }))));
+        kids.push(section('Subtitle font', '', options(Object.keys(SUB_FONTS), st.font, v => SUB_FONTS[v], v => sub({ font: v }))));
+        kids.push(section('Hide sound descriptions', 'Leaves out what is there for those who can’t hear, such as [door creaks] and who is speaking.', onOff('hideSounds')));
         kids.push(section('Picture', 'How the film fills the screen. The last one picked in the player is kept for every film.', options(SCALES.map(x => x[0]), s.playerScale, v => SCALES.filter(x => x[0] === v)[0][1], v => setSettings({ playerScale: v }))));
-        kids.push(section('Skip intro', 'Where an episode\'s intro is known, jump past it by itself instead of showing the Skip intro button. Once per episode — rewind to watch it.',
-          options([true, false], s.autoSkipIntro, v => v ? 'Automatically' : 'Show the button', v => setSettings({ autoSkipIntro: v }))));
       }
       if (page === 'Addons') {
         kids.push(section('Your addons', 'Add an addon by its link — a public one, your debrid service’s, or your own media server’s. Watchly comes with none.', addonsList()));
@@ -1517,7 +1548,51 @@ function settingsPage() {
       }
     }
     swap(body, kids);
+    if (at >= 0) { const all = body.querySelectorAll('.f'); TV.focus(all[Math.min(at, all.length - 1)]); }
     refocus(view);
+  }
+  // A lock that anyone holding the remote could lift is no lock: changing or removing it asks for the PIN there is now.
+  function pinSection() {
+    const box = h('div');
+    function paintPin() {
+      const me = pstore.who, locked = !!me.pin;
+      const four = placeholder => { const f = field(placeholder, { secret: true, digits: true, width: 180, onInput: v => { f.input.value = fourDigits(v); } }); return f; };
+      const current = four('• • • •'), pin = four('– – – –'), hint = field('Everyone can see it', { width: 460 });
+      hint.input.maxLength = 60;
+      const shut = h('div.t-meta.danger', { style: 'margin-top:6rem' });
+      const look = pinClock(me.id, shut, left => { shut.textContent = left ? tooManyTries(left) : ''; });
+      // One try a press, and each counts, as on the way in: or this box would be the one to guess at.
+      const unlocked = () => {
+        if (!locked) return true;
+        if (pinWaitLeft(me.id)) return false; // the line under the box says so
+        if (tryPin(me.id, current.input.value)) return true;
+        current.input.value = '';
+        look();
+        toast('That’s not the PIN');
+        return false;
+      };
+      const set = (to, words) => { setPin(me.id, to, hint.input.value); toast(words); paintPin(); TV.focus(box.querySelector('.tvbtn')); };
+      const label = (text, first) => h('div.t-over', { text, style: 'margin:' + (first ? 0 : 14) + 'rem 0 6rem' });
+      const remove = locked ? tvButton('Remove PIN', () => {
+        if (current.input.value.length !== 4) return toast('Enter the current PIN to remove it');
+        if (unlocked()) set('', 'PIN removed');
+      }, { icon: 'lock-open' }) : null;
+      if (remove) remove.style.marginLeft = '10rem';
+      if (locked) look();
+      swap(box, section('Profile PIN', locked ? 'Asked for before this profile opens. Remove it to unlock.' : 'Four digits, asked for before this profile opens. A lock for a shared TV — not a password.', [
+        locked ? [label('Current PIN', true), current, shut, label('New PIN')] : null, pin,
+        label('Hint (optional)'), hint,
+        h('div', { 'data-row': '1', style: 'display:flex;margin-top:16rem' }, [tvButton(locked ? 'Change PIN' : 'Set PIN', () => {
+          const to = pin.input.value;
+          if (locked && current.input.value.length !== 4) return toast('Enter the current PIN first');
+          if (to.length !== 4) return toast('Enter four digits for the new PIN');
+          if (hint.input.value.indexOf(to) >= 0) return toast('The hint can’t contain the PIN');
+          if (unlocked()) set(to, 'PIN set for ' + me.name);
+        }, { icon: 'lock' }), remove])
+      ]));
+    }
+    paintPin();
+    return box;
   }
   // A key for a service, typed with the remote or sent from the phone. check() → a Promise of the account line.
   function keySection(name, get, set, placeholder, what, hintOff, hintOn, check) {
@@ -1533,12 +1608,9 @@ function settingsPage() {
     ]));
   }
   function pickLang(which) {
-    const audio = which === 'audio';
-    const s = settings();
-    sheet(audio ? 'Audio language' : 'Subtitle language', [{ value: '', label: audio ? 'The file’s default' : 'Off' }].concat(LANGS.map(l => ({ value: l[0], label: l[1] }))), audio ? s.audioLang : s.subLang, v => {
-      setSettings(audio ? { audioLang: v } : { subLang: v });
-      paint();
-    });
+    const key = { audio: 'audioLang', subs: 'subLang', subs2: 'subLang2' }[which];
+    sheet({ audio: 'Audio language', subs: 'Subtitle language', subs2: 'Second subtitle language' }[which],
+      [{ value: '', label: which === 'audio' ? 'The file’s default' : 'Off' }].concat(LANGS.map(l => ({ value: l[0], label: l[1] }))), settings()[key], v => { setSettings({ [key]: v }); paint(); });
   }
   function addonsList() {
     const box = h('div');

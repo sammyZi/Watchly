@@ -105,34 +105,46 @@ function posterWall() {
   }, () => {});
   return wall;
 }
-function updateProfile(id, patch) {
-  const list = profiles().map(p => { if (p.id !== id) return p; const q = Object.assign({}, p, patch); if (patch.pin === null) delete q.pin; return q; });
-  saveProfiles(list);
-  if (pstore.who && pstore.who.id === id) pstore.who = list.filter(p => p.id === id)[0];
+function fourDigits(v) { return String(v).replace(/\D/g, '').slice(0, 4); }
+// A look at the wait after too many wrong PINs: say(seconds left, 0 for none), and again as it counts down while [el] is on screen.
+function pinClock(id, el, say) {
+  let t = 0;
+  return function look() {
+    clearTimeout(t);
+    const left = Math.ceil(pinWaitLeft(id) / 1000);
+    say(left);
+    if (left) t = setTimeout(() => { if (document.body.contains(el)) look(); }, 500);
+  };
 }
+function tooManyTries(seconds) { return tr('Too many wrong tries. Try again in ' + clock(seconds)); }
 function profilesScreen(onPick, onCancel) {
   const box = h('div.center');
   const el = h('div.page.profiles', null, [posterWall(), box]);
   let mode = profiles().length ? 'pick' : 'edit', editing = null, pinFor = null;
+  let side = 130, gap = 28; // a face, and the room between two
   const l = { el, root: el, page: true, onBack: () => {
     if (mode !== 'pick' && profiles().length) { mode = 'pick'; paint(); return; }
     if (onCancel) { closeLayer(l); onCancel(); } else TV.exit();
   } };
   function tile(name, onClick, face, badge) {
-    const t = h('div.tile', null, [h('button.f.fx.ring.face', { onclick: onClick, onfocus: () => t.classList.add('has'), onblur: () => t.classList.remove('has') }, [face, badge ? h('div.badge', null, icon(badge, 16)) : null]), h('div.nm', { text: name })]);
+    const t = h('div.tile', { style: 'width:' + (side + 10) + 'rem;margin:0 ' + gap / 2 + 'rem' }, [h('button.f.fx.ring.face', { onclick: onClick, onfocus: () => t.classList.add('has'), onblur: () => t.classList.remove('has') }, [face, badge ? h('div.badge', null, icon(badge, 16)) : null]), h('div.nm', { text: name })]);
     return t;
   }
   function paint() {
     if (mode === 'pick' || mode === 'manage') {
       const managing = mode === 'manage';
       const list = profiles();
+      // As big as fits: with five profiles and more the row was wider than the screen.
+      const count = list.length + (managing ? 0 : list.length < 6 ? 2 : 1);
+      gap = count > 5 ? 16 : 28;
+      side = Math.min(140, (960 - 96 - gap * (count - 1)) / count) - 10;
       const tiles = h('div.tiles', { 'data-row': '1' }, list.map(p => tile(p.name, () => {
         // A locked one asks to be changed too: without, anyone could delete it or open it up.
         const go = () => { if (managing) { editing = p; mode = 'edit'; paint(); } else pick(p); };
         if (p.pin) { pinFor = { p, go }; mode = 'pin'; paint(); } else go();
-      }, avatar(p, 130), managing ? 'pencil' : p.pin ? 'lock' : null)).concat(managing ? [] : [
-        tile('Guest', () => pick(GUEST), avatar(GUEST, 130)),
-        list.length < 6 ? tile('Add profile', () => { editing = null; mode = 'edit'; paint(); }, h('div.addtile', null, icon('plus', 48))) : null
+      }, avatar(p, side), managing ? 'pencil' : p.pin ? 'lock' : null)).concat(managing ? [] : [
+        tile('Guest', () => pick(GUEST), avatar(GUEST, side)),
+        list.length < 6 ? tile('Add profile', () => { editing = null; mode = 'edit'; paint(); }, h('div.addtile', { style: 'width:' + side + 'rem;height:' + side + 'rem' }, icon('plus', 48))) : null
       ]));
       swap(box, h('div.picker', null, [
         h('div.t-hero', { text: managing ? 'Manage profiles' : 'Who’s watching?' }), tiles,
@@ -203,18 +215,40 @@ function profilesScreen(onPick, onCancel) {
   }
   function pinPad(p, go) {
     let wrong = false;
-    const say = h('div.t-body', { text: 'Enter your PIN to open this profile.', style: 'margin:6rem 0 22rem' });
+    const say = h('div', { style: 'margin:6rem 0 22rem' });
+    const look = pinClock(p.id, say, left => {
+      say.textContent = left ? tooManyTries(left) : tr(wrong ? 'That’s not the PIN. Try again.' : 'Enter your PIN to open this profile.');
+      say.className = 't-body' + (left || wrong ? ' danger' : '');
+    });
     const f = field('• • • •', { secret: true, digits: true, width: 220, first: true, onInput: v => {
-      const d = v.replace(/\D/g, '').slice(0, 4);
+      const d = pinWaitLeft(p.id) ? '' : fourDigits(v);
       f.input.value = d;
+      if (!d) return;
+      wrong = false;
+      // Opens on the fourth digit: nobody wants to reach for OK after a PIN.
       if (d.length === 4) {
-        if (d === p.pin) go();
-        else { wrong = true; f.input.value = ''; say.textContent = 'That’s not the PIN. Try again.'; say.className = 't-body danger'; }
+        if (tryPin(p.id, d)) return go();
+        wrong = true;
+        f.input.value = '';
       }
+      look();
     } });
-    swap(box, h('div.pinpad', null, [avatar(p, 110), h('div.t-display', { text: p.name, style: 'margin-top:16rem' }), say, f, h('div', { style: 'margin-top:24rem' }, tvButton('Back', () => { mode = 'pick'; paint(); }))]));
+    const hint = h('div.t-body', { style: 'max-width:420rem' });
+    const back = tvButton('Back', () => { mode = 'pick'; paint(); });
+    back.style.marginLeft = p.hint ? '12rem' : '';
+    const show = p.hint ? tvButton('Show hint', () => {
+      TV.focus(back); // the button goes once pressed: the remote on to what stays
+      show.remove();
+      back.style.marginLeft = '';
+      hint.textContent = p.hint;
+      hint.style.marginTop = '16rem';
+    }) : null;
+    const row = h('div', { 'data-row': '1', style: 'margin-top:24rem;display:flex' }, [show, back]);
+    row._last = row.firstChild;
+    look();
+    swap(box, h('div.pinpad', null, [avatar(p, 110), h('div.t-display', { text: p.name, style: 'margin-top:16rem' }), say, f, hint, row]));
     TV.focus(f);
-    f.click();
+    if (!pinWaitLeft(p.id)) f.click(); // shut, there is nothing to type yet
   }
   openLayer(l);
   paint();

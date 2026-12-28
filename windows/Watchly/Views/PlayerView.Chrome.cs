@@ -563,7 +563,9 @@ public sealed partial class PlayerView
         layer.Children.Add(new Border { Background = Black(0x4d), Tag = "dim" });
         layer.Children.Add(new Border { Height = 120 + BarDrop, VerticalAlignment = VerticalAlignment.Top, Background = TopShade, IsHitTestVisible = false });
         layer.Children.Add(new Border { Height = 190, VerticalAlignment = VerticalAlignment.Bottom, Background = BottomShade, IsHitTestVisible = false });
-        layer.Children.Add(At(new Grid { Children = { VolumeColumn(), Transport(), TopBar(), BottomBar() } }, 12, 6, 12, 6));
+        var transport = Transport();
+        if (SheetOpen) transport.Visibility = Visibility.Hidden; // an open sheet lies over it, and it showed through
+        layer.Children.Add(At(new Grid { Children = { VolumeColumn(), transport, TopBar(), BottomBar() } }, 12, 6, 12, 6));
         UpdateClock();
     }
 

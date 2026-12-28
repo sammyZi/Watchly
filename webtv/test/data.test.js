@@ -148,7 +148,7 @@ assert.strictEqual(run('addons[0].on'), false);
 assert.throws(() => run('restoreBackup')('{"app":"other"}'), /isn’t a Watchly backup/);
 
 // Trending: by IMDb id, one without is left out, pictures at the sizes a card and a page take.
-const week = run('trendingOf')([{ title: 'One', poster_path: '/p.jpg', backdrop_path: '/b.jpg', overview: 'Plot', release_date: '2026-11-02' }, { title: 'No id', poster_path: '/q.jpg' }, { title: 'No poster' }], ['tt7', null, 'tt8']);
+const week = run('trendingOf')([{ title: 'One', poster_path: '/p.jpg', backdrop_path: '/b.jpg', overview: 'Plot', release_date: '2026-11-02' }, { title: 'No id', poster_path: '/q.jpg' }, { title: 'No poster' }], ['tt7', null, 'tt8'], 'movie');
 deep(week, [{ id: 'tt7', type: 'movie', name: 'One', description: 'Plot', releaseInfo: '2026', poster: 'https://image.tmdb.org/t/p/w342/p.jpg', background: 'https://image.tmdb.org/t/p/w1280/b.jpg' }]);
 
 // When a film may start (Store.kt's own cases): fast at the least, half speed at five seconds, and the ring never back at 100.
