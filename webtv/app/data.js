@@ -312,7 +312,10 @@ function removeProfile(id) {
   own.forEach(k => localStorage.removeItem(k));
 }
 const DEFAULT_SETTINGS = {
-  genres: [], accent: '', audioLang: '', subLang: '', subtitles: { size: 'normal', yellow: false, box: false },
+  // subLang2: for a film without the first. raise: how far up from its usual place, in hundredths of the picture's height.
+  // font: '' or 'serif'; edge: a key of SUB_EDGES.
+  genres: [], accent: '', audioLang: '', subLang: '', subLang2: '', subtitles: { size: 'normal', yellow: false, box: false, edge: 'outline', raise: 0, font: '' },
+  hideSounds: false, stillWatching: false, contentWarnings: true, hideSpoilers: false, localDetails: true, tintPages: false,
   homeOrder: [], homeHidden: [], episodeAlerts: true, prepareMb: 1, addTrackers: true, cacheCapMb: 0,
   playerScale: 'fit', artTint: true, autoSkipIntro: false,
   partyOn: true, partyName: '', partyAsks: 'ask', partyWaitSec: 0, partyShowChat: true, partyShowReactions: true, partySmooth: true
@@ -321,8 +324,12 @@ function settings() {
   const s = pstore.get('settings', {});
   const out = {};
   for (const k in DEFAULT_SETTINGS) out[k] = s[k] !== undefined ? s[k] : DEFAULT_SETTINGS[k];
+  out.subtitles = Object.assign({}, DEFAULT_SETTINGS.subtitles, out.subtitles); // one saved before it had an edge or a font
   return out;
 }
+// Hide spoilers: an episode not begun yet keeps its picture, name and story to itself.
+const STARTED = 0.02;
+function spoils(videoId) { return settings().hideSpoilers && ratioOf(videoId) < STARTED; }
 function setSettings(patch) {
   const s = settings();
   for (const k in patch) s[k] = patch[k];

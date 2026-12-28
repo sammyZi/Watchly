@@ -140,7 +140,7 @@ assert.strictEqual(run('myList()')[0].id, 'tt6');
 const s = run('settings()');
 assert.strictEqual(s.subLang, 'eng');
 assert.strictEqual(s.playerScale, 'zoom');
-deep(JSON.parse(JSON.stringify(s.subtitles)), { size: 'large', yellow: true, box: false });
+deep(JSON.parse(JSON.stringify(s.subtitles)), { size: 'large', yellow: true, box: false, edge: 'outline', raise: 0, font: '' }); // the rest as they come
 assert.strictEqual(s.partyWaitSec, 30);
 assert.strictEqual(s.autoSkipIntro, true);
 assert.strictEqual(run('addons.length'), 1);
