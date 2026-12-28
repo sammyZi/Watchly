@@ -133,7 +133,7 @@ private const val OPEN_BYTES = 256L * 1024
 private const val SERVE_BLOCKS = true
 
 /** How much of the next episode's start [TorrentStream.prefetch] brings: a header and the first frames' worth. */
-private const val PREFETCH_HEAD_BYTES = 8L * 1024 * 1024
+internal const val PREFETCH_HEAD_BYTES = 8L * 1024 * 1024
 
 /** A .torrent describes the payload; past this it is the wrong file. */
 private const val MAX_TORRENT_BYTES = 16L * 1024 * 1024
@@ -285,6 +285,9 @@ private const val WAITED_ON_MS = 40_000
 
 /** How long [TorrentStream.warm] waits for a magnet's file list before it leaves it to the play. */
 private const val WARM_WAIT_MS = 30_000L
+
+/** A page on show this long is being read, not passed by: more of its film is fetched. Calibration knob. */
+private const val WARM_STAYED_MS = 5_000L
 
 /**
  * A peer that dropped us or didn't answer is dialled again this many seconds later, times its failures. libtorrent
@@ -701,21 +704,26 @@ class TorrentStream(
 
     /**
      * The release Play would open, made ready while the viewer is still reading about it: its peers found
-     * and connected, its file list kept, and — off mobile data — the file's header and index fetched, all
-     * a player needs to open. Play then adopts the running torrent instead of starting from nothing.
+     * and connected, its file list kept, and the file's header and index fetched, all a player needs to open:
+     * more of it once the page has been on show a while, and on mobile data only then ([warmHead]). Play then
+     * adopts the running torrent instead of starting from nothing.
      * Does nothing while something plays, or for a film whose start is kept already ([keepStarts]).
      * Blocking: off the main thread. Returns a token for [cool].
      *
      * @param gone the page it was for has closed: stop waiting for the file list.
+     * @param shown the page is still on screen, so that staying on it counts.
      * @param pick the file to be played, of those in the torrent.
      */
-    fun warm(uri: String, gone: () -> Boolean = { false }, pick: (TorrentMeta) -> Int?): Int {
+    fun warm(uri: String, gone: () -> Boolean = { false }, shown: () -> Boolean = { true }, pick: (TorrentMeta) -> Int?): Int {
         val mine = warmGen.incrementAndGet()
         while (stopping.get() > 0 && mine == warmGen.get()) Thread.sleep(AWAIT_STEP_MS)
-        runCatching { warmTorrent(uri, pick) { mine == warmGen.get() && !gone() && handle == null && !externalOn && stopping.get() == 0 } }
+        runCatching { warmTorrent(uri, pick, shown) { mine == warmGen.get() && !gone() && handle == null && !externalOn && stopping.get() == 0 } }
             .onFailure { log("warm: ${it.message}") }
         return mine
     }
+
+    /** Whether mobile data may be spent on a film not played yet. The app sets its own. */
+    @Volatile var warmOnMobileData: () -> Boolean = { true }
 
     /** Lets go of what [warm] made ready, unless it was played or replaced since. */
     fun cool(token: Int) = synchronized(this) { if (token == warmGen.get() && handle == null) dropWarm(null) }
@@ -728,7 +736,7 @@ class TorrentStream(
     private fun magnetFlags() = TorrentFlags.SEQUENTIAL_DOWNLOAD.or_(TorrentFlags.DEFAULT_DONT_DOWNLOAD)
 
     /** Every look at the torrent is under the lock [dropWarm] takes: its metadata is freed with it. */
-    private fun warmTorrent(uri: String, pick: (TorrentMeta) -> Int?, wanted: () -> Boolean) {
+    private fun warmTorrent(uri: String, pick: (TorrentMeta) -> Int?, shown: () -> Boolean, wanted: () -> Boolean) {
         val clean = normalize(uri)
         val hex = infoHashOf(clean) ?: return
         if ((keepStarts && starts.has(hex)) || saveDir.usableSpace < FREE_SPACE_MIN * 2) {
@@ -762,10 +770,25 @@ class TorrentStream(
             Thread.sleep(AWAIT_STEP_MS)
             synchronized(this) {
                 if (!wanted()) return
-                if (h.status().hasMetadata()) wants = warmPieces(h, hex, pick)
+                if (h.status().hasMetadata()) wants = warmPieces(h, hex, pick, stayed = false)
             }
         }
         log("warm: $hex known in ${System.currentTimeMillis() - since}ms, fetching ${wants.count { it != Priority.IGNORE }} piece(s)")
+        settle(h, wants, wanted)
+
+        while (System.currentTimeMillis() - since < WARM_STAYED_MS) {
+            if (!shown()) return
+            Thread.sleep(AWAIT_STEP_MS)
+        }
+        val more = synchronized(this) {
+            if (!wanted() || !shown()) return
+            warmPieces(h, hex, pick, stayed = true)
+        } ?: return
+        log("warm: $hex still on show, fetching ${more.count { it != Priority.IGNORE }} piece(s)")
+        settle(h, more, wanted)
+    }
+
+    private fun settle(h: TorrentHandle, wants: Array<Priority>, wanted: () -> Boolean) {
         // The files' priorities land after the pieces' and want the whole file again (see zoneIgnored): put back while they settle.
         repeat(10) {
             Thread.sleep(200)
@@ -777,19 +800,20 @@ class TorrentStream(
         }
     }
 
-    /** Keeps the file list, and wants the header and index of the file to be played — nothing at all on mobile data. */
-    private fun warmPieces(h: TorrentHandle, hex: String, pick: (TorrentMeta) -> Int?): Array<Priority>? {
+    /** Keeps the file list, and wants the start and index of the file to be played, as much as [warmHead] says. */
+    private fun warmPieces(h: TorrentHandle, hex: String, pick: (TorrentMeta) -> Int?, stayed: Boolean): Array<Priority>? {
         val ti = h.torrentFile()?.takeIf { it.isValid } ?: return null
         if (!File(metaDir, "$hex.torrent").exists()) asTorrentFile(ti).takeIf { it.isNotEmpty() }?.let { persistMeta(hex, it) }
         val files = ti.files()
-        val index = if (metered()) null else pick(metaOf(ti))?.takeIf { it in 0 until files.numFiles() && files.fileSize(it) > 0 }
+        val head = warmHead(metered(), stayed, warmOnMobileData())
+        val index = if (head == 0L) null else pick(metaOf(ti))?.takeIf { it in 0 until files.numFiles() && files.fileSize(it) > 0 }
         val wants = Array(ti.numPieces()) { Priority.IGNORE }
         var order = emptyList<Int>()
         if (index != null) {
             val size = files.fileSize(index)
             fun pieceOf(offset: Long) = ti.mapFile(index, offset.coerceIn(0, size - 1), 1).piece()
             // As much as the next episode gets: an MP4 with its index up front opens on all of that, 7.5MB in one film.
-            order = ((pieceOf(0)..pieceOf(PREFETCH_HEAD_BYTES - 1)) + (pieceOf(size - INDEX_BYTES)..pieceOf(size - 1))).distinct()
+            order = ((pieceOf(0)..pieceOf(head - 1)) + (pieceOf(size - INDEX_BYTES)..pieceOf(size - 1))).distinct()
             order.forEach { wants[it] = Priority.DEFAULT }
         }
         h.unsetFlags(TorrentFlags.SEQUENTIAL_DOWNLOAD)

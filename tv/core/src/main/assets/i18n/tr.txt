@@ -1465,3 +1465,5 @@ Dosyayı örneğin e-postayla iPhone, iPad veya Mac'ine gönder ve orada aç.
 Başka bir takvim
 Bu telefondaki herhangi bir takvim uygulamasını seç.
 Bunlar bugünkü tarihler. Yenileri için daha sonra tekrar ekle.
+Daha hızlı başlangıç
+Bir yapımın sayfası açıkken Oynat’ın açacağı video yüklenmeye başlar, böylece neredeyse anında oynar. Mobil veride yalnızca 5 saniye sonra, yapım başına yaklaşık 10 MB; indirmeler Yalnızca Wi-Fi ise hiç yüklenmez.

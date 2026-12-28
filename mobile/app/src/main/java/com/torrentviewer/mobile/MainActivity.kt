@@ -67,6 +67,7 @@ object Services {
         engine.logFile = context.getExternalFilesDir(null)?.let { java.io.File(it, "engine.log") }
         // A film stopped part-way keeps its header, index and resume spot, so it opens at once next time.
         engine.keepStarts = true
+        engine.warmOnMobileData = { !Downloads.wifiOnly }
         // Settings → Streaming → Engine: Nuvio's streams the file instead, read at each play.
         val app = context.applicationContext
         engine.external = { magnet, torrent, hash, index, name ->

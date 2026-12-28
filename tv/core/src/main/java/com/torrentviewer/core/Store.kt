@@ -263,6 +263,8 @@ data class Settings(
     val stillWatching: Boolean = false,
     /** What the film holds, shown for a moment as it starts: see [ContentGuide]. */
     val contentWarnings: Boolean = true,
+    /** What Play would open is made ready while a title's page is on show: see [Watch.warm]. */
+    val warmUp: Boolean = true,
     /** The app every video opens in, by package; empty is Watchly's own player. */
     val externalPlayer: String = "",
     /** Episodes not seen yet: picture blurred, name and story hidden. */
@@ -417,6 +419,7 @@ object SettingsStore {
         // Not "stillWatching": builds that had it on unasked saved that as if it had been chosen.
         stillWatching = o.optBoolean("askStillWatching", false),
         contentWarnings = o.optBoolean("contentWarnings", true),
+        warmUp = o.optBoolean("warmUp", true),
         externalPlayer = o.optString("externalPlayer", ""),
         hideSpoilers = o.optBoolean("hideSpoilers", false),
         localDetails = o.optBoolean("localDetails", true),
@@ -438,7 +441,7 @@ object SettingsStore {
             .put("equalizer", next.equalizer).put("eqPreset", next.eqPreset.name).put("eqOwn", next.eqOwn.joinToString(","))
             .put("nightMode", next.nightMode).put("subLang2", next.subLang2).put("hideSounds", next.hideSounds)
             .put("subEdge", next.subtitles.edge).put("subRaise", next.subtitles.raise).put("subFont", next.subtitles.font)
-            .put("askStillWatching", next.stillWatching).put("contentWarnings", next.contentWarnings).put("externalPlayer", next.externalPlayer)
+            .put("askStillWatching", next.stillWatching).put("contentWarnings", next.contentWarnings).put("warmUp", next.warmUp).put("externalPlayer", next.externalPlayer)
             .put("hideSpoilers", next.hideSpoilers).put("localDetails", next.localDetails).put("tintPages", next.tintPages)
         Kv.setGlobal("settings", o.toString())
         Kv.set(GENRES_KEY, JSONArray(next.genres).toString())

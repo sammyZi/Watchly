@@ -33,4 +33,13 @@ class StartOrderTest {
         }
         assertEquals("", broken.joinToString("\n"))
     }
+
+    @Test fun aPageStayedOnFetchesMoreAndOnlyThenOnMobileData() {
+        val mb = 1024L * 1024
+        assertEquals(8 * mb, warmHead(metered = false, stayed = false, spent = true))
+        assertEquals(24 * mb, warmHead(metered = false, stayed = true, spent = false))
+        assertEquals(0L, warmHead(metered = true, stayed = false, spent = true))
+        assertEquals(8 * mb, warmHead(metered = true, stayed = true, spent = true))
+        assertEquals(0L, warmHead(metered = true, stayed = true, spent = false))
+    }
 }

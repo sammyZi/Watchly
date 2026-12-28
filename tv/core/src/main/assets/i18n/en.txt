@@ -1465,3 +1465,5 @@ Send the file to your iPhone, iPad or Mac, by mail for example, and open it ther
 Another calendar
 Pick any calendar app on this phone.
 These are the dates as they stand today. Add them again later to get new ones.
+Faster start
+While a title's page is open, the video Play would open starts loading, so it begins almost at once. On mobile data only after 5 seconds, about 10 MB a title, and never with downloads set to Wi-Fi only.

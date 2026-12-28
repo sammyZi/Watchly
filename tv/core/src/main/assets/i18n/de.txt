@@ -1465,3 +1465,5 @@ Schicke die Datei an dein iPhone, iPad oder deinen Mac, etwa per E-Mail, und öf
 Anderer Kalender
 Wähle eine beliebige Kalender-App auf diesem Handy.
 Das sind die Termine von heute. Füge sie später noch einmal hinzu, um neue zu bekommen.
+Schnellerer Start
+Solange die Seite eines Titels offen ist, lädt das Video schon, das „Abspielen“ öffnen würde, und startet dann fast sofort. Mit mobilen Daten erst nach 5 Sekunden, etwa 10 MB pro Titel, und nie, wenn Downloads auf „Nur WLAN“ stehen.

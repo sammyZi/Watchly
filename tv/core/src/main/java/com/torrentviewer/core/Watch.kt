@@ -44,6 +44,19 @@ private const val WARM_SETTLE_MS = 400L
  */
 private const val WARM_KEEP_MS = 30_000L
 
+/** The film's start fetched for a page stayed on: the first pieces after the header were what a warmed start waited for next. */
+private const val WARM_STAYED_BYTES = 24L * 1024 * 1024
+
+/**
+ * How much of a film's start [TorrentStream.warm] fetches, its index besides; 0 for neither. On mobile data ([metered])
+ * nothing for a page just opened, only for one [stayed] on, and less; nothing at all where it is not to be [spent].
+ */
+internal fun warmHead(metered: Boolean, stayed: Boolean, spent: Boolean): Long = when {
+    !metered -> if (stayed) WARM_STAYED_BYTES else PREFETCH_HEAD_BYTES
+    stayed && spent -> PREFETCH_HEAD_BYTES
+    else -> 0
+}
+
 private fun bitrateOf(bytes: Long, seconds: Double) = if (bytes > 0 && seconds > 0) bytes / seconds else 0.0
 
 /**
@@ -606,12 +619,15 @@ class Watch(val engine: TorrentStream) {
     private suspend fun keepWarm(uri: String, pick: (TorrentMeta) -> Int?) {
         // The first rows of a search reorder as more land: not each one in turn.
         delay(WARM_SETTLE_MS)
-        if (phase != Phase.IDLE || TorBox.on || SettingsStore.value.value.nuvioEngine) return
+        val settings = SettingsStore.value.value
+        if (phase != Phase.IDLE || TorBox.on || settings.nuvioEngine || !settings.warmUp) return
         val gone = java.util.concurrent.atomic.AtomicBoolean()
-        val warming = AppScope.async(Dispatchers.IO) { engine.warm(uriOf(uri), gone::get, pick) }
+        val shown = java.util.concurrent.atomic.AtomicBoolean(true)
+        val warming = AppScope.async(Dispatchers.IO) { engine.warm(uriOf(uri), gone::get, shown::get, pick) }
         try {
             awaitCancellation()
         } finally {
+            shown.set(false)
             AppScope.launch(Dispatchers.IO) {
                 // The page also goes when Play is pressed, or the same release is asked for again: time for that to say so.
                 delay(WARM_KEEP_MS)
