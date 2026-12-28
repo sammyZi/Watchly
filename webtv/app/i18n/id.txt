@@ -1302,3 +1302,15 @@ Tentang Watchly
 Minimalkan
 Jendela
 Tekan OK pada baris untuk mengambilnya, pindahkan dengan atas dan bawah, lalu tekan OK lagi.
+Tidak ada {1} dalam {2} — ubah bahasa lalu coba lagi.
+Warna aksen dan genre layar beranda
+Bahasa dan gaya subtitle
+Warna aksen
+Warna tombol, sorotan, dan bilah kemajuan, sebagai ganti merah.
+Warna dari gambar
+Ukuran, warna, dan kotak di belakang teks.
+Menghilangkan teks untuk yang tidak bisa mendengar, seperti [pintu berderit] dan siapa yang berbicara.
+Sinkronkan ke baris ini — tekan saat seseorang mulai berbicara
+Dari awal
+Judul ini
+episode {1}

@@ -1302,3 +1302,15 @@ Sobre o Watchly
 Minimizar
 Janela
 Prima OK numa linha para a agarrar, mova-a com cima e baixo e prima OK de novo.
+Não há {1} em {2} — mude o idioma e tente novamente.
+Cor de destaque e gêneros da tela inicial
+Idiomas e estilo das legendas
+Cor de destaque
+A cor dos botões, destaques e barras de progresso, no lugar do vermelho.
+Cores da imagem
+Tamanho, cor e um fundo atrás das palavras.
+Deixa de fora o que existe para quem não ouve, como [porta range] e quem está falando.
+Sincronizar com esta linha — pressione quando alguém começar a falar
+Do início
+Este título
+episódio {1}

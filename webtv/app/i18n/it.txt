@@ -1302,3 +1302,15 @@ Informazioni su Watchly
 Riduci a icona
 Finestra
 Premi OK su una riga per prenderla, spostala con su e giù, poi premi di nuovo OK.
+{1} non c'è in {2}: cambia la lingua e riprova.
+Colore d'accento e generi della schermata iniziale
+Lingue e stile dei sottotitoli
+Colore d'accento
+Il colore di pulsanti, evidenziazioni e barre di avanzamento, al posto del rosso.
+Colori dall'immagine
+Dimensione, colore e uno sfondo dietro il testo.
+Toglie ciò che serve a chi non sente, come [la porta cigola] e chi sta parlando.
+Sincronizza con questa riga: premi quando qualcuno inizia a parlare
+Dall'inizio
+Questo titolo
+episodio {1}

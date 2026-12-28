@@ -1302,3 +1302,15 @@ Watchly Hakkında
 Simge durumuna küçült
 Pencere
 Bir satırı almak için OK'a basın, yukarı ve aşağı ile taşıyın, sonra yeniden OK'a basın.
+{1} için {2} yok — dili değiştirip yeniden deneyin.
+Vurgu rengi ve ana ekran türleri
+Diller ve altyazı stili
+Vurgu rengi
+Kırmızının yerine düğmelerin, vurguların ve ilerleme çubuklarının rengi.
+Görselden renkler
+Boyut, renk ve yazının arkasında bir kutu.
+[kapı gıcırdar] gibi işitme engelliler için olanları ve kimin konuştuğunu çıkarır.
+Bu satıra eşitle — biri konuşmaya başlayınca basın
+Baştan
+Bu yapım
+bölüm {1}

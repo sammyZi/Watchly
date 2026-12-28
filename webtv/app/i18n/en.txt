@@ -1302,3 +1302,15 @@ About Watchly
 Minimize
 Window
 Press OK on a row to pick it up, move it with up and down, then press OK again.
+No {} in {} — change the language and try again.
+Accent colour and home screen genres
+Languages and subtitle style
+Accent colour
+The colour of buttons, highlights and progress bars, in place of the red.
+Colours from artwork
+Size, colour and a box behind the words.
+Leaves out what is there for those who can't hear, such as [door creaks] and who is speaking.
+Sync to this line — press as someone starts speaking
+From the beginning
+This title
+episode {}
