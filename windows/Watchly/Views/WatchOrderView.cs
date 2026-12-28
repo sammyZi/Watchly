@@ -170,12 +170,15 @@ public static class OrderUi
         return new Grid { Height = 284, Children = { digits, card } };
     }
 
-    /// <summary>A TMDB title: opening it asks TMDB for its IMDb id first, the one thing the rest of the app goes by.</summary>
+    /// <summary>A TMDB title, on a card like every other: opening it asks TMDB for its IMDb id first, the one thing the rest of the app goes by.</summary>
     public static Button Card(TmdbCard card)
     {
-        var name = Ui.Text(card.Title, "Meta", "Text", 13, FontWeights.SemiBold);
+        var name = Words.AsWritten(Ui.Text(card.Title, "Label", "Text", 13, FontWeights.SemiBold));
         name.Margin = new Thickness(0, 6, 0, 0);
-        var column = new StackPanel { Width = 140, Children = { Ui.Art(card.Poster, card.Title, 140, 210, 6), name } };
+        name.TextTrimming = TextTrimming.CharacterEllipsis;
+        var mark = new Grid();
+        Score.SetOf(mark, card);
+        var column = new StackPanel { Width = 140, Children = { new Grid { Children = { Ui.Art(card.Poster, card.Title, 140, 210, 6), mark } }, name } };
         if (card.Year is not null) column.Children.Add(Ui.Text(card.Year, "Meta", "Faint", 12));
         var button = Ui.Button(column, () => Open(card), "Lift", card.Title);
         button.Margin = new Thickness(0, 0, 10, 0);

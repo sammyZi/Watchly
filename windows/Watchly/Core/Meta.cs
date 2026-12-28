@@ -223,6 +223,23 @@ public static class Meta
         }
     }
 
+    /// <summary>A page of cards asks for all of its scores together: a few at a time.</summary>
+    static readonly SemaphoreSlim Rating = new(4);
+
+    /// <summary>Just a title's IMDb score, for a card or a filter whose list came without one (core Meta.ratingOf). Null when IMDb has none.</summary>
+    public static Task<string?> RatingOf(string imdb, string kind) => Once<string?>($"rating-{imdb}", () => Remember<string?>($"rating-{imdb}", async () =>
+    {
+        await Rating.WaitAsync();
+        try
+        {
+            using var res = await Net.Send($"{Base}/{(kind == "tv" ? "series" : "movie")}/{imdb}.json", quiet: true);
+            // Busy or broken is not "no score": thrown, it is asked again next time.
+            if ((int)res.StatusCode is 429 or >= 500) throw new System.Net.Http.HttpRequestException($"Cinemeta returned {(int)res.StatusCode}");
+            return res.IsSuccessStatusCode ? S(JsonNode.Parse(await res.Content.ReadAsStringAsync())?["meta"]?["imdbRating"]) : null;
+        }
+        finally { Rating.Release(); }
+    }), null);
+
     static async Task<Title?> FromAddons(string id, string kind)
     {
         var first = kind == "tv" ? "series" : "movie";

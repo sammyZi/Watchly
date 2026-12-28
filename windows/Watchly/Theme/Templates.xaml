@@ -63,7 +63,7 @@
       <StackPanel>
         <Grid Height="240">
           <ContentPresenter Content="{Binding}" ContentTemplate="{StaticResource Art}" />
-          <ContentPresenter Content="{Binding}" ContentTemplate="{StaticResource ImdbMark}" />
+          <Grid c:Score.Of="{Binding}" />
         </Grid>
         <TextBlock Text="{Binding Name}" FontSize="13" FontWeight="SemiBold" Foreground="{DynamicResource Text}" Margin="0,6,0,0" TextTrimming="CharacterEllipsis" />
         <TextBlock Text="{Binding Year}" FontSize="12" FontWeight="Medium" Foreground="{DynamicResource Faint}" TextTrimming="CharacterEllipsis" />
@@ -78,7 +78,7 @@
       <StackPanel>
         <Grid Height="210">
           <ContentPresenter Content="{Binding}" ContentTemplate="{StaticResource Art}" />
-          <ContentPresenter Content="{Binding}" ContentTemplate="{StaticResource ImdbMark}" />
+          <Grid c:Score.Of="{Binding}" />
         </Grid>
         <TextBlock Text="{Binding Name}" FontSize="13" FontWeight="SemiBold" Foreground="{DynamicResource Text}" Margin="0,6,0,0" TextTrimming="CharacterEllipsis" />
         <TextBlock FontSize="12" FontWeight="Medium" Foreground="{DynamicResource Faint}" TextTrimming="CharacterEllipsis">

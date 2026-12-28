@@ -532,6 +532,8 @@ static class Smoke
             ("profiles", () => new ProfilesView(_ => { }, () => { }, _ => { })),
             ("what's new", () => WhatsNew.Now.Count > 0 ? new WhatsNewView(() => { }) : throw new Exception($"no notes for {Updates.Version}")),
             ("catalog", () => new CatalogView(new Shelf("Trending films", "movie"))),
+            ("network", () => new StudioView(Tmdb.Studios.First(s => s.Network))),
+            ("studio", () => new StudioView(Tmdb.Studios.First(s => !s.Network))),
             ("files", () => new FilesView(new TorrentMeta("Some.Show.S01.1080p", new() { F(0, "Some.Show.S01E01.mkv", 1_000_000), F(1, "Some.Show.S01E02.mkv", 1_000_000), F(2, "info.nfo", 10, false) }), "stream", _ => { }, _ => { }, () => { }, () => { })),
             ("mode picker", () => new ModePickerView(new TorrentMeta("x", new() { F(0, "a.mkv", 1) }), () => { }, () => { }, () => { })),
             ("player", () =>

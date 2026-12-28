@@ -126,8 +126,49 @@ public sealed class HomeView : UserControl
         Net.OnlineChanged += () => Dispatcher.BeginInvoke(() => { if (Net.IsOnline) Refresh(); });
         // The player checkpoints history every few seconds; a hidden page must not
         // rebuild seven shelves each time. It catches up when it is shown again.
-        IsVisibleChanged += (_, _) => { if (IsVisible && dirty) Refresh(); };
+        IsVisibleChanged += (_, _) =>
+        {
+            if (IsVisible && dirty) Refresh();
+            // Off for a hidden page, and for one the window dropped: that hides it too.
+            renewal.IsEnabled = IsVisible;
+            if (IsVisible) Renew();
+        };
+        renewal.Tick += (_, _) => { if (Window.GetWindow(this)?.WindowState != WindowState.Minimized) Renew(); };
         Refresh();
+    }
+
+    readonly DispatcherTimer renewal = new() { Interval = Meta.RenewLook };
+    bool renewing;
+
+    /// <summary>The addons' and media servers' rows follow what is new there: as Home comes up, and while it stays up (mobile Home.kt).</summary>
+    async void Renew()
+    {
+        if (renewing) return;
+        renewing = true;
+        try
+        {
+            foreach (var shelf in AllShelves().Where(s => s.Genre?.StartsWith(Addons.ShelfPrefix) == true))
+            {
+                // The day's copy first: a row still on its way is not asked for twice.
+                await Meta.LoadCatalog(shelf.Kind, shelf.Genre);
+                var titles = KidsMode.Only(await Meta.Renewed(shelf.Kind, shelf.Genre!) ?? new());
+                if (!IsVisible) return;
+                if (titles.Count > 0) Follow(shelf, titles);
+            }
+        }
+        finally { renewing = false; }
+    }
+
+    void Follow(Shelf shelf, List<Title> titles)
+    {
+        if (loaded.TryGetValue(shelf.Key, out var had) && had.Select(t => t.Imdb).SequenceEqual(titles.Select(t => t.Imdb))) return;
+        if (!shelfControls.TryGetValue(shelf.Key, out var row)) return;
+        // Not from under the mouse: the next look does it.
+        if (row.Body.IsMouseOver) return;
+        loaded[shelf.Key] = titles;
+        var watched = shell.HistoryList.Select(h => h.Imdb).Where(i => i is not null).ToHashSet();
+        if (row.Body.Content is Grid { Children.Count: > 0 } rail) Ui.Refill(rail, Today(shelf, titles, watched));
+        else Fill(shelf, row.Container, row.Body, watched);
     }
 
     bool dirty;
