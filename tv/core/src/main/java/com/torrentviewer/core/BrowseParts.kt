@@ -89,17 +89,19 @@ private object LogoOnDark : Transformation() {
     }
 }
 
-/** Its logo in its own colours, or its name when there is none to show. */
+/** Its logo in its own colours, or its name when there is none to show. [bare]: straight on the page, with no plate under it. */
 @Composable
-fun StudioPlate(s: Studio, modifier: Modifier, logo: Modifier) {
+fun StudioPlate(s: Studio, modifier: Modifier, logo: Modifier, bare: Boolean = false) {
     val context = LocalContext.current
     var none by remember(s.logo) { mutableStateOf(s.logo == null) }
-    Box(modifier.background(PLATE), contentAlignment = Alignment.Center) {
+    // Logos come made for white paper: on a light page, with no plate, it is right as it is.
+    val onDark = !bare || Ink.isDark
+    Box(if (bare) modifier else modifier.background(PLATE), contentAlignment = Alignment.Center) {
         if (!none) AsyncImage(
-            remember(s.logo) { ImageRequest.Builder(context).data(s.logo).transformations(LogoOnDark).build() },
+            remember(s.logo, onDark) { ImageRequest.Builder(context).data(s.logo).apply { if (onDark) transformations(LogoOnDark) }.build() },
             s.name, logo, contentScale = ContentScale.Fit, onError = { none = true },
         )
-        else Text(s.name, Modifier.padding(horizontal = 12.dp), style = Type.label.copy(fontSize = 13.sp, color = Color.White, fontWeight = FontWeight.SemiBold, textAlign = TextAlign.Center), maxLines = 2, overflow = TextOverflow.Ellipsis)
+        else Text(s.name, Modifier.padding(horizontal = if (bare) 0.dp else 12.dp), style = Type.label.copy(fontSize = 13.sp, color = if (onDark) Color.White else Ink.text, fontWeight = FontWeight.SemiBold, textAlign = TextAlign.Center), maxLines = 2, overflow = TextOverflow.Ellipsis)
     }
 }
 

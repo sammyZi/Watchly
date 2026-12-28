@@ -21,6 +21,7 @@ import androidx.compose.foundation.layout.safeDrawingPadding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.grid.GridCells
@@ -201,8 +202,9 @@ fun StudioRow(heading: String, studios: List<Studio>, onStudio: (Studio) -> Unit
 @Composable
 fun MarkAndStudio(title: Title, studios: List<Studio>, onStudio: (Studio) -> Unit, modifier: Modifier, maxWidth: Dp, maxHeight: Dp) =
     com.torrentviewer.core.MarkAndStudio(title, studios, modifier, maxWidth, maxHeight, Type.display, apart = 14.dp) { s ->
-        Tap({ onStudio(s) }, Modifier.width(76.dp).height(44.dp), RoundedCornerShape(10.dp)) {
-            StudioPlate(s, Modifier.fillMaxSize(), Modifier.width(54.dp).height(24.dp))
+        // As wide as the logo itself, and taller than it, for a finger.
+        Tap({ onStudio(s) }, Modifier.widthIn(max = 80.dp).height(48.dp), RoundedCornerShape(10.dp)) {
+            StudioPlate(s, Modifier, Modifier.height(32.dp), bare = true)
         }
     }
 
