@@ -11,7 +11,7 @@ const SUBTITLES_DEFAULT = 'https://opensubtitles-v3.strem.io';
 const STREMIO_API = 'https://api.strem.io/api/';
 const ANIME_GENRE = 'Anime';
 // Home's first shelf: TMDB's trending this week, not Cinemeta's all-time popular (Meta.kt's TRENDING_SHELF).
-const TRENDING = 'tmdb:trending';
+const TRENDING = 'tmdb:trending', TRENDING_TV = 'tmdb:trending:tv';
 const GENRES = [ANIME_GENRE, 'Action', 'Adventure', 'Animation', 'Comedy', 'Crime', 'Documentary', 'Drama', 'Family', 'Fantasy',
   'History', 'Horror', 'Mystery', 'Romance', 'Sci-Fi', 'Sport', 'Thriller', 'War', 'Western'];
 const SHELVES = [
@@ -157,12 +157,12 @@ function byImdb(url, metas) {
 }
 function catalog(url) {
   // No key, no answer: Cinemeta's popular list stands in, as on Android.
-  if (url === TRENDING) return tmdbTrending().catch(() => (store.get('k.trending', null) || { v: [] }).v).then(l => l.length ? kidsOnly(l) : catalog(shelfUrl('movie')));
+  if (/^tmdb:/.test(url)) return tmdbTrending(url).catch(() => (store.get('k.' + url.slice(5), null) || { v: [] }).v).then(l => l.length ? kidsOnly(l) : catalog(shelfUrl(url === TRENDING ? 'movie' : 'series')));
   if (/^server:/.test(url)) return serverCatalog(url).then(kidsOnly);
   return cached(url, 0, ofAddon(url) && RENEW).then(r => kidsOnly(byImdb(url, metasOf(r))));
 }
 function peekCatalog(url) {
-  if (url === TRENDING) { const o = store.get('k.trending', null); return o ? kidsOnly(o.v) : null; }
+  if (/^tmdb:/.test(url)) { const o = store.get('k.' + url.slice(5), null); return o ? kidsOnly(o.v) : null; }
   if (/^server:/.test(url)) return kidsOnly(peekServer(url) || []);
   const r = peek(url);
   return r ? kidsOnly(byImdb(url, metasOf(r))) : null;
@@ -409,14 +409,15 @@ function tmdbSimilar(imdb, type) {
   }));
 }
 // TMDB's week, as titles by their IMDb id: ids[i] is results[i]'s, and one without is left out. No rating: TMDB's isn't IMDb's.
-function trendingOf(results, ids) {
-  return results.map((r, i) => ids[i] && r.poster_path ? { id: ids[i], type: 'movie', name: r.title || r.name, description: r.overview || '',
-    releaseInfo: String(r.release_date || '').slice(0, 4), poster: tmdbImage('w342', r.poster_path), background: tmdbImage('w1280', r.backdrop_path) } : null).filter(m => m && m.name);
+function trendingOf(results, ids, type) {
+  return results.map((r, i) => ids[i] && r.poster_path ? { id: ids[i], type, name: r.title || r.name, description: r.overview || '',
+    releaseInfo: String(r.release_date || r.first_air_date || '').slice(0, 4), poster: tmdbImage('w342', r.poster_path), background: tmdbImage('w1280', r.backdrop_path) } : null).filter(m => m && m.name);
 }
-function tmdbTrending() {
-  return kept('trending', 864e5, () => tmdb('/trending/movie/week').then(j => {
+function tmdbTrending(shelf) {
+  const kind = shelf === TRENDING_TV ? 'tv' : 'movie';
+  return kept(shelf.slice(5), 864e5, () => tmdb('/trending/' + kind + '/week').then(j => {
     const all = (j.results || []).filter(r => !r.adult);
-    return Promise.all(all.map(r => tmdbImdb({ kind: 'movie', id: r.id }).catch(() => null))).then(ids => trendingOf(all, ids));
+    return Promise.all(all.map(r => tmdbImdb({ kind, id: r.id }).catch(() => null))).then(ids => trendingOf(all, ids, kind === 'tv' ? 'series' : 'movie'));
   }).then(l => { if (!l.length) throw new Error('No trending'); return l; }));
 }
 function tmdbImdb(card) { return kept('imdbof:' + card.kind + card.id, 30 * 864e5, () => tmdb('/' + card.kind + '/' + card.id + '/external_ids').then(r => r.imdb_id || null)); }

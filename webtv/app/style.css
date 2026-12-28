@@ -554,3 +554,31 @@ body.playing #app > .page:not(.player), body.playing .rail { visibility: hidden;
 .pslot.next .ln { height: 3rem; background: var(--text); }
 .pslot.wrong .ln { background: var(--danger); }
 .pdash { padding: 0 6rem 12rem; font-size: 22rem; color: var(--faint); }
+
+/* ---------- Looking around (browse.js): Search's start, a studio's page, a genre's. Margins, not gap: sets before 2021 have none in a flex box ---------- */
+/* Five posters spread across, as Android's grid lays them. */
+.sbody .grid, .nbody .grid { gap: 0; margin-right: calc(-1 * var(--sx)); }
+.sbody .grid .pcard { margin: 0 33rem 20rem 0; }
+.nbody .grid .pcard { margin: 0 43rem 20rem 0; }
+.srecents, .pills { display: flex; flex-wrap: wrap; }
+.srecents .chip { margin: 0 10rem 10rem 0; }
+.brail { margin-top: 30rem; }
+.brail > .t-title { margin-bottom: 12rem; }
+.brail .track { margin-left: -18rem; margin-right: calc(-1 * var(--sx)); }
+.brail .track > .in { gap: 0; }
+.brail .track > .in > * { margin-right: 16rem; }
+.scard { width: 176rem; height: 99rem; flex: none; border-radius: 10rem; overflow: hidden; contain: layout paint; --grow: 1.08; }
+.splate { width: 100%; height: 100%; display: flex; align-items: center; justify-content: center; overflow: hidden; background: linear-gradient(135deg, #34343A, #1B1B1F); }
+.splate img { width: 66%; height: 51%; object-fit: contain; }
+.splate .t-label { padding: 0 12rem; font-size: 13rem; font-weight: 600 !important; color: #fff; text-align: center; }
+.splate.big { width: 210rem; height: 118rem; flex: none; border-radius: 12rem; }
+.gtiles { display: flex; flex-wrap: wrap; margin-right: -16rem; }
+.gtile { width: 188rem; height: 94rem; margin: 0 16rem 20rem 0; border-radius: 12rem; overflow: hidden; contain: layout paint; background-color: #202024; --grow: 1.05; }
+.gtile .nm { position: absolute; left: 0; top: 0; width: 100%; height: 100%; display: flex; align-items: flex-end; padding: 9rem 12rem; font-size: 16rem; line-height: 20rem; font-weight: 700 !important; color: #fff; text-align: left; background: linear-gradient(to bottom, rgba(255,255,255,.1) 0%, rgba(32,32,36,.2) 45%, rgba(32,32,36,.88) 100%); }
+.nbody { padding: calc(var(--sy) + 12rem) var(--sx) 80rem calc(var(--sx) + 12rem); }
+.nhead { display: flex; align-items: center; }
+.nhead .t-display { min-width: 0; margin-left: 24rem; }
+.pills { margin: 18rem 0 20rem; }
+.pills .chip { margin-right: 12rem; }
+.pills .chip span + svg { margin: 0 -4rem 0 6rem; }
+.nfoot .tvbtn { margin-top: 12rem; }
