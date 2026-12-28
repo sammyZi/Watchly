@@ -1142,7 +1142,7 @@ public sealed partial class PlayerView
     /// <summary>Skip recap or intro, bottom-right, where Up next sits later.</summary>
     FrameworkElement SkipIntroButton()
     {
-        var words = OnNow is { Recap: true } ? "Skip recap" : "Skip intro";
+        var words = OnNow?.Label ?? "Skip intro";
         var skip = Tap(Across(WIcon("chevrons-right", 18, Brushes.Black), Pad(WText(words, 15, Brushes.Black, FontWeights.Bold), 8, 0)), SkipIntro, words, 99, new Thickness(18, 11, 18, 11), Brushes.White);
         return Appear(At(Place(new Border { Child = skip }, HorizontalAlignment.Right, VerticalAlignment.Bottom), 0, 0, 20, showUi ? 120 : 28), "intro", 250, dx: 60);
     }

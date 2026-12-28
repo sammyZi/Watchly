@@ -1001,7 +1001,7 @@ public sealed partial class PlayerView : UserControl, IDisposable, IPartyPlayer
 
         // A guest's skip would only be asked about: the leader's own brings everyone along.
         // Never a recap: after months away it is what the viewer needs, so that is always the button.
-        if (!autoSkipped && !party.Guest && shell.Settings.AutoSkipIntro && duration > 0 && OnNow is { Recap: false } skipping && IsPlayingSafe)
+        if (!autoSkipped && !party.Guest && shell.Settings.AutoSkipIntro && duration > 0 && OnNow is { Span: Core.Span.Intro } skipping && IsPlayingSafe)
         {
             autoSkipped = true;
             SeekTo((long)(skipping.End * 1000));
@@ -1061,7 +1061,7 @@ public sealed partial class PlayerView : UserControl, IDisposable, IPartyPlayer
     /// </summary>
     string Signature() => string.Join('|',
         started, Preparing, showUi, locked, buffering || stalled, started && IsPlayingSafe, PauseCard,
-        picking, more, searchingSubs, hud, UpNextVisible, SkipIntroVisible, OnNow?.Recap,
+        picking, more, searchingSubs, hud, UpNextVisible, SkipIntroVisible, OnNow?.Span,
         failure, failureFatal, scaleIdx, rate, fullscreen, pip, showInfo,
         userMuted, tracksVersion,
         stats != null, subLoading, subResults.Count, partyOpen, party.Signature);

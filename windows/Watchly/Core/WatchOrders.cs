@@ -128,8 +128,11 @@ public sealed record CastMember(int Id, string Name, string? Role, string? Photo
 /// <summary>A title known by TMDB's id: its IMDb id, which the app goes by, is asked for only when it's opened.</summary>
 public sealed record TmdbCard(int Id, string Kind, string Title, string? Poster, string? Year);
 
-/// <summary><see cref="Directors"/>: who made it, for their pages — a film's director, a series' creators.</summary>
-public sealed record TmdbTitle(string? Certificate, List<CastMember> Cast, List<TmdbCard> Similar, List<CastMember> Directors);
+/// <summary>
+/// <see cref="Directors"/>: who made it, for their pages — a film's director, a series' creators.
+/// <see cref="Trailer"/>: a YouTube video id, for a title Cinemeta has none for.
+/// </summary>
+public sealed record TmdbTitle(string? Certificate, List<CastMember> Cast, List<TmdbCard> Similar, List<CastMember> Directors, List<Studio> Studios, List<Review> Reviews, string? Trailer);
 
 public sealed record TmdbPerson(string Name, string? Photo, string? KnownFor, string? About, List<TmdbCard> Credits);
 
@@ -145,7 +148,7 @@ public sealed record ForYou(List<ForYouPick> Picks, List<ForYouRail> Rails);
 /// Ratings, cast, what's alike and any film's collection — tv/core WatchOrders.kt and TmdbTitle.kt. With no
 /// key in the build, or no answer, every call is null and the page is as it was.
 /// </summary>
-public static class Tmdb
+public static partial class Tmdb
 {
     const string Api = "https://api.themoviedb.org/3";
     const string Images = "https://image.tmdb.org/t/p";
@@ -221,12 +224,13 @@ public static class Tmdb
         return Rows(us?["release_dates"]).Select(d => Str(d["certification"])).FirstOrDefault(c => c is not null);
     }
 
-    static TmdbTitle ParseTitle(JsonNode o, string kind) => new(
+    internal static TmdbTitle ParseTitle(JsonNode o, string kind) => new(
         CertificateOf(o, kind),
         Rows(o["credits"]?["cast"]).Take(14).Select(c => new CastMember(Int(c["id"]), Str(c["name"]) ?? "", Str(c["character"]), Image("w185", Str(c["profile_path"])))).ToList(),
         Rows(o["recommendations"]?["results"]).Where(r => !Flag(r["adult"])).Select(r => CardOf(r, kind)).OfType<TmdbCard>().Take(15).ToList(),
         Rows(o["credits"]?["crew"]).Where(c => Str(c["job"]) == "Director").Concat(Rows(o["created_by"]))
-            .Select(c => new CastMember(Int(c["id"]), Str(c["name"]) ?? "", null, null)).DistinctBy(c => c.Id).ToList());
+            .Select(c => new CastMember(Int(c["id"]), Str(c["name"]) ?? "", null, null)).DistinctBy(c => c.Id).ToList(),
+        StudiosOf(o, kind), ReviewsOf(o), TrailerOf(o));
 
     /// <summary>"Jonathan Demme" and "jonathan demme" are one name: only letters and digits count.</summary>
     public static bool SameName(string a, string b)
@@ -250,7 +254,7 @@ public static class Tmdb
             var found = await Get($"/find/{imdb}?external_source=imdb_id");
             if (Rows(found[tv ? "tv_results" : "movie_results"]).FirstOrDefault() is not { } hit) return null;
             var id = Int(hit["id"]);
-            var title = ParseTitle(await Get(tv ? $"/tv/{id}?append_to_response=credits,content_ratings,recommendations" : $"/movie/{id}?append_to_response=credits,release_dates,recommendations"), tv ? "tv" : "movie");
+            var title = ParseTitle(await Get(tv ? $"/tv/{id}?append_to_response=credits,content_ratings,recommendations,reviews,videos" : $"/movie/{id}?append_to_response=credits,release_dates,recommendations,reviews,videos"), tv ? "tv" : "movie");
             return Titles[imdb] = title;
         }
         catch (Exception e) when (e is HttpRequestException or OperationCanceledException or System.Text.Json.JsonException or InvalidOperationException)
@@ -282,10 +286,18 @@ public static class Tmdb
         }
     }
 
+    static readonly System.Collections.Concurrent.ConcurrentDictionary<(string Kind, int Id), string> Imdbs = new();
+
     /// <summary>What the app knows a card by; null if TMDB has none for it, and it can't be opened.</summary>
     public static async Task<string?> ImdbOf(TmdbCard card)
     {
-        try { return Str((await Get($"/{card.Kind}/{card.Id}/external_ids"))["imdb_id"]); }
+        if (Imdbs.TryGetValue((card.Kind, card.Id), out var kept)) return kept;
+        try
+        {
+            var imdb = Str((await Get($"/{card.Kind}/{card.Id}/external_ids"))["imdb_id"]);
+            if (imdb is not null) Imdbs[(card.Kind, card.Id)] = imdb;
+            return imdb;
+        }
         catch (Exception e) when (e is HttpRequestException or OperationCanceledException or System.Text.Json.JsonException or InvalidOperationException) { return null; }
     }
 

@@ -155,7 +155,7 @@ public static class Store
         "homeOrder", "homeHidden", "home-taste", "inbox", "inbox-read", "alerted-counts",
         "stremio-list-sent", "stremio-addon-changes", "stremio-later",
         "simkl-queue", "simkl-library", "simkl-activities", "mdblist-queue", "mdblist-library", "mdblist-activities",
-        "anilist-queue", "anilist-library", "anilist-caught-up",
+        "anilist-queue", "anilist-library", "anilist-caught-up", "pin-tries",
     };
 
     /// <summary>Everything a deleted profile kept ("key@id", which is "key_id" on disk).</summary>

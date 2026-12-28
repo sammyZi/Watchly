@@ -549,6 +549,54 @@ public sealed record AppSettings
     public bool PartySmooth { get; init; } = true;
     public bool PartyShowChat { get; init; } = true;
     public bool PartyShowReactions { get; init; } = true;
+
+    // The phone's newer ones, under its names.
+    /// <summary>Quiet sounds and voices louder, loud ones as they were: see <see cref="PlayerExtras.VlcArgs"/>.</summary>
+    public bool NightMode { get; init; }
+    /// <summary>Experimental. <see cref="EqOwn"/> is kept while a ready-made sound is on.</summary>
+    public bool EqualizerOn { get; init; }
+    /// <summary>One of <see cref="Equalizer.Sounds"/>' keys.</summary>
+    public string EqPreset { get; init; } = "VOICES";
+    public List<int> EqOwn { get; init; } = new();
+    /// <summary>The sound this much later than the picture, in ms; less than 0 is earlier.</summary>
+    public int AudioDelayMs { get; init; }
+    /// <summary>Like <see cref="DefaultSubLang"/>, for a video without it.</summary>
+    public string DefaultSubLang2 { get; init; } = "";
+    /// <summary>"[door creaks]" and "JOHN:" left out of the subtitles: see <see cref="SoundWords"/>.</summary>
+    public bool HideSounds { get; init; }
+    /// <summary>One of <see cref="SubEdges"/>' keys.</summary>
+    public string SubEdge { get; init; } = "outline";
+    /// <summary>How far up from its usual place, in hundredths of the picture's height: one of <see cref="SubRaises"/>.</summary>
+    public int SubRaise { get; init; }
+    /// <summary>"" is the player's own, "serif", or an installed font's name.</summary>
+    public string SubFont { get; init; } = "";
+    /// <summary>After a few episodes with nobody touching the player, ask before going on.</summary>
+    public bool StillWatching { get; init; }
+    /// <summary>What the film holds, shown for a moment as it starts: see <see cref="ContentGuide"/>.</summary>
+    public bool ContentWarnings { get; init; } = true;
+    /// <summary>The app every video opens in, by its program's path; "" is Watchly's own player.</summary>
+    public string ExternalPlayer { get; init; } = "";
+    /// <summary>Episodes not seen yet: picture blurred, name and story hidden.</summary>
+    public bool HideSpoilers { get; init; }
+    /// <summary>Stories, and episodes' names, in the app's language where TMDB has them. A title keeps its own name: sources are found by it.</summary>
+    public bool LocalDetails { get; init; } = true;
+    /// <summary>Pages take on a little of the accent.</summary>
+    public bool TintPages { get; init; }
+
+    public static readonly (string Key, string Label)[] SubEdges = { ("outline", "Outline"), ("shadow", "Shadow"), ("none", "No outline") };
+    public static readonly (int Key, string Label)[] SubRaises = { (0, "Bottom"), (6, "A little higher"), (12, "Higher"), (20, "Highest") };
+
+    /// <summary>The bands set by hand, flat until they are; a file edited to anything else is flat too.</summary>
+    [System.Text.Json.Serialization.JsonIgnore]
+    public IReadOnlyList<int> EqOwnGains => EqOwn is { } own && own.Count == Equalizer.Bands.Length ? own.Select(g => Math.Clamp(g, -Equalizer.Most, Equalizer.Most)).ToList() : new int[Equalizer.Bands.Length];
+
+    /// <summary>What the player is to be tuned to; null with the equalizer off.</summary>
+    [System.Text.Json.Serialization.JsonIgnore]
+    public IReadOnlyList<int>? EqGains => !EqualizerOn ? null : EqPreset == Equalizer.Own ? EqOwnGains : (Equalizer.Sounds.FirstOrDefault(s => s.Key == EqPreset) ?? Equalizer.Sounds[0]).Gains;
+
+    /// <summary>With one of <see cref="Equalizer.Sounds"/> on, or none.</summary>
+    public AppSettings WithSound(string? key) => this with { EqualizerOn = key is not null, EqPreset = key ?? EqPreset };
+
     const string Key = "settings";
 
     /// <summary>libVLC's freetype-rel-fontsize per size — a fraction of the picture's height, so smaller is bigger.</summary>
@@ -705,6 +753,8 @@ public sealed record Profile
     public string? Icon { get; init; }
     /// <summary>Four digits asked for before it opens — a lock for a shared PC, not a password.</summary>
     public string? Pin { get; init; }
+    /// <summary>The owner's own words, there for anyone who meets the PIN.</summary>
+    public string? Hint { get; init; }
     /// <summary>Sees only family titles, and can't search torrents or open magnets itself — see <see cref="KidsMode"/>.</summary>
     public bool Kids { get; init; }
 
@@ -753,10 +803,40 @@ public static class Profiles
             .FirstOrDefault(p => p.Id == id);
 
     /// <summary>Four digits sets a lock; anything else clears it.</summary>
-    public static Profile? SetPin(string id, string pin)
+    public static Profile? SetPin(string id, string pin, string hint = "")
     {
         var clean = new string(pin.Where(char.IsDigit).Take(4).ToArray());
-        return Write(Load().Select(p => p.Id == id ? p with { Pin = clean.Length == 4 ? clean : null } : p).ToList()).FirstOrDefault(p => p.Id == id);
+        var set = clean.Length == 4;
+        return Write(Load().Select(p => p.Id == id ? p with { Pin = set ? clean : null, Hint = set && hint.Trim() is { Length: > 0 } h ? h : null } : p).ToList()).FirstOrDefault(p => p.Id == id);
+    }
+
+    /// <summary>How long the <paramref name="wrong"/>th wrong PIN in a row shuts the box: not at all for four, then 30 seconds, doubling up to 15 minutes. In ms.</summary>
+    public static long PinWait(int wrong) => wrong < 5 ? 0 : Math.Min(30_000L << Math.Min(wrong - 5, 5), 900_000L);
+
+    /// <summary>What is left of that wait; never more than the whole of it, or a clock set back would shut the box for days.</summary>
+    public static long PinWaitLeft(int wrong, long until, long now) => Math.Clamp(until - now, 0, PinWait(wrong));
+
+    sealed record PinTries(int Wrong, long Until);
+
+    /// <summary>Kept with what the profile owns, so it goes when the profile does.</summary>
+    static string TriesKey(string id) => id.Length > 0 ? $"pin-tries@{id}" : "pin-tries";
+
+    /// <summary>Milliseconds until <paramref name="id"/>'s PIN may be tried again.</summary>
+    public static long PinWaitLeft(string id)
+    {
+        var tries = Store.Load(TriesKey(id), new PinTries(0, 0));
+        return PinWaitLeft(tries.Wrong, tries.Until, Store.Now);
+    }
+
+    /// <summary>Whether <paramref name="pin"/> opens <paramref name="id"/>. Kept on disk, so closing the app is no way round the wait.</summary>
+    // ponytail: by the PC's clock, which can be set forward.
+    public static bool TryPin(string id, string pin)
+    {
+        if (PinWaitLeft(id) > 0) return false;
+        var right = Load().FirstOrDefault(p => p.Id == id)?.Pin == pin;
+        var wrong = right ? 0 : Store.Load(TriesKey(id), new PinTries(0, 0)).Wrong + 1;
+        Store.Save(TriesKey(id), new PinTries(wrong, Store.Now + PinWait(wrong)));
+        return right;
     }
 
     public static void Remove(string id)
