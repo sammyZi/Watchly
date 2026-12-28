@@ -109,6 +109,7 @@ public sealed partial class SettingsView : UserControl
             new("lock", "Privacy policy", "What stays here and what is sent", "data", () => Go("Privacy policy")),
             new("file", "Terms and conditions", "The rules for using Watchly", "agreement licence", () => Go("Terms and conditions")),
         });
+        groups.Add(new() { new("sliders", "Experimental", "New things to try, starting with an equalizer", "equalizer sound bass voices", () => Go("Experimental")) });
         if (WhatsNew.Now.Count > 0) groups.Add(new() { new("award", "What's new", $"New in version {Updates.Version}", "update changelog release notes features", shell.ShowWhatsNew) });
         return groups;
     }
@@ -216,6 +217,7 @@ public sealed partial class SettingsView : UserControl
                 page.Children.Add(SubdlGroup());
                 page.Children.Add(TorBoxGroup());
                 break;
+            case "Experimental": ExperimentalPage(); break;
             case "Storage": StoragePage(); break;
             case "Legal notice": page.Children.Add(AgreementView.Sections(Legal.Notice)); break;
             case "Privacy policy":

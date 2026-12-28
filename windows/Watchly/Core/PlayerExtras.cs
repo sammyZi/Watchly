@@ -1,5 +1,6 @@
 using System.Diagnostics;
 using System.IO;
+using System.Runtime.InteropServices;
 using System.Text.Json.Nodes;
 using System.Text.RegularExpressions;
 
@@ -145,8 +146,8 @@ public static class PlayerExtras
     public const int WarningsMs = 5000;
 
     /// <summary>
-    /// What libVLC reads only as it starts, so another choice of these is another instance of it: the subtitles' look, and
-    /// night mode. The numbers are a compressor that leaves the loudest where it was and raises the quiet by 12 dB.
+    /// What libVLC reads only as it starts, so another choice of these is another instance of it: the subtitles' look.
+    /// And what night mode is, for when <see cref="SoundChain"/> turns it on.
     /// </summary>
     /// <param name="height">The picture's, in pixels: how far up the subtitles go is measured in them.</param>
     public static List<string> VlcArgs(AppSettings s, double height)
@@ -158,16 +159,72 @@ public static class PlayerExtras
             $"--freetype-shadow-opacity={(s.SubEdge == "shadow" ? 200 : 0)}",
             // The bands an octave apart, as Equalizer.Bands says, not libVLC's older uneven ones.
             "--no-equalizer-vlcfreqs",
+            // Night mode: a compressor that leaves the loudest where it was and raises the quiet by 12 dB.
+            "--compressor-threshold=-16", "--compressor-ratio=4", "--compressor-makeup-gain=12", "--compressor-attack=25", "--compressor-release=200",
         };
         // To the nearest 100 px, or every size of window would be an instance of its own.
         if (s.SubRaise > 0) args.Add($"--sub-margin={Math.Max(3, (int)Math.Round(height / 100)) * s.SubRaise}");
         if (s.SubFont.Length > 0) args.Add($"--freetype-font={(s.SubFont == "serif" ? Serif : s.SubFont)}");
-        if (s.NightMode)
-            args.AddRange(new[] { "--audio-filter=compressor", "--compressor-threshold=-16", "--compressor-ratio=4", "--compressor-makeup-gain=12", "--compressor-attack=25", "--compressor-release=200" });
         return args;
     }
 
     static string Serif => OperatingSystem.IsWindows() ? "Georgia" : OperatingSystem.IsMacOS() ? "Times New Roman" : "Serif";
+}
+
+/// <summary>
+/// The filters a player's sound goes through, changed while it plays. libVLC 3 can only be asked for the equalizer: a
+/// player starts with its own empty "audio-filter", so <c>--audio-filter</c> is never read, and turning the equalizer on
+/// or off puts it in the place of anything else. So night mode, alone or after the equalizer, is set on the sound output
+/// itself through libvlccore, whose interface has been the same all through libVLC 3.
+/// </summary>
+public static class SoundChain
+{
+    static readonly IntPtr core = Load();
+    static readonly SetVar? set = Export<SetVar>("var_SetChecked");
+    static readonly List? children = Export<List>("vlc_list_children");
+    static readonly Release? release = Export<Release>("vlc_list_release");
+
+    [UnmanagedFunctionPointer(CallingConvention.Cdecl)] delegate int SetVar(IntPtr on, [MarshalAs(UnmanagedType.LPUTF8Str)] string name, int type, IntPtr value);
+    [UnmanagedFunctionPointer(CallingConvention.Cdecl)] delegate IntPtr List(IntPtr of);
+    [UnmanagedFunctionPointer(CallingConvention.Cdecl)] delegate void Release(IntPtr list);
+
+    /// <summary>The one libVLC itself has loaded by now.</summary>
+    static IntPtr Load()
+    {
+        var name = OperatingSystem.IsWindows() ? "libvlccore.dll" : OperatingSystem.IsMacOS()
+            ? Path.GetFullPath(Path.Combine(AppContext.BaseDirectory, "..", "Resources", "libvlc", $"osx-{RuntimeInformation.ProcessArchitecture.ToString().ToLowerInvariant()}", "lib", "libvlccore.dylib"))
+            : "libvlccore.so.9";
+        if (NativeLibrary.TryLoad(name, out var found)) return found;
+        Log.Player($"night mode: no {name}");
+        return IntPtr.Zero;
+    }
+
+    static T? Export<T>(string name) where T : Delegate =>
+        core != IntPtr.Zero && NativeLibrary.TryGetExport(core, name, out var at) ? Marshal.GetDelegateForFunctionPointer<T>(at) : null;
+
+    /// <param name="player">A libVLC player.</param>
+    /// <param name="filters">"compressor", "equalizer:compressor", or "" for none.</param>
+    /// <returns>False when the player has no sound output yet.</returns>
+    public static bool Set(IntPtr player, string filters)
+    {
+        if (player == IntPtr.Zero || set is null || children is null || release is null) return false;
+        const int text = 0x40; // VLC_VAR_STRING
+        var value = Marshal.StringToCoTaskMemUTF8(filters);
+        var list = children(player);
+        try
+        {
+            var done = false;
+            // vlc_list_t: its type, how many, and the objects. Only the sound output has an "audio-filter"; the others refuse it.
+            for (int i = 0, n = Marshal.ReadInt32(list, 4); i < n; i++)
+                done |= set(Marshal.ReadIntPtr(Marshal.ReadIntPtr(list, 8), i * IntPtr.Size), "audio-filter", text, value) == 0;
+            return done;
+        }
+        finally
+        {
+            release(list);
+            Marshal.FreeCoTaskMem(value);
+        }
+    }
 }
 
 /// <summary>Playing in another app on this computer: VLC, mpv, whatever is there.</summary>
