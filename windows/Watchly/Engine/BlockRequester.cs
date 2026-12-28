@@ -314,11 +314,13 @@ public sealed class BlockRequester : IStreamingPieceRequester
     /// <summary>No window at all: the whole file is wanted, or a download shares the torrent.</summary>
     public bool Open { set => open = value; }
 
-    /// <summary>Another file that may download (the next episode, at Low): these pieces of it, its header and index.</summary>
+    /// <summary>A file that may download at Low (the next episode, or what Play would open): these pieces of it, its header
+    /// and index. At any other priority someone wants it whole.</summary>
     public void Warm(int file, int[] pieces)
     {
         warmPieces = pieces;
         warmFile = file;
+        OnLoop(() => stale = true);
     }
 
     /// <summary>The piece the player reads, how many connected peers have it, and how many of those let us download.</summary>
@@ -410,7 +412,7 @@ public sealed class BlockRequester : IStreamingPieceRequester
             if (plan.Count >= PlanPieces) break;
             var index = data.Files.IndexOf(f);
             if (limited && index == fileIndex) continue;
-            if (index == warmFile) foreach (var p in warmPieces) Pieces(p, p);
+            if (index == warmFile && f.Priority == Priority.Low) foreach (var p in warmPieces) Pieces(p, p);
             else Pieces(f.StartPieceIndex, f.EndPieceIndex);
         }
     }

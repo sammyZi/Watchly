@@ -568,10 +568,20 @@ public sealed class TorrentEngine
     /// </summary>
     readonly HashSet<string> probes = new();
 
+    /// <summary>Probes whose files on disk are the warm-up's alone ([WarmUp]): deleted with them. Locked with them too.</summary>
+    readonly HashSet<string> warmed = new();
+
     /// <summary>Take over a fetched magnet's manager. True if there was one to take.</summary>
-    public bool Claim(string hex)
+    public bool Claim(string hex) => Claim(hex, out _);
+
+    /// <param name="ours">Its files are only what the warm-up fetched, for the taker to delete or go on from.</param>
+    bool Claim(string hex, out bool ours)
     {
-        lock (probes) return probes.Remove(hex);
+        lock (probes)
+        {
+            ours = warmed.Remove(hex);
+            return probes.Remove(hex);
+        }
     }
 
     bool IsProbe(string hex)
@@ -681,32 +691,78 @@ public sealed class TorrentEngine
     {
         await Task.Delay(TimeSpan.FromMinutes(3));
         // Let go of and fetched again since, the hash is another's by now.
-        if (!handed.ContainsKey(hex) && Find(hex) == manager && Claim(hex)) await Remove(manager, false);
+        if (!handed.ContainsKey(hex) && Find(hex) == manager && Claim(hex, out var ours)) await Remove(manager, ours);
     }
 
     /// <summary>
     /// What Play would open, connected to while its title's page is on show (mobile TorrentStream.warm): its file list
-    /// and its peers took 4-14 s after Play. None of the film is fetched. Let go with [Cool] unless it was played.
+    /// and its peers took 4-14 s after Play. Then the film's first megabytes and its index, and more of its start once
+    /// the page was stayed on. Let go with [Cool] unless it was played.
     /// </summary>
-    public async Task WarmUp(string uri, CancellationToken ct)
+    /// <param name="pick">Which of its files Play would open.</param>
+    public async Task WarmUp(string uri, Func<IReadOnlyList<TorrentFileInfo>, int?> pick, CancellationToken ct)
     {
+        var shown = Stopwatch.StartNew();
         // A start kept from the last play opens from disk.
         if (TitleText.HashOf(uri)?.ToLowerInvariant() is not { } hex || StartKits.Hashes().Contains(hex)) return;
         try
         {
-            var (torrent, _) = await Inspect(uri, TimeSpan.FromSeconds(60), ct);
+            await Settled(hex);
+            // Files here already are a film watched and kept ("Delete files after stopping" off): not ours to add to or delete.
+            var dir = Path.Combine(Paths.StreamCache, hex);
+            bool ours;
+            lock (probes) ours = warmed.Contains(hex);
+            ours |= !Directory.Exists(dir) || !Directory.EnumerateFileSystemEntries(dir).Any();
+            var (torrent, meta) = await Inspect(uri, TimeSpan.FromSeconds(60), ct);
             if (!ct.IsCancellationRequested && Hex(torrent.InfoHashes) == hex) await Probe(torrent, hex, uri);
-            if (Find(hex) is { } ready) Log.Torrent($"warm: {hex} ready, {ready.OpenConnections} peers so far");
+            if (Find(hex) is not { } ready) return;
+            Log.Torrent($"warm: {hex} ready, {ready.OpenConnections} peers so far");
+            if (!ours || pick(meta.Files) is not int index || index >= ready.Files.Count || WindowOf(ready) is not { } window) return;
+            var file = ready.Files[index];
+            // Said to be the warm-up's before anything of it is on disk, so that whoever lets go of it deletes it.
+            lock (probes)
+            {
+                // Played, or taken by a download, meanwhile: theirs.
+                if (ct.IsCancellationRequested || !probes.Contains(hex)) return;
+                warmed.Add(hex);
+            }
+            await StreamSession.CreateSparseWhenDownloading(ready, file);
+            if (ct.IsCancellationRequested || !IsProbe(hex)) return;
+            // Another episode of the pack was picked: the one before is wanted no more.
+            foreach (var f in ready.Files.Where(f => f != file && f.Priority == Priority.Low)) await ready.SetFilePriorityAsync(f, Priority.DoNotDownload);
+            window.Warm(index, WarmPieces(file, torrent.PieceLength, WarmHead));
+            await ready.SetFilePriorityAsync(file, Priority.Low);
+            Log.Torrent($"warm: {hex} fetches the start of '{file.Path}'");
+            var left = WarmStayedMs - (int)shown.ElapsedMilliseconds;
+            if (left > 0) await Task.Delay(left, ct);
+            if (ct.IsCancellationRequested || !IsProbe(hex)) return;
+            window.Warm(index, WarmPieces(file, torrent.PieceLength, WarmStayedHead));
+            Log.Torrent($"warm: {hex} still on show, more of its start");
         }
         catch (Exception e) when (e is TimeoutException or OperationCanceledException) { }
         catch (Exception e) { Log.Warn("torrent", $"warm: {e.Message}"); }
     }
 
-    /// <summary>Lets go of what [WarmUp] made ready, unless a stream or a download took it.</summary>
+    /// <summary>Calibration knobs, the phone's: how much of a film's start is fetched at once, how much once its page was on show this long.</summary>
+    const long WarmHead = 8L * 1024 * 1024, WarmStayedHead = 24L * 1024 * 1024;
+    const int WarmStayedMs = 5000;
+
+    /// <summary>The pieces of a file's first <paramref name="head"/> bytes, and of the index at its end.</summary>
+    internal static int[] WarmPieces(ITorrentManagerFile f, long pieceLen, long head) =>
+        WarmPieces(f.StartPieceIndex, f.EndPieceIndex, f.Length, pieceLen, head);
+
+    internal static int[] WarmPieces(int first, int last, long length, long pieceLen, long head)
+    {
+        int Count(long bytes) => (int)Math.Min((bytes + pieceLen - 1) / pieceLen, last - first + 1);
+        var tail = Count(Math.Clamp(length / 200, 2L * 1024 * 1024, 16L * 1024 * 1024));
+        return Enumerable.Range(first, Count(head)).Concat(Enumerable.Range(last - tail + 1, tail)).Distinct().ToArray();
+    }
+
+    /// <summary>Lets go of what [WarmUp] made ready, its files deleted, unless a stream or a download took it.</summary>
     public async Task Cool(string uri)
     {
         // Its file list still on the way, a download may be waiting for it too: that fetch ends by itself.
-        if (TitleText.HashOf(uri)?.ToLowerInvariant() is { } hex && !handed.ContainsKey(hex) && Find(hex) is { HasMetadata: true } manager && Claim(hex)) await Remove(manager, false);
+        if (TitleText.HashOf(uri)?.ToLowerInvariant() is { } hex && !handed.ContainsKey(hex) && Find(hex) is { HasMetadata: true } manager && Claim(hex, out var ours)) await Remove(manager, ours);
     }
 
     /// <summary>A torrent whose file list was on disk already, running and wanting nothing, as a magnet just fetched is.</summary>
@@ -794,8 +850,8 @@ public sealed class TorrentEngine
 
         // A fetched magnet saving somewhere else (a download, not the stream cache)
         // can't be moved while it runs; start that one afresh.
-        if (Find(hex) is { } probe && IsProbe(hex) && !SamePath(probe.SavePath, saveDir) && Claim(hex))
-            await Remove(probe, handed.TryGetValue(hex, out var left) && left.DeleteFiles);
+        if (Find(hex) is { } probe && IsProbe(hex) && !SamePath(probe.SavePath, saveDir) && Claim(hex, out var ours))
+            await Remove(probe, ours || handed.TryGetValue(hex, out var left) && left.DeleteFiles);
 
         TorrentManager manager;
         await DhtReady();
@@ -1041,6 +1097,10 @@ public sealed class TorrentEngine
         }
         catch { }
         engine.Dispose();
+        // The app closed on a title's page: with "Delete files after stopping" off, the next launch would keep these as watched.
+        lock (probes)
+            foreach (var hex in warmed)
+                try { Directory.Delete(Path.Combine(Paths.StreamCache, hex), true); } catch { }
     }
 }
 
@@ -1186,7 +1246,7 @@ public sealed class StreamSession : IAsyncDisposable
     /// before connecting to anyone (a new stream sat at "Hashing", 0 peers). Once it is
     /// downloading that check is past, and no piece has had time to arrive yet.
     /// </summary>
-    static async Task CreateSparseWhenDownloading(TorrentManager manager, ITorrentManagerFile file)
+    internal static async Task CreateSparseWhenDownloading(TorrentManager manager, ITorrentManagerFile file)
     {
         var clock = Stopwatch.StartNew();
         while (manager.State is TorrentState.Starting or TorrentState.Hashing or TorrentState.Metadata or TorrentState.Stopped)
@@ -1194,7 +1254,8 @@ public sealed class StreamSession : IAsyncDisposable
             if (clock.Elapsed > TimeSpan.FromMinutes(2)) return;
             await Task.Delay(50);
         }
-        if (manager.State is TorrentState.Downloading) CreateSparse(file);
+        // Wanting nothing yet, as a warmed one, it may count as seeding.
+        if (manager.State is TorrentState.Downloading or TorrentState.Seeding) CreateSparse(file);
     }
 
     static void CreateSparse(ITorrentManagerFile file)
@@ -1362,12 +1423,7 @@ public sealed class StreamSession : IAsyncDisposable
         if (warmed || Borrowed || window is null || NextIndex is not int next || Manager.Torrent is not { } torrent) return;
         warmed = true;
         var f = Manager.Files[next];
-        long pieceLen = torrent.PieceLength;
-        var head = (int)((8L * 1024 * 1024 + pieceLen - 1) / pieceLen);
-        var tail = (int)((Math.Clamp(f.Length / 200, 2L * 1024 * 1024, 16L * 1024 * 1024) + pieceLen - 1) / pieceLen);
-        var pieces = Enumerable.Range(f.StartPieceIndex, Math.Min(head, f.EndPieceIndex - f.StartPieceIndex + 1))
-            .Concat(Enumerable.Range(Math.Max(f.StartPieceIndex, f.EndPieceIndex - tail + 1), Math.Min(tail, f.EndPieceIndex - f.StartPieceIndex + 1)))
-            .Distinct().ToArray();
+        var pieces = TorrentEngine.WarmPieces(f, torrent.PieceLength, 8L * 1024 * 1024);
         window.Warm(next, pieces);
         try { await Manager.SetFilePriorityAsync(f, Priority.Low); } catch (Exception e) { Log.Warn("stream", $"warm: {e.Message}"); return; }
         Log.Stream($"warm: next file's first {pieces.Length} piece(s) ('{f.Path}')");

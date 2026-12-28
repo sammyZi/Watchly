@@ -183,19 +183,24 @@ public sealed partial class DetailView : UserControl, IDisposable
 
     /// <summary>What Play opens now, and the magnet connected to for it ([TorrentEngine.WarmUp]).</summary>
     Hit? playHit;
-    string? warmUri;
+    /// <summary>[warmTag]: the episode of it, a pack holding several.</summary>
+    string? warmUri, warmTag;
     CancellationTokenSource? warming;
-    /// <summary>Calibration knobs: the first rows of a search reorder as more land, not each one in turn; and a page also goes as Play is pressed.</summary>
-    const int WarmSettleMs = 1000, WarmKeepMs = 5000;
+    /// <summary>The one a page last warmed: another page of the same title may be the one on show by the time this lets go.</summary>
+    static string? onShow;
+    /// <summary>Calibration knobs: the first rows of a search reorder as more land, not each one in turn; and a page also goes as Play is pressed, or is come back to.</summary>
+    const int WarmSettleMs = 1000, WarmKeepMs = 30_000;
 
-    /// <summary>Connects to the release Play would open while the page is on show, and lets go of the one before. TorBox may have the file: nothing then.</summary>
+    /// <summary>Connects to the release Play would open while the page is on show and fetches its start, and lets go of the one before. TorBox may have the file: nothing then.</summary>
     void WarmUp()
     {
-        var uri = !closed && IsEffectivelyVisible && !TorBox.On && playHit is { IsTorrent: true } hit ? hit.Uri : null;
-        if (uri == warmUri) return;
+        var uri = !closed && IsEffectivelyVisible && !TorBox.On && shell.Settings.WarmUp && playHit is { IsTorrent: true } hit ? hit.Uri : null;
+        var (tag, idx) = (PickedTag, playHit?.FileIdx);
+        if (uri == warmUri && (uri is null || tag == warmTag)) return;
         warming?.Cancel();
-        if (warmUri is { } old) _ = LetGo(old, WarmKeepMs);
-        warmUri = uri;
+        if (warmUri is { } old && old != uri) _ = LetGo(old, WarmKeepMs);
+        if (uri is not null || onShow == warmUri) onShow = uri;
+        (warmUri, warmTag) = (uri, tag);
         if (uri is null) return;
         warming = new CancellationTokenSource();
         _ = Connect(uri, warming.Token);
@@ -206,7 +211,7 @@ public sealed partial class DetailView : UserControl, IDisposable
             if (shell.IsOpening || StreamSession.Current is not null) return;
             // The trackers Play would ask.
             var asked = shell.Settings.AddTrackers ? TitleText.WithTrackers(magnet) : magnet;
-            await Task.Run(() => TorrentEngine.Instance.WarmUp(asked, ct));
+            await Task.Run(() => TorrentEngine.Instance.WarmUp(asked, files => Pick.PickEpisodeFile(files, tag, idx), ct));
         }
     }
 
@@ -216,7 +221,7 @@ public sealed partial class DetailView : UserControl, IDisposable
         {
             // Being opened, it is about to be the stream's; once it is, there is nothing to let go of.
             do await Task.Delay(after); while (shell.IsOpening);
-            if (warmUri == magnet) return;
+            if (warmUri == magnet || onShow == magnet) return;
         }
         if (TorrentEngine.Started) await Task.Run(() => TorrentEngine.Instance.Cool(magnet));
     }
@@ -1312,11 +1317,8 @@ public sealed partial class DetailView : UserControl, IDisposable
     {
         var episodeId = picked?.Id;
         // Another release than the one connected to: that one would only take connections from it.
-        if (warmUri is { } other && other != hit.Uri)
-        {
-            warming?.Cancel();
-            _ = LetGo(other, 0);
-        }
+        warming?.Cancel();
+        if (warmUri is { } other && other != hit.Uri) _ = LetGo(other, 0);
         var local = await shell.StreamHit(hit, new OpenOptions
         {
             Auto = PickedTag ?? "best",

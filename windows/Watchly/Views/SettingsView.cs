@@ -228,6 +228,8 @@ public sealed partial class SettingsView : UserControl
                 ChoiceRow("Play in another app", "Every film and episode opens in the player you pick, streamed through Watchly. It can't say where you stopped, so that isn't kept. Watch parties stay in Watchly.",
                     players.Prepend((Path: "", Name: "Watchly's own player")).Append((Own, "Another program")).ToArray(), S.ExternalPlayer,
                     v => { if (v == Own) PickPlayer(); else Set(S with { ExternalPlayer = v }); }, v => v is not ("" or Own)),
+                Row("Faster start", "While a title's page is open, the video Play would open starts loading, so it begins almost at once.",
+                    Toggle(S.WarmUp, v => Set(S with { WarmUp = v }))),
                 Row("Are you still watching?", "After three episodes in a row with nobody touching the player, it asks before going on.",
                     Toggle(S.StillWatching, v => Set(S with { StillWatching = v }))),
                 Row("Content warnings", "As a film or episode starts: its age rating, and how much violence, language and the like viewers say it has.",

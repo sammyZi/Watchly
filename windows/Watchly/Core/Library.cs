@@ -572,6 +572,8 @@ public sealed record AppSettings
     public string SubFont { get; init; } = "";
     /// <summary>After a few episodes with nobody touching the player, ask before going on.</summary>
     public bool StillWatching { get; init; }
+    /// <summary>What Play would open starts loading while its title's page is on show: [TorrentEngine.WarmUp].</summary>
+    public bool WarmUp { get; init; } = true;
     /// <summary>What the film holds, shown for a moment as it starts: see <see cref="ContentGuide"/>.</summary>
     public bool ContentWarnings { get; init; } = true;
     /// <summary>The app every video opens in, by its program's path; "" is Watchly's own player.</summary>

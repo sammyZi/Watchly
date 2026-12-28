@@ -56,6 +56,11 @@ static class Smoke
 
     static void Logic()
     {
+        // A title page's warm-up: the start of the file and the index at its end, never outside the file, never a piece twice.
+        const long mb = 1024 * 1024;
+        Eq(string.Join(",", Engine.TorrentEngine.WarmPieces(10, 109, 400 * mb, 4 * mb, 8 * mb)), "10,11,109", "warm: head and index");
+        Eq(string.Join(",", Engine.TorrentEngine.WarmPieces(10, 109, 400 * mb, 4 * mb, 24 * mb)), "10,11,12,13,14,15,109", "warm: stayed on");
+        Eq(string.Join(",", Engine.TorrentEngine.WarmPieces(3, 4, 7 * mb, 4 * mb, 24 * mb)), "3,4", "warm: a file smaller than its warm-up");
         // Five episodes of a pack in a row: the page goes on to the sixth, and the first isn't the fifth's progress.
         var fiveRun = Enumerable.Range(1, 8).Select(n => new Episode { Id = $"tt1:1:{n}", Season = 1, Number = n }).ToList();
         var fivePack = new HistoryItem
