@@ -95,15 +95,19 @@ async function readHead(url, context) {
   big.tracks = headerOf(big.buffer).tracks;
   return big;
 }
-/** Its sound tracks, as the app chooses among them. */
+/** Its sound tracks, as the app chooses among them, and its chapters where the bytes read for those hold them. */
 async function soundTracks(url, context) {
-  return (await readHead(url, context)).tracks
-    .filter(function (t) {
-      return t.type === 2;
-    })
-    .map(function (t) {
-      return { number: t.number, codec: t.codecId, language: t.language, name: t.name, channels: t.channels, def: t.def };
-    });
+  var head = await readHead(url, context);
+  return {
+    chapters: media.chaptersOf(head.buffer),
+    tracks: head.tracks
+      .filter(function (t) {
+        return t.type === 2;
+      })
+      .map(function (t) {
+        return { number: t.number, codec: t.codecId, language: t.language, name: t.name, channels: t.channels, def: t.def };
+      })
+  };
 }
 // The numbers of the film's sound tracks but [keep].
 function othersOf(tracks, keep) {

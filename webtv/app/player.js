@@ -3,7 +3,7 @@
 // the paused card, Up next, and the panels: audio & subtitles, sources, speed, stats.
 'use strict';
 let playing = null;
-let sleepStep = 0, sleepT = 0;
+let sleepStep = 0, sleepT = 0, sleepEnds = 0;
 const SLEEP = [0, 15, 30, 60, -1]; // minutes; -1 is "at the end of this episode"
 const SCALES = [['fit', 'Best fit'], ['zoom', 'Zoom to fill'], ['stretch', 'Stretch'], ['16:9', '16:9'], ['4:3', '4:3'], ['original', 'Original']];
 
@@ -133,6 +133,12 @@ function setRate(r) {
 /* ---------- The player ---------- */
 // Next pressed this far into an episode is done with it: an anime's ending and preview are skipped before the watched mark.
 const NEXT_FINISHES = 0.7;
+// Episodes in a row with nobody touching the remote, the one ending included, before it asks whether anyone is there.
+const STILL_AFTER = 3;
+// How long what a film holds stays up as it starts, once all of it is there.
+const WARNINGS_MS = 5000;
+// The chapter playing at [at]; null before the first, or with none.
+function chapterAt(chapters, at) { return chapters.filter(c => c.at <= at + 0.5).pop() || null; }
 // The longest a film is held back for more of it to come in. Android has no such end; here the service's word for how
 // much is in is all there is to go by. Calibration knob.
 const HOLD_MAX_MS = 45000;
@@ -145,21 +151,27 @@ function playHit(ctx, hit, allHits) {
   const torrent = !hit.direct;
   const set = settings();
   let p = null, closed = false, started = false, bar = false, hideT = 0, pausedT = 0, saveT = 0, tick = 0, statsT = 0;
-  let stats = null, rate = 1, cues = [], subOn = null, subShift = 0, added = [], subDone = false, showStats = false, upNext = null, upCancelled = false;
+  let stats = null, rate = 1, cues = [], subOn = null, subDelay = 0 /* s; less than none: earlier */, added = [], subDone = false, showStats = false, upNext = null, upCancelled = false;
   let scrubAt = null, scrubN = 0, scrubT = 0, flashSum = 0, flashT = 0;
   let src = null, ownT = 0, ownSubs = []; // the file's own subtitle tracks, from the engine as it streams
   let fileAudio = []; // an .mkv's audio tracks, as the engine read them: for a player that can't list them itself
   let held = false, filled = 0, shown = 0; // open and waiting for enough film; how much of that is in; the ring's figure
   let gone = false, nextFound = null; // on its way to another episode, this one's spot saved; the next one's sources
+  let chapters = [], warns = null, askL = null, shownCue = ''; // askL: "Are you still watching?" is up; the line on screen, as the file has it
 
   const el = h('div.page.player');
-  const subsEl = h('div.subs' + (set.subtitles.yellow ? '.yellow' : '') + (set.subtitles.box ? '.box' : ''));
+  // The remote used, here or in a panel over it: the episodes that came on by themselves count from none again.
+  ['keydown', 'click'].forEach(k => el.addEventListener(k, () => { ctx.untouched = 0; }, true));
+  const letters = set.subtitles;
+  const subsEl = h('div.subs' + (letters.yellow ? '.yellow' : '') + (letters.box ? '.box' : letters.edge === 'outline' ? '' : '.edge' + letters.edge) + (letters.font === 'serif' ? '.serif' : ''));
+  subsEl.style.setProperty('--raise', letters.raise + '%');
   const stall = h('div.stall', null, spinner(56));
   const title = h('div.t-display.one', { text: m.name, style: 'font-size:26rem;line-height:32rem' });
   const clockEl = h('div.t-title'), endsEl = h('div.t-meta'), pill = h('div.pill');
   const tmL = h('div.tm.l', { text: '0:00' }), tmR = h('div.tm.r', { text: '0:00' });
-  const fill = h('div.fill'), knob = h('div.knob'), bubble = h('div.bubble', null, [h('div.b'), h('div.d')]);
-  const seek = h('div.f.seekbar', null, [tmL, h('div.trk', null, [h('div.rail2', null, fill), knob, bubble]), tmR]);
+  // leap: the stretch a jump on the bar covers; ticks: a gap where each chapter begins.
+  const fill = h('div.fill'), leap = h('div.leap'), ticks = h('div'), knob = h('div.knob'), bubble = h('div.bubble', null, [h('div.t-label.semi.clamp2'), h('div.b'), h('div.d')]);
+  const seek = h('div.f.seekbar', null, [tmL, h('div.trk', null, [h('div.rail2', null, [fill, leap, ticks]), knob, bubble]), tmR]);
   const controls = h('div.controls', { 'data-row': '1' });
   const flashBox = h('div');
   const pausedCard = h('div.paused');
@@ -172,9 +184,9 @@ function playHit(ctx, hit, allHits) {
     h('div.t-title', { text: 'Opening…', style: 'margin-top:18rem' }),
     h('div.t-meta', { text: torrent ? 'Finding peers and reading the file list' : 'Connecting to the server' })])]);
   const partyBox = h('div.partybox');
-  // Skip recap and intro (IntroDb): over the picture while one runs; OK presses it while the bar is hidden. [intro] is the one on now.
-  let known = [], intro = null, introSkipped = false;
-  const skipEl = h('button.f.fx.skipintro', { onclick: () => skipIntro(), style: 'display:none' }, [h('span', { text: 'Skip intro' }), icon('chevrons-right', 20)]);
+  // Skip recap, intro and credits (IntroDb): over the picture while one runs; OK presses it while the bar is hidden. [skip] is the one on now.
+  let known = [], skip = null, introSkipped = false;
+  const skipEl = h('button.f.fx.skipintro', { onclick: () => skipOn(), style: 'display:none' }, [h('span', { text: 'Skip intro' }), icon('chevrons-right', 20)]);
   // A Blu-ray track's pictures (PGS): its display sets in time order, and the one on screen.
   const pgsEl = h('canvas.pgs');
   let pics = [], picOn = null;
@@ -335,14 +347,21 @@ function playHit(ctx, hit, allHits) {
         ownSubs = p.textTracks().map(t => ({ id: 'own' + t.id, native: t.id, lang: t.lang, from: 'In the video' }));
         ownSubOn();
       }
-      showBar();
+      // The .mkv's chapters: with its sound tracks, or in the bytes the player has read since.
+      if (p.chapters().length) setChapters(p.chapters());
+      else if (src.base && /\.mkv$/i.test(src.file ? src.file.name : '')) TV.getJSON(src.base + '/' + src.hash + '/' + src.idx + '/subs', 5000).then(r => { if (!closed) setChapters(r.chapters || []); }, () => {});
+      // As it starts from the top; not again on Resume.
+      if (set.contentWarnings && isImdb(m.id) && p.time() <= 60) {
+        Promise.all([tmdbTitle(m.id, m.type), contentGuide(m.id)]).then(r => { if (!closed) warnings(r[0] && r[0].cert, r[1].slice(0, 3)); });
+      }
+      showBar(controls.querySelector('[data-k="play"]'));
     }
     if (kind === 'playing') el.classList.remove('stalled');
     if (kind === 'ended') {
       save();
       if (SLEEP[sleepStep] < 0) { sleepStep = 0; close(); }
       else if (drv.guest()) closeLayer(layer); // still in the party: what comes next is the leader's to open (party.js)
-      else if (nextEp()) goNext(); else close();
+      else if (nextEp() && !upCancelled) autoNext(); else close();
     }
     if (kind === 'error') fail(detail);
     if (kind === 'subtitle' && subOn && subOn.native != null && p) {
@@ -400,12 +419,12 @@ function playHit(ctx, hit, allHits) {
     if (p && p.paused()) pausedT = setTimeout(paintPaused, 800);
   }
   function paintPaused() {
-    if (bar || !p || !p.paused()) return;
-    const t = p.time(), d = p.duration();
+    if (bar || askL || !p || !p.paused()) return;
+    const t = p.time(), d = p.duration(), ep = series && episodes()[epIndex()], plot = (ep && (ep.overview || ep.description)) || m.description;
     swap(pausedCard, h('div.col', null, [
       h('div.t-over.muted', { text: 'You’re watching' }), h('div', { style: 'margin:12rem 0' }, titleMark(m, 90, 420)),
       epLine ? h('div.t-title', { text: epLine }) : null, facts(m, '.gap10'),
-      m.description ? h('div.t-body.muted.clamp4.gap14', { text: m.description }) : null,
+      plot ? h('div.t-body.muted.clamp4.gap14', { text: plot }) : null,
       d ? h('div.gap20', { style: 'width:420rem' }, progressLine(t / d, 4)) : null,
       d ? h('div.t-meta.gap10', { text: clock(t) + ' of ' + clock(d) + '  ·  Ends at ' + timeOfDay(new Date(Date.now() + (d - t) * 1000 / rate)) + ' if you resume now' }) : null,
       h('div.t-label.gap20', { text: 'Paused', style: 'letter-spacing:1.4rem;text-transform:uppercase' })]));
@@ -449,7 +468,7 @@ function playHit(ctx, hit, allHits) {
     }
     list.push(ctl('speed', 'Speed' + (rate !== 1 ? ' · ' + rate + '×' : ''), speedSheet, { icon: 'gauge', on: rate !== 1 }),
       ctl('src', 'Change stream', sourcesSheet, { icon: 'layers' }),
-      ctl('more', 'More', moreSheet, { icon: 'ellipsis', on: showStats }));
+      ctl('more', 'More', moreSheet, { icon: 'ellipsis', on: showStats || settings().playerScale !== 'fit' }));
     swap(controls, list);
     const back = at && controls.querySelector('[data-k="' + at + '"]');
     if (back) TV.focus(back);
@@ -461,10 +480,11 @@ function playHit(ctx, hit, allHits) {
   // laying the page out and drawing it again for as long as anything played.
   function paintBar() {
     const t = scrubAt != null ? scrubAt : p.time(), d = p.duration();
-    const frac = d ? Math.max(0, Math.min(1, t / d)) : 0;
-    fill.style.width = frac * 100 + '%';
+    const part = s => d ? Math.max(0, Math.min(1, s / d)) : 0, frac = part(t), was = part(p.time());
+    fill.style.width = Math.min(frac, was) * 100 + '%';
+    leap.style.left = Math.min(frac, was) * 100 + '%';
+    leap.style.width = Math.abs(frac - was) * 100 + '%';
     knob.style.left = frac * 100 + '%';
-    bubble.style.left = frac * 100 + '%';
     tmL.textContent = clock(t);
     tmR.textContent = d ? '−' + clock(d - t) : '';
     const now = new Date();
@@ -475,30 +495,67 @@ function playHit(ctx, hit, allHits) {
     if (!p || !started) return;
     const d = p.duration();
     if (bar || scrubAt != null) paintBar();
-    const live = p.time() + subShift;
+    const live = p.time() - subDelay;
     if (pics.length || picOn) showPic(live);
-    const cue = cues.filter(c => c.s <= live && c.e >= live).map(c => c.text).join('\n');
-    if (subsEl.textContent !== cue) swap(subsEl, cue ? h('span', { text: cue, style: 'font-size:' + SUB_SIZES[settings().subtitles.size] + 'rem' }) : null);
-    if (series && !drv.guest() && d > 60 && d - p.time() <= 10 && !upNext && !upCancelled && SLEEP[sleepStep] >= 0 && nextEp() && !p.paused()) showUpNext();
+    const lines = cues.filter(c => c.s <= live && c.e >= live).map(c => c.text), cue = lines.join('\n');
+    if (shownCue !== cue) {
+      shownCue = cue;
+      const text = set.hideSounds ? lines.map(withoutSounds).filter(Boolean).join('\n') : cue;
+      swap(subsEl, text ? h('span', { text, style: 'font-size:' + SUB_SIZES[settings().subtitles.size] + 'rem' }) : null);
+    }
+    if (warns) warnTick();
+    if (series && !drv.guest() && d > 60 && d - p.time() <= 10 && !upNext && !upCancelled && !askL && SLEEP[sleepStep] >= 0 && nextEp() && !p.paused()) showUpNext();
     if (showStats) paintStats();
     if (series && !led() && !nextFound && nextEp() && d > 60 && (p.time() / d >= NEXT_FINISHES || d - p.time() <= 600)) readyNext();
     if (known.length) {
-      // One that ends past the video is someone else's cut: left alone.
-      const at = p.time(), on = known.filter(x => at >= x.start && at < x.end - 1 && !(d > 0 && x.end >= d - 5))[0] || null;
-      if (on && on !== intro) skipEl.firstChild.textContent = tr(on.recap ? 'Skip recap' : 'Skip intro');
-      intro = on;
+      const on = skipAt(known, p.time(), d, () => series && !drv.guest() && !upCancelled && SLEEP[sleepStep] >= 0 && !!nextEp());
+      if (on && on !== skip) skipEl.firstChild.textContent = tr(on.span);
+      skip = on;
       // By itself once per episode, as Android: rewound into it, the button instead. A guest's would only be asked about.
-      // Never a recap: after months away it is what the viewer needs.
-      if (on && !on.recap && set.autoSkipIntro && !drv.guest() && !introSkipped && !p.paused()) { skipIntro(); toast('Skipped intro'); return; }
-      skipEl.style.display = on && !upNext ? '' : 'none';
+      // Never a recap: after months away it is what the viewer needs. Nor the credits.
+      if (on && on.span === 'Skip intro' && set.autoSkipIntro && !drv.guest() && !introSkipped && !p.paused()) { skipOn(); toast('Skipped intro'); return; }
+      const shown = on && !upNext;
+      if (!shown && document.activeElement === skipEl) TV.focus(seek);
+      skipEl.style.display = shown ? '' : 'none';
     }
   }
-  function skipIntro() {
-    if (!p || !intro) return;
-    if (!intro.recap) introSkipped = true;
-    if (!drv.onSeek(intro.end)) p.seek(intro.end);
+  function skipOn() {
+    if (!p || !skip) return;
+    if (skip.span === 'Skip intro') introSkipped = true;
+    // Nothing after the credits: skipping them is the next episode.
+    if (skip.span === 'Skip credits' && toTheEnd(skip, p.duration())) goNext(true);
+    else if (!drv.onSeek(skip.end)) p.seek(skip.end);
     skipEl.style.display = 'none';
     if (document.activeElement === skipEl) TV.focus(seek);
+  }
+
+  function setChapters(list) {
+    const d = p.duration();
+    chapters = list;
+    swap(ticks, list.filter(c => c.at > 1 && c.at < d).map(c => h('div.tick', { style: 'left:' + c.at / d * 100 + '%' })));
+  }
+
+  // What the film holds (PlayerParts.kt's Warnings): the bar draws itself down, then the lines come one by one; they leave
+  // the same way backwards. Gone at once when something else needs the corner, and back after unless it had all been shown.
+  function warnings(cert, list) {
+    if (!cert && !list.length) return;
+    const lines = [cert ? h('div.wcert', { text: cert }) : null].concat(list.map(w => h('div', null, [h('b', { text: w.what }), '  ·  ', h('span', { text: w.word })]))).filter(Boolean);
+    warns = { el: h('div.warns', null, [h('div.wbar'), h('div', null, lines)]), parts: 1 + lines.length, since: 0 };
+    el.appendChild(warns.el);
+    warnMove(0);
+  }
+  // Each part [ms] after the one before it, the last first when [back].
+  function warnMove(ms, back) {
+    const all = [warns.el.firstChild].concat(Array.prototype.slice.call(warns.el.lastChild.children));
+    all.forEach((x, i) => { x.style.transition = ms ? 'opacity ' + ms + 'ms, transform ' + ms + 'ms' : 'opacity 150ms'; x.style.transitionDelay = (back ? all.length - 1 - i : i) * ms + 'ms'; });
+  }
+  function warnTick() {
+    const w = warns, clear = !bar && !showStats && !upNext && !askL && topLayer() === layer, passed = Date.now() - w.since;
+    const gone = (ms, back) => { warnMove(ms, back); w.el.classList.remove('on'); };
+    if (w.leaving) { if (Date.now() > w.leaving) { el.removeChild(w.el); warns = null; } return; }
+    if (clear && !w.since) { w.since = Date.now(); warnMove(300); w.el.classList.add('on'); }
+    else if (w.since && !clear) { gone(0); w.since = 0; if (passed >= w.parts * 300) w.leaving = Date.now() + 200; }
+    else if (w.since && passed >= w.parts * 300 + WARNINGS_MS) { gone(200, true); w.leaving = Date.now() + w.parts * 200 + 100; }
   }
 
   /* ---- Seeking: the bar scrubs with growing steps; with the bar hidden, ±10 s and the flash ---- */
@@ -509,8 +566,12 @@ function playHit(ctx, hit, allHits) {
     const d = p.duration() || 1e9;
     scrubAt = Math.max(0, Math.min(d - 1, (scrubAt != null ? scrubAt : p.time()) + dir * step));
     seek.classList.add('scrub');
-    bubble.firstChild.textContent = clock(scrubAt);
-    bubble.lastChild.textContent = delta(scrubAt - p.time());
+    seek.classList.toggle('back', scrubAt < p.time());
+    const words = bubble.children, on = chapterAt(chapters, scrubAt), wide = bubble.parentNode.offsetWidth / remPx();
+    words[0].textContent = on ? tr(on.name) : '';
+    words[1].textContent = clock(scrubAt);
+    words[2].textContent = delta(scrubAt - p.time());
+    bubble.style.left = Math.max(0, Math.min(wide - 220, wide * scrubAt / d - 110)) + 'rem';
     update();
     clearTimeout(scrubT);
     scrubT = setTimeout(() => { if (!drv.onSeek(scrubAt)) p.seek(scrubAt); scrubAt = null; scrubN = 0; seek.classList.remove('scrub'); armHide(); }, 700);
@@ -540,7 +601,7 @@ function playHit(ctx, hit, allHits) {
     if (upNext && upNext.contains(document.activeElement)) { if (k === 'up' || k === 'down') return true; return false; }
     if (!bar) {
       if (k === 'left' || k === 'right') { jump(k === 'right' ? 10 : -10); return true; }
-      if (k === 'ok' && skipEl.style.display !== 'none') { skipIntro(); return true; }
+      if (k === 'ok' && skipEl.style.display !== 'none') { skipOn(); return true; }
       if (k === 'ok') { toggle(); showBar(controls.querySelector('[data-k="play"]')); return true; }
       showBar(k === 'down' ? controls.querySelector('[data-k="play"]') : seek);
       return true;
@@ -578,15 +639,31 @@ function playHit(ctx, hit, allHits) {
       TV.getJSON(src.base + '/' + src.hash + '/next?' + swarmAsk({ season: v.season, episode: v.episode, videoId: v.id }, best).file, 5000).catch(() => {});
     });
   }
-  function goNext() {
+  // done: the rest of this one was skipped, so it counts as watched however long its credits are.
+  function goNext(done, untouched) {
     const d = p ? p.duration() : 0;
-    playEpisode(nextEp(), 0, d > 0 && p.time() / d >= NEXT_FINISHES);
+    playEpisode(nextEp(), 0, d > 0 && (done || p.time() / d >= NEXT_FINISHES), untouched);
   }
-  function playEpisode(v, from, finished) {
+  // On by itself as an episode ends, but not all night: after a few with the remote untouched it asks first.
+  function autoNext() {
+    if (askL || gone) return;
+    cancelUpNext(true);
+    const n = ctx.untouched || 0;
+    if (!set.stillWatching || n < STILL_AFTER - 1 || Party.room) return goNext(false, n + 1);
+    while (topLayer() !== layer) closeLayer(topLayer());
+    clearTimeout(hideT);
+    hideBar();
+    p.pause();
+    save();
+    const go = tvButton('Keep watching', () => { const l = askL; askL = null; closeLayer(l); goNext(); }, { icon: 'play', primary: true });
+    const card = h('div.askstill', null, [h('div.t-display', { text: 'Are you still watching?' }), h('div.t-title', { text: m.name }), h('div.row', { 'data-row': '1' }, [go, tvButton('I’m done', close)])]);
+    openLayer(askL = { el: card, root: card, onBack: close }, el);
+  }
+  function playEpisode(v, from, finished, untouched) {
     if (gone) return; // pressed again while its sources are being found
     save(true, finished);
     gone = true;
-    const next = { meta: ctx.meta, videoId: v.id, season: v.season, episode: v.episode, epTitle: v.name || v.title || '', still: v.thumbnail, start: from };
+    const next = { meta: ctx.meta, videoId: v.id, season: v.season, episode: v.episode, epTitle: v.name || v.title || '', still: v.thumbnail, start: from, untouched };
     const e = spotOf(v.id);
     if (!from && e && inProgress(e)) next.start = e.t;
     swap(cover, [h('div.blur', { bg: cardArt(v.thumbnail || wideOf(m)) }), h('div.dim'), h('div.mid', null, [titleMark(m, 96, 460),
@@ -603,23 +680,59 @@ function playHit(ctx, hit, allHits) {
     });
   }
   function episodesPanel() {
-    const l = episodes();
-    const season = ctx.season;
-    sheet('Season ' + season, l.filter(v => v.season === season).map(v => {
-      const r = ratioOf(v.id);
-      return { value: v.id, label: v.episode + '.  ' + (v.name || v.title || 'Episode ' + v.episode), hint: v.id === ctx.videoId ? 'Playing' : r >= WATCHED_AT ? 'Watched' : r > 0.02 ? Math.round(r * 100) + '% watched' : '' };
-    }), ctx.videoId, id => { if (id !== ctx.videoId) playEpisode(l.filter(v => v.id === id)[0], 0); }, { parent: el });
+    const eps = episodesOf(ctx.meta), seasons = eps.map(v => v.season).filter((s, i, all) => all.indexOf(s) === i); // specials after the seasons
+    // Read once: a show can have a thousand of them, and each look by ratioOf reads the whole history again.
+    const all = history(), ticked = marks();
+    const partOf = v => ticked[v.id] || syncedEp(v.id) ? 1 : all[v.id] ? all[v.id].t / all[v.id].d : 0;
+    const out = v => !(new Date(v.released) > Date.now());
+    let season = ctx.season;
+    const chips = h('div.in'), rows = h('div.in');
+    const box = h('div.sheet.epsheet', null, [h('div.t-display', { text: 'Episodes' }), seasons.length > 1 ? h('div.track', { 'data-row': '1' }, chips) : null, h('div.vscroll', { 'data-margin': '24' }, rows)]);
+    const l = { el: h('div.sheetwrap', null, box), root: box, onBack: () => closeLayer(l) };
+    seasons.forEach(s => {
+      const mine = eps.filter(v => v.season === s && out(v));
+      const c = chip(s ? 'Season ' + s : 'Specials', s === season, () => {
+        season = s;
+        Array.prototype.forEach.call(chips.children, x => x.classList.toggle('on', x === c));
+        paint();
+      });
+      // A green tick on a season watched through.
+      if (mine.length && mine.every(v => partOf(v) >= WATCHED_AT)) c.appendChild(icon('check', 16));
+      chips.appendChild(c);
+    });
+    function paint() {
+      const shown = eps.filter(v => v.season === season), at = shown.findIndex(v => v.id === ctx.videoId), s = season;
+      let stills = {}; // TMDB's, laid on where they come in: metahub has none past season 1 for much of anime
+      slideTo(rows, 'y', 0);
+      feedGrid(rows, shown, v => {
+        const r = partOf(v), on = v.id === ctx.videoId, hidden = set.hideSpoilers && !on && r < STARTED;
+        return h('button.f.fx.ring.eprow' + (on ? '.on' : ''), { 'data-first': on || null, onclick: () => { closeLayer(l); if (!on) playEpisode(v, 0); } }, [
+          h('div.epart', null, [h('div.art' + (hidden ? '.spoiler' : ''), { bg: stills[v.episode] || cardArt(v.thumbnail || wideOf(m)) }), r > 0 && r < WATCHED_AT ? progressLine(r) : null, r >= WATCHED_AT ? h('div.done', null, icon('check', 13)) : null]),
+          h('div.tx', null, [h('div.t-label.semi.clamp2', { text: hidden ? 'Episode ' + v.episode : v.episode + '. ' + (v.name || v.title || 'Episode ' + v.episode) }),
+            r >= WATCHED_AT ? h('div.t-meta.good.semi', { text: 'Watched' }) : null, on ? h('div.t-meta', { text: 'Now playing' }) : null])]);
+      }, at + 1 + GRID_FIRST);
+      if (s > 0) tmdbStills(m.id, s).then(map => {
+        if (season !== s) return;
+        stills = map;
+        Array.prototype.forEach.call(rows.children, (b, i) => { const u = map[shown[i].episode]; if (u) b.querySelector('.art').style.backgroundImage = 'url(' + JSON.stringify(u) + ')'; });
+      });
+    }
+    paint();
+    openLayer(l, el);
+    // The row of seasons opens at this one, and up from the list goes to it.
+    const now = chips.querySelector('.on');
+    if (seasons.length > 1 && now) { chips.parentNode._last = now; TV.reveal(now); }
   }
 
   /* ---- Up next: ten seconds before the end ---- */
   function showUpNext() {
-    const v = nextEp();
+    const v = nextEp(), hidden = spoils(v.id);
     let n = 10;
     const fb = h('div.fillbar', { style: 'width:0%' });
     const go = h('button.f.fx.playfill', { onclick: () => { cancelUpNext(true); goNext(); } }, [fb, icon('play', 18), h('span', { text: 'Play' })]);
     const label = go.querySelector('span');
-    upNext = h('div.upnext', null, [h('div.still.art', { bg: v.thumbnail || wideOf(m) }), h('div.col', null, [
-      h('div.t-over.muted', { text: 'Up next' }), h('div.t-title.one', { text: epCode(v.season, v.episode) + '  ·  ' + (v.name || v.title || '') , style: 'margin:4rem 0 12rem' }),
+    upNext = h('div.upnext', null, [h('div.still.art', { bg: cardArt((!hidden && v.thumbnail) || wideOf(m)) }), h('div.col', null, [
+      h('div.t-over.muted', { text: 'Next episode' }), h('div.t-title.clamp2', { text: 'E' + v.episode + (hidden ? '' : ' · ' + (v.name || v.title || '')), style: 'margin:4rem 0 14rem' }),
       h('div.row', { 'data-row': '1', style: 'gap:10rem' }, [go, h('button.f.fx.tvbtn', { onclick: () => cancelUpNext() }, h('span', { text: 'Cancel' }))])])]);
     el.appendChild(upNext);
     TV.focus(go);
@@ -627,7 +740,7 @@ function playHit(ctx, hit, allHits) {
       n--;
       fb.style.width = (10 - n) * 10 + '%';
       label.textContent = 'Play ' + n + 's';
-      if (n <= 0) { cancelUpNext(true); goNext(); }
+      if (n <= 0) autoNext();
     }, 1000);
     label.textContent = 'Play ' + n + 's';
   }
@@ -653,14 +766,30 @@ function playHit(ctx, hit, allHits) {
     const on = i >= 0 && (i + 1 < pics.length || live - pics[i].s < 10) ? pics[i] : null;
     if (on === picOn) return;
     picOn = on;
-    try { PGS.draw(pgsEl, on ? PGS.decode(Uint8Array.from(atob(on.data), ch => ch.charCodeAt(0))) : { w: pgsEl.width, h: pgsEl.height, objects: [] }); } catch (e) { /* a set it can't read shows nothing */ }
+    try {
+      const set = on ? PGS.decode(Uint8Array.from(atob(on.data), ch => ch.charCodeAt(0))) : { w: pgsEl.width, h: pgsEl.height, objects: [] };
+      // Up with the rest; a line at the top of the picture stays where it is.
+      set.objects.forEach(o => { if (o.y > set.h / 2) o.y -= Math.round(set.h * letters.raise / 100); });
+      PGS.draw(pgsEl, set);
+      sizePic(set);
+    } catch (e) { /* a set it can't read shows nothing */ }
+  }
+  // The size steps too, normal being the disc's (ExoView.kt's scaledPicture): about the bottom of the line, and inside the frame.
+  // ponytail: the frame grows as one, so a set with a line up top as well stays as it is.
+  function sizePic(set) {
+    const o = set.objects, low = o.length && o.every(x => x.y > set.h / 2), k = SUB_SIZES[settings().subtitles.size] / SUB_SIZES.normal;
+    if (!low || k === 1) { pgsEl.style.transform = ''; return; }
+    const left = Math.min.apply(null, o.map(x => x.x)), right = Math.max.apply(null, o.map(x => x.x + x.w)), foot = Math.max.apply(null, o.map(x => x.y + x.h)), mid = (left + right) / 2;
+    pgsEl.style.transform = 'scale(' + Math.min(k, 2 * Math.min(mid, set.w - mid) / (right - left)) + ')';
+    pgsEl.style.transformOrigin = mid / set.w * 100 + '% ' + foot / set.h * 100 + '%';
   }
   // The film's own subtitles, once it lists them: in the Settings language, else the track the film has on, as Android.
   // With none of its own it plays without: online ones are only looked for when asked (Find subtitles).
   function ownSubOn() {
     if (subDone) return;
     // A "Forced" track has only the lines in another language: a full one first.
-    const want = (set.subLang && ownSubs.filter(x => langCode(x.lang) === set.subLang).sort((a, b) => /forced/i.test(a.from) - /forced/i.test(b.from))[0]) || ownSubs.filter(x => x.def)[0];
+    const inLang = lang => lang && ownSubs.filter(x => langCode(x.lang) === lang).sort((a, b) => /forced/i.test(a.from) - /forced/i.test(b.from))[0];
+    const want = inLang(set.subLang) || inLang(set.subLang2) || ownSubs.filter(x => x.def)[0]; // the second language only where the first isn't
     if (want) pickSub(want);
   }
   function chooseSub(s) { subDone = true; pickSub(s); }
@@ -701,12 +830,12 @@ function playHit(ctx, hit, allHits) {
   let syncNote = '', anchored = null;
   function syncLine() {
     if (!p || !cues.length) { syncNote = 'No line near that moment. Press just as someone starts speaking.'; return; }
-    const was = -subShift * 1000;
+    const was = subDelay * 1000;
     const hit2 = syncMatch(cues.map(c => Math.round(c.s * 1000)), p.time() * 1000, was, anchored);
     if (!hit2) { syncNote = 'No line near that moment. Press just as someone starts speaking.'; return; }
     anchored = hit2.lineMs;
     if (Math.abs(hit2.delayMs - was) < 150) { syncNote = 'Already in sync.'; return; }
-    subShift = -Math.round(hit2.delayMs / 100) / 10;
+    subDelay = Math.round(hit2.delayMs / 100) / 10;
     syncNote = 'Synced. Subtitles now show ' + Math.abs(hit2.delayMs / 1000).toFixed(1) + ' s ' + (hit2.delayMs >= 0 ? 'later' : 'earlier') + '.';
   }
   // Find subtitles (SubtitleSearchSheet): the addons' and SubDL's, in a language, best match first.
@@ -716,7 +845,7 @@ function playHit(ctx, hit, allHits) {
     const opts = () => [{ value: '\u0000lang', label: 'Language: ' + langName(lang), hint: 'Change' }].concat(found == null ? [{ value: '\u0000wait', label: 'Searching…' }]
       : found.length ? found.map(s => ({ value: s.url, label: langName(s.lang), hint: s.name || s.from || '' })) : [{ value: '\u0000none', label: 'Nothing found in this language' }]);
     const l = sheet('Find subtitles', opts(), undefined, v => {
-      if (v === '\u0000lang') return sheet('Language', LANGS.map(x => ({ value: x[0], label: x[1] })), lang, c => { lang = c; setSettings({ subLang: c }); search(); }, { parent: el });
+      if (v === '\u0000lang') return sheet('Subtitle language', LANGS.map(x => ({ value: x[0], label: x[1] })), lang, c => { lang = c; setSettings({ subLang: c }); search(); }, { parent: el });
       if (v.charAt(0) === '\u0000') return;
       const s = found.filter(x => x.url === v)[0];
       closeLayer(l);
@@ -739,8 +868,8 @@ function playHit(ctx, hit, allHits) {
   function tracksPanel() {
     const panel = h('div.tracks');
     const tl = { el: panel, root: panel, onBack: () => closeLayer(tl) };
-    function rowBtn(label, on, onClick, first) {
-      return h('button.f.fx.trow2' + (on ? '.on' : ''), { onclick: onClick, 'data-first': first || null }, [h('div.ck', null, on ? icon('check', 20) : null), h('div.lb', { text: label })]);
+    function rowBtn(label, on, onClick, first, mark) {
+      return h('button.f.fx.trow2' + (on ? '.on' : ''), { onclick: onClick, 'data-first': first || null }, [h('div.ck' + (mark ? '.ic' : ''), null, mark ? icon(mark, 18) : on ? icon('check', 20) : null), h('div.lb', { text: label })]);
     }
     function paint() {
       const audio = p ? p.audioTracks() : [];
@@ -751,19 +880,19 @@ function playHit(ctx, hit, allHits) {
           .concat(h('div.t-meta.faint', { text: 'This player plays the first audio track only.', style: 'padding:10rem 14rem' }))
           : [h('div.t-meta.faint', { text: 'This file has one audio track.', style: 'padding:10rem 14rem' })];
       const subRows = [rowBtn('Off', !subOn, () => { chooseSub(null); paint(); }, !subOn)].concat(ownSubs.concat(added).map(s => rowBtn(langName(s.lang) + (s.from || s.name ? '  ·  ' + (s.name || s.from) : ''), subOn === s, () => { chooseSub(s); paint(); }, subOn === s)));
-      subRows.push(rowBtn('Find subtitles online…', false, () => findSubs(paint)));
-      if (subOn && subOn.native == null) subRows.push(rowBtn('Sync to this line — press as someone starts speaking', false, () => { syncLine(); paint(); }));
+      subRows.push(rowBtn('Find subtitles online…', false, () => findSubs(paint), false, 'search'));
+      if (subOn && subOn.native == null && !subOn.pgs) subRows.push(rowBtn('Sync to this line — press as someone starts speaking', false, () => { syncLine(); paint(); }, false, 'audio-lines'));
       if (syncNote) subRows.push(h('div.t-meta.faint', { text: syncNote, style: 'padding:6rem 14rem' }));
       const sizes = Object.keys(SUB_SIZES), st = settings().subtitles;
       const sizeAt = sizes.indexOf(st.size);
-      const setSize = d => { const n = sizes[Math.max(0, Math.min(sizes.length - 1, sizeAt + d))]; setSettings({ subtitles: Object.assign({}, st, { size: n }) }); subsEl.textContent = ''; paint(); };
-      const shift = d => { subShift = Math.round((subShift + d) * 10) / 10; paint(); };
+      const setSize = d => { const n = sizes[Math.max(0, Math.min(sizes.length - 1, sizeAt + d))]; setSettings({ subtitles: Object.assign({}, st, { size: n }) }); shownCue = null; if (picOn) picOn = {}; paint(); };
+      const shift = d => { subDelay = d ? Math.round((subDelay + d) * 10) / 10 : 0; paint(); };
       const focused = panel.contains(document.activeElement) ? Array.prototype.indexOf.call(panel.querySelectorAll('.f'), document.activeElement) : -1;
       swap(panel, h('div.cols', null, [
         h('div.tcol', null, [h('div.t-display', { text: 'Audio' }), vscroll(audioCol)]),
         h('div.tcol', null, [h('div.t-display', { text: 'Subtitles' }), vscroll(subRows),
           h('div.steprow', { 'data-row': '1' }, [h('div.k', { text: 'Size' }), h('button.f.fx.step', { onclick: () => setSize(-1) }, icon('minus', 20)), h('div.v', { text: st.size[0].toUpperCase() + st.size.slice(1) }), h('button.f.fx.step', { onclick: () => setSize(1) }, icon('plus', 20))]),
-          h('div.steprow', { 'data-row': '1' }, [h('div.k', { text: 'Timing' }), h('button.f.fx.step', { onclick: () => shift(-0.1) }, icon('minus', 20)), h('div.v' + (subShift ? '.off' : ''), { text: (subShift > 0 ? '+' : '') + subShift.toFixed(1) + 's' }), h('button.f.fx.step', { onclick: () => shift(0.1) }, icon('plus', 20))])])]));
+          h('div.steprow', { 'data-row': '1' }, [h('div.k', { text: 'Timing' }), h('button.f.fx.step', { onclick: () => shift(-0.1) }, icon('minus', 20)), h('button.f.fx.v' + (subDelay ? '.off' : ''), { onclick: () => shift(0), text: (subDelay < 0 ? '' : '+') + subDelay.toFixed(1) + ' s' }), h('button.f.fx.step', { onclick: () => shift(0.1) }, icon('plus', 20))])])]));
       const all = panel.querySelectorAll('.f');
       if (focused >= 0 && all[focused]) TV.focus(all[focused]); else focusFirst(tl);
     }
@@ -807,19 +936,23 @@ function playHit(ctx, hit, allHits) {
   let looked = false;
   function speedSheet() {
     if (!drv.canPickSpeed()) return toast('The leader sets the speed in a watch party');
-    sheet('Speed', [0.5, 0.75, 1, 1.25, 1.5, 2].map(v => ({ value: v, label: v === 1 ? 'Normal' : v + '×' })), rate, v => { rate = v; setRate(v); paintControls(); }, { parent: el });
+    sheet('Playback speed', [0.5, 0.75, 1, 1.25, 1.5, 2].map(v => ({ value: v, label: v === 1 ? 'Normal' : v + '×' })), rate, v => { rate = v; setRate(v); paintControls(); }, { parent: el });
   }
   function moreSheet() {
     const fit = SCALES.filter(s => s[0] === settings().playerScale)[0] || SCALES[0];
-    sheet('More', [{ value: 'fit', label: 'Picture: ' + fit[1], hint: 'Kept for every film' },
-      { value: 'sleep', label: 'Sleep timer: ' + sleepLabel(), hint: 'Pause after a while, or stop after this episode' },
-      { value: 'stats', label: showStats ? 'Hide stats for nerds' : 'Stats for nerds', hint: 'Peers, speed, the file and the picture' },
-      { value: 'over', label: 'Start over', hint: 'From the beginning' }], undefined, v => {
+    const on = p && chapterAt(chapters, p.time());
+    sheet('More', [chapters.length ? { value: 'chapters', label: 'Chapters', hint: on && on.name } : null,
+      { value: 'fit', label: 'Picture', hint: fit[1] },
+      { value: 'stats', label: 'Stats for nerds', hint: showStats ? 'On' : 'Off' },
+      { value: 'sleep', label: 'Sleep timer', hint: sleepLabel() },
+      { value: 'over', label: 'Start over', hint: 'From the beginning' }].filter(Boolean), undefined, v => {
+      if (v === 'chapters') sheet('Chapters', chapters.map(c => ({ value: c.at, label: c.name, hint: clock(c.at) })), on ? on.at : undefined, at => { if (!drv.onSeek(at)) p.seek(at); }, { parent: el });
       if (v === 'fit') sheet('Picture', SCALES.map(s => ({ value: s[0], label: s[1] })), fit[0], f => { setSettings({ playerScale: f }); applyFit(f); }, { parent: el });
       if (v === 'sleep') {
         sleepStep = (sleepStep + 1) % SLEEP.length;
         clearTimeout(sleepT);
         // Outlives the episode, as on the phone: a timed one still pauses the next.
+        sleepEnds = Date.now() + SLEEP[sleepStep] * 60000;
         if (SLEEP[sleepStep] > 0) sleepT = setTimeout(() => { if (playing && playing.pause) playing.pause(); sleepStep = 0; }, SLEEP[sleepStep] * 60000);
         toast(SLEEP[sleepStep] === 0 ? 'Sleep timer off' : SLEEP[sleepStep] < 0 ? 'Stop after this episode' : 'Pause in ' + SLEEP[sleepStep] + ' min');
       }
@@ -827,7 +960,7 @@ function playHit(ctx, hit, allHits) {
       if (v === 'over' && p) p.seek(0);
     }, { parent: el });
   }
-  function sleepLabel() { const s = SLEEP[sleepStep]; return s === 0 ? 'Off' : s < 0 ? 'End of episode' : s + ' min'; }
+  function sleepLabel() { const s = SLEEP[sleepStep]; return s === 0 ? 'Off' : s < 0 ? 'End of episode' : Math.max(1, Math.ceil((sleepEnds - Date.now()) / 60000)) + ' min left'; }
   function paintStats() {
     const v = document.getElementById('video');
     const row = (k, val) => val ? h('div.r', null, [h('span.k', { text: k }), h('span.v', null, [val])]) : null;
