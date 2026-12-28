@@ -889,7 +889,7 @@ function tmdbTitle(imdb, type) {
   const tv = type === 'series';
   if (!KEY.TMDB_KEY || !isImdb(imdb)) return Promise.resolve(null);
   if (tmdbTitles[imdb]) return tmdbTitles[imdb];
-  tmdbTitles[imdb] = tmdbIdOf(imdb, tv).then(id => id && tmdb(tv ? '/tv/' + id + '?append_to_response=credits,content_ratings,recommendations' : '/movie/' + id + '?append_to_response=credits,release_dates,recommendations').then(o => {
+  tmdbTitles[imdb] = tmdbIdOf(imdb, tv).then(id => id && tmdb(tv ? '/tv/' + id + '?append_to_response=credits,content_ratings,recommendations,reviews,videos' : '/movie/' + id + '?append_to_response=credits,release_dates,recommendations,reviews,videos').then(o => {
     const us = l => (l || []).filter(x => x.iso_3166_1 === 'US')[0];
     const cert = tv ? (us(o.content_ratings && o.content_ratings.results) || {}).rating
       : ((us(o.release_dates && o.release_dates.results) || {}).release_dates || []).map(x => x.certification).filter(Boolean)[0];
@@ -897,7 +897,7 @@ function tmdbTitle(imdb, type) {
     const made = ((o.credits && o.credits.crew) || []).filter(c => c.job === 'Director').concat(o.created_by || []);
     const directors = made.filter((c, i) => made.findIndex(x => x.id === c.id) === i).map(c => ({ id: c.id, name: c.name }));
     const similar = ((o.recommendations && o.recommendations.results) || []).filter(x => !x.adult).map(x => tmdbCard(x, tv ? 'tv' : 'movie')).filter(Boolean).slice(0, 15);
-    return { cert: cert || null, cast, directors, similar };
+    return Object.assign({ cert: cert || null, cast, directors, similar }, titleExtras(o, tv)); // studios, reviews, trailer: title.js
   })).catch(() => { delete tmdbTitles[imdb]; return null; });
   return tmdbTitles[imdb];
 }

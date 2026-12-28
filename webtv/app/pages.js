@@ -526,15 +526,18 @@ function detailPage(preview) {
       ctx.start = from;
       const left = leftHit(ctx);
       if (left) return playHit(ctx, left, forEp === ctx.videoId ? shownHits() : []);
-      if (!hits || forEp !== ctx.videoId) loadSources(v);
-      if (busy) paintHead('Finding sources…');
+      if (!hits || forEp !== ctx.videoId || (v && play.none)) loadSources(v); // a grey one looks once more
+      waiting = busy;
+      paintPlay();
       // A second after the first addon answers, not once the slowest has: pressed before any had, it said there were none.
       soon.then(() => bestHit() || !busy ? null : whole).then(() => {
-        paintHead();
+        waiting = false;
+        paintPlay();
         if (forEp !== ctx.videoId || topLayer() !== page.layer) return; // gone elsewhere meanwhile
-        const best = bestHit();
-        if (!best) return toast('No sources found for this one — add an addon in Settings → Addons.');
-        playHit(ctx, best, shownHits());
+        const best = bestHit(), what = v ? epCode(v.season, v.episode) : m.name;
+        if (best) return playHit(ctx, best, shownHits());
+        toast(!page.addonsFound ? 'No sources found for this one — add an addon in Settings → Addons.'
+          : lang ? 'No ' + what + ' in ' + langName(lang) + ' — change the language and try again.' : 'No sources found for ' + what + '.');
       });
     }
     // Watch.kt's warm: what Play or Resume would open, made ready while its page is on show. The first sources reorder
@@ -551,45 +554,70 @@ function detailPage(preview) {
       }, 400);
     }
 
-    function paintHead(busyLabel) {
+    // Play as things stand, in place: the remote may be on it. [found]: what each episode looked for has, by its id.
+    // Grey when nothing was found for it, and OK says so.
+    const found = {};
+    let play = null, waiting = false;
+    function paintPlay() {
+      const v = series ? upNext() : null, ctx = ctxFor(v), at = ctx.start = resumeAt(ctx.videoId), code = v ? ' ' + epCode(v.season, v.episode) : '';
+      const now = forEp === ctx.videoId ? hits : found[ctx.videoId], has = (now || []).some(x => !x.external && langMatch(x, lang)) || !!leftHit(ctx);
+      play.none = !has && !!found[ctx.videoId];
+      play.lastChild.textContent = tr(play.none ? 'No sources' : has || (series && !waiting) ? (at ? 'Resume' : 'Play') + code : 'Finding sources…');
+      ['primary', 'ring'].forEach(c => play.classList.toggle(c, !play.none));
+      play.classList.toggle('faint', play.none);
+    }
+    // Made once: painted again with the rest, the logo blinked.
+    const tmdbIn = tmdbTitle(m.id, m.type), mark = markAndStudio(m, tmdbIn.then(t => t && !kidsOn() ? t.studios : []));
+    let story = null; // in the viewer's language
+    tmdbPlot(m.id, m.type).then(s => { if (s) { story = s; paintHead(); } });
+
+    function paintHead() {
       const resumeVid = series ? upNext() : null;
       const vid = series ? resumeVid.id : m.id;
       const at = resumeAt(vid);
       const watched = !series && ratioOf(m.id) >= WATCHED_AT;
       const cert = m.certification || m.certificate;
-      const buttons = h('div.dbuttons', { 'data-row': '1' });
-      const play = tvButton(busyLabel || (series ? (at ? 'Resume ' : 'Play ') + epCode(resumeVid.season, resumeVid.episode) : at ? 'Resume' : 'Play'),
-        () => playBest(resumeVid, at), { icon: 'play', primary: true, first: true });
-      buttons.appendChild(play);
-      if (at) buttons.appendChild(tvButton('Start over', () => playBest(resumeVid, 0), { icon: 'rotate-ccw' }));
-      const listed = inList(m.id);
-      buttons.appendChild(tvButton(listed ? 'In My List' : 'My List', () => { toggleList(m); paintHead(); TV.focus(head.querySelector('.tvbtn:nth-child(' + (at ? 3 : 2) + ')')); }, { icon: listed ? 'check' : 'plus' }));
-      if (!series) buttons.appendChild(tvButton(watched ? 'Watched' : 'Mark watched', () => { setMarked(m, [m.id], !watched); paintHead(); }, { icon: watched ? 'circle-check' : 'circle' }));
-      buttons.appendChild(tvButton('Language: ' + (lang ? langName(lang) : 'Any'), () => {
+      const row = h('div.in'), buttons = h('div.track.tall.dbuttons', { 'data-row': '1' }, row), old = head.querySelector('.dbuttons');
+      const put = (key, label, onClick, o) => { const b = tvButton(label, onClick, o); b._key = key; row.appendChild(b); return b; };
+      play = put('play', 'Play', () => playBest(resumeVid, at), { icon: 'play', first: true });
+      paintPlay();
+      if (at) put('over', 'Start over', () => playBest(resumeVid, 0), { icon: 'rotate-ccw' });
+      const listed = inList(m.id), trailer = trailerOf(m) || (tm && tm.trailer);
+      put('list', listed ? 'In My List' : 'My List', () => { toggleList(m); paintHead(); }, { icon: listed ? 'check' : 'plus' });
+      if (trailer) put('trailer', 'Trailer', () => openTrailer(trailer), { icon: 'film' });
+      if (!series) put('seen', watched ? 'Watched' : 'Mark watched', () => { setMarked(m, [m.id], !watched); paintHead(); }, { icon: watched ? 'circle-check' : 'circle' });
+      put('lang', 'Language: ' + (lang ? langName(lang) : 'Any'), () => {
         sheet('Language', [{ value: '', label: 'Any' }].concat(LANGS.map(l => ({ value: l[0], label: l[1] }))), lang, v => { lang = v; paintHead(); paintSources(); });
-      }, { icon: 'languages' }));
-      const on = inFocus(), had = on && head.contains(on) ? Array.prototype.indexOf.call(on.parentNode.children, on) : -1;
+      }, { icon: 'languages' });
+      // The remote stays on its button, by what it is: others come in beside it.
+      const on = inFocus(), held = on && head.contains(on), was = held && on._key ? on : old && old._last;
+      const same = was && Array.prototype.filter.call(row.children, b => b._key === was._key)[0];
+      if (same) buttons._last = same;
       swap(head, [
-        titleMark(m, 110, 440),
+        mark,
         facts(m, '.gap14'),
         cert || watched ? h('div.row', { style: 'margin-top:12rem' }, [cert ? h('div.cert', { text: cert }) : null, watched ? h('div.watchedbadge', null, [h('div.dot', null, icon('check', 13)), 'Watched']) : null]) : null,
-        m.description ? h('div.t-body.plot.clamp4', { text: m.description }) : null,
+        story || m.description ? h('div.t-body.plot.clamp4', { text: story || m.description }) : null,
         m.cast && m.cast.length ? h('div.people.one', null, [h('b', { text: 'Starring: ' }), m.cast.slice(0, 4).join(', ')]) : null,
         (m.director || []).length ? h('div.people.one', null, [h('b', { text: (series ? 'Creators' : 'Director') + ': ' }), [].concat(m.director).slice(0, 2).join(', ')]) : null,
         m.awards ? h('div.people.one', null, [h('b', { text: 'Awards: ' }), m.awards]) : null,
         buttons
       ]);
-      if (had >= 0) land(buttons.children[had]);
+      if (held) land(mark.contains(on) ? on : same || play);
     }
 
     // TMDB's cast, makers and recommendations, and a film's collection: they come in after the page.
     let tm = null, order = null;
-    const stills = {};
+    const stills = {}, words = {}; // by season
     function paintTabs() {
       const tabs = [series ? ['episodes', 'Episodes'] : ['sources', 'Sources']];
       if (order) tabs.push(['collection', 'Collection']);
       if ((tm && tm.cast.length) || (m.cast || []).length) tabs.push(['cast', 'Cast']);
-      tabs.push(['similar', 'More like this']);
+      if (!kidsOn()) {
+        tabs.push(['similar', 'More like this']);
+        if (tm && tm.reviews.length) tabs.push(['reviews', 'Reviews']);
+        if (tm && tm.studios.length) tabs.push(['studios', series ? 'Network' : 'Studios']);
+      }
       const row = h('div.tabs', { 'data-row': '1' });
       const on = inFocus(), was = on && tabsBlock.contains(on);
       tabs.forEach(t => {
@@ -608,7 +636,7 @@ function detailPage(preview) {
     }
     // Repainted for what came in, unless the viewer is inside the tab's body.
     function arrived() { if (!tabsBlock.body || !tabsBlock.body.contains(inFocus() || null)) paintTabs(); }
-    tmdbTitle(m.id, m.type).then(t => {
+    tmdbIn.then(t => {
       if (!t) return;
       tm = t;
       if (!m.certification && t.cert) m.certification = t.cert;
@@ -625,6 +653,8 @@ function detailPage(preview) {
       else if (section === 'cast') paintCast(body);
       else if (section === 'collection') paintCollection(body);
       else if (section === 'similar') paintSimilar(body);
+      else if (section === 'reviews') body.appendChild(reviewRail(tm.reviews));
+      else if (section === 'studios') body.appendChild(studioRail(tm.studios));
       paintSources();
       if (ep) toEpisode(ep); else if (inChips) land(body.querySelector('.seasons > .in').children[chipAt]);
     }
@@ -689,14 +719,14 @@ function detailPage(preview) {
       const sn = season, at = inSeason.findIndex(v => v.id === sel);
       feed(row, inSeason, v => {
         const r = ratioOf(v.id);
-        const isSel = v.id === sel;
+        const isSel = v.id === sel, hidden = spoils(v.id), pic = (stills[sn] || {})[v.episode] || cardArt(v.thumbnail || wideOf(m));
         const card = h('div.epcard', null, [
-          h('button.f.fx.ring.still.art', { bg: (stills[sn] || {})[v.episode] || cardArt(v.thumbnail || wideOf(m)), onclick: () => { forEp = v.id; loadSources(v).then(() => { const f = srcBlock.querySelector('.source'); if (f && episodeOn() === v.id) land(f); }); paintSection(); } }, [
+          h('button.f.fx.ring.still.art', { bg: hidden ? null : pic, onclick: () => { forEp = v.id; loadSources(v).then(() => { const f = srcBlock.querySelector('.source'); if (f && episodeOn() === v.id) land(f); }); paintSection(); } }, [
+            hidden ? h('div.spoiler.art', { bg: pic }) : null,
             busy && isSel ? h('div.busy', null, spinner(30)) : null,
             isSel && !busy ? h('div.bar4.sel') : r >= WATCHED_AT ? h('div.bar4.done') : r > 0.02 ? h('div.bar4', null, h('i', { style: 'width:' + Math.round(r * 100) + '%' })) : null
           ]),
-          h('div.line', null, [h('div.num', { text: String(v.episode) }), h('div.epname.one', { text: v.name || v.title || 'Episode ' + v.episode }), r >= WATCHED_AT ? h('div.tick', null, icon('circle-check', 18)) : null]),
-          v.overview || v.description ? h('div.t-meta.ov.clamp2', { text: v.overview || v.description }) : null
+          h('div', null, epWords(v))
         ]);
         card._ep = v.id;
         return card;
@@ -710,15 +740,23 @@ function detailPage(preview) {
       chips._last = chipsIn.querySelector('.chip.on');
       add(body, [chips, epsRow]);
       // TMDB's stills, where metahub has none (much of anime past season 1): laid on in place, focus kept.
-      const lay = map => Array.prototype.forEach.call(row.querySelectorAll('.still'), (b, i) => { const u = map[inSeason[i].episode]; if (u) b.style.backgroundImage = 'url(' + JSON.stringify(u) + ')'; });
+      const lay = map => Array.prototype.forEach.call(row.querySelectorAll('.still'), (b, i) => { const u = map[inSeason[i].episode]; if (u) (b.querySelector('.spoiler') || b).style.backgroundImage = 'url(' + JSON.stringify(u) + ')'; });
       if (!stills[sn] && sn > 0) tmdbStills(m.id, sn).then(map => { stills[sn] = map; if (body.contains(row)) lay(map); });
+      // The names and stories in the viewer's language, the same way.
+      if (!words[sn]) episodeWords(m.id, sn).then(map => { words[sn] = map; if (body.contains(row)) Array.prototype.forEach.call(row.children, (c, i) => swap(c.lastChild, epWords(inSeason[i]))); });
+    }
+    // Under an episode's picture: its number, name and story; one that would spoil keeps them to itself.
+    function epWords(v) {
+      const hidden = spoils(v.id), here = (words[v.season] || {})[v.episode] || {}, story = hidden ? 'Hidden until you watch it.' : here.story || v.overview || v.description;
+      return [h('div.line', null, [hidden ? null : h('div.num', { text: String(v.episode) }), h('div.epname.one', { text: !hidden && (here.name || v.name || v.title) || 'Episode ' + v.episode }), ratioOf(v.id) >= WATCHED_AT ? h('div.tick', null, icon('circle-check', 18)) : null]),
+        story ? h('div.t-meta.ov.clamp2', { text: story }) : null];
     }
 
     function paintCast(body) {
       const people = tm && tm.cast.length ? tm.cast.map(p => ({ id: p.id, name: p.name, character: p.role, photo: p.photo })) : m.cast.map(n => ({ name: n }));
       const row = h('div.in');
       feedRow(row, people, p => h('div.person', null, [
-        h('button.f.fx.ring.face', { bg: p.photo, onclick() { if (p.id) openPage(personPage(p)); } }, p.photo ? null : p.name.split(' ').map(w => w[0]).slice(0, 2).join('')),
+        h('button.f.fx.ring.face', { bg: p.photo, onclick() { if (p.id && !kidsOn()) openPage(personPage(p)); } }, p.photo ? null : p.name.split(' ').map(w => w[0]).slice(0, 2).join('')),
         h('div.nm.one', { text: p.name, style: 'max-width:120rem' }), p.character ? h('div.ch.one', { text: p.character, style: 'max-width:120rem' }) : null
       ]));
       body.appendChild(h('div.track.prow.tall', { 'data-row': '1' }, row));
@@ -740,12 +778,16 @@ function detailPage(preview) {
       const vid = v ? v.id : m.id;
       forEp = vid;
       hits = []; busy = true; qual = null; addonPick = null; showAll = false;
+      delete found[vid];
       paintSources();
-      const asked = findSources(m.type, vid, some => { if (forEp === vid) { hits = some; paintSources(); warm(); } });
+      paintPlay();
+      const asked = findSources(m.type, vid, some => { if (forEp === vid) { hits = some; paintSources(); paintPlay(); warm(); } });
       soon = asked.soon;
       return whole = asked.then(r => {
-        if (forEp !== vid) return;
+        found[vid] = r.hits;
+        if (forEp !== vid) return paintPlay();
         hits = r.hits; busy = false;
+        paintPlay();
         warm();
         page.addonsFound = r.addons;
         paintSources();

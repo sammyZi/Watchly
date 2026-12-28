@@ -304,16 +304,18 @@ function facts(m, cls) {
   return h('div.facts' + (cls || ''), null, [m.imdbRating ? imdbBadge(m.imdbRating) : null].concat(factsOf(m).map((f, i) => h('span.fact', { text: (i ? '  •  ' : '') + f }))));
 }
 // The title's logo when there is one, else its name set large.
-function titleMark(m, maxH, maxW, style) {
+// [onShown]: told once it is on show, with the logo's picture, or with nothing for a name.
+function titleMark(m, maxH, maxW, style, onShown) {
   const name = h('div.' + (style || 't-hero') + '.clamp2', { text: m.name || '' });
   const url = logoOf(m);
-  if (!url) return name;
+  if (!url) { if (onShown) onShown(); return name; }
   const box = h('div', null, name);
   const img = new Image();
   img.className = 'titlemark';
   img.style.height = maxH + 'rem';
   img.style.width = maxW + 'rem';
-  img.onload = () => swap(box, img);
+  img.onload = () => { swap(box, img); if (onShown) onShown(img); };
+  if (onShown) img.onerror = () => onShown();
   img.src = url;
   return box;
 }
