@@ -4,6 +4,7 @@ import assert from 'node:assert/strict';
 import { DatabaseSync } from 'node:sqlite';
 import { readFileSync } from 'node:fs';
 import { cached, sweep } from './cache.js';
+import { cachePage } from './cachepage.js';
 
 const DAY = 864e5;
 const FILM = 'v3-cinemeta.strem.io/meta/movie/tt1160419.json';
@@ -12,9 +13,12 @@ let db, env, asked, service, near;
 
 beforeEach(() => {
   db = new DatabaseSync(':memory:');
-  db.exec(readFileSync(new URL('./migrations-titles/0001_titles.sql', import.meta.url), 'utf8'));
+  for (const f of ['0001_titles', '0002_cache_page']) db.exec(readFileSync(new URL(`./migrations-titles/${f}.sql`, import.meta.url), 'utf8'));
   // Just enough of Cloudflare's D1 over Node's own SQLite, and of its cache over a Map.
-  env = { TITLES: { prepare: (sql) => ({ bind: (...a) => ({ run: async () => db.prepare(sql).run(...a), first: async () => db.prepare(sql).get(...a) ?? null }) }) } };
+  env = { TALLY_MS: 0, STATS_KEY: 'k', TITLES: {
+    prepare: (sql) => ({ bind: (...a) => ({ run: async () => ({ meta: { changes: Number(db.prepare(sql).run(...a).changes) } }), first: async () => db.prepare(sql).get(...a) ?? null, all: async () => ({ results: db.prepare(sql).all(...a) }) }) }),
+    batch: (all) => Promise.all(all.map((s) => s.all())),
+  } };
   near = new Map();
   globalThis.caches = { default: { match: async (k) => near.get(k)?.clone(), put: async (k, v) => { near.set(k, v); } } };
   asked = [];
@@ -27,9 +31,11 @@ const age = (ms) => { near.clear(); db.prepare('UPDATE titles SET at = at - ?1, 
 async function get(path, { wait = false, method = 'GET' } = {}) {
   const later = [];
   const res = await cached(new Request('https://x/cache/' + path, { method, headers: wait ? { 'x-watchly-wait': '1' } : {} }), env, { waitUntil: (p) => later.push(p) });
-  await Promise.all(later);
+  // What is left for later may leave more for later.
+  for (const p of later) await p;
   return res;
 }
+const show = async (query = '') => (await cachePage(new Request('https://x/stats/cache' + query, { headers: { authorization: 'Basic ' + btoa('me:k') } }), env)).text();
 const name = async (res) => (await res.json()).meta.name;
 
 test('not kept: said so at once, and there for the next one', async () => {
@@ -38,7 +44,8 @@ test('not kept: said so at once, and there for the next one', async () => {
   assert.equal(first.headers.get('x-watchly-cache'), '1');
   for (let i = 0; i < 3; i++) assert.equal(await name(await get(FILM)), 'Dune');
   assert.deepEqual(asked, ['https://' + FILM]);
-  assert.deepEqual(Object.keys(rows()[0]), ['path', 'body', 'size', 'at', 'seen']);
+  assert.deepEqual(Object.keys(rows()[0]), ['path', 'kind', 'name', 'size', 'at', 'seen', 'body']);
+  assert.deepEqual([rows()[0].kind, rows()[0].name], ['Titles', 'Dune']);
   assert.equal(near.size, 1);
 });
 
@@ -49,7 +56,7 @@ test('the "not kept" does not wait for the service', async () => {
   const res = await cached(new Request('https://x/cache/' + FILM), env, { waitUntil: (p) => later.push(p) });
   assert.equal(res.status, 204);
   let_go();
-  await Promise.all(later);
+  for (const p of later) await p;
   assert.equal(rows().length, 1);
 });
 
@@ -131,7 +138,7 @@ test('what nobody asks for goes after 30 days, and asking keeps it', async () =>
 });
 
 test('past the room there is, the longest unasked for goes', async () => {
-  const put = db.prepare("INSERT INTO titles VALUES (?1, '{}', 100, ?2, ?2)");
+  const put = db.prepare("INSERT INTO titles VALUES (?1, 'Titles', NULL, 100, ?2, ?2, '{}')");
   const now = Date.now();
   for (let i = 0; i < 8; i++) put.run('p' + i, now - i);
   await sweep(env, now, 500);
@@ -165,4 +172,52 @@ test('nothing personal of TMDB, nor any other page of Wikipedia', async () => {
   for (const bad of ['api.tmdb.org/3/person/31', `api.tmdb.org/3/account?api_key=${KEY}`, `api.tmdb.org/3/search/person?query=x&api_key=${KEY}`, `api.tmdb.org/3/movie/11?x=<b>&api_key=${KEY}`,
     'en.wikipedia.org/w/api.php?action=edit&titles=x', 'en.wikipedia.org/wiki/Dune', 'api.tvmaze.com/lookup/shows?imdb=x', 'api.tiffara.com/titles/tt1/parentsGuide?a=1']) assert.equal((await get(bad)).status, 400, bad);
   assert.equal(asked.length, 0);
+});
+
+test('the totals of a day, and what went wrong', async () => {
+  const size = Buffer.byteLength(JSON.stringify({ meta: { name: 'Dune' } }));
+  await get(FILM);
+  await get(FILM);
+  await get(FILM, { wait: true });
+  service = () => new Response('slow down', { status: 429 });
+  const other = FILM.replace('1160419', '0050083');
+  await get(other, { wait: true });
+  await get(other);
+  service = () => new Response('12345', { headers: { 'content-type': 'image/webp', 'content-length': '5' } });
+  await get('images.metahub.space/poster/medium/tt1160419/img');
+  const [day] = db.prepare('SELECT * FROM traffic').all();
+  assert.deepEqual({ ...day }, { day: new Date().toISOString().slice(0, 10), looks: 5, hits: 2, pictures: 1, got: size + 5, sent: 2 * size + 5 });
+  assert.deepEqual(db.prepare('SELECT what, times FROM log').all().map((r) => ({ ...r })), [{ what: 'v3-cinemeta.strem.io answered 429', times: 2 }]);
+});
+
+test('counting that fails is not felt', async () => {
+  db.exec('DROP TABLE traffic; DROP TABLE log');
+  await get(FILM);
+  assert.equal(await name(await get(FILM)), 'Dune');
+});
+
+test('the page: password, what is stored, search, pages, clean-ups', async () => {
+  assert.equal((await cachePage(new Request('https://x/stats/cache'), env)).status, 401);
+  assert.match(await show(), /Nothing here/);
+  await get(FILM);
+  service = () => Response.json({ id: 1 });
+  await get(`api.tmdb.org/3/discover/tv?with_networks=213&page=2&api_key=${KEY}`);
+  await get('en.wikipedia.org/w/api.php?action=query&format=json&redirects=1&prop=pageimages%7Cdescription&pithumbsize=250&titles=Zo%C3%AB%20Kravitz');
+  const first = await show();
+  assert.match(first, /<b>1<\/b>titles stored/); assert.match(first, /<b>3<\/b>answers stored/);
+  assert.match(first, /<td>Dune<small>/); assert.doesNotMatch(first, /Zoë/);
+  const all = await show('?kind=All');
+  assert.match(all, /Zoë Kravitz/); assert.match(all, /networks 213/); assert.equal(all.includes(KEY), false);
+  assert.match(await show('?q=TT1160419'), /<td>Dune<small>/); assert.match(await show('?q=dUNe'), /<td>Dune<small>/);
+  assert.match(await show('?q=nothing'), /Nothing here/);
+  assert.doesNotMatch(await show('?kind=' + encodeURIComponent('"><script>') + '&q=' + encodeURIComponent('"><script>')), /<script>/);
+  db.prepare("INSERT INTO titles VALUES ('v3-cinemeta.strem.io/meta/movie/%zz.json', 'Titles', NULL, 1, 1, 1, '{}')").run();
+  assert.match(await show(), /%zz/);
+  const put = db.prepare("INSERT INTO titles VALUES (?1, 'Titles', ?1, 1, ?2, ?2, '{}')");
+  for (let i = 0; i < 60; i++) put.run('film ' + i + 'x', i + 2);
+  assert.match(await show('?q=x'), /Page 1 of 2/); assert.match(await show('?q=x&page=2'), /film 9x/);
+  await sweep(env);
+  assert.match(await show(), /Cleaned up: answers unused for 30 days<td>61/);
+  env.TITLES.batch = async () => { throw new Error('limit'); };
+  assert.match(await show(), /did not answer/);
 });

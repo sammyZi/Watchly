@@ -8,6 +8,7 @@
 //   /cache/…    titles' details, looked up here first, and what a phone's network blocks: cache.js
 
 import { cached, sweep } from './cache.js';
+import { cachePage } from './cachepage.js';
 import { ping, stats } from './count.js';
 
 export default {
@@ -18,6 +19,7 @@ export default {
     if (pathname.startsWith('/cache/')) return cached(req, env, ctx);
     if (pathname === '/ping') return ping(req, env);
     if (pathname === '/stats') return stats(req, env);
+    if (pathname === '/stats/cache') return cachePage(req, env);
     const [, kind, id] = new URL(req.url).pathname.match(/^\/(room|j)\/([0-9a-f]{32})$/) || [];
     if (kind === 'j') return new Response(join(new URL(req.url)), { headers: { 'content-type': 'text/html; charset=utf-8' } });
     if (kind !== 'room') return new Response('Watchly watch party', { status: 404 });

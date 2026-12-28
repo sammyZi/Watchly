@@ -136,4 +136,8 @@ cd party
 npx wrangler d1 migrations apply watchly-titles --remote
 ```
 
+`/stats/cache`, behind the same password as `/stats`, shows what is stored and since when, the storage
+and requests used, data in and out by day, and which services failed. A change to its tables is a new
+file in `migrations-titles/`, applied with the same command before the deploy.
+
 `node --test party/cache.test.mjs` checks it.
