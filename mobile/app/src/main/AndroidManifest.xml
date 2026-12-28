@@ -15,8 +15,10 @@
     <!-- No REQUEST_INSTALL_PACKAGES: an update downloads through Android's download manager, whose
          notification installs it. Play Protect flagged a sideloaded app that installs APKs itself. -->
 
-    <!-- Android 11 on shows an app no others unless it says which: the video players, for Settings' list of them. -->
+    <!-- Android 11 on shows an app no others unless it says which: the video players, for Settings' list of them,
+         and Google Calendar, for its icon where the coming dates are added to it. -->
     <queries>
+        <package android:name="com.google.android.calendar" />
         <intent>
             <action android:name="android.intent.action.VIEW" />
             <data android:mimeType="video/*" />

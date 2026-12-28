@@ -652,9 +652,7 @@ fun LibraryScreen(watch: Watch, me: Profile, onOpen: (Title) -> Unit, onCalendar
                 if (shelf == Shelfs.HISTORY && items.isNotEmpty()) Tap({ clearing = true }, shape = CircleShape) {
                     Lc(L.drawable.lucide_ic_trash_2, Modifier.padding(8.dp), tint = Ink.muted, size = 20.dp)
                 }
-                Tap(onCalendar, Modifier.named("Calendar"), CircleShape) {
-                    Lc(L.drawable.lucide_ic_calendar_days, Modifier.padding(8.dp), tint = Ink.muted, size = 22.dp)
-                }
+                CalendarButton(onCalendar)
                 // Downloads live here now, off the tab bar; the dot says one is running.
                 Tap(onDownloads, shape = CircleShape) {
                     Box {
