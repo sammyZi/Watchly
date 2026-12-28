@@ -19,6 +19,9 @@ public static partial class Tmdb
 {
     static Studio Known(int id, string name, string logo, bool network) => new(id, name, Image("w500", $"/{logo}.png"), network);
 
+    /// <summary>TMDB can be asked: it knows whose is whose, so there are no studios without it.</summary>
+    public static bool HasKey => Key.Length > 0;
+
     /// <summary>The best known, to browse from without a title of theirs open. TMDB's numbers for them.</summary>
     public static readonly Studio[] Studios =
     {
