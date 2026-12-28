@@ -312,23 +312,33 @@ public sealed class ProfilesView : UserControl
     Control PinPad()
     {
         var p = target!;
-        var hint = Ui.Text("Enter your PIN to open this profile.", "Body", "Muted", 15);
-        hint.HorizontalAlignment = HorizontalAlignment.Center;
-        hint.Margin = new Thickness(0, 6, 0, 22);
+        var line = Ui.Text("", "Body", null, 15);
+        line.HorizontalAlignment = HorizontalAlignment.Center;
+        line.Margin = new Thickness(0, 6, 0, 22);
         var box = PinBox();
+        var card = Ui.Card(box, "Surface", 8, new Thickness(12, 6, 12, 6));
+        var wrong = false;
+        var look = PinWait(line, p.Id, wait =>
+        {
+            // Dimmed and read-only rather than disabled, which would drop the keyboard, and Escape with it.
+            var shut = box.IsReadOnly = wait is not null;
+            card.Opacity = shut ? 0.4 : 1;
+            line.Text = wait ?? (wrong ? "That's not the PIN. Try again." : "Enter your PIN to open this profile.");
+            line.SetResourceReference(TextBlock.ForegroundProperty, shut || wrong ? "Danger" : "Muted");
+        });
         // Opens on the fourth digit — nobody wants to reach for Enter after a PIN.
         box.TextChanged += (_, _) =>
         {
             var pin = box.Text ?? "";
             if (pin.Length < 4) return;
-            if (pin == p.Pin)
+            if (Profiles.TryPin(p.Id, pin))
             {
                 Unlocked(p);
                 return;
             }
-            hint.Text = "That's not the PIN. Try again.";
-            hint.SetResourceReference(TextBlock.ForegroundProperty, "Danger");
+            wrong = true;
             box.Text = "";
+            look();
         };
         box.Loaded += (_, _) => Dispatcher.UIThread.Post(() => box.Focus());
         var name = Ui.Text(p.Name, "Display", "Text", 32, FontWeight.Bold);
@@ -339,7 +349,51 @@ public sealed class ProfilesView : UserControl
         var back = Ui.Action("Back", "arrow-left", () => Go(Mode.Pick));
         back.HorizontalAlignment = HorizontalAlignment.Center;
         back.Margin = new Thickness(0, 24, 0, 0);
-        return Centered(new StackPanel { Children = { face, name, hint, Ui.Card(box, "Surface", 8, new Thickness(12, 6, 12, 6)), back } });
+        var pad = new StackPanel { Children = { face, name, line, card } };
+        if (p.Hint is { } words)
+        {
+            var hint = Ui.Text("", "Body", "Text", 15);
+            Words.AsIs(hint, words);
+            hint.MaxWidth = 300;
+            hint.TextAlignment = TextAlignment.Center;
+            hint.HorizontalAlignment = HorizontalAlignment.Center;
+            hint.Margin = new Thickness(0, 14, 0, 0);
+            hint.IsVisible = false;
+            Button show = null!;
+            show = Ui.Button(Ui.Text("Show hint", "Label", "Text", 14), () =>
+            {
+                show.IsVisible = false;
+                hint.IsVisible = true;
+                box.Focus();
+            }, "Row");
+            show.Padding = new Thickness(14, 8, 14, 8);
+            show.CornerRadius = new CornerRadius(18);
+            show.HorizontalAlignment = HorizontalAlignment.Center;
+            show.Margin = new Thickness(0, 8, 0, 0);
+            pad.Children.Add(show);
+            pad.Children.Add(hint);
+        }
+        pad.Children.Add(back);
+        return Centered(pad);
+    }
+
+    /// <summary>
+    /// Tells <paramref name="show"/> how long <paramref name="id"/>'s PIN can't be tried for, in words, twice a second until
+    /// it can, then null. Told once here; the answer looks again, after a wrong try. Stops with <paramref name="on"/>.
+    /// </summary>
+    public static Action PinWait(Control on, string id, Action<string?> show)
+    {
+        var timer = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(500) };
+        void Look()
+        {
+            var left = Profiles.PinWaitLeft(id);
+            timer.IsEnabled = left > 0;
+            show(left > 0 ? $"Too many wrong tries. Try again in {Format.Clock((left + 999) / 1000)}" : null);
+        }
+        timer.Tick += (_, _) => Look();
+        on.Unloaded += (_, _) => timer.Stop();
+        Look();
+        return Look;
     }
 
     /// <summary>Four digits, shown as dots. Its Text is the PIN, TextChanged its PasswordChanged.</summary>

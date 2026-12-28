@@ -63,6 +63,9 @@ public static class Words
         if (next != now) t.Text = next;
     }
 
+    /// <summary>A name or someone's own words, shown as they are: bound text is left alone here.</summary>
+    public static void AsIs(TextBlock t, string words) => t.SetBinding(TextBlock.TextProperty, new Binding { Source = words });
+
     /// <summary>The screens open now in the language just picked; the rest turn to it as they load.</summary>
     public static void Again(DependencyObject root)
     {
