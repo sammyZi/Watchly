@@ -1314,3 +1314,5 @@ Auf diese Zeile abstimmen – drücken, wenn jemand zu sprechen beginnt
 Von Anfang an
 Dieser Titel
 Folge {1}
+Schnellerer Start
+Solange die Seite eines Titels offen ist, lädt das Video schon, das „Abspielen“ öffnen würde, und startet dann fast sofort.

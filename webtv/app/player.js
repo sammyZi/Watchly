@@ -50,20 +50,24 @@ function swarmAsk(ctx, hit) {
   const at = spot !== false && d > ctx.start ? '&at='+ (ctx.start / d).toFixed(4) : '';
   return { q, file: 'idx=' + (s.fileIdx != null ? s.fileIdx : -1) + (ctx.season ? '&s=' + ctx.season + '&e=' + ctx.episode : ''), at };
 }
-// Watch.kt's keepWarm: the release a title's page would play, its peers and file list got ready while the page is on
-// show — Play then goes on with it. Let go of half a minute after the page has gone, unless it plays or is asked for
+// Watch.kt's keepWarm: the release a title's page would play, its peers, file list and start got ready while the page is
+// on show, more of its start once that was [WARM_STAYED_MS] — Play then goes on with it. Let go of half a minute after the page has gone, unless it plays or is asked for
 // again. Not with TorBox, which may have the film, nor a link, which needs none of it.
-let warmHash = null, coolT = 0;
+const WARM_STAYED_MS = 5000; // Calibration knob, the phone's.
+let warmHash = null, warmFile = '', coolT = 0, stayedT = 0; // warmFile: the episode of it, a pack holding several
 function keepWarm(ctx, hit) {
-  if (hit.direct || hit.external || torboxKey()) return;
+  if (!settings().warmUp || hit.direct || hit.external || torboxKey()) return;
   clearTimeout(coolT);
   const hash = hit.stream.infoHash.toLowerCase(), a = swarmAsk(ctx, hit);
-  if (warmHash === hash) return;
-  warmHash = hash;
-  TV.service().then(base => { if (warmHash === hash) return TV.getJSON(base + '/' + hash + '/warm?' + a.file + a.at + a.q, 5000); }).catch(() => {});
+  if (warmHash === hash && warmFile === a.file) return;
+  warmHash = hash; warmFile = a.file;
+  const ask = more => TV.service().then(base => { if (warmHash === hash && warmFile === a.file) return TV.getJSON(base + '/' + hash + '/warm?' + a.file + a.at + a.q + more, 5000); }).catch(() => {});
+  ask('');
+  clearTimeout(stayedT);
+  stayedT = setTimeout(() => ask('&stayed=1'), WARM_STAYED_MS);
 }
 function letCool() {
-  clearTimeout(coolT);
+  clearTimeout(coolT); clearTimeout(stayedT);
   const hash = warmHash;
   if (hash) coolT = setTimeout(() => { warmHash = null; TV.service().then(base => TV.getJSON(base + '/' + hash + '/cool', 5000)).catch(() => {}); }, 30000);
 }
@@ -144,7 +148,7 @@ function chapterAt(chapters, at) { return chapters.filter(c => c.at <= at + 0.5)
 const HOLD_MAX_MS = 45000;
 function playHit(ctx, hit, allHits) {
   if (playing) playing.close(true);
-  clearTimeout(coolT); warmHash = null; // what was made ready is played, or gives way to what is
+  clearTimeout(coolT); clearTimeout(stayedT); warmHash = null; // what was made ready is played, or gives way to what is
   const m = ctx.meta;
   const series = m.type === 'series' && ctx.season != null;
   const epLine = series ? epCode(ctx.season, ctx.episode) + (ctx.epTitle ? '  ·  ' + ctx.epTitle : '') : '';

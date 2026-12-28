@@ -1314,3 +1314,5 @@ Sincronizza con questa riga: premi quando qualcuno inizia a parlare
 Dall'inizio
 Questo titolo
 episodio {1}
+Avvio più rapido
+Mentre la pagina di un titolo è aperta, il video che Riproduci aprirebbe inizia a caricarsi, così parte quasi subito.

@@ -56,7 +56,7 @@ function wait(what, test) {
 function kept(hash) { try { return fs.readdirSync(path.join(process.env.WATCHLY_CACHE, hash, 'pieces')).map(Number); } catch (e) { return []; } }
 
 var film = [{ name: 'film.mp4', data: crypto.randomBytes(3 * MB) }];
-var pack = [{ name: 'Show.S01E01.mp4', data: crypto.randomBytes(8 * MB) }, { name: 'Show.S01E02.mp4', data: crypto.randomBytes(8 * MB) }];
+var pack = [{ name: 'Show.S01E01.mp4', data: crypto.randomBytes(30 * MB) }, { name: 'Show.S01E02.mp4', data: crypto.randomBytes(8 * MB) }]; // 120 pieces, and 32
 seed('film', film, function (A, seedA) {
   seed('pack', pack, function (B, seedB) {
     server.start(function (err) {
@@ -69,14 +69,21 @@ seed('film', film, function (A, seedA) {
         assert.ok(r.body.equals(film[0].data));
         return wait('the film on the disk', function () { return kept(A).length === 12; });
       }).then(function () { return get(B + '/warm?x=0&s=1&e=1'); }).then(function () {
-        return wait('the pack made ready', function () { return kept(B).length >= 8; }); // the first 2 MB, and no more
+        return wait('the pack made ready', function () { return kept(B).length >= 32; }); // the first 8 MB, and no more
       }).then(function () {
         assert.strictEqual(kept(A).length, 12, 'the last film stays while another is only looked at');
         return get(B + '/cool');
       }).then(function () { return wait('let go of', function () { return !kept(B).length; }); }).then(function () {
         return get(B + '/warm?x=0&s=1&e=1');
-      }).then(function () { return wait('made ready again', function () { return kept(B).length >= 8; }); }).then(function () {
-        assert.ok(kept(B).length < 12, 'only what a player reads first');
+      }).then(function () { return wait('made ready again', function () { return kept(B).length >= 32; }); }).then(function () {
+        return new Promise(function (ok) { setTimeout(ok, 1000); });
+      }).then(function () {
+        assert.ok(kept(B).length < 36, 'only its start');
+        return get(B + '/warm?x=0&s=1&e=1&stayed=1');
+      }).then(function () { return wait('more, its page stayed on', function () { return kept(B).length >= 96; }); }).then(function () {
+        return new Promise(function (ok) { setTimeout(ok, 1000); });
+      }).then(function () {
+        assert.ok(kept(B).length < 100, 'and no more than that: ' + kept(B).length);
         var t = Date.now();
         return get(B + '/create?x=0&s=1&e=1').then(function () { assert.ok(Date.now() - t < 1000, 'Play goes on with it at once'); });
       }).then(function () {
@@ -89,12 +96,12 @@ seed('film', film, function (A, seedA) {
         });
       }).then(function () {
         var ask = setInterval(function () { get('stats').catch(function () {}); }, 200);
-        return wait('all of the episode, unread', function () { return kept(B).filter(function (i) { return i < 32; }).length === 32; }).then(function () { clearInterval(ask); });
+        return wait('all of the episode, unread', function () { return kept(B).filter(function (i) { return i < 120; }).length === 120; }).then(function () { clearInterval(ask); });
       }).then(function () {
         return get(B + '/next?x=0&s=1&e=2');
       }).then(function (r) {
         assert.strictEqual(JSON.parse(r.body).ok, true);
-        return wait('the next episode’s start', function () { var k = kept(B); return [32, 33, 34, 35, 36, 37, 38, 39].every(function (i) { return k.indexOf(i) >= 0; }); });
+        return wait('the next episode’s start', function () { var k = kept(B); return [120, 121, 122, 123, 124, 125, 126, 127].every(function (i) { return k.indexOf(i) >= 0; }); });
       }).then(function () { return get(B + '/0'); }).then(function (r) {
         assert.ok(r.body.equals(pack[0].data));
         // One nobody has, given up for another: who waits on it hears at once, not after its minute.

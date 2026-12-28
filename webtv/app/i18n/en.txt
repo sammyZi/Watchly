@@ -1314,3 +1314,5 @@ Sync to this line — press as someone starts speaking
 From the beginning
 This title
 episode {}
+Faster start
+While a title's page is open, the video Play would open starts loading, so it begins almost at once.

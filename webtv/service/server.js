@@ -393,19 +393,26 @@ function lead(engine, before, stream) {
 // MKV's end (its index — Chromium and AVPlay both read it first) and the resume spot. Big packs have 16 MB pieces,
 // so that chain took half a minute. As Android's piece deadlines, they are all asked for at once, as the film opens.
 // later: it is the next episode's (TorrentStream.kt's prefetch), fetched with what the one playing leaves over.
+var RUN = 2 * 1024 * 1024; // what the player reads at each spot before it moves on
 function prefetch(engine, file, at, later) {
-  var RUN = 2 * 1024 * 1024; // what the player reads at each spot before it moves on
   var spots = [0];
   if (/\.mkv$/i.test(file.name)) spots.push(Math.max(0, file.length - RUN));
   if (at > 0 && at < 1) spots.push(Math.floor(file.length * at));
-  spots.forEach(function (pos) {
-    var before = engine.selection.slice();
-    var s = file.createReadStream({ start: pos, end: Math.min(pos + RUN, file.length) - 1 });
-    engine.selection.forEach(function (x) { if (before.indexOf(x) < 0) { x.ahead = true; if (later) x.priority = 0; } });
-    s.on('error', function () {});
-    s.resume();
-  });
+  spots.forEach(function (pos) { ahead(engine, file, pos, pos + RUN, later); });
 }
+function ahead(engine, file, from, to, later) {
+  to = Math.min(to, file.length);
+  if (from >= to) return;
+  var before = engine.selection.slice();
+  var s = file.createReadStream({ start: from, end: to - 1 });
+  engine.selection.forEach(function (x) { if (before.indexOf(x) < 0) { x.ahead = true; if (later) x.priority = 0; } });
+  s.on('error', function () {});
+  s.resume();
+}
+// How much is made ready of a film whose page is on show, from where it would begin: at once, and once the page was
+// stayed on, as on the phone. The film watched last is still on the disk beside it: an eighth of a small budget at most.
+// Calibration knobs.
+var WARM = 8 * 1048576, WARM_STAYED = Math.min(24 * 1048576, BUDGET / 8 || Infinity);
 
 function serveFile(req, res, file, key) {
   var size = file.length;
@@ -717,13 +724,18 @@ var server = http.createServer(function (req, res) {
     });
   }
   // /{hash}/warm?idx=&s=&e=&at=&tr=  →  at once: the film Play would open, made ready while its page is on show — peers,
-  // file list, and what a player reads first. The app asks only while nothing plays. /{hash}/cool: the page has gone.
+  // file list, what a player reads first, and more of its start behind that; &stayed=1, a while later: more again.
+  // The app asks only while nothing plays. /{hash}/cool: the page has gone.
   if (parts[1] === 'warm') {
     json(res, 200, { ok: true });
     return open(hash, trackers, function (err, engine) {
-      if (err) return;
+      if (err || !current || current.engine !== engine || !current.warm) return; // played meanwhile: the player says what it wants
       var i = pick(engine.files, Number(u.query.idx === undefined ? -1 : u.query.idx), Number(u.query.s) || 0, Number(u.query.e) || 0);
-      if (i >= 0) prefetch(engine, engine.files[i], Number(u.query.at) || 0);
+      if (i < 0) return;
+      var file = engine.files[i], at = Number(u.query.at) || 0, from = at > 0 && at < 1 ? Math.floor(file.length * at) : 0;
+      if (u.query.stayed) return ahead(engine, file, from + WARM, from + WARM_STAYED, true);
+      prefetch(engine, file, at);
+      ahead(engine, file, from + RUN, from + WARM, true);
     }, true);
   }
   if (parts[1] === 'cool') {

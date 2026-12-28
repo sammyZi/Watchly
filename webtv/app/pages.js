@@ -1547,6 +1547,7 @@ function settingsPage() {
         kids.push(section('Torrent engine', 'Watchly’s own engine runs on this TV and streams from peers as the film plays.', status));
       }
       if (page === 'Playback') {
+        kids.push(section('Faster start', 'While a title\'s page is open, the video Play would open starts loading, so it begins almost at once.', onOff('warmUp')));
         kids.push(section('Are you still watching?', 'After three episodes in a row with nobody touching the player, it asks before going on.', onOff('stillWatching')));
         kids.push(section('Content warnings', 'As a film or episode starts: its age rating, and how much violence, language and the like viewers say it has.', onOff('contentWarnings')));
         kids.push(section('Skip intro', 'Where an episode\'s intro is known, jump past it by itself instead of showing the Skip intro button. Once per episode — rewind to watch it.',

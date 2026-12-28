@@ -1314,3 +1314,5 @@ Sincronizar con esta línea: pulsa cuando alguien empiece a hablar
 Desde el principio
 Este título
 episodio {1}
+Inicio más rápido
+Mientras la página de un título está abierta, el vídeo que abriría Reproducir empieza a cargarse y así comienza casi al instante.

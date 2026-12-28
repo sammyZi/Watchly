@@ -1314,3 +1314,5 @@ Bu satıra eşitle — biri konuşmaya başlayınca basın
 Baştan
 Bu yapım
 bölüm {1}
+Daha hızlı başlangıç
+Bir yapımın sayfası açıkken Oynat’ın açacağı video yüklenmeye başlar, böylece neredeyse anında oynar.

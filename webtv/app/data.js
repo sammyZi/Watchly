@@ -343,7 +343,7 @@ const DEFAULT_SETTINGS = {
   genres: [], accent: '', audioLang: '', subLang: '', subLang2: '', subtitles: { size: 'normal', yellow: false, box: false, edge: 'outline', raise: 0, font: '' },
   hideSounds: false, stillWatching: false, contentWarnings: true, hideSpoilers: false, localDetails: true, tintPages: false,
   homeOrder: [], homeHidden: [], episodeAlerts: true, prepareMb: 1, addTrackers: true, cacheCapMb: 0,
-  playerScale: 'fit', artTint: true, autoSkipIntro: false,
+  playerScale: 'fit', artTint: true, autoSkipIntro: false, warmUp: true,
   partyOn: true, partyName: '', partyAsks: 'ask', partyWaitSec: 0, partyShowChat: true, partyShowReactions: true, partySmooth: true
 };
 function settings() {
@@ -1297,7 +1297,7 @@ function restoreBackup(text) {
   if (st) {
     const has = k => st[k] !== undefined && st[k] !== null;
     if (has('prepareMb')) patch.prepareMb = [1, 4, 8, 16].reduce((a, b) => Math.abs(b - st.prepareMb) < Math.abs(a - st.prepareMb) ? b : a, 4);
-    ['addTrackers', 'artTint', 'autoSkipIntro', 'episodeAlerts', 'partyOn', 'partySmooth', 'partyShowChat', 'partyShowReactions'].forEach(k => { if (typeof st[k] === 'boolean') patch[k] = st[k]; });
+    ['addTrackers', 'artTint', 'autoSkipIntro', 'warmUp', 'episodeAlerts', 'partyOn', 'partySmooth', 'partyShowChat', 'partyShowReactions'].forEach(k => { if (typeof st[k] === 'boolean') patch[k] = st[k]; });
     if (has('subLang')) patch.subLang = phoneLang(st.subLang);
     if (has('audioLang')) patch.audioLang = phoneLang(st.audioLang);
     if (typeof st.partyName === 'string') patch.partyName = st.partyName.slice(0, 24);

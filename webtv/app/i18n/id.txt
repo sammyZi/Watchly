@@ -1314,3 +1314,5 @@ Sinkronkan ke baris ini — tekan saat seseorang mulai berbicara
 Dari awal
 Judul ini
 episode {1}
+Mulai lebih cepat
+Selama halaman sebuah judul terbuka, video yang akan dibuka Putar mulai dimuat, jadi langsung mulai hampir seketika.

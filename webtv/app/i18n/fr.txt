@@ -1314,3 +1314,5 @@ Caler sur cette ligne — appuyez quand quelqu'un commence à parler
 Depuis le début
 Ce titre
 épisode {1}
+Démarrage plus rapide
+Tant que la page d'un titre est ouverte, la vidéo que Lecture ouvrirait commence à se charger et démarre presque aussitôt.
