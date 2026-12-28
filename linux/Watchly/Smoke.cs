@@ -589,6 +589,27 @@ static class Smoke
             }
         }
 
+        // What the player draws over a film, none of it reached by one that is missing.
+        using (var player = new PlayerView(new PlaybackRequest { Title = "missing.mkv", LocalPath = Path.Combine(Path.GetTempPath(), "watchly-smoke-missing.mkv") }))
+        {
+            // Its cards go by its size.
+            Layout(player, "player");
+            foreach (var (name, make) in player.Panels())
+            {
+                try { Layout(make(), $"player {name}"); }
+                catch (Exception ex) { Failures.Add($"player {name}: {ex.GetBaseException().Message}"); }
+            }
+        }
+
+        // libVLC turns down all of its options over one it doesn't know.
+        try { using var vlc = new LibVLCSharp.Shared.LibVLC(PlayerExtras.VlcArgs(new AppSettings { SubEdge = "shadow", SubRaise = 20, SubFont = "serif", NightMode = true, EqualizerOn = true }, 1080).ToArray()); }
+        catch (Exception ex) { Failures.Add($"libVLC with every option on: {ex.GetBaseException().Message}"); }
+
+        // A subtitle file with its sounds taken out keeps its own alphabet: Unicode with a mark at its head, and Latin 1.
+        foreach (var (code, mark) in new[] { (System.Text.Encoding.Unicode, "\uFEFF"), (System.Text.Encoding.Latin1, "") })
+            Eq(code.GetString(PlayerView.Quieted(code.GetBytes(mark + "1\n00:00:01,000 --> 00:00:02,000\n[door]\n\n2\n00:00:03,000 --> 00:00:04,000\nCafé.\n")) ?? Array.Empty<byte>()),
+                mark + "2\n00:00:03,000 --> 00:00:04,000\nCafé.\n", $"sounds hidden in {code.WebName}");
+
         // The page left open while the last five episodes of season 1 were watched: Play is season 2's first, once back.
         var left = new DetailView(show);
         Layout(left, "detail left open");

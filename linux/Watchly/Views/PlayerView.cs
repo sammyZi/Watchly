@@ -35,7 +35,7 @@ static class VlcLibrary
     // the buffer full and nothing in the log to say whether the decoder, the audio output or the stream was at fault.
     // Linux: "--avcodec-hw=any" lets libavcodec pick VA-API or VDPAU, where Windows' libVLC goes to D3D11.
     static readonly string[] Args = { "--no-video-title-show", "--no-osd", "--verbose=1", "--no-metadata-network-access", "--no-lua", "--avcodec-hw=any" };
-    static readonly System.Collections.Concurrent.ConcurrentDictionary<int, Lazy<LibVLC>> sized = new();
+    static readonly System.Collections.Concurrent.ConcurrentDictionary<string, Lazy<LibVLC>> styled = new();
 
     /// <summary>When each VLC warning was last written, and how many came since: "picture is too late" comes by the hundred.</summary>
     static readonly Dictionary<string, (long At, int Since)> heard = new();
@@ -90,16 +90,28 @@ static class VlcLibrary
     });
 
     /// <summary>
-    /// libVLC reads the subtitle size only when an instance starts — not from a media option —
-    /// so each size gets its own instance, made once (milliseconds, after Instance loaded the plugins).
+    /// libVLC reads the subtitles' look only when an instance starts — not from a media option —
+    /// so each gets its own instance, made once (milliseconds, after Instance loaded the plugins).
     /// </summary>
-    public static LibVLC For(int subRel) => sized.GetOrAdd(subRel, rel => new(() =>
+    /// <param name="height">The picture's, in pixels.</param>
+    public static LibVLC For(AppSettings s, double height)
     {
-        _ = Instance.Value;
-        var lib = new LibVLC(Args.Append($"--freetype-rel-fontsize={rel}").ToArray());
-        Listen(lib);
-        return lib;
-    })).Value;
+        var args = PlayerExtras.VlcArgs(s, height);
+        return styled.GetOrAdd(string.Join('\n', args), look => new(() =>
+        {
+            var plain = Instance.Value;
+            LibVLC lib;
+            try { lib = new LibVLC(Args.Concat(args).ToArray()); }
+            catch (VLCException e)
+            {
+                // Linux: a system's libVLC can come without the plugin an option belongs to, and then turns all of them down.
+                Log.Warn("player", $"subtitles in libVLC's own look: {e.Message}");
+                return plain;
+            }
+            Listen(lib);
+            return lib;
+        })).Value;
+    }
 
     public static void Warm() => _ = Task.Run(() => Instance.Value);
 }
@@ -136,7 +148,9 @@ public sealed partial class PlayerView : UserControl, IDisposable, IPartyPlayer
     readonly MainWindow shell = MainWindow.Shell;
     readonly VideoView video = new();
     MediaPlayer player;
-    LibVLC vlc = VlcLibrary.For(MainWindow.Shell.Settings.SubRel);
+    LibVLC vlc = VlcLibrary.For(MainWindow.Shell.Settings, PictureHeight);
+    /// <summary>In pixels, not Avalonia's units: the window's, as the player has no size of its own while it is made.</summary>
+    static double PictureHeight => MainWindow.Shell.Bounds.Height * MainWindow.Shell.RenderScaling;
     readonly Grid overlay = new() { Background = Brushes.Black };
     readonly DispatcherTimer tick = new() { Interval = TimeSpan.FromMilliseconds(300) };
     readonly DispatcherTimer hideTimer = new() { Interval = TimeSpan.FromSeconds(3.5) };
@@ -175,10 +189,14 @@ public sealed partial class PlayerView : UserControl, IDisposable, IPartyPlayer
     bool speedOpen;
     /// <summary>The picture modes, and the languages to look for subtitles in: lists to pick from too.</summary>
     bool pictureOpen, langOpen;
-    bool SheetOpen => picking || searchingSubs || more || episodesOpen || partyOpen || sourcesOpen || speedOpen || pictureOpen || langOpen;
+    /// <summary>The film's chapters, the equalizer, the subtitles' look, the fonts here, the other players here.</summary>
+    bool chaptersOpen, equalizerOpen, styleOpen, fontsOpen, playersOpen;
+    bool SheetOpen => picking || searchingSubs || more || episodesOpen || partyOpen || sourcesOpen || speedOpen || pictureOpen || langOpen
+        || chaptersOpen || equalizerOpen || styleOpen || fontsOpen || playersOpen;
     void CloseSheets()
     {
         picking = searchingSubs = more = episodesOpen = partyOpen = sourcesOpen = speedOpen = pictureOpen = langOpen = false;
+        chaptersOpen = equalizerOpen = styleOpen = fontsOpen = playersOpen = false;
         // Opened again, a list starts from its own start.
         scrolled.Clear();
     }
@@ -194,9 +212,9 @@ public sealed partial class PlayerView : UserControl, IDisposable, IPartyPlayer
     readonly Dictionary<string, Dictionary<int, string>> stills = new();
     bool episodesOpen;
     bool dismissedNext;
-    /// <summary>IntroDB's recap and intro for this episode, once it answers, and the one on now.</summary>
+    /// <summary>IntroDB's recap, intro and credits for this episode, once it answers, and the one on now.</summary>
     List<Intro> skips = new();
-    Intro? OnNow => skips.FirstOrDefault(i => i.Covers(current / 1000.0));
+    Intro? OnNow => Intro.At(skips, current / 1000.0, duration / 1000.0, next: request.Next is not null && !dismissedNext && Sleep[sleepIdx] >= 0 && !party.Guest);
     /// <summary>Once per intro: seeking back into it to watch it is not undone.</summary>
     bool autoSkipped;
     bool fullscreen;
@@ -219,7 +237,8 @@ public sealed partial class PlayerView : UserControl, IDisposable, IPartyPlayer
     bool subLoading;
     string subQuery = "";
     Progress? stats;
-    Point lastMousePos;
+    /// <summary>On the screen, and kept through the episodes: a new player under a mouse left where it was is no move.</summary>
+    static PixelPoint lastMousePos;
     DateTime lastLog = DateTime.MinValue;
     /// <summary>The overlay's own window, whose keys go to <see cref="HandleKey"/> too (see the constructor).</summary>
     TopLevel? overlayTop;
@@ -303,6 +322,8 @@ public sealed partial class PlayerView : UserControl, IDisposable, IPartyPlayer
         video.Content = overlay;
         Content = video;
 
+        // Under the controls and not rebuilt with them: it draws itself in.
+        overlay.Children.Add(new LayoutTransformControl { LayoutTransform = new ScaleTransform(ControlsScale, ControlsScale), IsHitTestVisible = false, Child = warnings });
         // Sized for a phone; on a desktop screen watched from further away everything reads
         // small. One scale keeps text, icons and buttons in proportion.
         // Dark whatever the app's theme: the panels' scroll bars and menus lie over a film.
@@ -315,6 +336,7 @@ public sealed partial class PlayerView : UserControl, IDisposable, IPartyPlayer
         overlay.PointerExited += OnOverlayMouseLeave;
         overlay.PointerPressed += OnPictureDown;
         overlay.PointerWheelChanged += OnOverlayMouseWheel;
+        overlay.AddHandler(PointerPressedEvent, (_, _) => untouched = 0, RoutingStrategies.Tunnel);
         // The shell hands this view its keys (MainWindow.OnKey); the overlay is a window of its own, and once
         // clicked it has the keyboard — its keys come here the same way. (Windows did this with a thread message filter.)
         overlay.AttachedToVisualTree += (_, _) =>
@@ -437,6 +459,7 @@ public sealed partial class PlayerView : UserControl, IDisposable, IPartyPlayer
             player.Volume = shell.Settings.Volume;
             // A player swapped in for a new subtitle size keeps the timing.
             if (subDelay != 0) player.SetSpuDelay(subDelay * 1000);
+            if (shell.Settings.AudioDelayMs != 0) player.SetAudioDelay(shell.Settings.AudioDelayMs * 1000L);
             // Too little film in hand: held on the loading screen, not begun and stopped a second later (OnTick lets it go).
             if (firstPlay && !letGo && FilmInHand() < 1)
             {
@@ -445,8 +468,11 @@ public sealed partial class PlayerView : UserControl, IDisposable, IPartyPlayer
                 return;
             }
             (letGo, heldSince, heldAt) = (true, null, null);
+            // A film opens on its picture alone: the controls come with the mouse, or stay round what is open in them.
+            var alone = firstPlay && !restorePause && !SheetOpen;
             OnPlaying();
-            Bump();
+            if (alone) { hideTimer.Stop(); showUi = false; }
+            else Bump();
             Render();
         });
         p.Paused += (_, _) => On(Render);
@@ -496,12 +522,13 @@ public sealed partial class PlayerView : UserControl, IDisposable, IPartyPlayer
     void OnOverlayMouseMove(object? sender, PointerEventArgs e)
     {
         if (disposed) return;
-        var p = e.GetPosition(overlay);
+        var p = overlay.PointToScreen(e.GetPosition(overlay));
         var dx = p.X - lastMousePos.X;
         var dy = p.Y - lastMousePos.Y;
         if (dx * dx + dy * dy > 16)
         {
             lastMousePos = p;
+            untouched = 0;
             Bump();
         }
     }
@@ -520,6 +547,7 @@ public sealed partial class PlayerView : UserControl, IDisposable, IPartyPlayer
     void OnOverlayMouseWheel(object? sender, PointerWheelEventArgs e)
     {
         if (disposed) return;
+        untouched = 0;
         StepVolume(e.Delta.Y > 0 ? 5 : -5);
         e.Handled = true;
     }
@@ -582,6 +610,12 @@ public sealed partial class PlayerView : UserControl, IDisposable, IPartyPlayer
         }
         // The torrent's file names are in now: an episode only they could place.
         _ = LoadIntro();
+        // Every video in another app, once there is something to hand it. A watch party stays here.
+        if (shell.Settings.ExternalPlayer is { Length: > 0 } app && CanGoOut)
+        {
+            if (PlayOutside(app, url, request.ResumeAt)) return;
+            Warn("That player couldn't open it, so it plays here.");
+        }
         Load(url, request.ResumeAt);
     }
 
@@ -612,7 +646,7 @@ public sealed partial class PlayerView : UserControl, IDisposable, IPartyPlayer
         timer.Tick += (_, _) =>
         {
             timer.Stop();
-            if (!disposed && !moved && SafeState != VLCState.Paused)
+            if (!disposed && !moved && outside is null && SafeState != VLCState.Paused)
                 LeaveTorBox("TorBox didn't start — trying peers. If this won't play either, this release's video may not suit this PC: try another.");
         };
         timer.Start();
@@ -633,6 +667,8 @@ public sealed partial class PlayerView : UserControl, IDisposable, IPartyPlayer
             if (k.Equals("user-agent", StringComparison.OrdinalIgnoreCase)) media.AddOption($":http-user-agent={v}");
             else if (k.Equals("referer", StringComparison.OrdinalIgnoreCase)) media.AddOption($":http-referrer={v}");
         }
+        // libVLC finds the ones beside a film by itself too, sound descriptions and all.
+        if (shell.Settings.HideSounds) media.AddOption(":no-sub-autodetect-file");
         // The ring starts over with a new loading screen, never while one is up.
         if (!Preparing) startShare = 0;
         bufferPct = 0;
@@ -668,6 +704,7 @@ public sealed partial class PlayerView : UserControl, IDisposable, IPartyPlayer
         for (var i = 0; i < 100 && NoWindow() && !disposed; i++) await Task.Delay(30);
         if (disposed || p != player) return;
         if (NoWindow()) Log.Warn("player", "no video window yet: libVLC may open its own");
+        Tune(shell.Settings);
         p.Play(media);
         p.SetRate((float)rate);
     }
@@ -743,6 +780,8 @@ public sealed partial class PlayerView : UserControl, IDisposable, IPartyPlayer
         restoreAudio = null;
         if (restorePause) player.SetPause(true);
         restorePause = false;
+        LoadChapters();
+        _ = LoadWarnings();
         _ = ApplyLangs();
     }
 
@@ -763,12 +802,17 @@ public sealed partial class PlayerView : UserControl, IDisposable, IPartyPlayer
         // A subtitle file beside the video is listed a moment after it starts.
         for (var i = 0; i < 10 && !disposed; i++)
         {
-            if (TrackFor(player.SpuDescription, sl) is { } sub)
-            {
-                if (player.Spu != sub) SetSub(sub);
-                return;
-            }
+            if (TurnOn(sl)) return;
             await Task.Delay(300);
+        }
+        // Not in this film: the second language, unless something was picked meanwhile.
+        if (!disposed && pickedSub is null && Lang.All.FirstOrDefault(l => l.Code == s.DefaultSubLang2) is { } second) TurnOn(second);
+
+        bool TurnOn(Lang lang)
+        {
+            if (TrackFor(player.SpuDescription, lang) is not { } sub) return false;
+            if (player.Spu != sub) SetSub(sub);
+            return true;
         }
     }
 
@@ -795,15 +839,21 @@ public sealed partial class PlayerView : UserControl, IDisposable, IPartyPlayer
         }
     }
 
-    /// <summary>
-    /// A size up or down. libVLC sizes subtitle text when its instance starts, so the video reopens
-    /// where it is in a player on that size's instance, with the same subtitle picked.
-    /// </summary>
-    async void ResizeSubs(int step)
+    void ResizeSubs(int step)
     {
-        if (resizing) return;
         var next = shell.Settings.Resized(step);
-        if (next.SubSize == shell.Settings.SubSize || media is null) return;
+        if (resizing || next.SubSize == shell.Settings.SubSize) return;
+        Restyle(next);
+        ShowHud($"Subtitle size: {SizeName(next.SubSize)}");
+    }
+
+    /// <summary>
+    /// Subtitles to look as <paramref name="next"/> says. libVLC settles that when its instance starts, so the video
+    /// reopens where it is in a player on that look's instance, with the same subtitle picked.
+    /// </summary>
+    async void Restyle(AppSettings next)
+    {
+        if (resizing || next == shell.Settings || media is null) return;
         resizing = true;
         try
         {
@@ -812,14 +862,14 @@ public sealed partial class PlayerView : UserControl, IDisposable, IPartyPlayer
             restoreSub = (slaveTracks.FirstOrDefault(kv => kv.Value == spu).Key, spu);
             restoreAudio = SafeAudio() is >= 0 and var voice ? voice : null;
             restorePause = SafeState == VLCState.Paused;
-            ShowHud($"Subtitle size: {SizeName(next.SubSize)}");
             var old = player;
             // Stopped before the window goes to the new player: libVLC drawing into a window taken from it
             // crashed the Windows app. Stop waits for libVLC's threads: off the UI thread.
             await Task.Run(() => { try { old.Stop(); } catch { } });
             if (disposed) return;
-            vlc = VlcLibrary.For(next.SubRel);
+            vlc = VlcLibrary.For(next, PictureHeight);
             player = NewPlayer();
+            tuned = false;
             // It has no picture mode yet, and no picture to give one to.
             appliedScale = (null, null, 0);
             hasVout = false;
@@ -833,7 +883,7 @@ public sealed partial class PlayerView : UserControl, IDisposable, IPartyPlayer
         }
     }
 
-    /// <summary>A subtitle-size swap under way: a second press waits for it, rather than swapping a player mid-stop.</summary>
+    /// <summary>A swap for the subtitles' look under way: a second press waits for it, rather than swapping a player mid-stop.</summary>
     bool resizing;
 
     static string SizeName(string key) => char.ToUpperInvariant(key[0]) + key[1..];
@@ -925,7 +975,7 @@ public sealed partial class PlayerView : UserControl, IDisposable, IPartyPlayer
         {
             var before = player.SpuDescription.Select(t => t.Id).ToHashSet();
             // libVLC selects the file itself when asked to; selecting again is a track switch.
-            player.AddSlave(MediaSlaveType.Subtitle, new Uri(path).AbsoluteUri, select);
+            player.AddSlave(MediaSlaveType.Subtitle, new Uri(shell.Settings.HideSounds ? Quiet(path) : path).AbsoluteUri, select);
             _ = LabelNewTrack(path, label, select, before);
         }
         catch (Exception ex)
@@ -967,7 +1017,8 @@ public sealed partial class PlayerView : UserControl, IDisposable, IPartyPlayer
         if (session is not null)
         {
             stats = session.Progress;
-            _ = session.KeepBuffer(current / 1000.0, duration / 1000.0);
+            if (outside is null) _ = session.KeepBuffer(current / 1000.0, duration / 1000.0);
+            else FeedOutside(session);
             seek.Downloaded = OnBar(session);
             // Well before the end — 70% through, or ten minutes left — the next episode is made ready (mobile Player.kt).
             if (request.Next is not null && duration > 0 && (current >= duration * 0.7 || duration - current <= 600_000)) _ = session.WarmNext();
@@ -1063,7 +1114,7 @@ public sealed partial class PlayerView : UserControl, IDisposable, IPartyPlayer
         started, Preparing, showUi, locked, buffering || stalled, started && IsPlayingSafe, PauseCard,
         picking, more, searchingSubs, hud, UpNextVisible, SkipIntroVisible, OnNow?.Span,
         failure, failureFatal, scaleIdx, rate, fullscreen, pip, showInfo,
-        userMuted, tracksVersion,
+        userMuted, tracksVersion, askStill, outside,
         stats != null, subLoading, subResults.Count, partyOpen, party.Signature);
 
     /// <summary>
@@ -1084,7 +1135,7 @@ public sealed partial class PlayerView : UserControl, IDisposable, IPartyPlayer
     void Refresh()
     {
         // Not while a bar is dragged: a redraw takes it out for a moment, and the mouse lets go of it.
-        if (Signature() != lastSignature && !seek.Held && !volume.Held) Render();
+        if (Signature() != lastSignature && !seek.Held && !volume.Held && bars?.Held != true) Render();
         else UpdateLive();
     }
 
@@ -1183,8 +1234,11 @@ public sealed partial class PlayerView : UserControl, IDisposable, IPartyPlayer
         var files = externalSubs.Select(s => s.Path).ToList();
         var anchored = syncedLine;
         var delay = subDelay;
+        // The lines on screen: one that was only a sound is not among them.
+        var hide = shell.Settings.HideSounds;
+        string Read(string f) => File.ReadAllText(f) is var text && hide ? SoundWords.WithoutInFile(text) : text;
         var best = await Task.Run(() => files
-            .Select(f => { try { return SubtitleSync.Find(SubtitleSync.Starts(File.ReadAllText(f)), pressMs, delay, anchored); } catch { return null; } })
+            .Select(f => { try { return SubtitleSync.Find(SubtitleSync.Starts(Read(f)),pressMs, delay, anchored); } catch { return null; } })
             .Where(m => m is not null)
             .MinBy(m => m!.DistanceMs));
         if (disposed) return;
@@ -1215,6 +1269,16 @@ public sealed partial class PlayerView : UserControl, IDisposable, IPartyPlayer
         }
         if (nearEnd && request.Next is not null && !dismissedNext)
         {
+            // Not all night: a few with nobody touching anything, and it asks first.
+            if (shell.Settings.StillWatching && untouched >= PlayerExtras.StillAfter - 1 && Party.Room is null)
+            {
+                CloseSheets();
+                askStill = true;
+                SavePosition();
+                Render();
+                return;
+            }
+            untouched++;
             PlayNext();
             return;
         }
@@ -1393,6 +1457,16 @@ public sealed partial class PlayerView : UserControl, IDisposable, IPartyPlayer
     {
         // ⌘M is the menu's Minimize, not M's mute.
         if (e.Handled || disposed || e.KeyModifiers.HasFlag(KeyModifiers.Meta)) return;
+        untouched = 0;
+        // Its page over the film takes the keys there is something for.
+        if (askStill || outside is not null)
+        {
+            if (e.Key is Key.Escape or Key.Back or Key.BrowserBack) RequestExit();
+            else if (askStill && e.Key is Key.Enter or Key.Space) PlayNext();
+            else if (e.Key is Key.F or Key.F11) ToggleFullscreen();
+            e.Handled = true;
+            return;
+        }
         if (Typing())
         {
             if (e.Key == Key.Escape) { CloseSheets(); Render(); e.Handled = true; }
@@ -2314,7 +2388,7 @@ public sealed partial class PlayerView : UserControl, IDisposable, IPartyPlayer
     async Task CloseCore()
     {
         sleepTimer.Stop();
-        if (!carrySleep) sleepIdx = 0;
+        if (!carrySleep) sleepIdx = untouched = 0;
         overlay.Background = Brushes.Black;
         Background = Brushes.Black;
         SavePosition();

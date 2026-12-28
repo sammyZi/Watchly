@@ -653,6 +653,24 @@ public sealed class MainWindow : Window
         WhatsNew.Seen();
     }
 
+    Control? stillWatching;
+
+    /// <summary>"Are you still watching?" by itself over the app, to try it from Settings: its buttons only close it.</summary>
+    public void ShowStillWatching()
+    {
+        if (stillWatching is not null) return;
+        stillWatching = PlayerView.StillWatching(HistoryList.FirstOrDefault()?.TitleName ?? "", CloseStillWatching, CloseStillWatching);
+        stillWatching.ZIndex = 60;
+        Root.Children.Add(stillWatching);
+    }
+
+    void CloseStillWatching()
+    {
+        if (stillWatching is null) return;
+        Root.Children.Remove(stillWatching);
+        stillWatching = null;
+    }
+
     void OnKey(object? sender, KeyEventArgs e)
     {
         if (picker is not null && e.Key == Key.Escape && ConfirmLayer.IsVisible)
@@ -670,6 +688,11 @@ public sealed class MainWindow : Window
         if (whatsNew is not null)
         {
             if (e.Key == Key.Escape) { CloseWhatsNew(); e.Handled = true; }
+            return;
+        }
+        if (stillWatching is not null)
+        {
+            if (e.Key is Key.Escape or Key.Enter) { CloseStillWatching(); e.Handled = true; }
             return;
         }
         if (e.Key == Key.Escape || (e.Key == Key.Left && e.KeyModifiers == KeyModifiers.Alt) || e.Key == Key.BrowserBack)
