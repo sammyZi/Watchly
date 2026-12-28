@@ -110,7 +110,8 @@ export async function sweep(env, now = Date.now(), most = MOST_BYTES) {
 
 /** Wikimedia's policy wants a name and where to find the people behind it. */
 const WIKI = 'Watchly/2 (https://github.com/sammyZi/Watchly)';
-const ask = (path, cf) => fetch('https://' + path, { headers: { 'user-agent': /^[^/]*\.wiki[pm]edia\.org\//.test(path) ? WIKI : 'WatchlyTV/2' }, cf });
+/** Given up on before the phone gives up on us (10 s): a slow service is then not taken for us being down. */
+const ask = (path, cf) => fetch('https://' + path, { headers: { 'user-agent': /^[^/]*\.wiki[pm]edia\.org\//.test(path) ? WIKI : 'WatchlyTV/2' }, cf, signal: AbortSignal.timeout(8000) });
 
 async function picture(path) {
   const res = await ask(path, { cacheEverything: true, cacheTtlByStatus: { '200-299': 30 * DAY / 1000, 404: 3600 } }).catch(() => null);

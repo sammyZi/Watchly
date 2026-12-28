@@ -126,8 +126,10 @@ networks that block or limit those.
 
 Details are kept in a second database and deleted once nobody has asked for them in 30 days. Searches
 are never stored, and nothing says who asked. The free plan allows 100,000 requests a day, shared with
-the watch party; once they are used up the apps ask the services themselves, as before. The first
-deploy makes the database; then, once:
+the watch party, so one device looks up at most 400 a day. When the Worker is down, slow or out of
+requests, the apps send it nothing for a while (a minute at first, up to an hour, or until midnight UTC
+once the day is used up) and ask the services themselves, as before. The first deploy makes the
+database; then, once:
 
 ```bash
 cd party

@@ -131,7 +131,8 @@ object Kv {
         val at = runCatching { cacheFile(key).lastModified() }.getOrDefault(0L)
         if (System.currentTimeMillis() - at < freshMs) cached(key)?.let { return@withContext it }
         try {
-            fetch().also { cache(key, it) }
+            // Some other page in its place is not kept, or it would be the answer for a day.
+            fetch().also { if (looksJson(it)) cache(key, it) }
         } catch (e: java.io.IOException) {
             cached(key) ?: throw e
         }

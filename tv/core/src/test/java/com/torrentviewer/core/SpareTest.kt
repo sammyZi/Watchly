@@ -1,12 +1,17 @@
 package com.torrentviewer.core
 
 import java.io.IOException
+import java.net.UnknownHostException
 import okhttp3.Interceptor
 import okhttp3.OkHttpClient
 import okhttp3.Protocol
 import okhttp3.Request
 import okhttp3.Response
+import okhttp3.ResponseBody.Companion.asResponseBody
 import okhttp3.ResponseBody.Companion.toResponseBody
+import okio.Buffer
+import okio.ForwardingSource
+import okio.buffer
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertThrows
 import org.junit.Test
@@ -22,6 +27,9 @@ class SpareTest {
     private var copy: Int? = 200
     private var copyWaiting: Int? = 200
     private var marked = true
+    private var copyBody = { "[copy]".toResponseBody() }
+    /** What asking our server throws. */
+    private var down: Exception? = null
 
     private val internet = Interceptor { chain ->
         val url = chain.request().url
@@ -29,16 +37,17 @@ class SpareTest {
         val wait = chain.request().header("x-watchly-wait") != null
         asked += if (!ours) "service" else if (wait) "copy+wait" else "copy"
         if (ours && "tmdb" in url.encodedPath) assertEquals("/cache/api.tmdb.org/3/movie/11?language=hi&api_key=k", "${url.encodedPath}?${url.encodedQuery}")
+        if (ours) down?.let { throw it }
         val code = (if (!ours) service else if (wait) copyWaiting else copy) ?: throw IOException("no answer")
         Response.Builder().request(chain.request()).protocol(Protocol.HTTP_1_1).code(code).message("")
-            .apply { if (ours && marked) header(Spare.MARK, "1") }.body((if (code == 204) "" else if (ours) "copy" else "service").toResponseBody()).build()
+            .apply { if (ours && marked) header(Spare.MARK, "1") }.body(if (code == 204) "".toResponseBody() else if (ours) copyBody() else "service".toResponseBody()).build()
     }
     private var server = "https://ours.example/"
     private val client = OkHttpClient.Builder().addInterceptor(Spare({ server }) { clock }).addInterceptor(internet).build()
 
     private fun get(url: String = film): String {
         asked.clear()
-        return client.newCall(Request.Builder().url(url).build()).execute().use { "${it.code} ${it.body.string()}" }
+        return client.newCall(Request.Builder().url(url).build()).execute().use { "${it.code} ${it.body.string().trim('[', ']')}" }
     }
 
     @Test fun keptItComesFromTheCopyAlone() {
@@ -87,14 +96,82 @@ class SpareTest {
         assertEquals("200 copy", get())
     }
 
-    @Test fun aPageAboutTheDaysRequestsIsNoAnswer() {
-        marked = false
-        assertEquals("200 service", get())
+    @Test fun whateverGoesWrongWithOursTheServiceAnswers() {
+        val wrong = listOf<() -> Unit>(
+            { down = IOException("connection reset") },
+            { down = java.net.SocketTimeoutException() },
+            { down = UnknownHostException() },
+            { down = IllegalStateException("anything at all") },
+            { marked = false },
+            { copy = 500; marked = false },
+            { copy = 502 },
+            { copyBody = { "<h1>Sorry</h1>".toResponseBody() } },
+            { copyBody = { "".toResponseBody() } },
+            // Breaks off half way.
+            { copyBody = { Buffer().writeUtf8("[co").let { half -> (object : ForwardingSource(half) {
+                override fun read(sink: Buffer, byteCount: Long) = super.read(sink, byteCount).also { if (it == -1L) throw IOException("cut") }
+            }) }.buffer().asResponseBody() } },
+        )
+        wrong.forEachIndexed { i, break_ ->
+            down = null; marked = true; copy = 200; copyBody = { "[copy]".toResponseBody() }
+            clock += Spare.DAY_MS
+            assertEquals("200 copy", get())
+            break_()
+            assertEquals("case $i", "200 service", get())
+        }
+    }
+
+    @Test fun nothingIsSentWhileItIsDownAndEachTimeForLonger() {
+        down = IOException("down")
+        service = null
+        for (minutes in Spare.AWAY_STEPS + 60) {
+            assertThrows(IOException::class.java) { get() }
+            assertEquals(listOf("copy", "service"), asked)
+            clock += minutes * 60_000L - 1
+            // Not for a network that blocks the service, nor a picture, nor the daily count either.
+            for (url in listOf(film, poster, "https://ours.example/ping")) {
+                assertThrows(IOException::class.java) { get(url) }
+                assertEquals(0, asked.count { it.startsWith("copy") })
+            }
+            clock += 1
+        }
+        down = null
+        assertEquals("200 copy", get())
+    }
+
+    @Test fun aDayUsedUpIsLeftAloneUntilTheNext() {
+        clock = 5 * Spare.DAY_MS + 3600_000L
         copy = 429
-        copyWaiting = 429
-        service = 403
-        clock += Spare.AWAY_MS + 1
-        assertEquals("403 service", get())
+        marked = false
+        copyBody = { "error code: 1027".toResponseBody() }
+        assertEquals("200 service", get())
+        clock = 6 * Spare.DAY_MS - 1
+        assertEquals("200 service", get())
+        assertEquals(listOf("service"), asked)
+        clock++
+        copy = 200
+        marked = true
+        copyBody = { "[copy]".toResponseBody() }
+        assertEquals("200 copy", get())
+    }
+
+    @Test fun thisDeviceBeingOfflineIsNotHeldAgainstIt() {
+        down = UnknownHostException()
+        repeat(5) { assertEquals("200 service", get()); clock += Spare.OFFLINE_MS }
+        down = null
+        assertEquals("200 copy", get())
+    }
+
+    @Test fun oneDeviceDoesNotUseUpEveryonesDay() {
+        repeat(Spare.MOST_LOOKS) { get() }
+        assertEquals("200 service", get())
+        assertEquals(listOf("service"), asked)
+        // A blocked one still gets there.
+        service = null
+        assertEquals("200 copy", get())
+        service = 200
+        clock += Spare.DAY_MS
+        assertEquals("200 copy", get())
     }
 
     @Test fun aPathTheCopyDoesNotTakeLeavesTheRestAlone() {

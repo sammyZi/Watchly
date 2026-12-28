@@ -78,6 +78,8 @@ internal object PluginRuntime {
 
     private val client: OkHttpClient by lazy {
         Net.client.newBuilder().connectTimeout(15, TimeUnit.SECONDS).readTimeout(20, TimeUnit.SECONDS)
+            // What a plugin asks, and with whose key, is no business of our server's.
+            .apply { interceptors().removeAll { it is Spare } }
             // At the connection, so a name or a redirect that leads home is stopped too.
             .addNetworkInterceptor { chain ->
                 val to = chain.connection()?.route()?.socketAddress?.address

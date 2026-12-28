@@ -296,6 +296,7 @@ class Room internal constructor(val id: String, private val key: ByteArray, val 
                 Party.log("connected to the relay")
                 AppScope.launch {
                     connected = true
+                    drops = 0
                     // Quick pings until the clock is settled, then one every half minute: a phone that
                     // moves from Wi-Fi to mobile data gets a new round trip.
                     var n = 0
@@ -330,12 +331,18 @@ class Room internal constructor(val id: String, private val key: ByteArray, val 
         })
     }
 
-    /** Dropped — a tunnel, a Wi-Fi switch: in again a few seconds on, for as long as the party lasts. */
+    /** Tries since the last connection that held. */
+    private var drops = 0
+
+    /**
+     * Dropped — a tunnel, a Wi-Fi switch: in again a few seconds on, for as long as the party lasts. Longer between
+     * tries when the server itself is down, and each would only be one more knock on it.
+     */
     private fun lost(ws: WebSocket) {
         if (ws !== socket) return
         AppScope.launch {
             connected = false
-            delay(3000)
+            delay(minOf(3000L shl minOf(drops++, 4), 30_000L))
             if (!closed && ws === socket) connect()
         }
     }
