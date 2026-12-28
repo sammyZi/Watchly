@@ -32,6 +32,9 @@ function langCode(c) { c = String(c || '').toLowerCase(); return LANG_ALIASES[c]
 function langName(c) { c = langCode(c); const l = LANGS.filter(x => x[0] === c)[0]; return l ? l[1] : c ? c.toUpperCase() : 'Unknown'; }
 const WATCHED_AT = 0.92;
 const SUB_SIZES = { small: 20, normal: 26, large: 32, huge: 40 };
+const SUB_EDGES = { outline: 'Outline', shadow: 'Shadow', none: 'No outline' };
+const SUB_RAISES = { 0: 'Bottom', 6: 'A little higher', 12: 'Higher', 20: 'Highest' };
+const SUB_FONTS = { '': 'Standard', serif: 'Serif' };
 
 /* ---------- Art ---------- */
 function isImdb(id) { return /^tt\d+/.test(id || ''); }
@@ -311,6 +314,30 @@ function removeProfile(id) {
   for (let i = 0; i < localStorage.length; i++) { const k = localStorage.key(i); if (k.indexOf('watchly.p.' + id + '.') === 0) own.push(k); }
   own.forEach(k => localStorage.removeItem(k));
 }
+function updateProfile(id, patch) {
+  const list = profiles().map(p => p.id === id ? Object.assign({}, p, patch) : p);
+  saveProfiles(list);
+  if (pstore.who && pstore.who.id === id) pstore.who = list.filter(p => p.id === id)[0];
+}
+// Four digits sets a lock, anything else clears it. A lock, not security. [hint]: the owner's own words, there for anyone who meets the PIN.
+function setPin(id, pin, hint) {
+  const on = /^\d{4}$/.test(pin);
+  updateProfile(id, { pin: on ? pin : undefined, hint: on && String(hint || '').trim() || undefined });
+}
+// How long the [wrong]th wrong PIN in a row shuts the box: not at all for four, then 30 seconds, doubling up to 15 minutes.
+function pinWait(wrong) { return wrong < 5 ? 0 : Math.min(30e3 * Math.pow(2, Math.min(wrong - 5, 5)), 900e3); }
+function pinTries(id) { return store.get('p.' + id + '.pinTries', { wrong: 0, until: 0 }); }
+// Milliseconds until it may be tried again; never more than the whole wait, or a TV's clock set back would shut the box for days.
+function pinWaitLeft(id) { const t = pinTries(id); return Math.max(0, Math.min(t.until - Date.now(), pinWait(t.wrong))); }
+// Whether [pin] opens it. Kept on the TV, so closing the app is no way round the wait.
+// ponytail: by the TV's clock, which can be set forward.
+function tryPin(id, pin) {
+  if (pinWaitLeft(id) > 0) return false;
+  const p = profiles().filter(x => x.id === id)[0], right = !!p && p.pin === pin;
+  const wrong = right ? 0 : pinTries(id).wrong + 1;
+  store.set('p.' + id + '.pinTries', right ? null : { wrong, until: Date.now() + pinWait(wrong) });
+  return right;
+}
 const DEFAULT_SETTINGS = {
   // subLang2: for a film without the first. raise: how far up from its usual place, in hundredths of the picture's height.
   // font: '' or 'serif'; edge: a key of SUB_EDGES.
@@ -337,8 +364,10 @@ function setSettings(patch) {
   applyAccent();
   return s;
 }
+// Pages, cards and lines, and how much of the accent each takes when pages are tinted (Theme.kt's Ink); the CSS name of each.
+const INKS = [['bg', 10, 0.06], ['surface', 24, 0.10], ['surface2', 38, 0.14], ['stroke', 51, 0.18]];
 function applyAccent() {
-  const c = settings().accent || '#E50914';
+  const s = settings(), c = s.accent || '#E50914';
   const root = document.documentElement.style;
   root.setProperty('--accent', c);
   const n = parseInt(c.slice(1), 16), r = n >> 16 & 255, g = n >> 8 & 255, b = n & 255;
@@ -346,6 +375,11 @@ function applyAccent() {
   root.setProperty('--accent-light', 'rgb(' + Math.round(r + (255 - r) * .5) + ',' + Math.round(g + (200 - g) * .5) + ',' + Math.round(b * .5 + 40) + ')');
   const light = (r * 299 + g * 587 + b * 114) / 1000 > 160;
   root.setProperty('--on-accent', light ? '#141414' : '#FFFFFF');
+  INKS.forEach(k => {
+    const mixed = [r, g, b].map(x => Math.round(k[1] + (x - k[1]) * (s.tintPages ? k[2] : 0))).join(',');
+    root.setProperty('--' + k[0], 'rgb(' + mixed + ')');
+    root.setProperty('--' + k[0] + '-rgb', mixed); // for a see-through one: rgba(var(--bg-rgb),.85)
+  });
 }
 
 /* ---------- TMDB: suggestions (keys.js comes from the .env files at build time; none leaves this out) ---------- */
@@ -1225,7 +1259,17 @@ function restoreBackup(text) {
     if (has('partyHoldSec')) patch.partyWaitSec = [0, 30, 60, 120].reduce((a, b) => Math.abs(b - st.partyHoldSec) < Math.abs(a - st.partyHoldSec) ? b : a, 0);
     const scale = SCALES.filter(x => x[0] === st.playerScale || x[1] === st.playerScale)[0];
     if (scale) patch.playerScale = scale[0];
-    if (has('subSize') || has('subColor') || has('subBackground')) patch.subtitles = { size: st.subSize in SUB_SIZES ? st.subSize : 'normal', yellow: st.subColor === 'yellow', box: st.subBackground === true };
+    // The phone's name for it and this app's. One it can't make out is as it comes.
+    [['hideSounds'], ['askStillWatching', 'stillWatching'], ['contentWarnings'], ['hideSpoilers'], ['localDetails'], ['tintPages']].forEach(k => {
+      const ours = k[1] || k[0];
+      if (has(k[0])) patch[ours] = typeof st[k[0]] === 'boolean' ? st[k[0]] : DEFAULT_SETTINGS[ours];
+    });
+    if (has('subLang2')) patch.subLang2 = phoneLang(st.subLang2);
+    if (['subSize', 'subColor', 'subBackground', 'subEdge', 'subRaise', 'subFont'].some(has)) patch.subtitles = {
+      size: st.subSize in SUB_SIZES ? st.subSize : 'normal', yellow: st.subColor === 'yellow', box: st.subBackground === true,
+      edge: st.subEdge in SUB_EDGES ? st.subEdge : 'outline', raise: st.subRaise in SUB_RAISES ? Number(st.subRaise) : 0,
+      font: st.subFont in SUB_FONTS ? st.subFont : '' // the phone's own font file isn't on this TV
+    };
     if (typeof st.accent === 'number') patch.accent = st.accent ? '#' + ('00000' + (st.accent & 0xFFFFFF).toString(16)).slice(-6).toUpperCase() : '';
     if (Array.isArray(st.addons)) {
       st.addons.forEach(x => {
