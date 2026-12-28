@@ -42,7 +42,10 @@ public static class Backup
         }
         if (data[Settings] is JsonObject s)
         {
+            // The other player is a program this PC starts: never one a file names.
+            var player = Store.Load(Settings, new AppSettings()).ExternalPlayer;
             Store.Save(Settings, s.DeepClone());
+            Store.Save(Settings, Store.Load(Settings, new AppSettings()) with { ExternalPlayer = player });
             count++;
         }
         if (count == 0) throw new InvalidDataException("That backup is empty");

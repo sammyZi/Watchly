@@ -750,6 +750,7 @@ public partial class MainWindow : Window
         var themeChanged = next.ThemeMode != Settings.ThemeMode;
         if (next.Accent != Settings.Accent) Theme.SetAccent(next.Accent);
         if (next.Amoled != Settings.Amoled) Theme.SetAmoled(next.Amoled);
+        Theme.SetTint(next.TintPages);
         var languageChanged = (next.Language ?? "") != (Settings.Language ?? "");
         var limitsChanged = next.MaxDownloadKbps != Settings.MaxDownloadKbps || next.MaxUploadKbps != Settings.MaxUploadKbps;
         Settings = next;
@@ -1603,6 +1604,7 @@ public partial class MainWindow : Window
         Theme.Apply(Settings.ThemeMode);
         Theme.SetAmoled(Settings.Amoled);
         Theme.SetAccent(Settings.Accent);
+        Theme.SetTint(Settings.TintPages);
         LibraryChanged?.Invoke();
         SettingsChanged?.Invoke();
         RefreshNotificationsBadge();
@@ -1813,6 +1815,9 @@ public partial class MainWindow : Window
     void OnConfirmCancel(object sender, RoutedEventArgs e) => TurnDown();
     void OnConfirmBackdrop(object sender, MouseButtonEventArgs e) => TurnDown();
     void OnSwallow(object sender, MouseButtonEventArgs e) => e.Handled = true;
+
+    /// <summary>The player's "Are you still watching?", for Settings to show.</summary>
+    public void ShowStillWatching() => Toast("Are you still watching?");
 
     public void AskClearHistory() => Confirm(
         "Clear watch history?",

@@ -687,6 +687,7 @@ public sealed class MainWindow : Window
         var themeChanged = next.ThemeMode != Settings.ThemeMode;
         if (next.Accent != Settings.Accent) Watchly.Theme.SetAccent(next.Accent);
         if (next.Amoled != Settings.Amoled) Watchly.Theme.SetAmoled(next.Amoled);
+        Watchly.Theme.SetTint(next.TintPages);
         var languageChanged = (next.Language ?? "") != (Settings.Language ?? "");
         var limitsChanged = next.MaxDownloadKbps != Settings.MaxDownloadKbps || next.MaxUploadKbps != Settings.MaxUploadKbps;
         Settings = next;
@@ -1441,6 +1442,7 @@ public sealed class MainWindow : Window
         Watchly.Theme.Apply(Settings.ThemeMode);
         Watchly.Theme.SetAmoled(Settings.Amoled);
         Watchly.Theme.SetAccent(Settings.Accent);
+        Watchly.Theme.SetTint(Settings.TintPages);
         LibraryChanged?.Invoke();
         SettingsChanged?.Invoke();
         RefreshNotificationsBadge();
@@ -1663,6 +1665,9 @@ public sealed class MainWindow : Window
         CloseConfirm();
         cancel?.Invoke();
     }
+
+    /// <summary>The player's "Are you still watching?", for Settings to show.</summary>
+    public void ShowStillWatching() => Toast("Are you still watching?");
 
     public void AskClearHistory() => Confirm(
         "Clear watch history?",

@@ -17,6 +17,7 @@ public static class Words
     {
         public string English = "";
         public string Text = "";
+        public bool AsIs;
     }
 
     static readonly ConditionalWeakTable<TextBlock, Shown> known = new();
@@ -31,6 +32,7 @@ public static class Words
     static void Show(TextBlock t)
     {
         var shown = known.GetOrCreateValue(t);
+        if (shown.AsIs) return;
         var now = t.Text ?? "";
         // Set by code since it was last translated: that is the English now.
         if (now != shown.Text) shown.English = now;
@@ -38,6 +40,13 @@ public static class Words
         shown.Text = next;
         // Not Text = next, which would cut a binding: a button's words come by one.
         if (next != now) t.SetCurrentValue(TextBlock.TextProperty, next);
+    }
+
+    /// <summary>A name or someone's own words, shown as they are.</summary>
+    public static void AsIs(TextBlock t, string words)
+    {
+        known.GetOrCreateValue(t).AsIs = true;
+        t.Text = words;
     }
 
     /// <summary>The screens open now in the language just picked.</summary>
