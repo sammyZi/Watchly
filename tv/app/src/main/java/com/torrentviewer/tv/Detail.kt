@@ -380,7 +380,11 @@ fun DetailScreen(initial: Title, watch: Watch, onBack: () -> Unit, onOrder: (Wat
             item(key = "head") {
                 Column(Modifier.onFocusEnter { pin(0) }) {
                     Column(Modifier.padding(start = Safe.x + 12.dp, end = Safe.x).widthIn(max = 600.dp)) {
-                        TitleMark(title, Modifier.widthIn(max = 440.dp), maxHeight = 110.dp)
+                        MarkAndStudio(title, studios, Modifier, maxWidth = 440.dp, maxHeight = 110.dp, Type.hero, apart = 24.dp) { s ->
+                            Focusable({ onStudio(s) }, Modifier.width(108.dp).height(61.dp), RoundedCornerShape(10.dp), 1.08f) {
+                                StudioPlate(s, Modifier.fillMaxSize(), Modifier.width(76.dp).height(33.dp))
+                            }
+                        }
                         Facts(title, Modifier.padding(top = 16.dp))
                         val finished = history.filter { it.imdb == title.imdb && it.ratio >= WATCHED_AT }.maxOfOrNull { it.at }
                         val seen = !title.isSeries && (finished != null || title.imdb in stremio.films)

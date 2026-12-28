@@ -1,10 +1,13 @@
 package com.torrentviewer.core
 
 import android.graphics.Bitmap
+import androidx.compose.animation.core.Animatable
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -18,11 +21,14 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.blur
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import coil3.compose.AsyncImage
@@ -94,6 +100,23 @@ fun StudioPlate(s: Studio, modifier: Modifier, logo: Modifier) {
             s.name, logo, contentScale = ContentScale.Fit, onError = { none = true },
         )
         else Text(s.name, Modifier.padding(horizontal = 12.dp), style = Type.label.copy(fontSize = 13.sp, color = Color.White, fontWeight = FontWeight.SemiBold, textAlign = TextAlign.Center), maxLines = 2, overflow = TextOverflow.Ellipsis)
+    }
+}
+
+/** The title's mark with its network or first studio beside it: [plate] draws that one, [apart] from the title. */
+@Composable
+fun MarkAndStudio(title: Title, studios: List<Studio>, modifier: Modifier, maxWidth: Dp, maxHeight: Dp, style: TextStyle, apart: Dp, plate: @Composable (Studio) -> Unit) {
+    val studio = studios.firstOrNull { it.logo != null }?.takeUnless { Kids.on }
+    // Not before the title's own logo: it would sit at the far side, then jump in.
+    var shown by remember(title.logo) { mutableStateOf(false) }
+    Row(modifier, verticalAlignment = Alignment.CenterVertically) {
+        TitleMark(title, Modifier.weight(1f, fill = false).widthIn(max = maxWidth), maxHeight, style) { shown = true }
+        if (shown && studio != null) {
+            // Not AnimatedVisibility, which cuts off what the TV's focus grows past its edge.
+            val fade = remember { Animatable(0f) }
+            LaunchedEffect(Unit) { fade.animateTo(1f) }
+            Box(Modifier.padding(start = apart).graphicsLayer { alpha = fade.value }) { plate(studio) }
+        }
     }
 }
 
