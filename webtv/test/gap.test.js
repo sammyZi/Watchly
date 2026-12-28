@@ -23,7 +23,7 @@ spaced.filter(r => /^wrap/.test(r[1]['flex-wrap'] || '')).forEach(r =>
   assert.ok(!Object.keys(r[1]).some(k => /^margin(-right|-bottom)?$/.test(k)), r[0] + ' is wrapped and has a margin of its own'));
 
 // The scripts' own gaps: each is a plain text, not put together, and has its class.
-(scripts.match(/(?<!-)\bgap:.{0,12}/g) || []).forEach(s => {
+(scripts.match(/(?<!-)\bgap:(?!\\).{0,12}/g) || []).forEach(s => {
   const m = /^gap: ?([\d.]+rem)[;'"`]/.exec(s);
   assert.ok(m, 'a gap core.js cannot name a class by: ' + s);
   assert.ok(made.indexOf('.g' + m[1].replace(/\W/g, '_')) >= 0, s);
