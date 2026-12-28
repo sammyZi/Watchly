@@ -80,7 +80,6 @@ import com.torrentviewer.core.SavedStore
 import com.torrentviewer.core.Scope
 import com.torrentviewer.core.Spinner
 import com.torrentviewer.core.Title
-import com.torrentviewer.core.TitleMark
 import com.torrentviewer.core.TorBox
 import com.torrentviewer.core.Type
 import com.torrentviewer.core.Watch
@@ -447,7 +446,8 @@ fun DetailScreen(initial: Title, watch: Watch, onOrder: (com.torrentviewer.core.
                     // more than it was, so the picture has room above the logo.
                     Box(Modifier.fillMaxWidth().aspectRatio(0.85f)) {
                         HeroArt(title, Modifier.fillMaxSize().bottomScrim(0.6f))
-                        TitleMark(title, Modifier.align(Alignment.BottomStart).padding(horizontal = EDGE).widthIn(max = 260.dp), maxHeight = 72.dp, style = Type.display)
+                        // 232 leaves the studio its room on a narrow phone, so the title doesn't shrink as it arrives.
+                        MarkAndStudio(title, tmdb?.studios.orEmpty(), onStudio, Modifier.align(Alignment.BottomStart).padding(horizontal = EDGE), maxWidth = 232.dp, maxHeight = 72.dp)
                     }
                 }
                 Column(
@@ -455,7 +455,7 @@ fun DetailScreen(initial: Title, watch: Watch, onOrder: (com.torrentviewer.core.
                         if (wide) Modifier.statusBarsPadding().padding(top = 56.dp).widthIn(max = 460.dp) else Modifier.padding(top = 10.dp),
                     ),
                 ) {
-                    if (wide) TitleMark(title, Modifier.widthIn(max = 320.dp).padding(bottom = 12.dp), maxHeight = 80.dp, style = Type.display)
+                    if (wide) MarkAndStudio(title, tmdb?.studios.orEmpty(), onStudio, Modifier.padding(bottom = 12.dp), maxWidth = 320.dp, maxHeight = 80.dp)
                     // With MDBList connected, every site's score on a line of its own: IMDb from Cinemeta, the rest
                     // through the account. Without it IMDb stays at the head of the facts line, as it was.
                     val mdblist by com.torrentviewer.core.Mdblist.connected.collectAsState()

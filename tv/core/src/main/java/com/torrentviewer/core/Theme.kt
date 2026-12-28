@@ -341,9 +341,12 @@ fun WatchedBadge(at: Long?, modifier: Modifier = Modifier) {
     }
 }
 
-/** The film's title logo when Cinemeta has one — the premium look — else the name set large. */
+/**
+ * The film's title logo when Cinemeta has one — the premium look — else the name set large. [onShown], for one with
+ * something beside it: the logo is then only as wide as it draws, and this says when that is known.
+ */
 @Composable
-fun TitleMark(title: Title, modifier: Modifier = Modifier, maxHeight: Dp = 110.dp, style: TextStyle = Type.hero) {
+fun TitleMark(title: Title, modifier: Modifier = Modifier, maxHeight: Dp = 110.dp, style: TextStyle = Type.hero, onShown: (() -> Unit)? = null) {
     var failed by remember(title.logo) { mutableStateOf(title.logo == null) }
     if (!failed) {
         val context = LocalContext.current
@@ -352,10 +355,12 @@ fun TitleMark(title: Title, modifier: Modifier = Modifier, maxHeight: Dp = 110.d
             contentDescription = title.title,
             contentScale = ContentScale.Fit,
             alignment = Alignment.CenterStart,
+            onSuccess = { onShown?.invoke() },
             onError = { failed = true },
-            modifier = modifier.height(maxHeight).fillMaxWidth(),
+            modifier = modifier.height(maxHeight).then(if (onShown == null) Modifier.fillMaxWidth() else Modifier),
         )
     } else {
+        LaunchedEffect(title.logo) { onShown?.invoke() }
         Text(title.title, modifier, style = style, maxLines = 2, overflow = TextOverflow.Ellipsis)
     }
 }

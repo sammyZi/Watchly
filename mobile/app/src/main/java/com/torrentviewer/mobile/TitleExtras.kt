@@ -21,6 +21,7 @@ import androidx.compose.foundation.layout.safeDrawingPadding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.grid.GridCells
@@ -191,6 +192,24 @@ fun StudioRow(heading: String, studios: List<Studio>, onStudio: (Studio) -> Unit
             items(studios, key = { "${it.network}:${it.id}" }) { s ->
                 Tap({ onStudio(s) }, Modifier.width(128.dp).height(72.dp), RoundedCornerShape(12.dp)) {
                     StudioPlate(s, Modifier.fillMaxSize(), Modifier.width(84.dp).height(36.dp))
+                }
+            }
+        }
+    }
+}
+
+/** The title's logo with its network's or first studio's beside it, which opens what else is theirs. */
+@Composable
+fun MarkAndStudio(title: Title, studios: List<Studio>, onStudio: (Studio) -> Unit, modifier: Modifier, maxWidth: Dp, maxHeight: Dp) {
+    val studio = studios.firstOrNull { it.logo != null }?.takeUnless { com.torrentviewer.core.Kids.on }
+    // Not before the title's own logo: it would sit at the far side, then jump in.
+    var shown by remember(title.logo) { mutableStateOf(false) }
+    Row(modifier, verticalAlignment = Alignment.CenterVertically) {
+        com.torrentviewer.core.TitleMark(title, Modifier.weight(1f, fill = false).widthIn(max = maxWidth), maxHeight, Type.display) { shown = true }
+        androidx.compose.animation.AnimatedVisibility(shown && studio != null, enter = androidx.compose.animation.fadeIn()) {
+            studio?.let { s ->
+                Tap({ onStudio(s) }, Modifier.padding(start = 14.dp).width(76.dp).height(44.dp), RoundedCornerShape(10.dp)) {
+                    StudioPlate(s, Modifier.fillMaxSize(), Modifier.width(54.dp).height(24.dp))
                 }
             }
         }
