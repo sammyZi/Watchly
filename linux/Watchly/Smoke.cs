@@ -568,6 +568,17 @@ static class Smoke
                 Genres = new() { "Animation" },
                 Episodes = Enumerable.Range(1, 230).Select(i => new Episode { Id = $"tt0000001:{1 + i / 100}:{i}", Season = 1 + i / 100, Number = i, Name = $"Episode {i}" }).ToList(),
             })),
+            // What TMDB adds: studios, a review and that review open, a trailer.
+            ("detail extras", () =>
+            {
+                var review = new Review("Someone", "8", "Good.", "2020-01-02");
+                var view = new DetailView(show);
+                const System.Reflection.BindingFlags own = System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Instance;
+                typeof(DetailView).GetField("tmdb", own)!.SetValue(view, new TmdbTitle("PG", new(), new(), new(), new() { new Studio(1, "Some Network", "https://example.invalid/l.png", true) }, new() { review }, "abcdefgh"));
+                typeof(DetailView).GetField("reading", own)!.SetValue(view, review);
+                typeof(DetailView).GetMethod("Render", own, Type.EmptyTypes)!.Invoke(view, null);
+                return view;
+            }),
             ("profiles", () => new ProfilesView(_ => { }, () => { }, _ => { })),
             ("what's new", () => WhatsNew.Now.Count > 0 ? new WhatsNewView(() => { }) : throw new Exception($"no notes for {Updates.Version}")),
             ("catalog", () => new CatalogView(new Shelf("Trending films", "movie"))),

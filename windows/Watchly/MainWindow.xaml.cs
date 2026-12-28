@@ -615,6 +615,8 @@ public partial class MainWindow : Window
     public void OpenRandom() => PushLayer(new PressMeView());
     public void OpenOrder(WatchOrder order) => PushLayer(new WatchOrderView(order));
     public void OpenPerson(int id, string name) => PushLayer(new PersonView(id, name));
+    // A stand-in until the studio pages are merged.
+    public void OpenStudio(Core.Studio studio) => Toast(studio.Name);
 
     public void GoBack()
     {

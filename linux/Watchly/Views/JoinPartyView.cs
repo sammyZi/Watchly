@@ -30,6 +30,8 @@ public sealed class JoinPartyView : Grid
     /// <summary>The film's full record — logo, facts, plot — once Cinemeta answers for the leader's imdb id.</summary>
     Title? title;
     string? titleFor;
+    /// <summary>Its story in the app's language, where TMDB has one.</summary>
+    string? plotHere;
 
     async void LoadTitle(string? imdb, string? kind)
     {
@@ -38,6 +40,10 @@ public sealed class JoinPartyView : Grid
         var t = await Meta.LoadTitle(imdb, kind ?? "movie");
         if (t is null || titleFor != imdb) return;
         title = t;
+        plotHere = null;
+        Render();
+        if (!MainWindow.Shell.Settings.LocalDetails || await Tmdb.Plot(imdb, t.Kind) is not { } plot || titleFor != imdb) return;
+        plotHere = plot;
         Render();
     }
 
@@ -235,9 +241,9 @@ public sealed class JoinPartyView : Grid
         notNow.Margin = new Thickness(0, 8, 0, 0);
         head.Children.Add(notNow);
 
-        if (title?.Plot is { } plot)
+        if ((plotHere ?? title?.Plot) is { } plot)
         {
-            var words = Ui.Text(plot, "Body", "Text");
+            var words = Words.AsWritten(Ui.Text(plot, "Body", "Text"));
             words.Opacity = 0.85;
             words.MaxHeight = 88;
             words.TextTrimming = TextTrimming.WordEllipsis;
