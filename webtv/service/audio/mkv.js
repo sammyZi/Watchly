@@ -203,6 +203,23 @@ function parseHeader(b, totalSize) {
   return { totalSize: totalSize, segmentDataStart: head.segment.dataStart, cuesOffset: head.segment.dataStart + spots[0x1c53bb6b], timecodeScaleNs: scale, tracks: tracks };
 }
 
+/** Its chapters, [{ at (seconds), name }], when they are whole in [b], its first bytes (Chapters.kt); else none. */
+function chaptersOf(b) {
+  try {
+    var list = headOf(b).parts.filter(function (e) { return e.id === 0x1043a770; }).pop(), out = [];
+    // The first edition that has any: a disc's other cuts are further editions.
+    (list ? children(b, list) : []).forEach(function (edition) {
+      if (edition.id !== 0x45b9 || out.length) return;
+      children(b, edition).forEach(function (atom) {
+        if (atom.id !== 0xb6 || uint(b, child(b, atom, 0x98)) === 1) return; // hidden
+        out.push({ at: (uint(b, child(b, atom, 0x91)) || 0) / 1e9, name: text(b, child(b, child(b, atom, 0x80), 0x85)) || 'Chapter ' + (out.length + 1) });
+      });
+    });
+    // One chapter is the whole film: nothing to go to.
+    return out.length > 1 ? out.sort(function (x, y) { return x.at - y.at; }) : [];
+  } catch (e) { return []; }
+}
+
 /** The index: every place a jump can land, in time order. */
 function parseCues(b, scale) {
   var cues = readElement(b, 0, b.length, false), out = [];
@@ -221,5 +238,5 @@ function parseCues(b, scale) {
 
 module.exports = {
   createRangeRequestContext: createRangeRequestContext, cancelRequestContext: cancelRequestContext, requestRange: requestRange, open: open, isOwn: isOwn, ca: ca,
-  readElement: readElement, parseHeader: parseHeader, parseCues: parseCues, parseTracks: parseTracks, headOf: headOf
+  readElement: readElement, parseHeader: parseHeader, parseCues: parseCues, parseTracks: parseTracks, headOf: headOf, chaptersOf: chaptersOf
 };

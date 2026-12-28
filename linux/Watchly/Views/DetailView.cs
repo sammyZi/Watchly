@@ -871,13 +871,14 @@ public sealed partial class DetailView : UserControl, IDisposable
         var noms = Regex.Match(text, @"(\d+) nominations?", RegexOptions.IgnoreCase);
         var headline = text.Split('.').Select(s => s.Trim()).FirstOrDefault(s => s.Length > 0 && !Regex.IsMatch(s, @"^\d+ (wins?|nominations?)", RegexOptions.IgnoreCase));
 
+        var gold = Watchly.Theme.IsLight ? "Warn" : "Imdb"; // yellow on a light page can't be read
         var trophy = new Border
         {
             Width = 42,
             Height = 42,
             CornerRadius = new CornerRadius(21),
             Background = new SolidColorBrush(Color.FromArgb(0x29, 0xf5, 0xc5, 0x18)),
-            Child = Ui.Glyph("award", 22, "Imdb"),
+            Child = Ui.Glyph("award", 22, gold),
             VerticalAlignment = VerticalAlignment.Center,
         };
         var words = new StackPanel { Margin = new Thickness(12, 0, 0, 0), VerticalAlignment = VerticalAlignment.Center };
@@ -889,7 +890,7 @@ public sealed partial class DetailView : UserControl, IDisposable
             var pills = new StackPanel { Orientation = Orientation.Horizontal, Margin = new Thickness(0, 6, 0, 0) };
             Control Pill(string label, Color tint, string brush) =>
                 Ui.Pill(new Border { Padding = new Thickness(10, 3, 10, 3), Margin = new Thickness(0, 0, 8, 0), Background = new SolidColorBrush(Color.FromArgb(0x24, tint.R, tint.G, tint.B)), Child = Ui.Text(label, "Meta", brush, 12, FontWeight.SemiBold) });
-            if (wins.Success) pills.Children.Add(Pill($"{wins.Groups[1].Value} {(wins.Groups[1].Value == "1" ? "win" : "wins")}", Color.FromRgb(0xf5, 0xc5, 0x18), "Imdb"));
+            if (wins.Success) pills.Children.Add(Pill($"{wins.Groups[1].Value} {(wins.Groups[1].Value == "1" ? "win" : "wins")}", Color.FromRgb(0xf5, 0xc5, 0x18), gold));
             if (noms.Success) pills.Children.Add(Pill($"{noms.Groups[1].Value} {(noms.Groups[1].Value == "1" ? "nomination" : "nominations")}", Color.FromRgb(0xb3, 0xb3, 0xb3), "Muted"));
             words.Children.Add(pills);
         }

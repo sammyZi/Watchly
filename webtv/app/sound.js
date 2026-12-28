@@ -37,7 +37,7 @@ function withSound(p, film) {
   const failed = {}; // tracks that wouldn't convert, by number
   let moving = null; // a file being opened: { t, d, paused, again, hold }
   let holding = null; // the caller's hold, while the film waits for enough of it to come in
-  let session = null, textOn = null, asked = 0;
+  let session = null, textOn = null, asked = 0, chapters = [];
   const tizen = TV.platform === 'tizen';
   const how = t => failed[t.number] ? null : soundHow(t, strict ? { no: RISKY, convert: tv.convert } : tv);
   const isNow = t => !!now && t.number === now.number;
@@ -197,6 +197,7 @@ function withSound(p, film) {
       Promise.race([late, Promise.all([TV.service().then(base => TV.getJSON(base + '/audio/tracks?url=' + enc(u), 180000)), TV.sound()])]).then(r => {
         if (my !== turn) return;
         tv = r[1];
+        chapters = r[0].chapters || [];
         if (!r[0].tracks.length) return;
         tracks = r[0].tracks;
         now = choose();
@@ -210,6 +211,7 @@ function withSound(p, film) {
     seek: t => { if (moving) moving.t = Math.max(0, t); else p.seek(t); },
     stop: () => { turn++; asked++; endSession(); if (p.beforeSeek) p.beforeSeek(null); p.on(() => {}); p.stop(); },
     knows: () => !!tracks,
+    chapters: () => chapters, // where they came with the tracks
     audioTracks: () => tracks ? tracks.map(t => ({ id: t.number, label: soundLabel(t) + (how(t) === 'convert' ? ' → Dolby Digital' : ''), on: isNow(t) })) : p.audioTracks(),
     setAudio: id => {
       if (!tracks) return p.setAudio(id);

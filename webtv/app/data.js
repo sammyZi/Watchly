@@ -995,29 +995,78 @@ function orderLine(o, seen) {
   return [plural(o.films.length, 'film'), done ? done + ' watched' : null, o.more ? 'more coming' : null].filter(Boolean).join('  ·  ');
 }
 
-/* ---------- Recaps and intros (IntroDb): introdb.app, then TheIntroDB ---------- */
+/* ---------- Recaps, intros and credits (IntroDb): introdb.app, then TheIntroDB ---------- */
+// Each stretch worth skipping, by its button's words: what introdb.app and TheIntroDB call it.
+const SPANS = { 'Skip recap': ['recap', 'recap'], 'Skip intro': ['intro', 'intro'], 'Skip credits': ['outro', 'credits'] };
 const skips = {};
-// The recap and the intro, whichever are known, in the order they come. Both are asked at once: a recap is often the first thing on.
+// Nothing after it: credits with no scene behind them, whose skip is the next episode.
+function toTheEnd(x, d) { return d > 0 && x.end > d - 15; }
+// What there is a button for at [at]: a moment early as an intro starts, never over the last line before the credits.
+// Credits running to the end with nothing [next] (a function) have none: they are the end.
+function skipAt(list, at, d, next) {
+  return list.filter(x => {
+    if (x.span !== 'Skip credits') return at >= x.start - 2 && at < x.end - 1 && !(d > 0 && x.end >= d - 5); // one ending past the video is someone else's cut
+    return at >= x.start && at < x.end - 1 && at > d / 2 && (!toTheEnd(x, d) || next());
+  })[0] || null;
+}
+// The recap, the intro and the credits, whichever are known, in the order they come. Both are asked at once: a recap is often the first thing on.
 function skipsOf(imdb, season, episode) {
   if (!isImdb(imdb)) return Promise.resolve([]);
   const key = imdb + ':' + season + ':' + episode;
   if (key in skips) return Promise.resolve(skips[key]);
   const at = season == null ? '' : '&season=' + season + '&episode=' + episode;
   const sec = (seg, name) => seg[name + '_sec'] != null ? Number(seg[name + '_sec']) : seg[name + '_ms'] != null ? seg[name + '_ms'] / 1000 : null;
-  const span = (seg, s, recap) => {
-    const e = seg ? sec(seg, 'end') : null;
-    return s != null && e != null && s >= 0 && e > s ? { start: s, end: e, recap } : null;
-  };
-  const ask = (url, read) => TV.getJSON(url + '?imdb_id=' + enc(imdb) + at, 8000).then(j => [read(j || {}, 'recap'), read(j || {}, 'intro')], () => []);
+  const ask = (url, read) => TV.getJSON(url + '?imdb_id=' + enc(imdb) + at, 8000).then(j => Object.keys(SPANS).map(span => {
+    const r = read(j || {}, span);
+    return r && r[0] != null && r[1] != null && r[0] >= 0 && r[1] > r[0] ? { start: r[0], end: r[1], span } : null;
+  }), () => []);
   return Promise.all([
-    season == null ? [] : ask('https://api.introdb.app/segments', (j, k) => span(j[k], j[k] ? sec(j[k], 'start') : null, k === 'recap')),
-    // There a start of null is the very beginning.
-    ask('https://api.theintrodb.org/v2/media', (j, k) => { const seg = (j[k] || [])[0]; return span(seg, seg ? sec(seg, 'start') || 0 : null, k === 'recap'); })
+    season == null ? [] : ask('https://api.introdb.app/segments', (j, k) => { const seg = j[SPANS[k][0]]; return seg && [sec(seg, 'start'), sec(seg, 'end')]; }),
+    // There a start of null is the very beginning, which credits can't be; an end of null is the end of the file, which only they can be.
+    ask('https://api.theintrodb.org/v2/media', (j, k) => {
+      const seg = (j[SPANS[k][1]] || [])[0], credits = k === 'Skip credits';
+      if (!seg) return null;
+      const s = sec(seg, 'start'), e = sec(seg, 'end');
+      return [s == null && !credits ? 0 : s, e == null && credits ? Infinity : e];
+    })
   ]).then(both => {
-    const found = both[0].concat(both[1]).filter(Boolean).filter((x, i, all) => all.findIndex(y => y.recap === x.recap) === i).sort((a, b) => a.start - b.start);
+    const found = both[0].concat(both[1]).filter(Boolean).filter((x, i, all) => all.findIndex(y => y.span === x.span) === i).sort((a, b) => a.start - b.start);
     if (found.length) skips[key] = found;
     return found;
   });
+}
+
+/* ---------- What a film holds (ContentGuide.kt): viewers' votes, from the Free IMDx API ---------- */
+const WARNINGS = { VIOLENCE: 'Violence', SEXUAL_CONTENT: 'Sex and nudity', PROFANITY: 'Strong language', ALCOHOL_DRUGS: 'Alcohol and drugs', FRIGHTENING_INTENSE_SCENES: 'Frightening scenes' };
+const WARNING_LEVELS = ['none', 'mild', 'moderate', 'severe'], WARNING_VOTES = 5; // fewer votes than this say little
+// Each kind at the level most voted for, the worst first; "none" and the barely voted are left out.
+function parseContentGuide(j) {
+  return ((j && j.parentsGuide) || []).map(kind => {
+    const votes = kind.severityBreakdowns || [], count = v => v.voteCount || 0;
+    const top = votes.slice().sort((a, b) => count(b) - count(a))[0];
+    const level = top && votes.reduce((n, v) => n + count(v), 0) >= WARNING_VOTES ? WARNING_LEVELS.indexOf(top.severityLevel) : 0;
+    return WARNINGS[kind.category] && level > 0 ? { what: WARNINGS[kind.category], level, word: ['Mild', 'Moderate', 'Severe'][level - 1] } : null;
+  }).filter(Boolean).sort((a, b) => b.level - a.level);
+}
+const guides = {};
+function contentGuide(imdb) {
+  if (!isImdb(imdb)) return Promise.resolve([]);
+  return guides[imdb] || (guides[imdb] = TV.getJSON('https://api.tiffara.com/titles/' + imdb + '/parentsGuide', 8000).then(parseContentGuide)
+    .catch(() => { delete guides[imdb]; return []; }));
+}
+
+/* ---------- Subtitles without what is there for those who can't hear (SoundWords.kt): "[door creaks]", "(sighs)", "JOHN:" ---------- */
+const IN_BRACKETS = /\[[^\]]*\]|\([^)]*\)|（[^）]*）|【[^】]*】/g;
+// "JOHN:" or "- MAN 2:" at the head of a line; "Note:" and "10:30" are words of the film. No \p{Lu}: that is Chrome 64.
+function withoutSpeaker(line) {
+  const m = /^(\s*-?\s*)([^:]+):\s*/.exec(line);
+  if (!m) return line;
+  const capital = c => c !== c.toLowerCase() && c === c.toUpperCase(), name = m[2].split('');
+  return capital(name[0]) && name.filter(capital).length > 1 && name.every(c => capital(c) || /[\d .'’#-]/.test(c)) ? m[1] + line.slice(m[0].length) : line;
+}
+// '' when nothing else was in it.
+function withoutSounds(text) {
+  return text.replace(IN_BRACKETS, '').split('\n').map(l => withoutSpeaker(l).replace(/ {2,}/g, ' ').trim()).filter(l => !/^[\s\-–—♪♫#*.]*$/.test(l)).join('\n');
 }
 
 /* ---------- Keys for this TV: SubDL and TorBox (Secrets), kept for every profile ---------- */
