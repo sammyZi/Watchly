@@ -82,7 +82,7 @@ function crewLine(label, names, known) {
 
 /* ---------- Rails ---------- */
 function studioRail(studios) {
-  return h('div.track.prow.tall', { 'data-row': '1' }, feedRow(h('div.in'), studios, s => h('button.f.fx.ring.studiocard', { onclick: () => openStudio(s) }, studioPlate(s))));
+  return h('div.track.prow.tall', { 'data-row': '1' }, feedRow(h('div.in'), studios, studioCard));
 }
 // What viewers wrote on TMDB; OK opens one to read it whole. Their words go in as they are: h() would look them up to translate.
 function reviewRail(reviews) {

@@ -14,7 +14,8 @@
 @font-face { font-family: Poppins; font-weight:800; font-display: swap; src: url(fonts/poppins_extrabold_hi.woff2); unicode-range: U+900-97F, U+1CD0-1CFF, U+200C-200D, U+25CC, U+A8E0-A8FF; }
 
 :root {
-  --bg: #0A0A0A; --surface: #181818; --surface2: #262626; --stroke: #333333;
+  --bg: #0A0A0A; --surface: #181818; --surface2: #262626; --stroke: #333333; /* these, and the two below, by applyAccent when pages are tinted */
+  --bg-rgb: 10,10,10; --surface-rgb: 24,24,24;
   --text: #FFFFFF; --muted: #B3B3B3; --faint: #7A7A7A;
   --good: #46D369; --warn: #FFB340; --danger: #FF5A4E; --imdb: #F5C518;
   --accent: #E50914; --accent-deep: #7E0509; --accent-light: #F6603F; --on-accent: #FFFFFF;
@@ -111,10 +112,10 @@ svg.i { display: block; flex: none; fill: none; stroke: currentColor; stroke-wid
 .vscroll > .in { transition: transform 360ms var(--spring); }
 .pagebody { padding: var(--sy) var(--sx) 120rem var(--gutter); }
 
-.rail { position: absolute; left: 0; top: 0; height: 100%; width: calc(var(--nav) + 24rem); z-index: 20; background: linear-gradient(to right, rgba(10,10,10,.85), transparent); }
+.rail { position: absolute; left: 0; top: 0; height: 100%; width: calc(var(--nav) + 24rem); z-index: 20; background: linear-gradient(to right, rgba(var(--bg-rgb),.85), transparent); }
 /* No backdrop blur and no width animation: a TV redraws the whole page under a blur each frame, and an
    animated width lays the menu out each frame — both lagged on an LG. A darker fade stands in for the frost. */
-.rail.open { width: 640rem; background: linear-gradient(to right, rgba(10,10,10,.94) 0%, rgba(10,10,10,.8) 40%, transparent 100%); }
+.rail.open { width: 640rem; background: linear-gradient(to right, rgba(var(--bg-rgb),.94) 0%, rgba(var(--bg-rgb),.8) 40%, transparent 100%); }
 .rail .col { position: relative; height: 100%; width: var(--nav); padding: var(--sy) 0 var(--sy) 14rem; display: flex; flex-direction: column; }
 .rail.open .col { width: 230rem; }
 .rail .who { display: flex; align-items: center; padding: 4rem; border-radius: 10rem; margin-bottom: 26rem; align-self: flex-start; --grow: 1.08; }
@@ -148,7 +149,7 @@ svg.i { display: block; flex: none; fill: none; stroke: currentColor; stroke-wid
 .bbart .pic.fade { animation: fadein 650ms var(--ease-out) both; }
 @keyframes fadein { from { opacity: 0; } }
 .heroscrims::before, .heroscrims::after { content: ''; position: absolute; pointer-events: none; z-index: 1; }
-.heroscrims::before { left: -1px; top: 0; bottom: 0; width: 55%; background: linear-gradient(to right, var(--bg) 0%, rgba(10,10,10,.85) 25%, transparent 100%); }
+.heroscrims::before { left: -1px; top: 0; bottom: 0; width: 55%; background: linear-gradient(to right, var(--bg) 0%, rgba(var(--bg-rgb),.85) 25%, transparent 100%); }
 .heroscrims::after { left: 0; right: 0; bottom: -1px; height: 55%; background: linear-gradient(to bottom, transparent, var(--bg)); }
 /* Sat on the rows' heading, not centred: a long plot ran into "Top movies on IMDb". The rows start 15% up the billboard. */
 .bbwords { position: absolute; left: var(--gutter); bottom: calc(15% + 34rem); width: 470rem; z-index: 2; }
@@ -156,7 +157,7 @@ svg.i { display: block; flex: none; fill: none; stroke: currentColor; stroke-wid
 @keyframes rise { 0% { opacity: 0; transform: translateY(12rem); } 25% { opacity: 0; } 100% { opacity: 1; transform: none; } }
 .bbwords .plot, .presswords .plot { margin-top: 10rem; color: rgba(255,255,255,.78); }
 /* Press me: the billboard on a page of its own. The words stand on the buttons, which never move. */
-.pressbar { position: absolute; left: 0; right: 0; top: 0; padding: calc(var(--sy) + 10rem) var(--sx) 48rem var(--gutter); background: linear-gradient(to bottom, rgba(10,10,10,.85), transparent); z-index: 2; }
+.pressbar { position: absolute; left: 0; right: 0; top: 0; padding: calc(var(--sy) + 10rem) var(--sx) 48rem var(--gutter); background: linear-gradient(to bottom, rgba(var(--bg-rgb),.85), transparent); z-index: 2; }
 .pressbar .chip { margin-right: 12rem; }
 .pressbar .chip svg { margin: 0 -4rem 0 8rem; }
 .presswords { position: absolute; left: var(--gutter); bottom: calc(var(--sy) + 104rem); width: 470rem; z-index: 2; }
@@ -209,7 +210,7 @@ svg.i { display: block; flex: none; fill: none; stroke: currentColor; stroke-wid
 /* Detail.kt's size: 80% wide, 82% tall. */
 .detail .bgart { position: absolute; right: 0; top: 0; width: 80%; height: 82%; background: center / cover no-repeat; transition: opacity 400ms; }
 .detail.low .bgart { opacity: .3; }
-.detail .bgart::before { content: ''; position: absolute; left: 0; top: 0; bottom: 0; width: 46%; background: linear-gradient(to right, var(--page, var(--bg)) 0%, var(--page85, rgba(10,10,10,.85)) 22%, transparent 100%); }
+.detail .bgart::before { content: ''; position: absolute; left: 0; top: 0; bottom: 0; width: 46%; background: linear-gradient(to right, var(--page, var(--bg)) 0%, var(--page85, rgba(var(--bg-rgb),.85)) 22%, transparent 100%); }
 .detail .bgart::after { content: ''; position: absolute; left: 0; right: 0; bottom: -1px; height: 32%; background: linear-gradient(to bottom, transparent, var(--page, var(--bg))); }
 /* Colours from artwork: the page in the picture's tone, deepening to its foot (Theme.kt's pageTones). */
 /* At once, not faded: the scrims over the picture take the colour at once, so a fade showed the picture's edges, and
@@ -251,7 +252,7 @@ svg.i { display: block; flex: none; fill: none; stroke: currentColor; stroke-wid
 .epcard .ov { margin-top: 4rem; color: var(--faint); }
 .qchips { display: flex; gap: 10rem; margin: 12rem 0; }
 .sources { display: flex; flex-direction: column; gap: 8rem; max-width: 860rem; }
-.source { display: flex; align-items: center; width: 100%; padding: 12rem 18rem; border-radius: 8rem; background: rgba(24,24,24,.92); text-align: left; --grow: 1.015; }
+.source { display: flex; align-items: center; width: 100%; padding: 12rem 18rem; border-radius: 8rem; background: rgba(var(--surface-rgb),.92); text-align: left; --grow: 1.015; }
 .source .q { background: rgba(255,255,255,.12); border-radius: 4rem; padding: 3rem 8rem; font-size: 11rem; line-height: 14rem; font-weight: 700 !important; letter-spacing: .5rem; color: #fff; margin-right: 14rem; flex: none; }
 .source .mid { flex: 1; min-width: 0; }
 .source .nm { font-size: 15rem; line-height: 20rem; color: var(--text); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
@@ -271,7 +272,7 @@ svg.i { display: block; flex: none; fill: none; stroke: currentColor; stroke-wid
 
 /* ---------- Sheet, toast, opening ---------- */
 .sheetwrap { position: absolute; left: 0; top: 0; width: 100%; height: 100%; background: rgba(0,0,0,.45); z-index: 50; animation: fadein 200ms both; }
-.sheet { position: absolute; right: 0; top: 0; height: 100%; width: 440rem; padding: calc(var(--sy) + 8rem) var(--sx) var(--sy) 28rem; background: linear-gradient(to right, rgba(24,24,24,.96), rgba(16,16,16,.95)); animation: slidein 320ms var(--spring) both; overflow: hidden; display: flex; flex-direction: column; }
+.sheet { position: absolute; right: 0; top: 0; height: 100%; width: 440rem; padding: calc(var(--sy) + 8rem) var(--sx) var(--sy) 28rem; background: linear-gradient(to right, rgba(var(--surface-rgb),.96), rgba(16,16,16,.95)); animation: slidein 320ms var(--spring) both; overflow: hidden; display: flex; flex-direction: column; }
 @keyframes slidein { from { transform: translateX(100%); opacity: 0; } }
 .sheet > .t-display { font-size: 24rem; margin-bottom: 18rem; flex: none; }
 .sheet .vscroll { position: relative; flex: 1; }
@@ -308,18 +309,18 @@ svg.i { display: block; flex: none; fill: none; stroke: currentColor; stroke-wid
 .wall .wrow.back { animation-direction: reverse; }
 .wall .wrow .p { width: 150rem; height: 225rem; border-radius: 12rem; flex: none; }
 @keyframes drift { from { transform: translateX(0); } to { transform: translateX(-50%); } }
-.wall .wash { position: absolute; left: 0; top: 0; width: 100%; height: 100%; background: rgba(10,10,10,.7); }
+.wall .wash { position: absolute; left: 0; top: 0; width: 100%; height: 100%; background: rgba(var(--bg-rgb),.7); }
 .center { position: absolute; left: 0; top: 0; width: 100%; height: 100%; display: flex; align-items: center; justify-content: center; }
 .picker { display: flex; flex-direction: column; align-items: center; position: relative; }
 .picker .t-hero { font-size: 44rem; line-height: 50rem; }
-.tiles { display: flex; gap: 28rem; margin: 44rem 0 48rem; }
-.tile { width: 140rem; display: flex; flex-direction: column; align-items: center; }
+.tiles { display: flex; margin: 44rem 0 48rem; }
+.tile { display: flex; flex-direction: column; align-items: center; }
 .tile .face { border-radius: 16rem; --grow: 1.1; display: block; }
 .tile .face .avatar { border-radius: 16rem; }
 .tile .badge { position: absolute; right: 8rem; bottom: 8rem; width: 30rem; height: 30rem; border-radius: 8rem; background: rgba(0,0,0,.6); display: flex; align-items: center; justify-content: center; color: #fff; }
-.tile .nm { margin-top: 14rem; font-size: 18rem; line-height: 24rem; font-weight: 500 !important; color: var(--faint); max-width: 140rem; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.tile .nm { margin-top: 14rem; font-size: 18rem; line-height: 24rem; font-weight: 500 !important; color: var(--faint); max-width: 100%; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .tile.has .nm { color: var(--text); font-weight: 700 !important; }
-.addtile { width: 130rem; height: 130rem; border-radius: 16rem; background: var(--surface); display: flex; align-items: center; justify-content: center; color: var(--muted); }
+.addtile { border-radius: 16rem; background: var(--surface); display: flex; align-items: center; justify-content: center; color: var(--muted); }
 .editor { display: flex; align-items: center; padding: 0 var(--sx); position: relative; height: 100%; }
 .editor .form { width: 520rem; margin-left: 48rem; height: 100%; padding: var(--sy) 0; display: flex; flex-direction: column; justify-content: center; }
 .editor .formscroll { position: relative; overflow: hidden; flex: 0 1 auto; }
@@ -339,7 +340,7 @@ svg.i { display: block; flex: none; fill: none; stroke: currentColor; stroke-wid
 .welcome .lead { font-size: 17rem; line-height: 25rem; color: rgba(255,255,255,.8); margin-top: 10rem; max-width: 640rem; }
 .brand { font-size: 18rem; line-height: 24rem; font-weight: 800 !important; letter-spacing: 2rem; color: var(--accent); margin-bottom: 14rem; }
 .agree .lead { font-size: 17rem; line-height: 25rem; color: var(--muted); max-width: 860rem; }
-.news { background: #0A0A0A; padding: calc(var(--sy) + 12rem) calc(var(--sx) + 24rem); }
+.news { background: var(--bg); padding: calc(var(--sy) + 12rem) calc(var(--sx) + 24rem); }
 .news .ver { color: var(--accent); margin: 4rem 0 22rem; }
 .news .new { display: flex; align-items: center; margin-bottom: 16rem; max-width: 820rem; color: var(--accent); }
 .news .new > div { margin-left: 18rem; }
@@ -506,7 +507,7 @@ body.playing #app > .page:not(.player), body.playing .rail { visibility: hidden;
 
 /* ---------- Watch party (Player.kt PartyCards, PartyPanel; PartyJoin.kt) ---------- */
 .goodc { color: var(--good); } .faintc { color: rgba(255,255,255,.55); } .warnc { color: var(--warn); } .bluec { color: #7AA7FF; } .dangerc { color: var(--danger); }
-.rail .railsep { height: 1rem; background: rgba(255,255,255,.12); margin: 8rem 20rem 14rem 12rem; }
+.rail .railsep { height: 1rem; background: var(--stroke); margin: 8rem 20rem 14rem 12rem; }
 .rail .tab.join { color: var(--accent); }
 .rail .tab.join:focus { color: #000; }
 .partybox { position: absolute; left: 0; top: 0; width: 100%; height: 100%; pointer-events: none; z-index: 3; }
@@ -548,7 +549,7 @@ body.playing #app > .page:not(.player), body.playing .rail { visibility: hidden;
 .pslots { display: flex; align-items: flex-end; width: 100%; margin-top: 30rem; }
 .pslot { flex: 1; margin: 0 5rem; text-align: center; }
 .pslot .ch { font-size: 34rem; line-height: 42rem; font-weight: 700 !important; min-height: 42rem; }
-.pslot .ln { margin-top: 8rem; height: 2rem; border-radius: 2rem; background: rgba(255,255,255,.14); }
+.pslot .ln { margin-top: 8rem; height: 2rem; border-radius: 2rem; background: var(--stroke); }
 .pslot.has .ln { background: var(--muted); }
 .pslot.next .ln { height: 3rem; background: var(--text); }
 .pslot.wrong .ln { background: var(--danger); }
@@ -560,10 +561,7 @@ body.playing #app > .page:not(.player), body.playing .rail { visibility: hidden;
 /* On the artwork the logo stands by itself, whatever plate studioPlate gives it. */
 .dmark .markstudio { width: 108rem; height: 61rem; flex: none; margin-left: 24rem; border-radius: 10rem; --grow: 1.08; animation: fadein 300ms both; }
 .dmark .markstudio > * { width: 100%; height: 100%; background: none !important; }
-.dmark .markstudio img, .dmark .markstudio canvas { width: 76rem; height: 33rem; object-fit: contain; }
-.studiocard { width: 176rem; height: 99rem; flex: none; border-radius: 10rem; overflow: hidden; --grow: 1.08; }
-.studiocard > * { width: 100%; height: 100%; }
-.studiocard img, .studiocard canvas { width: 116rem; height: 50rem; object-fit: contain; }
+.dmark .markstudio img { width: 76rem; height: 33rem; }
 /* With a resume there are six buttons: the row runs to the screen's edge and slides past it. */
 .track.dbuttons.tall { width: calc(100vw - var(--sx) + 6rem); margin: 16rem 0 -8rem -18rem; }
 .track.dbuttons > .in { gap: 14rem; }
@@ -589,8 +587,36 @@ body.playing #app > .page:not(.player), body.playing .rail { visibility: hidden;
 .people.crew > * { padding: 3rem 0; }
 .people.crew > .f { padding: 3rem 6rem; border-radius: 6rem; color: var(--text); text-decoration: underline; --grow: 1.06; }
 .people.crew > .f:focus { background: #fff; color: #000; }
-.watchedbadge .day { font-weight: 400 !important; white-space: pre; color: var(--muted); }
+.watchedbadge .day { font-weight: 400 !important; white-space: pre; color: var(--text); opacity: .7; }
 .tooold { flex-direction: column; text-align: center; }
 .tooold > svg { color: var(--muted); }
 .tooold > .t-title { margin-top: 16rem; }
 .tooold > .t-meta { margin: 6rem 0 24rem; color: var(--muted); }
+
+/* ---------- Looking around (browse.js): Search's start, a studio's page, a genre's. Margins, not gap: sets before 2021 have none in a flex box ---------- */
+/* Five posters spread across, as Android's grid lays them. */
+.sbody .grid, .nbody .grid { gap: 0; margin-right: calc(-1 * var(--sx)); }
+.sbody .grid .pcard { margin: 0 33rem 20rem 0; }
+.nbody .grid .pcard { margin: 0 43rem 20rem 0; }
+.srecents, .pills { display: flex; flex-wrap: wrap; }
+.srecents .chip { margin: 0 10rem 10rem 0; }
+.brail { margin-top: 30rem; }
+.brail > .t-title { margin-bottom: 12rem; }
+.brail .track { margin-left: -18rem; margin-right: calc(-1 * var(--sx)); }
+.brail .track > .in { gap: 0; }
+.brail .track > .in > * { margin-right: 16rem; }
+.scard { width: 176rem; height: 99rem; flex: none; border-radius: 10rem; overflow: hidden; contain: layout paint; --grow: 1.08; }
+.splate { width: 100%; height: 100%; display: flex; align-items: center; justify-content: center; overflow: hidden; background: linear-gradient(135deg, #34343A, #1B1B1F); }
+.splate img { width: 66%; height: 51%; object-fit: contain; }
+.splate .t-label { padding: 0 12rem; font-size: 13rem; font-weight: 600 !important; color: #fff; text-align: center; }
+.splate.big { width: 210rem; height: 118rem; flex: none; border-radius: 12rem; }
+.gtiles { display: flex; flex-wrap: wrap; margin-right: -16rem; }
+.gtile { width: 188rem; height: 94rem; margin: 0 16rem 20rem 0; border-radius: 12rem; overflow: hidden; contain: layout paint; background-color: #202024; --grow: 1.05; }
+.gtile .nm { position: absolute; left: 0; top: 0; width: 100%; height: 100%; display: flex; align-items: flex-end; padding: 9rem 12rem; font-size: 16rem; line-height: 20rem; font-weight: 700 !important; color: #fff; text-align: left; background: linear-gradient(to bottom, rgba(255,255,255,.1) 0%, rgba(32,32,36,.2) 45%, rgba(32,32,36,.88) 100%); }
+.nbody { padding: calc(var(--sy) + 12rem) var(--sx) 80rem calc(var(--sx) + 12rem); }
+.nhead { display: flex; align-items: center; }
+.nhead .t-display { min-width: 0; margin-left: 24rem; }
+.pills { margin: 18rem 0 20rem; }
+.pills .chip { margin-right: 12rem; }
+.pills .chip span + svg { margin: 0 -4rem 0 6rem; }
+.nfoot .tvbtn { margin-top: 12rem; }
