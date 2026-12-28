@@ -75,8 +75,11 @@ const appOnly = { recursive: true, filter: s => !/serve\.json$|\.js$|\.css$|inde
 const small = (code, loader) => transformSync(code, { loader, minify: true, target: 'chrome56', charset: 'utf8' }).code;
 const html = readFileSync('app/index.html', 'utf8');
 const TAG = /[ \t]*<script src="([^"]+)"><\/script>\r?\n/g;
-const js = small("'use strict';\n" + [...html.matchAll(TAG)].map(m => readFileSync('app/' + m[1], 'utf8')).join('\n;'), 'js');
+const source = [...html.matchAll(TAG)].map(m => readFileSync('app/' + m[1], 'utf8')).join('\n;');
 const css = small(readFileSync('app/style.css', 'utf8'), 'css');
+// The room flex gaps give, for a Chrome before 84 (core.js's NO_GAP).
+const gaps = small(createRequire(import.meta.url)('./gap.js').gapCss(readFileSync('app/style.css', 'utf8'), source), 'css');
+const js = small("'use strict';\nconst GAP_CSS = " + JSON.stringify(gaps) + ';\n' + source, 'js');
 // The words: app/i18n's, and after them the phrases only the Android apps' lists have, so one added there is not translated
 // twice. A line of any list is the same line of en.txt's; served from app/ (a PC) the added ones show in English.
 const words = (dir, tag) => readFileSync(`${dir}/${tag}.txt`, 'utf8').replace(/\r/g, '').replace(/\n$/, '').split('\n');
