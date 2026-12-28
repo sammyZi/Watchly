@@ -850,6 +850,10 @@ fun SettingsScreen(who: Profile, onSwitchProfile: () -> Unit) {
             Chip(if (settings.externalPlayer.isEmpty()) "Watchly's own player" else appName(context, settings.externalPlayer), settings.externalPlayer.isNotEmpty(), onClick = { picking = "app-player" })
         }
 
+        Section("Faster start", "While a title's page is open, the video Play would open starts loading, so it begins almost at once.") {
+            Options(listOf(true, false), settings.warmUp, { if (it) "On" else "Off" }) { set(settings.copy(warmUp = it)) }
+        }
+
         Section("Are you still watching?", "After three episodes in a row with nobody touching the player, it asks before going on.") {
             Options(listOf(true, false), settings.stillWatching, { if (it) "On" else "Off" }) { set(settings.copy(stillWatching = it)) }
         }

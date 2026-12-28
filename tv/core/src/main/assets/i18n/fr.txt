@@ -1467,3 +1467,4 @@ Choisissez une appli de calendrier sur ce téléphone.
 Ce sont les dates connues aujourd'hui. Ajoutez-les à nouveau plus tard pour avoir les nouvelles.
 Démarrage plus rapide
 Tant que la page d'un titre est ouverte, la vidéo que Lecture ouvrirait commence à se charger et démarre presque aussitôt. En données mobiles, seulement après 5 secondes, environ 10 Mo par titre, et jamais si les téléchargements sont en Wi-Fi uniquement.
+Tant que la page d'un titre est ouverte, la vidéo que Lecture ouvrirait commence à se charger et démarre presque aussitôt.

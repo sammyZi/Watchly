@@ -1467,3 +1467,4 @@ Elige cualquier app de calendario de este teléfono.
 Estas son las fechas tal como están hoy. Vuelve a añadirlas más adelante para tener las nuevas.
 Inicio más rápido
 Mientras la página de un título está abierta, el vídeo que abriría Reproducir empieza a cargarse y así comienza casi al instante. Con datos móviles solo tras 5 segundos, unos 10 MB por título, y nunca si las descargas están en Solo Wi-Fi.
+Mientras la página de un título está abierta, el vídeo que abriría Reproducir empieza a cargarse y así comienza casi al instante.

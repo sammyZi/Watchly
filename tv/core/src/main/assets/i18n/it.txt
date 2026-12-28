@@ -1467,3 +1467,4 @@ Scegli un'app di calendario su questo telefono.
 Queste sono le date note oggi. Aggiungile di nuovo più avanti per avere quelle nuove.
 Avvio più rapido
 Mentre la pagina di un titolo è aperta, il video che Riproduci aprirebbe inizia a caricarsi, così parte quasi subito. Con i dati mobili solo dopo 5 secondi, circa 10 MB a titolo, e mai se i download sono su Solo Wi-Fi.
+Mentre la pagina di un titolo è aperta, il video che Riproduci aprirebbe inizia a caricarsi, così parte quasi subito.

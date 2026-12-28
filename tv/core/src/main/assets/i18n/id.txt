@@ -1467,3 +1467,4 @@ Pilih aplikasi kalender apa pun di ponsel ini.
 Ini tanggal per hari ini. Tambahkan lagi nanti untuk mendapatkan yang baru.
 Mulai lebih cepat
 Selama halaman sebuah judul terbuka, video yang akan dibuka Putar mulai dimuat, jadi langsung mulai hampir seketika. Dengan data seluler hanya setelah 5 detik, sekitar 10 MB per judul, dan tidak pernah jika unduhan diatur Hanya Wi-Fi.
+Selama halaman sebuah judul terbuka, video yang akan dibuka Putar mulai dimuat, jadi langsung mulai hampir seketika.

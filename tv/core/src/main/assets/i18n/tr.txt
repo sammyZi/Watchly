@@ -1467,3 +1467,4 @@ Bu telefondaki herhangi bir takvim uygulamasını seç.
 Bunlar bugünkü tarihler. Yenileri için daha sonra tekrar ekle.
 Daha hızlı başlangıç
 Bir yapımın sayfası açıkken Oynat’ın açacağı video yüklenmeye başlar, böylece neredeyse anında oynar. Mobil veride yalnızca 5 saniye sonra, yapım başına yaklaşık 10 MB; indirmeler Yalnızca Wi-Fi ise hiç yüklenmez.
+Bir yapımın sayfası açıkken Oynat’ın açacağı video yüklenmeye başlar, böylece neredeyse anında oynar.

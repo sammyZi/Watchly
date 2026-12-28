@@ -50,6 +50,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.lifecycle.repeatOnLifecycle
 import kotlinx.coroutines.launch
 import com.composables.icons.lucide.R as L
 import dev.chrisbanes.haze.hazeSource
@@ -258,6 +259,15 @@ fun DetailScreen(initial: Title, watch: Watch, onBack: () -> Unit, onOrder: (Wat
             }
             early.value = upNext.id to asked
             if (asked.await().isEmpty()) earlyNone = upNext.id
+        }
+    }
+    // What the big button would open, made ready behind the page, as on the phone: see Watch.warm. Let go with the app off screen.
+    val soon = shown.firstOrNull()
+    val lifecycle = androidx.lifecycle.compose.LocalLifecycleOwner.current.lifecycle
+    LaunchedEffect(soon?.uri, early.value) {
+        lifecycle.repeatOnLifecycle(androidx.lifecycle.Lifecycle.State.STARTED) {
+            if (soon != null) watch.warm(soon, title, episode)
+            else early.value?.let { (id, asked) -> asked.await().firstOrNull()?.let { watch.warm(it, title, title.episodes.find { e -> e.id == id }) } }
         }
     }
 

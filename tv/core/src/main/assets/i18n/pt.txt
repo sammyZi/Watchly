@@ -1467,3 +1467,4 @@ Escolha qualquer app de calendário neste celular.
 Estas são as datas conhecidas hoje. Adicione-as de novo mais tarde para receber as novas.
 Início mais rápido
 Enquanto a página de um título está aberta, o vídeo que Reproduzir abriria começa a carregar e assim inicia quase na hora. Nos dados móveis, só após 5 segundos, cerca de 10 MB por título, e nunca se os downloads estiverem em Só Wi-Fi.
+Enquanto a página de um título está aberta, o vídeo que Reproduzir abriria começa a carregar e assim inicia quase na hora.
