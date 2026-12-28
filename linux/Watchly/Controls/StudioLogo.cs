@@ -52,6 +52,8 @@ public static class StudioLogo
     public static Control Make(Studio studio, double maxWidth, double maxHeight, bool plate)
     {
         var box = new Grid { HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center };
+        // On a light page the title's own logo has this too (Ui.TitleMark): this one is made for dark.
+        if (!plate && Watchly.Theme.IsLight) box.Effect = new DropShadowEffect { Color = Colors.Black, BlurRadius = 16, OffsetX = 0, OffsetY = 0, Opacity = 0.7 };
         Avalonia.Automation.AutomationProperties.SetName(box, studio.Name);
         void Name()
         {

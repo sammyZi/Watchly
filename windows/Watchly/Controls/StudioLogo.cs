@@ -46,6 +46,8 @@ public static class StudioLogo
     public static FrameworkElement Make(Studio studio, double maxWidth, double maxHeight, bool plate)
     {
         var box = new Grid { HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center };
+        // On a light page the title's own logo has this too (Ui.TitleMark): this one is made for dark.
+        if (!plate && Theme.IsLight) box.Effect = new System.Windows.Media.Effects.DropShadowEffect { Color = Colors.Black, BlurRadius = 16, ShadowDepth = 0, Opacity = 0.7 };
         System.Windows.Automation.AutomationProperties.SetName(box, studio.Name);
         void Name()
         {
