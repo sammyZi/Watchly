@@ -5,12 +5,17 @@
 //   /room/<id>  WebSocket into a room
 //   /j/<id>     the invite link: a page that hands the link on to the app
 //   /ping, /stats  how many devices use Watchly: count.js, apart from the parties
+//   /cache/…    titles' details, looked up here first, and what a phone's network blocks: cache.js
 
+import { cached, sweep } from './cache.js';
 import { ping, stats } from './count.js';
 
 export default {
-  async fetch(req, env) {
+  scheduled: (_, env) => sweep(env),
+
+  async fetch(req, env, ctx) {
     const { pathname } = new URL(req.url);
+    if (pathname.startsWith('/cache/')) return cached(req, env, ctx);
     if (pathname === '/ping') return ping(req, env);
     if (pathname === '/stats') return stats(req, env);
     const [, kind, id] = new URL(req.url).pathname.match(/^\/(room|j)\/([0-9a-f]{32})$/) || [];

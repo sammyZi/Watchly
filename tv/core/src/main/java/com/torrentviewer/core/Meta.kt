@@ -653,9 +653,13 @@ private val photos = ConcurrentHashMap<String, String>()
  */
 suspend fun castPhoto(name: String): String? {
     photos[name]?.let { return it.ifEmpty { null } }
-    val found = runCatching {
-        photoFrom(JSONObject(Net.get("https://en.wikipedia.org/w/api.php?action=query&format=json&redirects=1&prop=pageimages%7Cdescription&pithumbsize=250&titles=${enc(name)}", quiet = true, headers = mapOf("User-Agent" to WIKI_AGENT))))
-    }.getOrNull()
+    val answer = try {
+        Kv.kept("face:$name") { Net.get("https://en.wikipedia.org/w/api.php?action=query&format=json&redirects=1&prop=pageimages%7Cdescription&pithumbsize=250&titles=${enc(name)}", quiet = true, headers = mapOf("User-Agent" to WIKI_AGENT)) }
+    } catch (e: java.io.IOException) {
+        // Not reached is not "has none": asked again the next time the name is on screen.
+        return null
+    }
+    val found = runCatching { photoFrom(JSONObject(answer)) }.getOrNull()
     photos[name] = found.orEmpty()
     return found
 }

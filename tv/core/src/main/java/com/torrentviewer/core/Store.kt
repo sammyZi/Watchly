@@ -3,10 +3,12 @@ package com.torrentviewer.core
 import android.content.Context
 import android.content.SharedPreferences
 import android.database.sqlite.SQLiteDatabase
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.async
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.withContext
 import org.json.JSONArray
 import org.json.JSONObject
 
@@ -46,8 +48,7 @@ object Kv {
         if (::prefs.isInitialized) return
         prefs = context.getSharedPreferences("watchly", Context.MODE_PRIVATE)
         cacheDir = java.io.File(context.filesDir, "meta-cache").apply { mkdirs() }
-        // TMDB's terms: nothing of theirs is kept longer than six months.
-        cacheDir.listFiles()?.filter { System.currentTimeMillis() - it.lastModified() > 180 * 24 * 3600_000L }?.forEach { it.delete() }
+        tooMuch(cacheDir.listFiles().orEmpty().map { Triple(it, it.lastModified(), it.length()) }, System.currentTimeMillis()).forEach { it.delete() }
         // What older builds kept here. Once gone this finds nothing.
         prefs.all.keys.filter { it.startsWith("meta:") }.takeIf { it.isNotEmpty() }?.let { old ->
             prefs.edit().apply { old.forEach(::remove) }.apply()
@@ -116,9 +117,33 @@ object Kv {
     fun cache(key: String, value: String) {
         runCatching {
             val file = cacheFile(key)
-            val fresh = java.io.File(file.path + ".new").apply { writeText(value) }
-            fresh.renameTo(file)
+            // A name of its own: two asking for one title at once wrote over each other's half-written file.
+            val fresh = java.io.File("${file.path}.${java.util.UUID.randomUUID()}").apply { writeText(value) }
+            if (!fresh.renameTo(file)) fresh.delete()
         }
+    }
+
+    /**
+     * What a service answered, as it came: from the file while that is newer than [freshMs], and from an older one
+     * when [fetch] can't get it. A title's page opened once is there again on a network that won't have it.
+     */
+    suspend fun kept(key: String, freshMs: Long = 24 * 3600_000L, fetch: suspend () -> String): String = withContext(Dispatchers.IO) {
+        val at = runCatching { cacheFile(key).lastModified() }.getOrDefault(0L)
+        if (System.currentTimeMillis() - at < freshMs) cached(key)?.let { return@withContext it }
+        try {
+            fetch().also { cache(key, it) }
+        } catch (e: java.io.IOException) {
+            cached(key) ?: throw e
+        }
+    }
+
+    /** Which of [files] (when each is from, and its size) go: older than six months, by TMDB's terms, or the oldest past [most] bytes. */
+    internal fun <T> tooMuch(files: List<Triple<T, Long, Long>>, now: Long, most: Long = 100_000_000L): List<T> {
+        var total = 0L
+        return files.sortedByDescending { it.second }.filter { (_, at, size) ->
+            total += size
+            total > most || now - at > 180 * 24 * 3600_000L
+        }.map { it.first }
     }
 
     /** Every key that is a profile's own. The first profile has them bare, among the device's, so wiping it goes by this. */

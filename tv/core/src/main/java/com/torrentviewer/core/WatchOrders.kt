@@ -113,34 +113,31 @@ fun parseCollection(json: String, today: String): TmdbCollection {
  * answer of none included.
  */
 object Tmdb {
-    private const val API = "https://api.themoviedb.org/3"
+    /**
+     * TMDB under the name fewer networks block. Some providers, several in India, cut themoviedb.org off, and every call
+     * simply never answered: no suggestions, cast or ratings. Where this one is cut off too, [Spare] has a copy.
+     */
+    private const val API = "https://api.tmdb.org/3"
+    private const val API_OTHER = "https://api.themoviedb.org/3"
     private const val KEEP_MS = 7 * 24 * 60 * 60 * 1000L
 
     /** From the app's build; empty leaves this out. */
     var key = ""
 
-    /**
-     * The same API under TMDB's other name. Some providers — several in India — don't resolve
-     * themoviedb.org at all, and every call simply never answered: no suggestions, cast or ratings.
-     */
-    private const val API_OTHER = "https://api.tmdb.org/3"
-    /** The first name didn't connect this run: the other is asked from then on. */
-    @Volatile private var other = false
+    /** Kept on the device ([Kv.kept]): cast, people, studios, collections and episodes. Not the week's trends, which [Meta] keeps. */
+    private suspend fun get(path: String): String =
+        if (path.startsWith("/trending/")) ask(path) else Kv.kept("tmdb:$path") { ask(path) }
 
-    private suspend fun get(path: String): String {
+    private suspend fun ask(path: String): String {
         val query = "$path${if ('?' in path) '&' else '?'}api_key=$key"
-        if (!other) {
-            try {
-                // Short: when the name is blocked this is spent in full before the other is tried.
-                return Net.get(API + query, 6_000, quiet = true)
-            } catch (e: HttpException) {
-                // It answered. The other name is the same service and would say the same.
-                throw e
-            } catch (e: java.io.IOException) {
-                // Never connected: the other name.
-            }
+        return try {
+            Net.get(API + query, 10_000, quiet = true)
+        } catch (e: HttpException) {
+            // It answered. The other name is the same service and would say the same.
+            throw e
+        } catch (e: java.io.IOException) {
+            Net.get(API_OTHER + query, 6_000, quiet = true)
         }
-        return Net.get(API_OTHER + query, 15_000, quiet = true).also { other = true }
     }
 
     /** This run's answers: a film's page is often opened twice, going back and forth. */

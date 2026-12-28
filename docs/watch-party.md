@@ -112,3 +112,26 @@ npx wrangler secret put STATS_KEY
 
 The totals are at `/stats` on the Worker's address: any user name, and `STATS_KEY` as the password.
 `node --test party/count.test.mjs` checks it.
+
+## Titles' details and artwork
+
+The phone and Android TV apps look a title's details up on the same Worker first, at `/cache/…`
+(`party/cache.js`, `Spare.kt`). It is quicker than the services they come from, and is there on mobile
+networks that block or limit those.
+
+- **Kept:** answered at once. Past half a day old it is still answered at once, and renewed behind it.
+- **Not kept:** said at once. The app asks the service itself while the Worker fetches a copy for the next one.
+- **The network blocks the service:** the Worker fetches it for the app, and that host goes through it for ten minutes.
+- **Artwork** is asked of its own host first, and through the Worker only if that fails. Cloudflare's own cache keeps it.
+
+Details are kept in a second database and deleted once nobody has asked for them in 30 days. Searches
+are never stored, and nothing says who asked. The free plan allows 100,000 requests a day, shared with
+the watch party; once they are used up the apps ask the services themselves, as before. The first
+deploy makes the database; then, once:
+
+```bash
+cd party
+npx wrangler d1 migrations apply watchly-titles --remote
+```
+
+`node --test party/cache.test.mjs` checks it.

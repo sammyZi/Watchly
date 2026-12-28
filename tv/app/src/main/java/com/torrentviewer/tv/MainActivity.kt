@@ -35,7 +35,12 @@ object Services {
         com.torrentviewer.core.ArtFadeMs = 0
         // Pictures are decoded two at a time, not four: a television has four slow cores, and a row
         // coming on screen took all of them just as the page needed one to move and one to draw.
-        coil3.SingletonImageLoader.setSafe { coil3.ImageLoader.Builder(it).bitmapFactoryMaxParallelism(2).build() }
+        // Fetched with the app's own client, which gets round a network that blocks where they come from.
+        coil3.SingletonImageLoader.setSafe {
+            coil3.ImageLoader.Builder(it).bitmapFactoryMaxParallelism(2)
+                .components { add(coil3.network.okhttp.OkHttpNetworkFetcherFactory(callFactory = { com.torrentviewer.core.Net.client })) }
+                .build()
+        }
         engine = TorrentStream(context.applicationContext)
         // A film stopped part-way keeps its header, index and resume spot, so Continue Watching opens it at once
         // (16-20s from the swarm on this TV before), as on the phone.

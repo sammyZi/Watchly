@@ -92,7 +92,7 @@ object Net {
      * Every request's client, the pictures' too: connections are kept and shared. HttpURLConnection made a new one
      * each time, and sat out the whole timeout on an IPv6 address that didn't answer before trying the next.
      */
-    val client: OkHttpClient by lazy { OkHttpClient.Builder().dns(routes).eventListener(routes).build() }
+    val client: OkHttpClient by lazy { OkHttpClient.Builder().dns(routes).eventListener(routes).addInterceptor(Spare()).build() }
 
     private const val PROBE = "https://v3-cinemeta.strem.io/manifest.json"
     private val _online = MutableStateFlow(true)
