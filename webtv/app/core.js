@@ -309,20 +309,19 @@ function imdbBadge(r) { return h('div.imdbbadge', null, [h('b', { text: 'IMDb' }
 function progressLine(frac, height) {
   return h('div.progress', { style: height ? 'height:' + height + 'rem' : null }, h('i', { style: 'width:' + Math.round(Math.max(0, Math.min(1, frac)) * 100) + '%' }));
 }
-// How many seasons are out; a list kept from last time has the number and not the episodes (data.js's slim).
-function seasonsOf(m) {
-  const seen = {};
-  (m.videos || []).forEach(v => { if (v.season > 0) seen[v.season] = 1; });
-  return Object.keys(seen).length || m.seasons || 0;
+// "107 min" as "1h 47m" from the hour up; anything else as it came. Cinemeta gives some series "1 min": not under five.
+function runtimeLabel(s) {
+  const m = /^(\d+)\s*min$/i.exec(String(s || '').trim());
+  if (!m) return s || '';
+  const n = Number(m[1]);
+  return n < 5 ? '' : n < 60 ? s : Math.floor(n / 60) + 'h' + (n % 60 ? ' ' + n % 60 + 'm' : '');
 }
 // Year · runtime · genres, dot-separated, the rating badge first.
 function factsOf(m) {
   const out = [];
   const year = m.releaseInfo || m.year;
-  if (year) out.push(String(year));
-  if (m.runtime) out.push(m.runtime);
-  const n = m.type === 'series' ? seasonsOf(m) : 0;
-  if (n) out.push(plural(n, 'Season'));
+  if (year) out.push(String(year).slice(0, 9));
+  if (runtimeLabel(m.runtime)) out.push(runtimeLabel(m.runtime));
   (m.genres || m.genre || []).slice(0, 3).forEach(g => out.push(g));
   return out;
 }
@@ -330,16 +329,18 @@ function facts(m, cls) {
   return h('div.facts' + (cls || ''), null, [m.imdbRating ? imdbBadge(m.imdbRating) : null].concat(factsOf(m).map((f, i) => h('span.fact', { text: (i ? '  •  ' : '') + f }))));
 }
 // The title's logo when there is one, else its name set large.
-function titleMark(m, maxH, maxW, style) {
+// [onShown]: told once it is on show, with the logo's picture, or with nothing for a name.
+function titleMark(m, maxH, maxW, style, onShown) {
   const name = h('div.' + (style || 't-hero') + '.clamp2', { text: m.name || '' });
   const url = logoOf(m);
-  if (!url) return name;
+  if (!url) { if (onShown) onShown(); return name; }
   const box = h('div', null, name);
   const img = new Image();
   img.className = 'titlemark';
   img.style.height = maxH + 'rem';
   img.style.width = maxW + 'rem';
-  img.onload = () => swap(box, img);
+  img.onload = () => { swap(box, img); if (onShown) onShown(img); };
+  if (onShown) img.onerror = () => onShown();
   img.src = url;
   return box;
 }

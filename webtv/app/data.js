@@ -76,9 +76,8 @@ function slim(r) {
   if (!r || !Array.isArray(r.metas)) return r;
   return Object.assign({}, r, { metas: r.metas.map(m => {
     if (!m) return m;
-    const out = Object.assign({}, m), n = seasonsOf(m);
+    const out = Object.assign({}, m);
     NOT_KEPT.forEach(k => { delete out[k]; });
-    if (n) out.seasons = n;
     return out;
   }) });
 }
@@ -711,6 +710,7 @@ function stremioLoad() {
       if (st.timeOffset > 0 && st.duration > 0 && st.timeOffset / st.duration < WATCHED_AT) {
         const ep = /:(\d+):(\d+)$/.exec(st.video_id || '');
         m.progress = st.timeOffset / st.duration * 100;
+        m.t = st.timeOffset / 1000;
         m.ep = ep ? { season: Number(ep[1]), episode: Number(ep[2]) } : null;
         m.mtime = Date.parse(it._mtime) || 0;
         stremioLib.paused.push(m);
@@ -924,7 +924,7 @@ function tmdbTitle(imdb, type) {
   const tv = type === 'series';
   if (!KEY.TMDB_KEY || !isImdb(imdb)) return Promise.resolve(null);
   if (tmdbTitles[imdb]) return tmdbTitles[imdb];
-  tmdbTitles[imdb] = tmdbIdOf(imdb, tv).then(id => id && tmdb(tv ? '/tv/' + id + '?append_to_response=credits,content_ratings,recommendations' : '/movie/' + id + '?append_to_response=credits,release_dates,recommendations').then(o => {
+  tmdbTitles[imdb] = tmdbIdOf(imdb, tv).then(id => id && tmdb(tv ? '/tv/' + id + '?append_to_response=credits,content_ratings,recommendations,reviews,videos' : '/movie/' + id + '?append_to_response=credits,release_dates,recommendations,reviews,videos').then(o => {
     const us = l => (l || []).filter(x => x.iso_3166_1 === 'US')[0];
     const cert = tv ? (us(o.content_ratings && o.content_ratings.results) || {}).rating
       : ((us(o.release_dates && o.release_dates.results) || {}).release_dates || []).map(x => x.certification).filter(Boolean)[0];
@@ -932,7 +932,7 @@ function tmdbTitle(imdb, type) {
     const made = ((o.credits && o.credits.crew) || []).filter(c => c.job === 'Director').concat(o.created_by || []);
     const directors = made.filter((c, i) => made.findIndex(x => x.id === c.id) === i).map(c => ({ id: c.id, name: c.name }));
     const similar = ((o.recommendations && o.recommendations.results) || []).filter(x => !x.adult).map(x => tmdbCard(x, tv ? 'tv' : 'movie')).filter(Boolean).slice(0, 15);
-    return { cert: cert || null, cast, directors, similar };
+    return Object.assign({ cert: cert || null, cast, directors, similar }, titleExtras(o, tv)); // studios, reviews, trailer: title.js
   })).catch(() => { delete tmdbTitles[imdb]; return null; });
   return tmdbTitles[imdb];
 }
@@ -990,10 +990,6 @@ function orderOf(imdb) {
   }).catch(() => null);
 }
 // "3 films · 1 watched · more coming".
-function orderLine(o, seen) {
-  const done = o.films.filter(id => seen(id)).length;
-  return [plural(o.films.length, 'film'), done ? done + ' watched' : null, o.more ? 'more coming' : null].filter(Boolean).join('  ·  ');
-}
 
 /* ---------- Recaps, intros and credits (IntroDb): introdb.app, then TheIntroDB ---------- */
 // Each stretch worth skipping, by its button's words: what introdb.app and TheIntroDB call it.
