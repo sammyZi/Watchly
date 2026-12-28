@@ -35,6 +35,8 @@ jobs:
           curl -fsSLO https://github.com/indygreg/apple-platform-rs/releases/download/apple-codesign%2F0.29.0/apple-codesign-0.29.0-x86_64-pc-windows-msvc.zip
           curl -fsSL https://github.com/indygreg/apple-platform-rs/releases/download/apple-codesign%2F0.29.0/apple-codesign-0.29.0-x86_64-pc-windows-msvc.zip.sha256 | awk '{print $1 "  apple-codesign-0.29.0-x86_64-pc-windows-msvc.zip"}' | sha256sum -c
           7z e -y apple-codesign-*.zip -orc > /dev/null
+      # Not a key: with one there, the studios show, and samples.json answers for TMDB.
+      - run: echo 'TMDB_KEY=samples' > mobile/.env
       - run: python macos/build-app.py "$RUNNER_TEMP/rc/rcodesign.exe"
       - uses: actions/upload-artifact@v4
         with:
@@ -54,11 +56,14 @@ jobs:
       - name: Film
         run: |
           printf '1\n00:00:01,000 --> 00:00:50,000\nA subtitle line\n' > s.srt
-          ffmpeg -v error -f lavfi -i testsrc2=s=1280x720:r=24 -f lavfi -i sine=440 -i s.srt -t 60 -c:v libx264 -pix_fmt yuv420p -c:a aac -c:s srt film.mkv
+          printf ';FFMETADATA1\n[CHAPTER]\nTIMEBASE=1/1\nSTART=0\nEND=20\ntitle=Opening\n[CHAPTER]\nTIMEBASE=1/1\nSTART=20\nEND=40\ntitle=The long way round\n[CHAPTER]\nTIMEBASE=1/1\nSTART=40\nEND=60\ntitle=Home\n' > c.txt
+          ffmpeg -v error -f lavfi -i testsrc2=s=1280x720:r=24 -f lavfi -i sine=440 -i s.srt -i c.txt -map_chapters 3 -t 60 -c:v libx264 -pix_fmt yuv420p -c:a aac -c:s srt film.mkv
       - uses: actions/upload-artifact@v4
         with:
           name: film
-          path: film.mkv
+          path: |
+            film.mkv
+            samples.json
       - name: Self-test
         run: |
           dotnet publish linux/Watchly -c Release -o linux/out/publish
@@ -91,13 +96,7 @@ jobs:
         if: always()
         run: |
           mkdir -p shots
-          Watchly.app/Contents/MacOS/Watchly --shots "$PWD/shots" "$PWD/film.mkv" & app=$!
-          for i in $(seq -w 1 40); do
-            kill -0 $app 2>/dev/null || break
-            screencapture -x "shots/screen-$i.png" || true
-            sleep 4
-          done
-          wait $app
+          WATCHLY_SAMPLES="$PWD/samples.json" Watchly.app/Contents/MacOS/Watchly --shots "$PWD/shots" "$PWD/film.mkv"
       - name: Opened by Finder with a link
         if: always()
         run: |

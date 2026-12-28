@@ -103,7 +103,7 @@ public partial class App : Application
         Directory.CreateDirectory(dir);
         async Task Snap(string name)
         {
-            await Task.Delay(10000);
+            await Task.Delay(name.StartsWith("set-") ? 2500 : 7000);
             using var bmp = new Avalonia.Media.Imaging.RenderTargetBitmap(new PixelSize((int)w.Bounds.Width, (int)w.Bounds.Height));
             bmp.Render(w);
             bmp.Save(Path.Combine(dir, name + ".png"));
@@ -114,18 +114,111 @@ public partial class App : Application
             w.ShowTab(tab);
             await Snap(tab);
         }
+        // From here on for this branch alone, by reflection: the app's own code stays as it ships.
+        const System.Reflection.BindingFlags Any = System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Public;
+        T Find<T>() where T : Avalonia.Visual => Avalonia.VisualTree.VisualExtensions.GetVisualDescendants(w).OfType<T>().First();
+        void Call(object on, string method, params object?[] with) => on.GetType().GetMethods(Any).First(m => m.Name == method && m.GetParameters().Length == with.Length).Invoke(on, with);
+        void Put(object on, string field, object? value) => on.GetType().GetField(field, Any)!.SetValue(on, value);
+        async Task Try(string what, Func<Task> run)
+        {
+            try { await run(); }
+            catch (Exception e) { Log.Error("shots", what, e); }
+        }
+        foreach (var section in new[] { "Playback", "Appearance", "Account", "Experimental" })
+            await Try(section, async () =>
+            {
+                var page = Find<Views.SettingsView>();
+                Call(page, "Go", section);
+                await Snap("set-" + section.ToLowerInvariant());
+                // Its foot, on a page longer than the window.
+                foreach (var s in Avalonia.VisualTree.VisualExtensions.GetVisualDescendants(page).OfType<Avalonia.Controls.ScrollViewer>()) s.ScrollToEnd();
+                await Snap("set-" + section.ToLowerInvariant() + "-foot");
+            });
+        async Task Foot(string name)
+        {
+            foreach (var by in new[] { 700, 1500 })
+            {
+                foreach (var s in Avalonia.VisualTree.VisualExtensions.GetVisualDescendants(Find<Views.DetailView>()).OfType<Avalonia.Controls.ScrollViewer>()) if (s.Extent.Height > s.Viewport.Height) s.Offset = new Vector(s.Offset.X, by);
+                await Snap($"set-{name}-{by}");
+            }
+        }
         w.ShowTab("home");
         w.OpenTitle(new Title { Imdb = "tt0133093", Kind = "movie", Name = "The Matrix", Year = "1999" });
         await Snap("detail");
+        await Try("detail foot", () => Foot("detail"));
+        w.CloseLayer(Find<Views.DetailView>());
+        w.ChangeSettings(w.Settings with { HideSpoilers = true });
         w.OpenTitle(new Title { Imdb = "tt0903747", Kind = "tv", Name = "Breaking Bad", Year = "2008" });
         await Snap("detail-series");
+        await Try("series foot", () => Foot("series"));
+        w.CloseLayer(Find<Views.DetailView>());
+        await Try("studio", async () =>
+        {
+            w.OpenStudio(Tmdb.Studios.First(s => s.Name == "Netflix"));
+            await Snap("studio");
+            w.CloseLayer(Find<Views.StudioView>());
+        });
+        await Try("light", async () =>
+        {
+            w.ChangeSettings(w.Settings with { ThemeMode = "light", TintPages = true });
+            w.ShowTab("search");
+            await Snap("light-search");
+            w.OpenTitle(new Title { Imdb = "tt0133093", Kind = "movie", Name = "The Matrix", Year = "1999" });
+            await Snap("light-detail");
+            w.CloseLayer(Find<Views.DetailView>());
+            w.ChangeSettings(w.Settings with { ThemeMode = "dark" });
+            await Snap("set-tinted-dark");
+            w.ChangeSettings(w.Settings with { TintPages = false });
+        });
+        await Try("pin", async () =>
+        {
+            var me = Profiles.Load()[0];
+            Profiles.SetPin(me.Id, "1234", "The year I was born");
+            w.ShowProfiles();
+            await Task.Delay(500);
+            Call(Find<Views.ProfilesView>(), "Open", Profiles.Load()[0]);
+            await Snap("set-pin");
+            for (var i = 0; i < 5; i++) Profiles.TryPin(me.Id, "0000");
+            Call(Find<Views.ProfilesView>(), "Open", Profiles.Load()[0]);
+            await Snap("set-pin-shut");
+            Profiles.SetPin(me.Id, "");
+            Call(w, "ClosePicker");
+        });
         if (Args.ElementAtOrDefault(Array.IndexOf(Args, "--shots") + 2) is { } film)
         {
-            // The picture is a native view RenderTargetBitmap can't see: whoever runs this takes the screen itself.
+            // The picture is a native view RenderTargetBitmap can't see: the Mac takes its own screen.
+            async Task Screen(string name)
+            {
+                await Task.Delay(1500);
+                if (!OperatingSystem.IsMacOS()) return;
+                using var take = System.Diagnostics.Process.Start("/usr/sbin/screencapture", new[] { "-x", Path.Combine(dir, name + ".png") });
+                await take!.WaitForExitAsync();
+            }
+            w.ChangeSettings(w.Settings with { NightMode = true, EqualizerOn = true, EqPreset = "BASS", ContentWarnings = true });
             w.PlayLocal(film, "Test film");
-            await Task.Delay(15000);
+            await Task.Delay(8000);
+            await Screen("play-start");
+            await Try("player", async () =>
+            {
+                var player = Find<Views.PlayerView>();
+                foreach (var panel in new[] { "more", "chaptersOpen", "equalizerOpen", "styleOpen", "picking" })
+                {
+                    Call(player, "CloseSheets");
+                    Put(player, "showUi", true);
+                    Put(player, panel, true);
+                    Call(player, "Render");
+                    await Screen("play-" + panel);
+                }
+                Call(player, "CloseSheets");
+                Put(player, "askStill", true);
+                Call(player, "Render");
+                await Screen("play-still-watching");
+                Put(player, "askStill", false);
+                Call(player, "Render");
+            });
             w.WindowState = Avalonia.Controls.WindowState.FullScreen;
-            await Task.Delay(15000);
+            await Task.Delay(5000);
+            await Screen("play-fullscreen");
         }
         desktop.Shutdown();
     }

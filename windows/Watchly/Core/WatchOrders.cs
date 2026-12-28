@@ -194,6 +194,9 @@ public static partial class Tmdb
     /// <summary>Throws on any failure, so that no answer is never kept as an answer of none.</summary>
     static async Task<JsonNode> Get(string path)
     {
+        // This branch alone: TMDB's answers from a file, as there is no key on GitHub.
+        if (Environment.GetEnvironmentVariable("WATCHLY_SAMPLES") is { Length: > 0 } file)
+            return JsonNode.Parse(await System.IO.File.ReadAllTextAsync(file))![path]?.DeepClone() ?? JsonNode.Parse("{\"results\":[]}")!;
         using var res = await Net.Send($"{Api}{path}{(path.Contains('?') ? '&' : '?')}api_key={Key}", quiet: true);
         res.EnsureSuccessStatusCode();
         return JsonNode.Parse(await res.Content.ReadAsStringAsync())!;
