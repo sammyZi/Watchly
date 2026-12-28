@@ -17,10 +17,13 @@ function landscapeCard(m, o) {
     o.rank ? h('div.rank', { text: String(o.rank) }) : null
   ]);
 }
+// o.card: what TMDB knows it by, where its IMDb id is still to be asked for.
 function posterCard(m, o) {
   o = o || {};
+  const face = h('button.f.fx.ring.poster.art', { bg: posterOf(m), onclick: o.onClick || (() => openTitle(m)), 'data-first': o.first }, imdbMark(m.imdbRating));
+  if (!m.imdbRating) scoreLater(face, m, o.card);
   return h('div.pcard', null, [
-    h('button.f.fx.ring.poster.art', { bg: posterOf(m), onclick: o.onClick || (() => openTitle(m)), 'data-first': o.first }, imdbMark(m.imdbRating)),
+    face,
     h('div.name.one', { text: m.name }),
     o.sub ? h('div.sub.one', { text: o.sub }) : null
   ]);
@@ -384,7 +387,6 @@ function topPage(type, heading) {
 // Focus stays on the button under the words: OK again skips to another.
 function pressPage() {
   const a = pressAsked, art = h('div.bbart.heroscrims'), words = h('div');
-  const pairs = (values, label) => values.map(v => ({ value: v, label: label(v) }));
   const lists = {
     kind: ["Can't decide?", () => pairs(['movie', 'series', 'anime'], v => ({ movie: 'Films', series: 'Series', anime: 'Anime' })[v])],
     genres: ['Genre', () => pairs([''].concat(pressGenres(a.kind)), v => v || 'Any genre')],
@@ -729,7 +731,7 @@ function detailPage(preview) {
       for (let i = 0; i < 5; i++) row.appendChild(h('div.placeholder'));
       body.appendChild(h('div.track.prow.tall', { 'data-row': '1' }, row));
       // TMDB's recommendations for this title; without them, its first genre's catalogue.
-      if (tm && tm.similar.length) return swap(row, tm.similar.map(c => posterCard({ name: c.name, poster: c.poster, imdbRating: c.rating }, { sub: c.year, onClick: () => openTmdbCard(c) })));
+      if (tm && tm.similar.length) return swap(row, tm.similar.map(tmdbPoster));
       const g = (m.genres || m.genre || [])[0];
       catalog(shelfUrl(m.type, g)).then(list => {
         swap(row, list.filter(x => x.id !== m.id).slice(0, 20).map(x => landscapeCard(x)));
@@ -833,7 +835,7 @@ function personPage(p) {
     swap(top.lastChild, [h('div.t-display', { text: o.name }), o.knownFor ? h('div.t-meta.faint', { text: o.knownFor, style: 'margin-top:4rem' }) : null,
       o.about ? h('div.t-body.muted.clamp4', { text: o.about, style: 'margin-top:10rem' }) : null]);
     if (o.photo) top.firstChild.style.backgroundImage = 'url(' + JSON.stringify(o.photo) + ')';
-    if (o.credits.length) feedGrid(grid, o.credits, (c, i) => posterCard({ name: c.name, poster: c.poster, imdbRating: c.rating }, { sub: c.year, first: i === 0, onClick: () => openTmdbCard(c) }));
+    if (o.credits.length) feedGrid(grid, o.credits, tmdbPoster);
     else swap(grid, h('div.note', { text: 'Nothing listed.' }));
     refocus(view);
   }, () => swap(grid, h('div.note', { text: 'Couldn’t reach TMDB.' })));
@@ -843,38 +845,53 @@ function personPage(p) {
 /* ---------- Search ---------- */
 function searchPage() {
   let streams = false, timer, seq = 0, results = null, hits = null, busy = false, q = '';
+  let going = false; // Search pressed: on to the first result, once it is in
+  let painted = null;
   const recentsBox = h('div');
   const heading = h('div');
-  const grid = h('div');
-  const f = field('Movies, shows, anime', { icon: 'search', onInput: v => { q = v; clearTimeout(timer); timer = setTimeout(run, 450); }, onSubmit: v => { q = v; rememberSearch(q); clearTimeout(timer); run(true); }, first: true });
+  const grid = h('div', { 'data-row': '1' }); // down from the box is the first result, not the one under its middle
+  const around = lookAround();
+  const f = field('Movies, shows, anime', { icon: 'search', onInput: v => { q = v; going = false; blankOr(); clearTimeout(timer); timer = setTimeout(run, 450); }, onSubmit: v => { q = v; rememberSearch(q); go(); }, first: true });
   f.style.flex = '1'; f.style.maxWidth = '640rem';
-  const toggle = chip('Streams', false, () => { streams = !streams; toggle.classList.toggle('on', streams); f.input.placeholder = streams ? 'A film, or a link to play' : 'Movies, shows, anime'; results = hits = null; run(); }, { icon: 'layers' });
-  const el = h('div', null, vscroll(h('div.pagebody', null, [
+  const toggle = chip('Streams', false, () => { streams = !streams; toggle.classList.toggle('on', streams); f.input.placeholder = tr(streams ? 'A film, or a link to play' : 'Movies, shows, anime'); results = hits = null; run(); }, { icon: 'layers' });
+  const el = h('div', null, vscroll(h('div.pagebody.sbody', null, [
     h('div.t-display', { text: 'Search', style: 'margin-bottom:18rem' }),
     h('div.row', { style: 'gap:14rem' }, [f, kidsOn() ? null : toggle]),
-    recentsBox, heading, grid
+    recentsBox, heading, grid, around
   ])));
+  function blankOr() { around.style.display = !streams && q.trim().length < 2 ? '' : 'none'; }
+  function go() { going = true; clearTimeout(timer); timer = setTimeout(run, 0); } // after the keys' own step from the keyboard to the box
   function paintRecents() {
     const r = searches();
-    if (!r.length || results || hits) return clear(recentsBox);
-    const row = h('div.chiprow', { 'data-row': '1' }, r.map(x => chip(x, false, () => { f.input.value = q = x; rememberSearch(x); run(true); }, { icon: 'history' })).concat([chip('Clear', false, () => { pstore.set('searches', []); paintRecents(); TV.focus(f); })]));
+    if (going && recentsBox.contains(document.activeElement)) return; // the one pressed keeps the remote until there is a result to go to
+    if (!r.length || !going && (results || hits)) return clear(recentsBox);
+    const row = h('div.srecents', { 'data-row': '1' }, r.map(x => chip(x, false, () => { f.input.value = q = x; rememberSearch(x); go(); }, { icon: 'history' })).concat([chip('Clear', false, () => { pstore.set('searches', []); paintRecents(); TV.focus(f); })]));
     swap(recentsBox, [h('div.t-title.bold', { text: 'Recent searches', style: 'margin:30rem 0 12rem' }), row]);
   }
-  function paint(toFirst) {
-    paintRecents();
+  function paint() {
     const t = q.trim();
     const text = streams && hits ? (hits.length ? hits.length + ' releases for “' + t + '”' + (busy ? '  ·  finding more…' : '') : busy ? 'Searching…' : 'No releases for “' + t + '”')
       : !streams && results ? (results.length ? 'Top results' : 'Nothing found for “' + t + '”') : '';
     swap(heading, text ? h('div.t-title.bold', { text, style: 'margin:30rem 0 20rem' }) : null);
-    if (streams) swap(grid, h('div.sources', null, (hits || []).map(x => sourceRow(x, () => { rememberSearch(q); playHit({ meta: x.meta, videoId: x.meta.id, start: 0 }, x, hits); }))));
-    else swap(grid, feedGrid(h('div.grid'), results || [], m => posterCard(m, { sub: kindYear(m), onClick: () => { rememberSearch(q); openTitle(m); } })));
+    const now = streams ? hits : results;
+    if (now !== painted) {
+      painted = now;
+      const box = grid.firstChild, at = box ? Array.prototype.indexOf.call(box.children, document.activeElement) : -1; // more releases, after those there
+      if (streams) swap(grid, h('div.sources', null, (hits || []).map(x => sourceRow(x, () => { rememberSearch(q); playHit({ meta: x.meta, videoId: x.meta.id, start: 0 }, x, hits); }))));
+      else swap(grid, feedGrid(h('div.grid'), results || [], m => posterCard(m, { sub: kindYear(m), onClick: () => { rememberSearch(q); openTitle(m); } })));
+      if (at >= 0 && grid.firstChild.children[at]) TV.focus(grid.firstChild.children[at]);
+    }
     if (f.spin) f.spin.remove();
     if (busy) { f.spin = spinner(22); f.trail.appendChild(f.spin); }
-    if (toFirst) { const first = grid.querySelector('.f'); if (first) TV.focus(first); }
+    blankOr();
+    const l = view.layer, mine = l && l === topLayer(), first = grid.querySelector('.f');
+    if (going && !busy) { going = false; if (mine && first) TV.focus(first); }
+    paintRecents();
+    if (mine && !l.el.contains(document.activeElement)) TV.focus(first || f); // it was on a recent search
   }
-  function run(toFirst) {
+  function run() {
     const t = q.trim(), my = ++seq;
-    if (t.length < 2) { results = hits = null; busy = false; return paint(); }
+    if (t.length < 2) { results = hits = null; busy = going = false; return paint(); }
     busy = true;
     paint();
     if (streams) {
@@ -885,7 +902,7 @@ function searchPage() {
         const stream = hash ? { infoHash: hash.toLowerCase() } : { url: t };
         hits = toHits([Object.assign({ name: 'Link', title: t }, stream)], 'movie', { name: 'Link' }).map(x => { x.meta = meta; return x; });
         busy = false;
-        return paint(toFirst);
+        return paint();
       }
       hits = [];
       searchAll(t).then(found => {
@@ -895,13 +912,14 @@ function searchPage() {
           hits = hits.concat(r.hits.map(x => { x.meta = m; x.name = x.name || m.name; return x; }));
           paint();
         })));
-      }).then(() => { if (my === seq) { busy = false; paint(toFirst); } });
+      }).then(() => { if (my === seq) { busy = false; paint(); } });
     } else {
-      searchAll(t).then(found => { if (my !== seq) return; results = found; busy = false; paint(toFirst); }, () => { if (my === seq) { results = []; busy = false; paint(); } });
+      searchAll(t).then(found => { if (my !== seq) return; results = found; busy = false; paint(); }, () => { if (my === seq) { results = []; busy = false; paint(); } });
     }
   }
   paintRecents();
-  return { el, first: () => f };
+  const view = { el, first: () => f };
+  return view;
 }
 
 /* ---------- Library ---------- */
