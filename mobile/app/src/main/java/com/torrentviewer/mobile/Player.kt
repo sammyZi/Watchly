@@ -18,6 +18,7 @@ import androidx.compose.animation.core.LinearEasing
 import androidx.compose.animation.core.LinearOutSlowInEasing
 import androidx.compose.foundation.layout.IntrinsicSize
 import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.snap
 import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
@@ -106,6 +107,8 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.semantics.clearAndSetSemantics
+import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.zIndex
@@ -997,16 +1000,21 @@ private fun Player(watch: Watch, sleepState: MutableState<Int>, sleepEndsState: 
 
     // A film begins with nothing over it, even after a tap while it was opening; paused, it needs its Play button.
     LaunchedEffect(loaded) { if (loaded) { if (paused) show() else controls = false } }
-    LaunchedEffect(controls, lastTouch, paused, scrub, panel) {
-        if (!controls || scrub != null || panel != null) return@LaunchedEffect
+    // Whether, not where: read as it moves, all of the player was made anew at each step of the finger.
+    val scrubbing by remember { derivedStateOf { scrub != null } }
+    LaunchedEffect(controls, lastTouch, paused, scrubbing, panel) {
+        if (!controls || scrubbing || panel != null) return@LaunchedEffect
         delay(HIDE_MS)
         controls = false
     }
     // Stays up under a finger held still mid-swipe.
-    LaunchedEffect(hud, scrub == null) {
-        if (hud != null && scrub == null) {
-            delay(1800)
-            hud = null
+    val hudUp by remember { derivedStateOf { hud != null } }
+    LaunchedEffect(Unit) {
+        snapshotFlow { hud.takeIf { scrub == null } }.collectLatest {
+            if (it != null) {
+                delay(1800)
+                hud = null
+            }
         }
     }
     LaunchedEffect(lockShown) {
@@ -1382,7 +1390,7 @@ private fun Player(watch: Watch, sleepState: MutableState<Int>, sleepEndsState: 
         val wanting = !waiting && (buffering || stalled) && !paused
         var spinning by remember { mutableStateOf(false) }
         LaunchedEffect(wanting) { if (!wanting) spinning = false else { delay(1000); spinning = true } }
-        AnimatedVisibility(spinning && scrub == null, Modifier.align(Alignment.Center), enter = fadeIn(tween(300, 400)), exit = fadeOut()) {
+        AnimatedVisibility(spinning && !scrubbing, Modifier.align(Alignment.Center), enter = fadeIn(tween(300, 400)), exit = fadeOut()) {
             Column(horizontalAlignment = Alignment.CenterHorizontally) {
                 Spinner(size = if (pip) 32.dp else 56.dp)
                 if (!pip) progressState.value?.let { Text("${speed(it.speed)}  ·  ${it.peers} peers", Modifier.padding(top = 12.dp), style = Type.meta.copy(color = Color.White)) }
@@ -1426,12 +1434,10 @@ private fun Player(watch: Watch, sleepState: MutableState<Int>, sleepEndsState: 
                             playing = { at },
                             duration = duration,
                             chapters = chapters,
-                            scrubbing = scrub != null,
-                            onScrub = {
-                                scrub = it
-                                lastTouch = System.currentTimeMillis()
-                            },
+                            scrubbing = scrubbing,
+                            onScrub = { scrub = it },
                             onCommit = {
+                                lastTouch = System.currentTimeMillis()
                                 scrub?.let(::seekTo)
                                 scrub = null
                             },
@@ -1485,9 +1491,8 @@ private fun Player(watch: Watch, sleepState: MutableState<Int>, sleepEndsState: 
 
         // A short word for anything that happened without the bar: "Added EN", "60%". Over the panels
         // too: said from the subtitle panel, it came up behind it and was never read.
-        val shownHud = hud
-        AnimatedVisibility(shownHud != null && !waiting, Modifier.zIndex(10f).align(Alignment.TopCenter).windowInsetsPadding(WindowInsets.safeDrawing).padding(top = 20.dp), enter = fadeIn() + slideInVertically { -it }, exit = fadeOut()) {
-            val h = shownHud ?: return@AnimatedVisibility
+        AnimatedVisibility(hudUp && !waiting, Modifier.zIndex(10f).align(Alignment.TopCenter).windowInsetsPadding(WindowInsets.safeDrawing).padding(top = 20.dp), enter = fadeIn() + slideInVertically { -it }, exit = fadeOut()) {
+            val h = hud ?: return@AnimatedVisibility
             Row(Modifier.clip(CircleShape).background(Color.Black.copy(alpha = 0.78f)).padding(horizontal = 18.dp, vertical = 9.dp), verticalAlignment = Alignment.CenterVertically) {
                 h.icon?.let {
                     Lc(it, tint = h.tint, size = 16.dp)
@@ -1630,7 +1635,7 @@ private fun Player(watch: Watch, sleepState: MutableState<Int>, sleepEndsState: 
         // As Netflix opens a film: its certificate, and what it holds. Once the controls are out of the way: the brightness rail is in the same corner.
         warnings?.let { (certificate, list) ->
             Warnings(
-                certificate, list, clear = !controls && !waiting && !info && panel == null && hud == null,
+                certificate, list, clear = !controls && !waiting && !info && panel == null && !hudUp,
                 onDone = { warnings = null },
                 Modifier.align(Alignment.TopStart).windowInsetsPadding(WindowInsets.safeDrawing).padding(start = 24.dp, top = 24.dp),
             )
@@ -2468,16 +2473,19 @@ private fun BarButton(@DrawableRes icon: Int, label: String, on: Boolean = false
  * The TV's bar under a finger: the played part red, a knob that swells while held, the
  * time so far and left either side, and while dragging a bubble with the target and the jump.
  * Dragged, the played part goes white and the stretch jumped is [seekTint]'s: red on red said nothing.
+ * Nothing in it changes size under the finger: the times did with each digit, and the bar with them, and a chapter's
+ * name went from one line to two and back.
  */
 @Composable
 private fun SeekBar(at: () -> Double, playing: () -> Double, duration: Double, chapters: List<Chapter>, scrubbing: Boolean, onScrub: (Double) -> Unit, onCommit: () -> Unit) {
     val fraction = if (duration > 0) (at() / duration).toFloat().coerceIn(0f, 1f) else 0f
-    val shown by animateFloatAsState(fraction, if (scrubbing) tween(60) else tween(420, easing = FastOutSlowInEasing), label = "head")
+    // Under a finger it is where the finger is: easing towards it, begun again at each step, trailed and shook.
+    val shown by animateFloatAsState(fraction, if (scrubbing) snap() else tween(420, easing = FastOutSlowInEasing), label = "head")
     val lift by animateFloatAsState(if (scrubbing) 1f else 0.4f, tween(200, easing = FastOutSlowInEasing), label = "lift")
     val red = Ink.accent
     val jump = seekTint(at() - playing())
     Row(Modifier.fillMaxWidth().height(40.dp), verticalAlignment = Alignment.CenterVertically) {
-        Text(clock(at()),Modifier.padding(start = 6.dp, end = 12.dp), style = Type.meta.copy(color = Color.White, fontWeight = FontWeight.SemiBold))
+        SteadyTime(clock(at()), clock(duration), Modifier.padding(start = 6.dp, end = 12.dp), Alignment.CenterEnd)
         BoxWithConstraints(Modifier.weight(1f).fillMaxHeight(), contentAlignment = Alignment.CenterStart) {
             val width = maxWidth
             Canvas(
@@ -2520,19 +2528,30 @@ private fun SeekBar(at: () -> Double, playing: () -> Double, duration: Double, c
             // Unbounded: the bubble is taller than the 40dp bar, which squashed its last line.
             androidx.compose.animation.AnimatedVisibility(
                 scrubbing,
-                Modifier.align(Alignment.BottomStart).offset(x = (width * shown - 55.dp).coerceIn(0.dp, maxOf(0.dp, width - 110.dp)), y = (-44).dp).width(110.dp)
+                Modifier.align(Alignment.BottomStart).offset { IntOffset((width * shown - 55.dp).coerceIn(0.dp, maxOf(0.dp, width - 110.dp)).roundToPx(), (-44).dp.roundToPx()) }.width(110.dp)
                     .wrapContentHeight(Alignment.Bottom, unbounded = true),
                 enter = fadeIn(tween(140)) + scaleIn(tween(180, easing = FastOutSlowInEasing), 0.8f, TransformOrigin(0.5f, 1f)),
                 exit = fadeOut(tween(220)) + scaleOut(tween(220), 0.9f, TransformOrigin(0.5f, 1f)),
             ) {
                 Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                    chapterAt(chapters, at())?.let { Text(it.name, Modifier.padding(bottom = 4.dp), style = Type.meta.copy(color = Color.White, fontWeight = FontWeight.SemiBold, textAlign = TextAlign.Center), maxLines = 2, overflow = TextOverflow.Ellipsis) }
-                    Text(clock(at()), Modifier.clip(RoundedCornerShape(6.dp)).background(Color.White).padding(horizontal = 10.dp, vertical = 3.dp), style = Type.label.copy(color = Color.Black, fontWeight = FontWeight.Bold))
+                    chapterAt(chapters, at())?.let { Text(it.name, Modifier.padding(bottom = 4.dp), style = Type.meta.copy(color = Color.White, fontWeight = FontWeight.SemiBold, textAlign = TextAlign.Center), maxLines = 1, overflow = TextOverflow.Ellipsis) }
+                    Text(clock(at()), Modifier.clip(RoundedCornerShape(6.dp)).background(Color.White).padding(horizontal = 10.dp, vertical = 3.dp), style = Type.label.copy(color = Color.Black, fontWeight = FontWeight.Bold, fontFeatureSettings = "tnum"))
                     Text(delta(at() - playing()), Modifier.padding(top = 2.dp), style = Type.meta.copy(color = jump,fontWeight = FontWeight.SemiBold))
                 }
             }
         }
-        Text(if (duration > 0) "-" + clock(duration - at()) else "--:--", Modifier.padding(start = 12.dp, end = 6.dp), style = Type.meta.copy(color = Color.White, fontWeight = FontWeight.SemiBold))
+        SteadyTime(if (duration > 0) "-" + clock(duration - at()) else "--:--", "-" + clock(duration), Modifier.padding(start = 12.dp, end = 6.dp), Alignment.CenterStart)
+    }
+}
+
+/** [text] in the room its [longest] takes, so that what is beside it stays put as it counts. */
+@Composable
+private fun SteadyTime(text: String, longest: String, modifier: Modifier, align: Alignment) {
+    val style = Type.meta.copy(color = Color.White, fontWeight = FontWeight.SemiBold, fontFeatureSettings = "tnum")
+    Box(modifier, contentAlignment = align) {
+        // Zeros: the widest digit, where a font has no digits of one width.
+        Text(longest.replace(Regex("[0-9]"), "0"), Modifier.graphicsLayer { alpha = 0f }.clearAndSetSemantics { }, style = style, maxLines = 1)
+        Text(text, style = style, maxLines = 1, softWrap = false)
     }
 }
 
