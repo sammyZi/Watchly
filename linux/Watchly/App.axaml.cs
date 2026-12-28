@@ -108,6 +108,11 @@ public partial class App : Application
             using var bmp = new Avalonia.Media.Imaging.RenderTargetBitmap(new PixelSize((int)w.Bounds.Width, (int)w.Bounds.Height));
             bmp.Render(w);
             bmp.Save(Path.Combine(dir, name + ".png"));
+            // That one leaves out blur and shadow: the Mac's own picture of its screen has them.
+            if (!OperatingSystem.IsMacOS()) return;
+            Directory.CreateDirectory(Path.Combine(dir, "screen"));
+            using var take = System.Diagnostics.Process.Start("/usr/sbin/screencapture", new[] { "-x", Path.Combine(dir, "screen", name + ".png") });
+            await take!.WaitForExitAsync();
         }
         await Snap("start");
         foreach (var tab in new[] { "home", "search", "addons", "history", "downloads", "settings" })
@@ -158,6 +163,13 @@ public partial class App : Application
             w.OpenStudio(Tmdb.Studios.First(s => s.Name == "Netflix"));
             await Snap("studio");
             w.CloseLayer(Find<Views.StudioView>());
+        });
+        await Try("arabic", async () =>
+        {
+            w.ChangeSettings(w.Settings with { Language = "ar" });
+            w.ShowTab("settings");
+            await Snap("set-arabic");
+            w.ChangeSettings(w.Settings with { Language = "" });
         });
         await Try("light", async () =>
         {
