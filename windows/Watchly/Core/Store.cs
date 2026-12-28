@@ -12,8 +12,11 @@ namespace Watchly.Core;
 /// </summary>
 public static class Store
 {
-    public static readonly string Root = Path.Combine(
-        Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData), "Watchly");
+    public static readonly string Root = Folder(Environment.SpecialFolder.ApplicationData);
+
+    /// <summary>Watchly's folder in one of the system's. WATCHLY_DATA puts them all elsewhere: --smoke is run that way, away from a real library.</summary>
+    public static string Folder(Environment.SpecialFolder of) =>
+        Environment.GetEnvironmentVariable("WATCHLY_DATA") is { Length: > 0 } elsewhere ? Path.Combine(elsewhere, of.ToString()) : Path.Combine(Environment.GetFolderPath(of), "Watchly");
 
     public static readonly JsonSerializerOptions Json = new(JsonSerializerDefaults.Web)
     {
@@ -54,7 +57,20 @@ public static class Store
             var path = PathOf(key);
             var tmp = path + ".tmp";
             File.WriteAllText(tmp, JsonSerializer.Serialize(value, Json));
-            File.Move(tmp, path, true);
+            Replace(tmp, path);
+        }
+    }
+
+    /// <summary>
+    /// A backup program or a virus scanner may have the old file open for a moment, and the move is then refused: it cost a
+    /// film's position and showed an error over it. Tried again for up to a quarter of a second.
+    /// </summary>
+    static void Replace(string tmp, string path)
+    {
+        for (var tries = 0; ; tries++)
+        {
+            try { File.Move(tmp, path, true); return; }
+            catch (Exception e) when (tries < 5 && e is IOException or UnauthorizedAccessException) { Thread.Sleep(50); }
         }
     }
 
@@ -65,7 +81,7 @@ public static class Store
         {
             Directory.CreateDirectory(Root);
             File.WriteAllBytes(path + ".tmp", bytes);
-            File.Move(path + ".tmp", path, true);
+            Replace(path + ".tmp", path);
         }
     }
 
