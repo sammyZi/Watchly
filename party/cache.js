@@ -19,6 +19,8 @@ export const UNSEEN = 30 * DAY;
 /** Calibration knobs, for the free plan's 2 MB a row and 500 MB in all: a day's growth has to fit above the second. */
 const MOST_CHARS = 1_500_000;
 export const MOST_BYTES = 350_000_000;
+/** Of the free plan's 100,000 requests a day, the cache's: the rest are the watch parties' and the daily count's. */
+export const SHARE = 60_000;
 /** How often the day's totals are written down, at most: a write each request would use up the free plan's. */
 const TALLY_MS = 10_000;
 
@@ -73,6 +75,9 @@ export async function cached(req, env, ctx) {
   const url = new URL(req.url), params = url.searchParams;
   const path = url.pathname.slice('/cache/'.length);
   if (req.method !== 'GET') return new Response('GET only', { status: 405 });
+  // Unmarked and by Cloudflare's own number for a day used up: the apps send us no more look-ups until midnight, UTC
+  // (Spare.kt). Watch parties have a connection of their own there and go on.
+  if (spent.day === today() && spent.asks >= (env.SHARE ?? SHARE)) return new Response('error code: 1027', { status: 429 });
   if (PICTURES.some((p) => p.test(path))) return picture(path, env, ctx);
   const key = keyOf(path, params);
   // Marked, so the app knows it is this one path and not all of us that is of no use.
@@ -139,6 +144,9 @@ async function renew(env, ctx, key, from) {
   return json(body, size);
 }
 
+const today = () => new Date().toISOString().slice(0, 10);
+/** The cache's requests of the day, by every server, as of this one's last writing down. */
+let spent = {};
 /** This server's totals since they were last written down, and when that is due. */
 let tally = null;
 /** Adds [what] to the day's totals: once the requests of the next few seconds are in, in one write. Never in the way of an answer. */
@@ -152,15 +160,32 @@ function count(env, ctx, { log, ...what }) {
   tally.due = Date.now() + wait * 2 + 1;
   ctx.waitUntil(new Promise((done) => setTimeout(done, wait)).then(async () => {
     if (!tally) return;
-    const { sums, log } = tally, day = new Date().toISOString().slice(0, 10);
+    const { sums, log } = tally, day = today();
     tally = null;
-    await env.TITLES.prepare(`INSERT INTO traffic (day, looks, hits, pictures, got, sent) VALUES (?1, ?2, ?3, ?4, ?5, ?6)
-      ON CONFLICT DO UPDATE SET looks = looks + ?2, hits = hits + ?3, pictures = pictures + ?4, got = got + ?5, sent = sent + ?6`)
-      .bind(day, sums.looks, sums.hits, sums.pictures, sums.got, sums.sent).run();
+    const { asks } = await env.TITLES.prepare(`INSERT INTO traffic (day, looks, hits, pictures, got, sent) VALUES (?1, ?2, ?3, ?4, ?5, ?6)
+      ON CONFLICT DO UPDATE SET looks = looks + ?2, hits = hits + ?3, pictures = pictures + ?4, got = got + ?5, sent = sent + ?6 RETURNING looks + pictures asks`)
+      .bind(day, sums.looks, sums.hits, sums.pictures, sums.got, sums.sent).first();
+    spent = { day, asks };
+    if (asks >= (env.SHARE ?? SHARE)) await note(env, day, "The cache's share of the day's requests was used up", 1);
     for (const what in log) await note(env, day, what, log[what]);
   }).catch(() => {}));
 }
 const note = (env, day, what, times) => env.TITLES.prepare('INSERT INTO log VALUES (?1, ?2, ?3) ON CONFLICT DO UPDATE SET times = times + ?3').bind(day, what, times).run();
+
+/**
+ * Twice an hour: the home screens' rows are fetched anew, and the details of titles new in them, so that they are here
+ * before anyone opens one. The rows are those the apps have asked for; not the pages further down a list, which are
+ * thousands of titles. A few at a time: the free plan gives a run 10 ms of work and 50 requests.
+ * ponytail: no cast or directors of theirs, which come as someone opens the title. TMDB wants a key, and none is kept here.
+ */
+export async function stock(env, ctx, now = Date.now()) {
+  const rows = "(path GLOB 'cinemeta-catalogs.strem.io/top/catalog/*' OR path GLOB 'anime-kitsu.strem.fun/catalog/*') AND path NOT LIKE '%skip=%'";
+  const { results: old } = await env.TITLES.prepare(`SELECT path FROM titles WHERE ${rows} AND at < ?1 ORDER BY at LIMIT 3`).bind(now - FRESH).all();
+  const { results: missing } = await env.TITLES.prepare(`WITH listed AS (SELECT DISTINCT 'v3-cinemeta.strem.io/meta/' || json_extract(m.value, '$.type') || '/' || coalesce(json_extract(m.value, '$.imdb_id'), json_extract(m.value, '$.id')) || '.json' path
+      FROM (SELECT body FROM titles WHERE ${rows}) s, json_each(s.body, '$.metas') m)
+    SELECT path FROM listed WHERE path GLOB '*/tt*' AND NOT EXISTS (SELECT 1 FROM titles t WHERE t.path = listed.path) LIMIT ?1`).bind(10).all();
+  for (const { path } of [...old, ...missing]) if (keyOf(path, new URLSearchParams())) await renew(env, ctx, path, path);
+}
 
 /** Daily: out goes what nobody has asked for in 30 days, and the longest unasked for past [MOST_BYTES]. */
 export async function sweep(env, now = Date.now(), most = MOST_BYTES) {

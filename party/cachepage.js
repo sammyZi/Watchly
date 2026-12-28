@@ -1,11 +1,11 @@
 // /stats/cache: what the title cache (cache.js) holds, how much of the free plan it uses, and what went wrong.
 // Behind the same password as /stats. Nothing here says who asked for anything: that is never written down.
 
-import { KINDS, MOST_BYTES, UNSEEN } from './cache.js';
+import { KINDS, MOST_BYTES, SHARE, UNSEEN } from './cache.js';
 import { esc, head, html, locked, num, sum } from './count.js';
 
 const DAY = 864e5, PAGE = 50;
-/** The free plan's: a database's size, and requests a day (shared with the watch parties and the daily count). */
+/** The free plan's: a database's size, and requests a day. */
 const PLAN_BYTES = 500_000_000, PLAN_ASKS = 100_000;
 
 export async function cachePage(req, env) {
@@ -63,7 +63,7 @@ function draw({ kinds, days, log, found, rows, kind, q, page, disk }) {
 <h1>Title cache</h1><p>Details the apps look up here before asking the services. Days are UTC. Who asked is never recorded.</p>
 <div class=cards>${card(num(titles), 'titles stored')}${card(num(answers), 'answers stored in all')}${card(bytes(now.got), 'in today, from the services')}${card(bytes(now.sent), 'out today, to the apps')}${card(num(now.looks), 'look-ups today')}${card(share(now.hits, now.looks), 'of them already stored')}</div>
 <div class=grid><section><h2>Storage</h2>${bar(used, PLAN_BYTES)}${bytes(used)} of ${bytes(PLAN_BYTES)} used (${bytes(stored)} of it answers). Past ${bytes(MOST_BYTES)} of answers, the longest unused go.</section>
-<section><h2>Requests today</h2>${bar(now.looks + now.pictures, PLAN_ASKS)}${num(now.looks + now.pictures)} by the cache, of ${num(PLAN_ASKS)} a day shared with watch parties and the user count.</section>
+<section><h2>Requests today</h2>${bar(now.looks + now.pictures, SHARE)}${num(now.looks + now.pictures)} of the cache's own ${num(SHARE)} a day. The other ${num(PLAN_ASKS - SHARE)} are kept for watch parties and the user count: at its limit the cache rests until midnight UTC, and the apps ask the services themselves.</section>
 <section><h2>How long it stays</h2>Fetched again after 12 hours, when next asked for. Deleted once nobody has asked for it in ${UNSEEN / DAY} days.${answers ? ` The next could go on ${date(oldest + UNSEEN)}.` : ''}</section></div>
 ${table('What is stored', ['Kind', 'Answers', 'Size', 'Share'], [...kinds].sort((a, b) => b.size - a.size).map((k) => [`<a href="${link({ kind: k.kind, q: '' })}">${esc(k.kind)}</a>`, num(k.n), bytes(k.size), share(k.size, stored)]))}
 <section class="t w"><h2>Stored now: ${esc(kind)} (${num(found)})</h2><form><input type=hidden name=kind value="${esc(kind)}"><input name=q value="${esc(q)}" placeholder="Search by name or IMDb number" aria-label="Search what is stored"><button>Search</button></form>

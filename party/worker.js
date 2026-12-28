@@ -7,12 +7,12 @@
 //   /ping, /stats  how many devices use Watchly: count.js, apart from the parties
 //   /cache/…    titles' details, looked up here first, and what a phone's network blocks: cache.js
 
-import { cached, sweep } from './cache.js';
+import { cached, stock, sweep } from './cache.js';
 import { cachePage } from './cachepage.js';
 import { ping, stats } from './count.js';
 
 export default {
-  scheduled: (_, env) => sweep(env),
+  scheduled: (event, env, ctx) => (event.cron === '17 3 * * *' ? sweep(env) : stock(env, ctx)),
 
   async fetch(req, env, ctx) {
     const { pathname } = new URL(req.url);

@@ -3,7 +3,7 @@ import { test, beforeEach } from 'node:test';
 import assert from 'node:assert/strict';
 import { DatabaseSync } from 'node:sqlite';
 import { readFileSync } from 'node:fs';
-import { cached, sweep } from './cache.js';
+import { cached, stock, sweep } from './cache.js';
 import { cachePage } from './cachepage.js';
 
 const DAY = 864e5;
@@ -137,6 +137,28 @@ test('what nobody asks for goes after 30 days, and asking keeps it', async () =>
   assert.deepEqual(rows().map((r) => r.path), [FILM]);
 });
 
+test('the home rows are kept new, and the titles new in them fetched', async () => {
+  const ROW = 'cinemeta-catalogs.strem.io/top/catalog/movie/top/genre=Action.json';
+  const metas = [{ id: 'tt1160419', imdb_id: 'tt1160419', type: 'movie' }, { id: 'tt0050083', type: 'movie' }, { id: 'kitsu:1', type: 'series' }];
+  service = (url) => Response.json(url.includes('/catalog/') ? { metas } : { meta: { name: 'Dune' } });
+  await get(FILM);
+  await get(ROW);
+  // A page further down: its titles are left alone.
+  metas.push({ id: 'tt0000009', type: 'movie' });
+  await get(ROW.replace('Action', 'Action&skip=50'));
+  asked = [];
+  const run = async () => { const later = []; await stock(env, { waitUntil: (p) => later.push(p) }); for (const p of later) await p; };
+  await run();
+  assert.deepEqual(asked, ['https://' + FILM.replace('1160419', '0050083')]);
+  await run();
+  assert.equal(asked.length, 1);
+  age(DAY);
+  await run();
+  assert.deepEqual(asked.slice(1), ['https://' + ROW]);
+  await run();
+  assert.match(asked.at(-1), /tt0000009/);
+});
+
 test('past the room there is, the longest unasked for goes', async () => {
   const put = db.prepare("INSERT INTO titles VALUES (?1, 'Titles', NULL, 100, ?2, ?2, '{}')");
   const now = Date.now();
@@ -188,6 +210,20 @@ test('the totals of a day, and what went wrong', async () => {
   const [day] = db.prepare('SELECT * FROM traffic').all();
   assert.deepEqual({ ...day }, { day: new Date().toISOString().slice(0, 10), looks: 5, hits: 2, pictures: 1, got: size + 5, sent: 2 * size + 5 });
   assert.deepEqual(db.prepare('SELECT what, times FROM log').all().map((r) => ({ ...r })), [{ what: 'v3-cinemeta.strem.io answered 429', times: 2 }]);
+});
+
+test('past its share of the day it tells the apps to stop, and the next day goes on', async (t) => {
+  // Its own day: what a server has counted outlives a test.
+  t.mock.timers.enable({ apis: ['Date'], now: Date.UTC(2031, 0, 1, 12) });
+  env.SHARE = 3;
+  for (let i = 0; i < 3; i++) assert.notEqual((await get(FILM)).status, 429);
+  const res = await get(FILM);
+  assert.equal(res.status, 429);
+  assert.equal(res.headers.get('x-watchly-cache'), null);
+  assert.match(await res.text(), /1027/);
+  assert.match(await show(), /share of the day/);
+  t.mock.timers.setTime(Date.UTC(2031, 0, 2, 1));
+  assert.equal((await get(FILM)).status, 200);
 });
 
 test('counting that fails is not felt', async () => {

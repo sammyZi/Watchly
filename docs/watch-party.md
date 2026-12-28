@@ -125,8 +125,10 @@ networks that block or limit those.
 - **Artwork** is asked of its own host first, and through the Worker only if that fails. Cloudflare's own cache keeps it.
 
 Details are kept in a second database and deleted once nobody has asked for them in 30 days. Searches
-are never stored, and nothing says who asked. The free plan allows 100,000 requests a day, shared with
-the watch party, so one device looks up at most 400 a day. When the Worker is down, slow or out of
+are never stored, and nothing says who asked. The free plan allows 100,000 requests a day. The cache takes
+at most 60,000 (`SHARE` in `cache.js`) and then rests until midnight UTC, so the watch parties always have
+the others; and one device looks up at most 400 a day. Twice an hour the home screens' rows are fetched
+anew, with the details of the titles new in them. When the Worker is down, slow or out of
 requests, the apps send it nothing for a while (a minute at first, up to an hour, or until midnight UTC
 once the day is used up) and ask the services themselves, as before. The first deploy makes the
 database; then, once:

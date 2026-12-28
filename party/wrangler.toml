@@ -12,14 +12,15 @@ enabled = false
 binding = "DB"
 database_name = "watchly-counts"
 
-# Titles' details, which the apps look up here first (cache.js), and the daily clean-up of the unused ones.
+# Titles' details, which the apps look up here first (cache.js), the daily clean-up of the unused ones, and twice an
+# hour the home screens' new ones. worker.js tells the two apart by these times.
 [[d1_databases]]
 binding = "TITLES"
 database_name = "watchly-titles"
 migrations_dir = "migrations-titles"
 
 [triggers]
-crons = ["17 3 * * *"]
+crons = ["17 3 * * *", "*/30 * * * *"]
 
 [[durable_objects.bindings]]
 name = "ROOMS"
