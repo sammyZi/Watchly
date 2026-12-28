@@ -352,8 +352,7 @@ public sealed class ProfilesView : UserControl
         var pad = new StackPanel { Children = { face, name, line, card } };
         if (p.Hint is { } words)
         {
-            var hint = Ui.Text("", "Body", "Text", 15);
-            Words.AsIs(hint, words);
+            var hint = Words.AsWritten(Ui.Text(words, "Body", "Text", 15));
             hint.MaxWidth = 300;
             hint.TextAlignment = TextAlignment.Center;
             hint.HorizontalAlignment = HorizontalAlignment.Center;

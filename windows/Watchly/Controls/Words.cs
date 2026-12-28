@@ -63,8 +63,13 @@ public static class Words
         if (next != now) t.Text = next;
     }
 
-    /// <summary>A name or someone's own words, shown as they are: bound text is left alone here.</summary>
-    public static void AsIs(TextBlock t, string words) => t.SetBinding(TextBlock.TextProperty, new Binding { Source = words });
+    /// <summary>What someone else wrote — a review, a story, a name — stays as it is: a short one could be one of the app's own phrases.</summary>
+    public static TextBlock AsWritten(TextBlock t)
+    {
+        // Bound, so Show leaves it alone.
+        t.SetBinding(TextBlock.TextProperty, new Binding { Source = t.Text });
+        return t;
+    }
 
     /// <summary>The screens open now in the language just picked; the rest turn to it as they load.</summary>
     public static void Again(DependencyObject root)

@@ -17,7 +17,7 @@ public static class Words
     {
         public string English = "";
         public string Text = "";
-        public bool AsIs;
+        public bool AsWritten;
     }
 
     static readonly ConditionalWeakTable<TextBlock, Shown> known = new();
@@ -32,7 +32,7 @@ public static class Words
     static void Show(TextBlock t)
     {
         var shown = known.GetOrCreateValue(t);
-        if (shown.AsIs) return;
+        if (shown.AsWritten) return;
         var now = t.Text ?? "";
         // Set by code since it was last translated: that is the English now.
         if (now != shown.Text) shown.English = now;
@@ -42,11 +42,14 @@ public static class Words
         if (next != now) t.SetCurrentValue(TextBlock.TextProperty, next);
     }
 
-    /// <summary>A name or someone's own words, shown as they are.</summary>
-    public static void AsIs(TextBlock t, string words)
+    /// <summary>What someone else wrote — a review, a story, a name — stays as it is: a short one could be one of the app's own phrases.</summary>
+    public static TextBlock AsWritten(TextBlock t)
     {
-        known.GetOrCreateValue(t).AsIs = true;
-        t.Text = words;
+        var shown = known.GetOrCreateValue(t);
+        shown.AsWritten = true;
+        // It was translated the moment it was given its text.
+        if (t.Text == shown.Text) t.Text = shown.English;
+        return t;
     }
 
     /// <summary>The screens open now in the language just picked.</summary>

@@ -1334,7 +1334,7 @@ public sealed partial class SettingsView : UserControl, IDisposable
     {
         var chip = Ui.Chip(label, on, pick, style: "ChoiceChip");
         chip.Margin = new Thickness(0, 0, 8, 8);
-        if (named) Words.AsIs(((StackPanel)chip.Content!).Children.OfType<TextBlock>().First(), label);
+        if (named) Words.AsWritten(((StackPanel)chip.Content!).Children.OfType<TextBlock>().First());
         return chip;
     }
 
