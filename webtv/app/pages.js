@@ -490,7 +490,7 @@ function detailPage(preview) {
     let hits = null, busy = false, forEp = null, soon = null, whole = null, picked = null, wants = null;
     // The seasons, specials last; a long-running anime a hundred at a time, by its episodes' numbers through the show.
     const through = numberedThrough(m, eps), numbers = through ? absoluteNumbers(eps) : {}, num = v => numbers[v.id] || v.episode;
-    const groups = episodeGroups(eps, through), called = v => through ? 'episode ' + num(v) : epCode(v.season, v.episode);
+    const groups = episodeGroups(eps, through), called = v => through ? tr('episode ' + num(v)) : epCode(v.season, v.episode);
     let group = 0; // the one on show
     const toGroup = v => { group = Math.max(0, groups.findIndex(g => g.indexOf(v) >= 0)); };
     const head = h('div.dhead', { 'data-pin': '999' });
@@ -558,11 +558,11 @@ function detailPage(preview) {
     const found = {};
     let play = null, waiting = false;
     function paintPlay() {
-      const v = upNext(), ctx = ctxFor(v), left = leftOffAt(m, v), word = (left ? 'Resume' : 'Play') + (v ? ' ' + called(v) : '') + (left ? '  ·  ' + leftLabel(left.left) : '');
+      const v = upNext(), ctx = ctxFor(v), left = leftOffAt(m, v), word = tr((left ? 'Resume' : 'Play') + (v ? ' ' + called(v) : '')) + (left ? '  ·  ' + tr(leftLabel(left.left)) : '');
       ctx.start = left ? left.t : 0;
       const has = (forEp === ctx.videoId ? !!bestHit() : (found[ctx.videoId] || []).some(x => !x.external && langMatch(x, lang))) || !!leftHit(ctx);
       play.none = !has && !!found[ctx.videoId];
-      play.lastChild.textContent = tr(play.none ? 'No sources' : has || (series && !waiting) ? word : 'Finding sources…');
+      play.lastChild.textContent = play.none ? tr('No sources') : has || (series && !waiting) ? word : tr('Finding sources…');
       ['primary', 'ring'].forEach(c => play.classList.toggle(c, !play.none));
       play.classList.toggle('faint', play.none);
     }
@@ -688,7 +688,7 @@ function detailPage(preview) {
       const seen = id => ratioOf(id) >= WATCHED_AT || !!(stremioLib.films[id] || nuvioLib.films[id] || trackLib.films[id]);
       const row = h('div.in'), at = order.films.indexOf(m.id), done = order.films.filter(seen).length;
       order.films.forEach(() => row.appendChild(h('div.placeholder')));
-      add(body, [h('div.t-title.bold', { text: order.name, style: 'margin-top:18rem' }), h('div.t-meta.faint', { text: 'Film ' + (at + 1) + ' of ' + order.films.length + (done ? '  ·  ' + done + ' watched' : '') }),
+      add(body, [h('div.t-title.bold', { text: order.name, style: 'margin-top:18rem' }), h('div.t-meta.faint', { text: tr('Film ' + (at + 1) + ' of ' + order.films.length) + (done ? '  ·  ' + tr(done + ' watched') : '') }),
         order.story ? h('div.t-body.muted.clamp3', { text: order.story, style: 'max-width:860rem;margin-top:6rem' }) : null,
         h('div.track.prow.tall', { 'data-row': '1' }, row)]);
       Promise.all(order.films.map(id => getMeta('movie', id).catch(() => ({ id, type: 'movie', name: id })))).then(ms => {

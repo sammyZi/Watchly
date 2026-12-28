@@ -1302,3 +1302,15 @@ Scannez ceci avec votre téléphone, ou ouvrez cette adresse dans un navigateur
 Réduire
 Fenêtre
 Appuyez sur OK sur une rangée pour la saisir, déplacez-la avec haut et bas, puis appuyez de nouveau sur OK.
+Pas de {1} en {2} — changez la langue et réessayez.
+Couleur d'accent et genres de l'écran d'accueil
+Langues et style des sous-titres
+Couleur d'accent
+La couleur des boutons, des mises en valeur et des barres de progression, à la place du rouge.
+Couleurs de l'image
+Taille, couleur et un fond derrière le texte.
+Retire ce qui s'adresse aux personnes sourdes, comme [la porte grince] et le nom de qui parle.
+Caler sur cette ligne — appuyez quand quelqu'un commence à parler
+Depuis le début
+Ce titre
+épisode {1}

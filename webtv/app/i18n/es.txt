@@ -1302,3 +1302,15 @@ Acerca de Watchly
 Minimizar
 Ventana
 Pulsa OK en una fila para cogerla, muévela con arriba y abajo y vuelve a pulsar OK.
+No hay {1} en {2}: cambia el idioma e inténtalo de nuevo.
+Color de acento y géneros de la pantalla de inicio
+Idiomas y estilo de los subtítulos
+Color de acento
+El color de los botones, los resaltados y las barras de progreso, en lugar del rojo.
+Colores de la imagen
+Tamaño, color y un fondo detrás del texto.
+Omite lo que está para quienes no oyen, como [cruje la puerta] y quién habla.
+Sincronizar con esta línea: pulsa cuando alguien empiece a hablar
+Desde el principio
+Este título
+episodio {1}

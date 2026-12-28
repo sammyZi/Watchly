@@ -1302,3 +1302,15 @@ Scanne dies mit dem Handy oder öffne diese Adresse im Browser
 Minimieren
 Fenster
 Drücke OK auf einer Zeile, um sie aufzunehmen, verschiebe sie mit Hoch und Runter und drücke erneut OK.
+{1} gibt es nicht auf {2} – ändere die Sprache und versuche es erneut.
+Akzentfarbe und Genres der Startseite
+Sprachen und Untertitelstil
+Akzentfarbe
+Die Farbe von Tasten, Markierungen und Fortschrittsbalken, statt des Rots.
+Farben aus dem Bild
+Größe, Farbe und ein Hintergrund hinter dem Text.
+Lässt weg, was für Gehörlose dasteht, etwa [Tür knarrt] und wer spricht.
+Auf diese Zeile abstimmen – drücken, wenn jemand zu sprechen beginnt
+Von Anfang an
+Dieser Titel
+Folge {1}
