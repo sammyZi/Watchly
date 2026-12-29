@@ -596,10 +596,10 @@ function detailPage(preview) {
       put('seen', done ? 'Watched' : next ? 'Mark ' + called(next) + ' watched' : 'Mark watched', () => {
         setMarked(m, [vid], !done);
         marked();
-      }, { icon: 'circle-check' });
+      }, { icon: 'circle-check' }).classList.toggle('lit', done);
       put('lang', 'Language: ' + (lang ? langName(lang) : 'Any'), () => {
         sheet('Release language', [{ value: '', label: 'Any language' }].concat(LANGS.map(l => ({ value: l[0], label: l[1] }))), lang, v => { lang = v; paintHead(); paintSources(); });
-      }, { icon: 'languages' });
+      }, { icon: 'languages' }).classList.toggle('lit', !!lang);
       // The remote stays on its button, by what it is: others come in beside it.
       const on = inFocus(), held = on && head.contains(on), was = held && on._key ? on : old && old._last;
       const twin = (el, of) => of && Array.prototype.filter.call(el.children, b => b._key && b._key === of._key)[0];

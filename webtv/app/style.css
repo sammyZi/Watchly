@@ -603,7 +603,13 @@ body.playing #app > .page:not(.player), body.playing .rail { visibility: hidden;
 .dmark .markstudio { width: 108rem; height: 61rem; flex: none; margin-left: 24rem; border-radius: 10rem; --grow: 1.08; animation: fadein 300ms both; }
 .dmark .markstudio > * { width: 100%; height: 100%; background: none !important; }
 .dmark .markstudio img { width: 76rem; height: 33rem; }
-/* With a resume there are six buttons: the row runs to the screen's edge and slides past it. */
+/* With a resume there are six buttons, which all in words ran off the screen: past Play they are icons that open as the
+   remote comes to them. The row still slides, for a long Play in a longer language. */
+.dbuttons .tvbtn:not(:first-child) { padding: 0 13rem; }
+.dbuttons .tvbtn:not(:first-child) svg { margin-right: 0; }
+.dbuttons .tvbtn:not(:first-child) span { max-width: 0; opacity: 0; overflow: hidden; }
+.dbuttons .tvbtn:not(:first-child):focus span { max-width: none; padding: 0 7rem 0 10rem; opacity: 1; transition: opacity 180ms; }
+.dbuttons .tvbtn.lit:not(:focus) { color: var(--accent); }
 .track.dbuttons.tall { width: calc(100vw - var(--sx) + 6rem); margin: 16rem 0 -8rem -18rem; }
 .track.dbuttons > .in { gap: 14rem; }
 .tvbtn.faint { color: var(--faint); }
