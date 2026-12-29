@@ -163,8 +163,9 @@ function playHit(ctx, hit, allHits) {
   const torrent = !hit.direct;
   const set = settings(), openedAt = Date.now();
   let p = null, closed = false, started = false, bar = false, hideT = 0, pausedT = 0, saveT = 0, tick = 0, statsT = 0;
-  let stats = null, rate = 1, cues = [], subOn = null, subDelay = 0 /* s; less than none: earlier */, added = [], subDone = false, showStats = false, upNext = null, upCancelled = false;
+  let stats = null, rate = 1, cues = [], subOn = null, subDelay = 0 /* s; less than none: earlier */, subDone = false, showStats = false, upNext = null, upCancelled = false;
   let scrubAt = null, scrubN = 0, scrubT = 0, flashSum = 0, flashT = 0;
+  const added = ctx.subs = ctx.subs || (spotOf(ctx.videoId) || {}).subs || []; // found online, now or when it was last on: saveSpot keeps them
   let src = null, ownT = 0, ownSubs = []; // the file's own subtitle tracks, from the engine as it streams
   let fileAudio = []; // an .mkv's audio tracks, as the engine read them: for a player that can't list them itself
   let held = false, filled = 0, shown = 0; // open and waiting for enough film; how much of that is in; the ring's figure
@@ -376,7 +377,7 @@ function playHit(ctx, hit, allHits) {
       if (p.textTracks && !ownSubs.length) {
         ownSubs = p.textTracks().map(t => ({ id: 'own' + t.id, native: t.id, lang: t.lang, from: 'In the video' }));
         ownSubOn();
-      }
+      } else if (!src.base || !/\.mkv$/i.test(src.file ? src.file.name : '')) ownSubOn(); // no tracks of its own to wait for
       // The .mkv's chapters: with its sound tracks, or in the bytes the player has read since.
       if (p.chapters().length) setChapters(p.chapters());
       else if (src.base && /\.mkv$/i.test(src.file ? src.file.name : '')) TV.getJSON(src.base + '/' + src.hash + '/' + src.idx + '/subs', 5000).then(r => { if (!closed) setChapters(r.chapters || []); }, () => {});
@@ -848,8 +849,8 @@ function playHit(ctx, hit, allHits) {
   // With none of its own it plays without: online ones are only looked for when asked (Find subtitles).
   function ownSubOn() {
     if (subDone) return;
-    // A "Forced" track has only the lines in another language: a full one first.
-    const inLang = lang => lang && ownSubs.filter(x => langCode(x.lang) === lang).sort((a, b) => /forced/i.test(a.from) - /forced/i.test(b.from))[0];
+    // A "Forced" track has only the lines in another language: a full one first, be it one found online last time.
+    const inLang = lang => lang && ownSubs.concat(added).filter(x => langCode(x.lang) === lang).sort((a, b) => /forced/i.test(a.from) - /forced/i.test(b.from))[0];
     const want = inLang(set.subLang) || inLang(set.subLang2) || ownSubs.filter(x => x.def)[0]; // the second language only where the first isn't
     if (want) pickSub(want);
   }

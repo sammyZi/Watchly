@@ -60,6 +60,7 @@ const answers = u => {
   if (/createtorrent/.test(u)) return { data: { torrent_id: 1 } };
   if (/mylist/.test(u)) return { data: { download_finished: true, files: [{ id: 2, name: 'Film/Film.mkv', size: 9e9 }] } };
   if (/requestdl/.test(u)) return { data: 'https://torbox.test/film.mp4' };
+  if (/ru\.srt/.test(u)) return Uint8Array.from([...Buffer.from('1\n00:00:01,000 --> 00:00:09,000\n'), 0xCF, 0xF0, 0xE8, 0xE2, 0xE5, 0xF2]); // Windows-1251
 };
 const HASH = 'a'.repeat(40), asked = [];
 let files = [{ name: 'Sample.mkv', length: 1e6 }, { name: 'Film.mkv', length: 9e9 }], extra = () => null;
@@ -83,7 +84,7 @@ class Clock extends Date { constructor(...a) { super(...(a.length ? a : [now]));
 const ctx = vm.createContext({ TV, document, console: { warn() {}, log: console.log }, Date: Clock, URL, FormData: function () { this.append = () => {}; }, TextDecoder, atob, Image: function () { return new El('img'); }, innerWidth: 960, innerHeight: 540, addEventListener() {},
   navigator: { language: 'en', userAgent: '' }, setTimeout: (f, ms) => later(f, ms), clearTimeout: drop, setInterval: (f, ms) => later(f, ms, ms), clearInterval: drop,
   localStorage: { getItem: k => (k in kept ? kept[k] : null), setItem: (k, v) => { kept[k] = v; }, removeItem: k => { delete kept[k]; }, key: i => Object.keys(kept)[i], get length() { return Object.keys(kept).length; } },
-  fetch: u => { const a = answers(u); return a ? Promise.resolve({ ok: true, json: () => Promise.resolve(a) }) : Promise.reject(new Error('no net')); } });
+  fetch: u => { const a = answers(u); return a ? Promise.resolve({ ok: true, json: () => Promise.resolve(a), arrayBuffer: () => Promise.resolve(a.buffer) }) : Promise.reject(new Error('no net')); } });
 ctx.window = ctx;
 ['icons', 'pgs', 'core', 'data', 'servers', 'sync', 'party', 'title', 'sound', 'player'].forEach(f => vm.runInContext(fs.readFileSync(path.join(__dirname, '../app', f + '.js'), 'utf8'), ctx, { filename: f + '.js' }));
 const run = s => vm.runInContext(s, ctx);
@@ -196,6 +197,25 @@ function play(c, h, all) { tv.loads.length = tv.seeks.length = asked.length = 0;
   assert.deepStrictEqual([tv.seeks.length, !!run('playing')], [0, true]);
   run('playing.close()');
   console.log('ok: a key held down');
+
+  // A subtitle found online, in an old encoding, is there again the next time, and on where it is in the Settings language.
+  run("setSettings({ subLang: 'rus' })");
+  const c = film();
+  play(c, link);
+  await pass(500);
+  tv.tell('playing');
+  c.subs.push({ url: 'https://x.test/' + 'x'.repeat(1000), lang: 'eng' }, { url: 'https://x.test/ru.srt', lang: 'rus', name: 'Film' }); // as Find subtitles adds them
+  tv.t = 100;
+  run('playing.close()');
+  assert.strictEqual(run('spotOf')('tt1').subs.map(s => s.url).join(), 'https://x.test/ru.srt','a link as long as a text isn’t kept');
+  play(film(), link);
+  await pass(500);
+  tv.t = 5;
+  tv.tell('playing');
+  await pass(1000, running);
+  assert.strictEqual(run('topLayer()').el.querySelector('.subs').textContent, 'Привет');
+  run('playing.close()');
+  console.log('ok: subtitles remembered');
 
   // The remote's Next and Previous: the episode beside this one; pressed again while that opens, nothing.
   const show = { id: 'tt2', type: 'series', name: 'Show', videos: [1, 2, 3].map(e => ({ id: 'tt2:1:' + e, season: 1, episode: e, name: 'E' + e })) };

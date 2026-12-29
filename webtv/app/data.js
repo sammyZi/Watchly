@@ -574,7 +574,9 @@ function saveSpot(ctx, t, d) {
   all[ctx.videoId] = {
     id: m.id, type: m.type, name: m.name, poster: posterOf(m), background: wideOf(m), logo: m.logo || '',
     videoId: ctx.videoId, season: ctx.season, episode: ctx.episode, epTitle: ctx.epTitle || '', still: ctx.still || '',
-    t, d, at: Date.now(), stream: ctx.stream, release, size, seeders, releases
+    t, d, at: Date.now(), stream: ctx.stream, release, size, seeders, releases,
+    // Subtitles found online, there again on Resume: links, not texts, and the last few, as a TV gives the app about 5 MB.
+    subs: ctx.subs && ctx.subs.length ? ctx.subs.filter(s => s.url.length < 1000).slice(-3) : undefined
   };
   Object.keys(all).sort((a, b) => all[b].at - all[a].at).slice(400).forEach(k => { delete all[k]; });
   pstore.set('history', all);
