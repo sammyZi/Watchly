@@ -97,6 +97,9 @@ seed('film', film, function (A, seedA) {
       }).then(function () {
         var ask = setInterval(function () { get('stats').catch(function () {}); }, 200);
         return wait('all of the episode, unread', function () { return kept(B).filter(function (i) { return i < 120; }).length === 120; }).then(function () { clearInterval(ask); });
+      }).then(function () { return get('stats'); }).then(function (r) { // the stats' minutes ahead, and who has all of it
+        var s = JSON.parse(r.body);
+        assert.deepStrictEqual([s.edge, s.peers, s.seeds], [30 * MB, 1, 1]);
       }).then(function () {
         return get(B + '/next?x=0&s=1&e=2');
       }).then(function (r) {

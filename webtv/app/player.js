@@ -1031,19 +1031,23 @@ function playHit(ctx, hit, allHits) {
     const row = (k, val) => val ? h('div.r', null, [h('span.k', { text: k }), h('span.v', null, [val])]) : null;
     // The release name says the codec; the element, the size; the file's size over its length, the average bitrate.
     const said = videoOf(hit.release || hit.name), d = p ? p.duration() : 0;
-    const fileSize = (src && src.file && src.file.size) || hit.size;
+    const fileSize = (src && src.file && (src.file.size || src.file.length)) || hit.size;
+    // Downloaded on from the picture, in running time at the film's average rate: the player's own buffer is a few seconds.
+    const ahead = stats && stats.edge != null && src.file && d ? Math.max(0, stats.edge / src.file.length * d - p.time()) : null;
+    const span = s => s >= 3600 ? Math.floor(s / 3600) + 'h ' + Math.floor(s % 3600 / 60) + 'm' : s >= 60 ? Math.floor(s / 60) + 'm ' + Math.floor(s % 60) + 's' : Math.floor(s) + ' s';
+    const heard = (p && p.audioTracks ? p.audioTracks() : []).filter(a => a.on)[0] || {};
     const q = v && v.getVideoPlaybackQuality ? v.getVideoPlaybackQuality() : null;
     let buffered = 0;
     try { if (v && v.buffered.length) buffered = Math.max(0, v.buffered.end(v.buffered.length - 1) - v.currentTime); } catch (e) { /* none yet */ }
     swap(statsEl, [row('Player', TV.platform === 'tizen' ? 'Samsung AVPlay' : TV.platform === 'webos' ? 'webOS media' : 'HTML5 video'),
       row('Video', [said ? said.codec : null, v && v.videoWidth ? v.videoWidth + '×' + v.videoHeight : said ? said.width + '×' + said.height : null, said && said.fps !== 24 ? said.fps + ' fps' : null].filter(Boolean).join('  ·  ')),
-      row('Audio', p && p.audioTracks ? (p.audioTracks().filter(a => a.on)[0] || {}).label || '' : ''),
+      row('Audio', [heard.label, heard.rate ? Math.floor(heard.rate / 1000) + ' kHz' : null].filter(Boolean).join('  ·  ')),
       row('Bitrate', [fileSize && d ? (fileSize * 8 / d / 1e6).toFixed(1) + ' Mb/s average' : null, stats && stats.open ? speed(stats.down) + ' arriving' : null].filter(Boolean).join('  ·  ')),
       row('Frames', q ? q.totalVideoFrames + ' shown  ·  ' + q.droppedVideoFrames + ' dropped' : ''),
-      row('Buffer', buffered ? buffered.toFixed(1) + ' s' : ''),
+      row('Buffer', [ahead != null ? span(ahead) + ' downloaded' : null, buffered ? Math.floor(buffered) + ' s in the player' : null].filter(Boolean).join('  ·  ')),
       row('Position', p ? clock(p.time()) + ' / ' + clock(d) : ''),
       row('Release', hit.name), row('Addon', hit.addon),
-      src && src.torbox ? row('Source', 'TorBox') : stats && stats.open ? [row('Swarm', plural(stats.peers, 'peer') + '  ·  ' + (bytes(stats.downloaded) || '0 B') + ' in'),
+      src && src.torbox ? row('Source', 'TorBox') : stats && stats.open ? [row('Swarm', plural(stats.peers, 'peer') + '  ·  ' + plural(stats.seeds, 'seed') + '  ·  ' + (bytes(stats.downloaded) || '0 B') + ' in'),
         row('Pieces', stats.have + ' of ' + stats.pieces)] : row('Source', 'Direct link'),
       row('File', [fileSize ? bytes(fileSize) : null, src && src.file ? String(src.file.name).split(/[\/]/).pop() : null].filter(Boolean).join('  ·  '))]);
   }

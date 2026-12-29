@@ -78,10 +78,17 @@ var piecesDir = function (hash) { return path.join(CACHE, hash, 'pieces'); };
 // ponytail: 128 MB, as Android with a film's rate unknown (two minutes at 8 Mb/s); its rate would come from the app.
 function rewindBytes(cap) { return Math.max(32 * 1048576, Math.min(128 * 1048576, cap / 4)); }
 
+/** The piece the player is on; null once it has gone. */
+function reading(c) { return c.reader && !c.reader._destroyed ? c.reader._piece : c.on ? c.on.from : null; }
+/** Whether a peer has all of the film. Once found so it isn't counted again: this is asked every second. */
+function seeds(wire, pieces) {
+  for (var i = 0; !wire.seeds && i < pieces; i++) if (!wire.peerPieces[i]) return false;
+  return wire.seeds = true;
+}
 function trim(c) {
-  var e = c.engine, st = e.store && e.store.store, r = c.reader;
+  var e = c.engine, st = e.store && e.store.store;
   if (!BUDGET || !e.torrent || !st || !st.used || !e.forget) return;
-  var at = r && !r._destroyed ? r._piece : c.on ? c.on.from : null;
+  var at = reading(c);
   e.stopAt = at == null ? null : at + Math.max(4, Math.floor(BUDGET / 2 / e.torrent.pieceLength));
   if (at == null || st.used() <= BUDGET) return;
   var behind = Math.ceil(rewindBytes(BUDGET) / e.torrent.pieceLength);
@@ -467,7 +474,13 @@ function stats() {
   if (e.torrent && e.bitfield) for (var i = 0; i < e.torrent.pieces.length; i++) if (e.bitfield.get(i)) have++;
   // As Android's ring: the bytes in hand straight on from where the player reads, not everything downloaded —
   // that counted pieces the player wasn't on and sat at 99% while the one it needed never came.
-  var at = current.at, ahead = null, left = null;
+  var at = current.at, ahead = null, left = null, edge = null, on = reading(current);
+  // How far into the film all is in from where the player is now. [ahead] counts from where its read began, whose pieces
+  // a rolling cache has let go of by then.
+  if (at && on != null && e.torrent && e.bitfield) {
+    while (e.bitfield.get(on)) on++;
+    edge = Math.max(0, Math.min(on * e.torrent.pieceLength - at.file.offset, at.file.length));
+  }
   if (at && e.torrent && e.bitfield) {
     var len = e.torrent.pieceLength, from = at.file.offset + at.pos, stop = at.file.offset + at.file.length;
     var p = Math.floor(from / len);
@@ -480,10 +493,12 @@ function stats() {
   return {
     ahead: ahead,
     left: left,
+    edge: edge,
     open: true,
     hash: current.hash,
     ready: !current.ready,
     peers: swarm.wires.length,
+    seeds: e.torrent ? swarm.wires.filter(function (w) { return seeds(w, e.torrent.pieces.length); }).length : 0,
     down: Math.round(swarm.downloadSpeed()),
     downloaded: swarm.downloaded,
     pieces: e.torrent ? e.torrent.pieces.length : 0,

@@ -350,7 +350,7 @@ var TV = (function () {
             if (t.type !== 'AUDIO') return;
             var x = {};
             try { x = JSON.parse(t.extra_info); } catch (e) {}
-            out.push({ id: t.index, label: (x.language || 'Track ' + (out.length + 1)) + (x.channels ? ' · ' + x.channels + 'ch' : ''), on: t.index === cur });
+            out.push({ id: t.index, label: (x.language || 'Track ' + (out.length + 1)) + (x.channels ? ' · ' + x.channels + 'ch' : ''), rate: Number(x.sample_rate) || 0, on: t.index === cur });
           });
         } catch (e) { /* not ready yet */ }
         return out;

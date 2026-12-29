@@ -105,7 +105,7 @@ async function soundTracks(url, context) {
         return t.type === 2;
       })
       .map(function (t) {
-        return { number: t.number, codec: t.codecId, language: t.language, name: t.name, channels: t.channels, def: t.def };
+        return { number: t.number, codec: t.codecId, language: t.language, name: t.name, channels: t.channels, rate: t.rate, def: t.def };
       })
   };
 }

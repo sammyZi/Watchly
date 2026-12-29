@@ -214,7 +214,7 @@ function withSound(p, film) {
     stop: () => { turn++; asked++; endSession(); if (p.beforeSeek) p.beforeSeek(null); p.on(() => {}); p.stop(); },
     knows: () => !!tracks,
     chapters: () => chapters, // where they came with the tracks
-    audioTracks: () => tracks ? tracks.map(t => ({ id: t.number, label: soundLabel(t) + (how(t) === 'convert' ? ' → Dolby Digital' : ''), on: isNow(t) })) : p.audioTracks(),
+    audioTracks: () => tracks ? tracks.map(t => ({ id: t.number, label: soundLabel(t) + (how(t) === 'convert' ? ' → Dolby Digital' : ''), rate: t.rate, on: isNow(t) })) : p.audioTracks(),
     setAudio: id => {
       if (!tracks) return p.setAudio(id);
       const t = tracks.filter(x => x.number === id)[0];

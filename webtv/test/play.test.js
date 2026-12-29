@@ -217,6 +217,22 @@ function play(c, h, all) { tv.loads.length = tv.seeks.length = asked.length = 0;
   run('playing.close()');
   console.log('ok: subtitles remembered');
 
+  // Stats for nerds, over a torrent's .mkv: what is in past the picture in minutes, the seeds, the sound's layout and rate.
+  run("setTorboxKey('')");
+  extra = u => /\/stats/.test(u) ? { open: true, peers: 12, seeds: 5, down: 0, downloaded: 0, have: 1, pieces: 2, ahead: 9e9, left: 9e9, edge: 4.5e9 }
+    : /\/create/.test(u) ? { idx: 1, files } : /audio\/tracks/.test(u) ? { tracks: [{ number: 2, codec: 'A_EAC3', language: 'eng', name: '', channels: 6, rate: 48000, def: true }] } : null;
+  play(film(), hitOf());
+  await pass(1500);
+  run('topLayer()').el.querySelector('[data-k="more"]').onclick();
+  run('topLayer()').el.querySelectorAll('.opt').filter(x => /^Stats/.test(x.textContent))[0].onclick();
+  tv.t = 1200;
+  await pass(1000);
+  const rows = run('topLayer()').el.querySelector('.statspanel').children.map(r => r.textContent).join('\n');
+  assert.ok(/^Buffer30m 0s downloaded$/m.test(rows) && /12 peers {2}· {2}5 seeds/.test(rows) && /Dolby Digital Plus 5\.1 {2}· {2}48 kHz$/m.test(rows), rows);
+  run('playing.close()');
+  extra = () => null;
+  console.log('ok: stats');
+
   // The remote's Next and Previous: the episode beside this one; pressed again while that opens, nothing.
   const show = { id: 'tt2', type: 'series', name: 'Show', videos: [1, 2, 3].map(e => ({ id: 'tt2:1:' + e, season: 1, episode: e, name: 'E' + e })) };
   const went = () => asked.filter(u => /addon\/stream/.test(u)).map(u => decodeURIComponent(u).slice(-12, -5)).join(' ');

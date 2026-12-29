@@ -26,6 +26,13 @@ assert.deepStrictEqual(chaptersOf(Buffer.from('not a film')), []);
 assert.deepStrictEqual(chaptersOf(Buffer.alloc(64)), []);
 console.log('ok: chapters');
 
+// A sound track's rate, for the stats: a number of 4 or 8 bytes, or left out.
+var f4 = Buffer.alloc(4), f8 = Buffer.alloc(8), mkv = require('./audio/mkv');
+f4.writeFloatBE(44100, 0); f8.writeDoubleBE(48000, 0);
+var tracks = el('1654ae6b', el('ae', el('e1', el('b5', f4))), el('ae', el('e1', el('b5', f8), el('9f', Buffer.from([6])))), el('ae', el('e1', el('9f', Buffer.from([2])))));
+assert.deepStrictEqual(mkv.parseTracks(tracks, mkv.readElement(tracks, 0, tracks.length, false)).map(function (t) { return [t.channels, t.rate]; }), [[1, 44100], [6, 48000], [2, 0]]);
+console.log('ok: a sound track’s rate');
+
 // As it streams: kept from the read of the start, and not lost to a later one of less, or of the middle.
 var a = new PassThrough(), b = new PassThrough(), c = new PassThrough();
 server.tapSubtitles('f', a, 0);
