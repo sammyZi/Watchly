@@ -242,23 +242,25 @@ fun HomeScreen(state: HomeState, watch: Watch, who: Profile, onOpen: (Title) -> 
     // Top-down, not all at once: a phone on mobile data and a burst of parallel fetches do not mix.
     // A kids profile's rows are filtered again once the family list is in.
     LaunchedEffect(shelves, tops, online, kids.allowed) {
+        fun show(shelf: Shelf, titles: List<Title>) {
+            if (titles.isEmpty() || titles == state.loaded[shelf.key]) return
+            state.loaded[shelf.key] = titles
+            // A row holds on to the card at its edge: what is new came in before it, out of sight.
+            state.row(shelf.key).let { if (it.firstVisibleItemIndex == 0) it.requestScrollToItem(0) }
+        }
         // The chosen genres first: the hero is made of them.
         val first = maxOf(1, chosen.size)
         for (shelf in shelves.take(first) + tops + shelves.drop(first)) {
             if (state.loaded[shelf.key].isNullOrEmpty() || kids.on) {
-                val titles = kids.only(Meta.peekCatalog(shelf.kind, shelf.genre) ?: Meta.catalog(shelf.kind, shelf.genre))
-                if (titles.isNotEmpty()) state.loaded[shelf.key] = titles
+                // Yesterday's row at once, while today's is asked for.
+                show(shelf, kids.only(Meta.peekCatalog(shelf.kind, shelf.genre) ?: Meta.catalog(shelf.kind, shelf.genre) { old -> kids.only(old).let { if (it.isNotEmpty()) state.loaded[shelf.key] = it } }))
             }
         }
         // The addons' and media servers' rows follow what is new there: as Home comes up, and while it stays up.
         lifecycle.repeatOnLifecycle(Lifecycle.State.STARTED) {
             while (true) {
                 for (shelf in shelves) {
-                    val titles = Meta.renewed(shelf.kind, shelf.genre?.takeIf { it.startsWith(ADDON_SHELF) } ?: continue)
-                    if (titles.isEmpty() || titles == state.loaded[shelf.key]) continue
-                    state.loaded[shelf.key] = titles
-                    // A row holds on to the card at its edge: what is new came in before it, out of sight.
-                    state.row(shelf.key).let { if (it.firstVisibleItemIndex == 0) it.requestScrollToItem(0) }
+                    show(shelf, Meta.renewed(shelf.kind, shelf.genre?.takeIf { it.startsWith(ADDON_SHELF) } ?: continue))
                 }
                 delay(RENEW_LOOK_MS)
             }
@@ -455,7 +457,8 @@ fun HomeScreen(state: HomeState, watch: Watch, who: Profile, onOpen: (Title) -> 
                         inputScale = dev.chrisbanes.haze.HazeInputScale.Fixed(0.5f)
                         // The whole effect fades, its fill too: fading only the blur left the page colour ending in a line.
                         mask = Brush.verticalGradient(0f to Color.Black, 0.5f to Color.Black.copy(alpha = 0.75f), 1f to Color.Transparent)
-                    },
+                    }
+                    .background(calm(page, solid, 0.5f)),
             )
             Row(Modifier.fillMaxWidth().statusBarsPadding().padding(horizontal = EDGE, vertical = 10.dp), verticalAlignment = Alignment.CenterVertically) {
                 Text("WATCHLY", Modifier.weight(1f), style = Type.title.copy(color = Ink.accent, fontWeight = FontWeight.Black, letterSpacing = 2.sp))

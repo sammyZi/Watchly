@@ -497,6 +497,15 @@ fun androidx.compose.foundation.lazy.LazyListState.scrolled(): Boolean =
 fun androidx.compose.foundation.ScrollState.scrolled(): Boolean = remember(this) { androidx.compose.runtime.derivedStateOf { value > 24 } }.value
 
 /**
+ * Drawn over a bar's frost, so only a little of what moves under it comes through. The phone blurs by shrinking the
+ * page in steps, and white words fall between those a little differently on every frame: the bar flickered, most at the
+ * top, where a line leaves the screen all at once. Pictures did too, but there it passed for their own movement.
+ * Calibration knobs; [foot] is where the frost starts to thin out.
+ */
+internal fun calm(page: Color, frost: Float, foot: Float): Brush =
+    Brush.verticalGradient(0f to page.copy(alpha = 0.73f * frost), foot to page.copy(alpha = 0.5f * frost), 1f to page.copy(alpha = 0f))
+
+/**
  * A page's top edge frosted as Details' bar, once [scrolled]: what passes under it blurred and washed with the
  * page's colour, the whole of it fading out a little past its own foot, so there's no strip and no line.
  */
@@ -521,7 +530,8 @@ fun FrostTop(haze: dev.chrisbanes.haze.HazeState, scrolled: Boolean, modifier: M
                     noiseFactor = 0f
                     // The whole effect fades over the tail, its fill too: fading only the blur left a line.
                     mask = Brush.verticalGradient(0f to Color.Black, 0.7f to Color.Black, 1f to Color.Transparent)
-                },
+                }
+                .background(calm(page, frost, 0.7f)),
         )
         content()
     }
