@@ -57,7 +57,7 @@ function cached(url, ms, renew) {
   if (memo[url] && !(renew && Date.now() - askedAt[url] >= renew)) return memo[url];
   askedAt[url] = Date.now();
   const p = TV.getJSON(url, ms || 15000).then(r => {
-    online = true;
+    online = p.here = true;
     // Once a day each: written again at every start, they were megabytes for the TV to store before anything else.
     if (Date.now() - store.at('c.' + url) > (renew || 864e5)) store.set('c.' + url, { at: Date.now(), r: slim(r) });
     return r;
@@ -188,14 +188,25 @@ function searchAll(q) {
     return kidsOnly(rankSearch(q, all[0], all[1], [].concat.apply([], all.slice(2, n - 2)), all[n - 2], all[n - 1]).slice(0, 60));
   });
 }
-function getMeta(type, id) {
+// [old]: a page's, given the copy kept here from another day at once, however old, while the title is asked for again.
+// One kept today is the answer. Without it (new episodes, Upcoming) the title is asked for, once while the app is open.
+function getMeta(type, id, old) {
   const tries = [];
   if (isImdb(id)) tries.push(CINEMETA);
   serving('meta', type, id).forEach(a => { if (!/cinemeta/.test(a.url)) tries.push(a.url); });
   // Saved before the Anime row went by IMDb id: Kitsu's own addon still knows it.
   if (/^kitsu:/.test(id)) tries.push('https://anime-kitsu.strem.fun');
-  return tries.reduce((p, base) => p.then(m => m || cached(base + '/meta/' + type + '/' + enc(id) + '.json').then(r => r.meta, () => null)), Promise.resolve(null))
-    .then(m => { if (!m) throw new Error('No details for this title'); m.type = m.type || type; return m; });
+  const urls = tries.map(base => base + '/meta/' + type + '/' + enc(id) + '.json'), typed = m => { m.type = m.type || type; return m; };
+  if (old && !urls.some(u => memo[u] && memo[u].here)) {
+    const u = urls.filter(x => (peek(x) || {}).meta)[0], m = u && peek(u).meta;
+    // A series kept from before its first episode is another page than the one it has now.
+    if (m && (type !== 'series' || episodesOf(m).length)) {
+      if (Date.now() - store.at('c.' + u) < 864e5) return Promise.resolve(typed(m));
+      Promise.resolve(typed(m)).then(old);
+    }
+  }
+  return urls.reduce((p, u) => p.then(m => m || cached(u).then(r => r.meta, () => null)), Promise.resolve(null))
+    .then(m => { if (!m) throw new Error('No details for this title'); return typed(m); });
 }
 function episodesOf(m) {
   return (m.videos || []).filter(v => v.season != null && v.episode != null)
@@ -383,8 +394,9 @@ function applyAccent() {
 
 /* ---------- TMDB: suggestions (keys.js comes from the .env files at build time; none leaves this out) ---------- */
 const KEY = window.KEYS || {};
-const TMDB_APIS = ['https://api.themoviedb.org/3', 'https://api.tmdb.org/3'];
-let tmdbOther = false; // some providers never resolve themoviedb.org: the other name from then on
+// First the name fewer networks block, and the one Spare has a copy of.
+const TMDB_APIS = ['https://api.tmdb.org/3', 'https://api.themoviedb.org/3'];
+let tmdbOther = false; // the first didn't answer and the other did: that one from then on
 function tmdb(path) {
   if (!KEY.TMDB_KEY) return Promise.reject(new Error('No TMDB key'));
   const q = path + (path.indexOf('?') >= 0 ? '&' : '?') + 'api_key=' + KEY.TMDB_KEY;
@@ -392,11 +404,13 @@ function tmdb(path) {
   if (tmdbOther) return other();
   return TV.getJSON(TMDB_APIS[0] + q, 6000).catch(e => { if (/^HTTP/.test(e.message)) throw e; return other(); });
 }
-// Kept a week, as the Android app's TMDB answers are.
-function kept(key, ms, make) {
+// What [make] answers, kept here for [ms]. Past that [old] is given it at once, however old, while it is asked for again;
+// it stands in too when that fails.
+function kept(key, ms, make, old) {
   const k = 'k.' + key, o = store.get(k, null);
   if (o && Date.now() - o.at < ms) return Promise.resolve(o.v);
-  return make().then(v => { store.set(k, { at: Date.now(), v }); return v; });
+  if (o && old) Promise.resolve(o.v).then(old);
+  return make().then(v => { store.set(k, { at: Date.now(), v }); return v; }, e => { if (o) return o.v; throw e; });
 }
 const WEEK = 7 * 864e5;
 function tmdbSimilar(imdb, type) {
@@ -919,12 +933,13 @@ function tmdbCard(o, kind) {
 function tmdbIdOf(imdb, tv) {
   return kept('tmdbid:' + imdb, 30 * 864e5, () => tmdb('/find/' + imdb + '?external_source=imdb_id').then(f => { const hit = ((tv ? f.tv_results : f.movie_results) || [])[0]; return hit ? hit.id : null; }));
 }
-const tmdbTitles = {};
-function tmdbTitle(imdb, type) {
+const tmdbTitles = {}; // being asked for
+function tmdbTitle(imdb, type, old) {
   const tv = type === 'series';
   if (!KEY.TMDB_KEY || !isImdb(imdb)) return Promise.resolve(null);
   if (tmdbTitles[imdb]) return tmdbTitles[imdb];
-  tmdbTitles[imdb] = tmdbIdOf(imdb, tv).then(id => id && tmdb(tv ? '/tv/' + id + '?append_to_response=credits,content_ratings,recommendations,reviews,videos' : '/movie/' + id + '?append_to_response=credits,release_dates,recommendations,reviews,videos').then(o => {
+  const over = r => { delete tmdbTitles[imdb]; return r; };
+  tmdbTitles[imdb] = kept('title:' + imdb, 864e5, () => tmdbIdOf(imdb, tv).then(id => id && tmdb(tv ? '/tv/' + id + '?append_to_response=credits,content_ratings,recommendations,reviews,videos' : '/movie/' + id + '?append_to_response=credits,release_dates,recommendations,reviews,videos').then(o => {
     const us = l => (l || []).filter(x => x.iso_3166_1 === 'US')[0];
     const cert = tv ? (us(o.content_ratings && o.content_ratings.results) || {}).rating
       : ((us(o.release_dates && o.release_dates.results) || {}).release_dates || []).map(x => x.certification).filter(Boolean)[0];
@@ -933,14 +948,15 @@ function tmdbTitle(imdb, type) {
     const directors = made.filter((c, i) => made.findIndex(x => x.id === c.id) === i).map(c => ({ id: c.id, name: c.name }));
     const similar = ((o.recommendations && o.recommendations.results) || []).filter(x => !x.adult).map(x => tmdbCard(x, tv ? 'tv' : 'movie')).filter(Boolean).slice(0, 15);
     return Object.assign({ cert: cert || null, cast, directors, similar }, titleExtras(o, tv)); // studios, reviews, trailer: title.js
-  })).catch(() => { delete tmdbTitles[imdb]; return null; });
+  })), old).then(over, () => over(null));
   return tmdbTitles[imdb];
 }
-const tmdbPeople = {};
+const tmdbPeople = {}; // being asked for
 // /person with combined_credits: what they acted in, directed or created, best known first, each title once.
-function tmdbPerson(id) {
+function tmdbPerson(id, old) {
   if (tmdbPeople[id]) return tmdbPeople[id];
-  tmdbPeople[id] = tmdb('/person/' + id + '?append_to_response=combined_credits').then(o => {
+  const over = () => { delete tmdbPeople[id]; };
+  tmdbPeople[id] = kept('person:' + id, 864e5, () => tmdb('/person/' + id + '?append_to_response=combined_credits').then(o => {
     const all = o.combined_credits || {};
     const seen = {};
     const credits = (all.cast || []).concat((all.crew || []).filter(c => c.job === 'Director' || c.job === 'Creator'))
@@ -948,7 +964,8 @@ function tmdbPerson(id) {
       .sort((a, b) => (b.popularity || 0) - (a.popularity || 0))
       .map(c => tmdbCard(c, c.media_type)).filter(c => c && !seen[c.kind + c.tmdb] && (seen[c.kind + c.tmdb] = 1)).slice(0, 60);
     return { name: o.name, photo: tmdbImage('w342', o.profile_path), knownFor: o.known_for_department || '', about: o.biography || '', credits };
-  }).catch(e => { delete tmdbPeople[id]; throw e; });
+  }), old);
+  tmdbPeople[id].then(over, over);
   return tmdbPeople[id];
 }
 // A TMDB card opened: its IMDb id, then the title as Cinemeta has it.
@@ -959,19 +976,19 @@ function openTmdbCard(c) {
   }, () => toast('Couldn’t reach TMDB.'));
 }
 // A season's episode stills by episode number: metahub has none past season 1 for much of anime.
-function tmdbStills(imdb, season) {
+function tmdbStills(imdb, season, old) {
   if (!KEY.TMDB_KEY || !isImdb(imdb)) return Promise.resolve({});
-  return kept('stills:' + imdb + ':' + season, WEEK, () => tmdbIdOf(imdb, true).then(id => id ? tmdb('/tv/' + id + '/season/' + season).then(o => {
+  return kept('stills:' + imdb + ':' + season, 864e5, () => tmdbIdOf(imdb, true).then(id => id ? tmdb('/tv/' + id + '/season/' + season).then(o => {
     const out = {};
     (o.episodes || []).forEach(e => { if (e.still_path) out[e.episode_number] = tmdbImage('w300', e.still_path); });
     return out;
-  }) : {})).catch(() => ({}));
+  }) : {}), old).catch(() => ({}));
 }
 
 /* ---------- Watch orders (WatchOrders.kt): the hand-kept list, else the film's TMDB collection ---------- */
 let watchOrderList = null;
 function watchOrders() { return watchOrderList || (watchOrderList = fetch('data/watch-orders.json').then(r => r.json()).then(j => j.orders || []).catch(() => [])); }
-function orderOf(imdb) {
+function orderOf(imdb, old) {
   return watchOrders().then(all => {
     const mine = all.filter(o => o.films.indexOf(imdb) >= 0)[0];
     if (mine || !KEY.TMDB_KEY) return mine || null;
@@ -986,7 +1003,7 @@ function orderOf(imdb) {
           return films.length >= 2 && films.indexOf(imdb) >= 0 ? { id: 'tmdb-' + coll.id, name: String(c.name || '').replace(/ Collection$/, ''), films, more: out.length < parts.length, fromTmdb: true } : null;
         });
       });
-    }));
+    }), old);
   }).catch(() => null);
 }
 // "3 films · 1 watched · more coming".

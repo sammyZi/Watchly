@@ -465,8 +465,10 @@ function detailPage(preview) {
   listIn.appendChild(h('div.dhead', null, [titleMark(preview, 110, 440), h('div.gap14', null, spinner(40))]));
   const page = { el, onShow: () => { if (page.repaint) page.repaint(); }, onClose: letCool };
 
-  getMeta(type, preview.id).then(m => {
+  // From the copy kept here at once, and then with what is new since.
+  const show = m => {
     if (!m.background && preview.background) m.background = preview.background;
+    if (page.renew) return page.renew(m);
     build(m);
     refocus(page);
     if (settings().artTint) artTone(cardArt(wideOf(m)) || posterOf(m)).then(rgb => {
@@ -478,19 +480,22 @@ function detailPage(preview) {
       foot.style.background = 'linear-gradient(to bottom, rgba(' + t[0] + ',0), rgb(' + t[1] + '))';
       foot.style.opacity = 1;
     });
-  }, e => swap(listIn, h('div.dhead', null, [titleMark(preview, 110, 440), h('div.note.gap14', { text: e.message })])));
+  };
+  getMeta(type, preview.id, show).then(show, e => page.renew || swap(listIn, h('div.dhead', null, [titleMark(preview, 110, 440), h('div.note.gap14', { text: e.message })])));
 
   function build(m) {
     const series = m.type === 'series' && episodesOf(m).length > 0;
-    const eps = episodesOf(m);
+    let eps = episodesOf(m);
     let lang = '';
     let section = series ? 'episodes' : 'sources';
     let qual = null, addonPick = null, showAll = false;
     // picked: the episode chosen here, which Play is then for. wants: the one whose first source the remote goes on to.
     let hits = null, busy = false, forEp = null, soon = null, whole = null, picked = null, wants = null;
     // The seasons, specials last; a long-running anime a hundred at a time, by its episodes' numbers through the show.
-    const through = numberedThrough(m, eps), numbers = through ? absoluteNumbers(eps) : {}, num = v => numbers[v.id] || v.episode;
-    const groups = episodeGroups(eps, through), called = v => through ? tr('episode ' + num(v)) : epCode(v.season, v.episode);
+    let through, numbers, groups;
+    const split = () => { through = numberedThrough(m, eps); numbers = through ? absoluteNumbers(eps) : {}; groups = episodeGroups(eps, through); };
+    split();
+    const num = v => numbers[v.id] || v.episode, called = v => through ? tr('episode ' + num(v)) : epCode(v.season, v.episode);
     let group = 0; // the one on show
     const toGroup = v => { group = Math.max(0, groups.findIndex(g => g.indexOf(v) >= 0)); };
     const head = h('div.dhead', { 'data-pin': '999' });
@@ -567,9 +572,11 @@ function detailPage(preview) {
       play.classList.toggle('faint', play.none);
     }
     // Made once: painted again with the rest, the logo blinked.
-    const tmdbIn = tmdbTitle(m.id, m.type), mark = markAndStudio(m, tmdbIn.then(t => t && !kidsOn() ? t.studios : []));
+    let studiosIn;
+    const mark = markAndStudio(m, new Promise(ok => { studiosIn = ok; }));
     let story = null; // in the viewer's language
-    tmdbPlot(m.id, m.type).then(s => { if (s) { story = s; paintHead(); } });
+    const told = s => { if (s && s !== story) { story = s; paintHead(); } };
+    tmdbPlot(m.id, m.type, told).then(told);
 
     function paintHead() {
       const next = upNext(), vid = next ? next.id : m.id, at = resumeAt(next);
@@ -641,8 +648,9 @@ function detailPage(preview) {
     }
     // Repainted for what came in, unless the viewer is inside the tab's body.
     function arrived() { if (!tabsBlock.body || !tabsBlock.body.contains(inFocus() || null)) paintTabs(); }
-    tmdbIn.then(t => {
-      if (!t) return;
+    const toldAll = t => {
+      if (!t || page.locked || JSON.stringify(t) === JSON.stringify(tm)) return;
+      studiosIn(kidsOn() ? [] : t.studios);
       if (kidsOn() && tooOldForKids(t.cert)) {
         // The whole page, from wherever it was opened: nothing on it plays or goes on looking.
         page.locked = true;
@@ -657,8 +665,10 @@ function detailPage(preview) {
       if (!m.certification && t.cert) m.certification = t.cert;
       paintHead();
       arrived();
-    });
-    if (!series) orderOf(m.id).then(o => { if (o) { order = o; arrived(); } });
+    };
+    tmdbTitle(m.id, m.type, toldAll).then(toldAll);
+    const ordered = o => { if (o && JSON.stringify(o) !== JSON.stringify(order)) { order = o; arrived(); } };
+    if (!series) orderOf(m.id, ordered).then(ordered);
 
     function paintSection() {
       const body = tabsBlock.body, on = inFocus(), ep = episodeOn(), inChips = on && body.contains(on) && on.closest('.seasons > .in');
@@ -752,12 +762,14 @@ function detailPage(preview) {
       // TMDB's stills, where metahub has none (much of anime past season 1): laid on in place, focus kept.
       const cards = (sn, then) => { if (body.contains(row)) Array.prototype.forEach.call(row.children, (c, i) => { if (inGroup[i].season === sn) then(c, inGroup[i]); }); };
       inGroup.map(v => v.season).filter((sn, i, all) => all.indexOf(sn) === i).forEach(sn => {
-        if (!stills[sn] && sn > 0) tmdbStills(m.id, sn).then(map => {
+        const drawn = map => {
           stills[sn] = map;
           cards(sn, (c, v) => { const b = c.firstChild, u = map[v.episode]; if (u) (b.querySelector('.spoiler') || b).style.backgroundImage = 'url(' + JSON.stringify(u) + ')'; });
-        });
+        };
+        if (!stills[sn] && sn > 0) tmdbStills(m.id, sn, drawn).then(drawn);
         // The names and stories in the viewer's language, the same way.
-        if (!words[sn]) episodeWords(m.id, sn).then(map => { words[sn] = map; cards(sn, (c, v) => swap(c.lastChild, epWords(v))); });
+        const worded = map => { words[sn] = map; cards(sn, (c, v) => swap(c.lastChild, epWords(v))); };
+        if (!words[sn]) episodeWords(m.id, sn, worded).then(worded);
       });
     }
     // Under an episode's picture: its number, name and story; one that would spoil keeps them to itself.
@@ -894,6 +906,21 @@ function detailPage(preview) {
         if (forEp !== n.id) { toGroup(n); loadSources(n); }
       }
       paintHead(); if (section === 'episodes') paintSection(); warm(); };
+    // The title as it is now, on the page its kept copy opened: a new episode is in the row, a rating in the head. The
+    // season stays the one on show, and Play goes on to a new episode only while the remote is not among them.
+    page.renew = now => {
+      if (page.locked || (series && !episodesOf(now).length)) return;
+      const was = JSON.stringify(m.videos), at = series && groups[group][0].id, byId = id => eps.filter(x => x.id === id)[0];
+      Object.assign(m, now);
+      if (!series || JSON.stringify(m.videos) === was) return paintHead();
+      eps = episodesOf(m);
+      split();
+      picked = picked && byId(picked.id) || null;
+      toGroup(byId(at));
+      if (!picked && !covered() && !tabsBlock.contains(inFocus() || null) && !srcBlock.contains(inFocus() || null)) return page.repaint();
+      paintHead();
+      if (section === 'episodes') paintSection();
+    };
   }
   return page;
 }
@@ -906,14 +933,21 @@ function personPage(p) {
     h('div', { style: 'min-width:0;max-width:720rem' }, h('div.t-display', { text: p.name }))]);
   const el = h('div.page.stop', null, vscroll(h('div.pagebody', null, [top, grid])));
   const view = { el };
-  tmdbPerson(p.id).then(o => {
+  let cards = null;
+  const show = o => {
     swap(top.lastChild, [h('div.t-display', { text: o.name }), o.knownFor ? h('div.t-meta.faint', { text: o.knownFor, style: 'margin-top:4rem' }) : null,
       o.about ? h('div.t-body.muted.clamp4', { text: o.about, style: 'margin-top:10rem' }) : null]);
     if (o.photo) top.firstChild.style.backgroundImage = 'url(' + JSON.stringify(o.photo) + ')';
-    if (o.credits.length) feedGrid(grid, o.credits, tmdbPoster);
+    // Shown again with what is new since the kept copy: the remote stays on its title, and nothing moves under a page over it.
+    const ids = l => l.map(c => c.kind + c.tmdb), was = cards && ids(cards), now = ids(o.credits);
+    if (was && (was.join() === now.join() || view.layer !== topLayer())) return;
+    const on = was ? Array.prototype.findIndex.call(grid.children, c => c.contains(document.activeElement)) : -1, to = on < 0 ? -1 : now.indexOf(was[on]);
+    cards = o.credits;
+    if (cards.length) feedGrid(grid, cards, tmdbPoster, to + 1);
     else swap(grid, h('div.note', { text: 'Nothing listed.' }));
-    refocus(view);
-  }, () => swap(grid, h('div.note', { text: 'Couldn’t reach TMDB.' })));
+    if (to >= 0) TV.focus(grid.children[to].querySelector('.f')); else refocus(view);
+  };
+  tmdbPerson(p.id, show).then(show, () => cards || swap(grid, h('div.note', { text: 'Couldn’t reach TMDB.' })));
   return view;
 }
 

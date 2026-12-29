@@ -31,10 +31,10 @@ function wordsIn() {
   const tag = settings().localDetails ? languageTag() : 'en', theirs = { en: '', pt: 'pt-BR', zh: 'zh-CN' };
   return tag in theirs ? theirs[tag] : tag;
 }
-function tmdbPlot(imdb, type) {
+function tmdbPlot(imdb, type, old) {
   const lang = wordsIn(), tv = type === 'series';
   if (!lang || !isImdb(imdb)) return Promise.resolve(null);
-  return kept('plot:' + imdb + ':' + lang, WEEK, () => tmdbIdOf(imdb, tv).then(id => id && tmdb((tv ? '/tv/' : '/movie/') + id + '?language=' + lang)).then(o => (o && o.overview) || null)).catch(() => null);
+  return kept('plot:' + imdb + ':' + lang, 864e5, () => tmdbIdOf(imdb, tv).then(id => id && tmdb((tv ? '/tv/' : '/movie/') + id + '?language=' + lang)).then(o => (o && o.overview) || null), old).catch(() => null);
 }
 // A season's episodes by number, each { name, story }, '' where TMDB has none in the language.
 function parseEpisodeWords(o) {
@@ -47,10 +47,10 @@ function parseEpisodeWords(o) {
   });
   return out;
 }
-function episodeWords(imdb, season) {
+function episodeWords(imdb, season, old) {
   const lang = wordsIn();
   if (!lang || !isImdb(imdb)) return Promise.resolve({});
-  return kept('words:' + imdb + ':' + season + ':' + lang, WEEK, () => tmdbIdOf(imdb, true).then(id => id ? tmdb('/tv/' + id + '/season/' + season + '?language=' + lang).then(parseEpisodeWords) : {})).catch(() => ({}));
+  return kept('words:' + imdb + ':' + season + ':' + lang, 864e5, () => tmdbIdOf(imdb, true).then(id => id ? tmdb('/tv/' + id + '/season/' + season + '?language=' + lang).then(parseEpisodeWords) : {}), old).catch(() => ({}));
 }
 
 /* ---------- The title's mark, with its network or first studio beside it ---------- */
