@@ -83,6 +83,7 @@ import com.torrentviewer.core.TitleMark
 import com.torrentviewer.core.Type
 import com.torrentviewer.core.Watch
 import com.torrentviewer.core.heroScrims
+import com.torrentviewer.core.hides
 import com.torrentviewer.core.kindOfGenre
 import com.torrentviewer.core.left
 import com.torrentviewer.core.latestPerTitle
@@ -185,7 +186,7 @@ fun posterWidth() = if (isWide()) 156.dp else 120.dp
 private val CARD_GAP = 12.dp
 
 @Composable
-fun HomeScreen(state: HomeState, watch: Watch, who: Profile, onOpen: (Title) -> Unit, onShelf: (Shelf) -> Unit, onTop: (String) -> Unit, onRandom: () -> Unit, onCalendar: () -> Unit, onProfile: () -> Unit, onNotifications: () -> Unit) {
+fun HomeScreen(state: HomeState, watch: Watch, who: Profile, onOpen: (Title) -> Unit, onShelf: (Shelf) -> Unit, onTop: (String) -> Unit, onRandom: () -> Unit, onStudio: (com.torrentviewer.core.Studio) -> Unit, onCalendar: () -> Unit, onProfile: () -> Unit, onNotifications: () -> Unit) {
     val history by History.items.collectAsState()
     val saved by SavedStore.items.collectAsState()
     val settings by SettingsStore.value.collectAsState()
@@ -346,6 +347,12 @@ fun HomeScreen(state: HomeState, watch: Watch, who: Profile, onOpen: (Title) -> 
     }
     // Right under the hero, or under what is being watched. Not for kids: it picks from every film there is.
     if (!kids.on) homeRows += HomeRow("random", "Can't decide?") { item(key = "random") { PressMeCard(onRandom) } }
+    // Search's two rows, for who wants them here too: off until switched on in Edit Home.
+    if (!kids.on && com.torrentviewer.core.Tmdb.key.isNotEmpty()) listOf("networks" to "Networks", "studios" to "Studios").forEach { (key, name) ->
+        homeRows += HomeRow(key, name) {
+            item(key = key) { Rail(name) { StudioCards(com.torrentviewer.core.STUDIOS.filter { it.network == (key == "networks") }, onStudio, EDGE, state = state.row(key)) } }
+        }
+    }
     if (state.fresh.isNotEmpty()) homeRows += HomeRow("fresh", "New Episodes") {
         item(key = "fresh") {
             Rail("New Episodes") {
@@ -412,7 +419,7 @@ fun HomeScreen(state: HomeState, watch: Watch, who: Profile, onOpen: (Title) -> 
         charts.forEach { (kind, _, titles) -> put("chart:$kind", titles) }
         put("because", because.flatMap { it.second })
         visible.forEach { put("shelf:${it.key}", rows[it.key].orEmpty()) }
-    }.let { all -> order.filter { it !in settings.homeHidden }.flatMap { all[it].orEmpty() } }.mapNotNull { it.poster ?: it.wide }.distinct()
+    }.let { all -> order.filter { !settings.hides(it) }.flatMap { all[it].orEmpty() } }.mapNotNull { it.poster ?: it.wide }.distinct()
     LaunchedEffect(ahead) { com.torrentviewer.core.precacheArt(context, ahead) }
 
     // What the top edge's frost blurs: the rows passing under it.
@@ -423,7 +430,7 @@ fun HomeScreen(state: HomeState, watch: Watch, who: Profile, onOpen: (Title) -> 
                 if (heroes.isEmpty()) Box(Modifier.fillMaxWidth().height(if (isWide()) 320.dp else (LocalConfiguration.current.screenWidthDp * 1.28f).dp))
                 else Hero(state.hero, heroes, onOpen)
             }
-            order.filter { it !in settings.homeHidden }.forEach { key -> byKey[key]?.rows?.invoke(this) }
+            order.filter { !settings.hides(it) }.forEach { key -> byKey[key]?.rows?.invoke(this) }
             item(key = "edit") {
                 Box(Modifier.fillMaxWidth().padding(top = 4.dp), contentAlignment = Alignment.Center) {
                     Button("Edit Home", { state.editing = true }, icon = L.drawable.lucide_ic_settings_2, compact = true)
@@ -511,14 +518,14 @@ private fun HomeEditor(rows: List<Pair<String, String>>, settings: Settings) {
     Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).padding(horizontal = EDGE, vertical = 4.dp)) {
         Text("Move rows up or down, or switch them off. Each profile keeps its own.", Modifier.padding(bottom = 12.dp), style = Type.meta)
         rows.forEachIndexed { i, (key, name) ->
-            val on = key !in settings.homeHidden
+            val on = !settings.hides(key)
             Row(Modifier.fillMaxWidth().padding(vertical = 5.dp), verticalAlignment = Alignment.CenterVertically) {
                 Text(name, Modifier.weight(1f), style = Type.label.copy(color = if (on) Ink.text else Ink.muted, fontSize = 15.sp), maxLines = 1, overflow = TextOverflow.Ellipsis)
                 RoundIcon(L.drawable.lucide_ic_chevron_up, { if (i > 0) SettingsStore.save(settings.copy(homeOrder = movedRow(keys, key, -1))) }, Modifier.padding(start = 6.dp), 36.dp)
                 RoundIcon(L.drawable.lucide_ic_chevron_down, { if (i < keys.lastIndex) SettingsStore.save(settings.copy(homeOrder = movedRow(keys, key, 1))) }, Modifier.padding(start = 6.dp), 36.dp)
                 RoundIcon(
                     if (on) L.drawable.lucide_ic_eye else L.drawable.lucide_ic_eye_off,
-                    { SettingsStore.save(settings.copy(homeHidden = if (on) settings.homeHidden + key else settings.homeHidden - key)) },
+                    { SettingsStore.save(settings.copy(homeHidden = if (key in settings.homeHidden) settings.homeHidden - key else settings.homeHidden + key)) },
                     Modifier.padding(start = 6.dp), 36.dp,
                 )
             }

@@ -614,6 +614,8 @@ function arrangeRows(keys, order) {
   });
   return out;
 }
+// Whether a row of Home's is off (Store.kt's hides): [hidden] has the ones switched over from how they start, and these two start off.
+function hidesRow(hidden, k) { return (hidden.indexOf(k) >= 0) !== (k === 'networks' || k === 'studios'); }
 function resumeStamp(e) { return [e.season != null ? epCode(e.season, e.episode) : null, leftLabel(e.d - e.t)].filter(Boolean).join('  ·  '); }
 // Days in a row watched, up to today — or yesterday, with today still to come. [days] by toDateString().
 function streakOf(days, d) {

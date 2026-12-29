@@ -72,6 +72,8 @@ assert.strictEqual(run('torboxMatch')([{ id: 7, name: 'Show.S01E02.mkv', size: 4
 deep(run('arrangeRows')(['resume', 'upcoming', 'a', 'b', 'c'], ['a', 'upcoming', 'gone', 'b', 'c']), ['resume', 'a', 'upcoming', 'b', 'c']);
 deep(run('arrangeRows')(['resume', 'a', 'new', 'b'], ['b', 'a', 'resume']), ['b', 'a', 'new', 'resume']);
 deep(run('arrangeRows')(['resume', 'a'], []), ['resume', 'a']);
+// The networks and studios start off, and one switch turns a row over.
+deep(['networks', 'studios', 'resume', 'list'].filter(k => run('hidesRow')(['networks', 'resume'], k)), ['studios', 'resume']);
 
 // A list is kept without its episodes.
 deep(run('slim')({ metas: [{ id: 'tt1', name: 'A', type: 'series', links: [1], videos: [{ season: 0 }, { season: 1 }, { season: 2 }, { season: 2 }] }, { id: 'tt2', name: 'B' }] }),

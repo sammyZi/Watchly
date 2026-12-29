@@ -381,13 +381,16 @@ public static class Saved
     }
 }
 
-/// <summary>Each profile's Home: its rows' order and the ones it switched off, by key. core arrangeRows / movedRow.</summary>
+/// <summary>Each profile's Home: its rows' order and the ones it switched over, by key: off, or on for one that starts off. core arrangeRows / movedRow.</summary>
 public static class HomeLayout
 {
     const string OrderKey = "homeOrder", HiddenKey = "homeHidden";
 
     public static List<string> Order => Store.LoadOwn(OrderKey, new List<string>());
     public static HashSet<string> Hidden => Store.LoadOwn(HiddenKey, new List<string>()).ToHashSet();
+
+    /// <summary>Whether Home's row by this key is off, <paramref name="hidden"/> being the ones switched over. core hides.</summary>
+    public static bool Hides(HashSet<string> hidden, string key) => hidden.Contains(key) != (key is "networks" or "studios");
 
     public static void Save(List<string> order, IEnumerable<string> hidden)
     {

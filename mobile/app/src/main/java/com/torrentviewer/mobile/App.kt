@@ -623,7 +623,7 @@ private fun Shell(watch: Watch, incoming: MutableState<Uri?>, barHaze: dev.chris
                 holder.SaveableStateProvider(t.name) {
                     when (t) {
                         Tab.HOME -> androidx.compose.runtime.key(home) {
-                            HomeScreen(home, watch, me, onOpen = openTitle, onShelf = { pages.add(Page.Catalog(it)) }, onTop = { pages.add(Page.Top(it)) }, onRandom = { com.torrentviewer.core.PressMe.clear(); pages.add(Page.Random) }, onCalendar = { pages.add(Page.Calendar) }, onProfile = { switching = true }, onNotifications = { pages.add(Page.Notifications) })
+                            HomeScreen(home, watch, me, onOpen = openTitle, onShelf = { pages.add(Page.Catalog(it)) }, onTop = { pages.add(Page.Top(it)) }, onRandom = { com.torrentviewer.core.PressMe.clear(); pages.add(Page.Random) }, onStudio = { pages.add(Page.Studio(it)) }, onCalendar = { pages.add(Page.Calendar) }, onProfile = { switching = true }, onNotifications = { pages.add(Page.Notifications) })
                         }
                         Tab.SEARCH -> SearchScreen(watch, onOpen = openTitle, onStudio = { pages.add(Page.Studio(it)) })
                         Tab.LIBRARY -> LibraryScreen(watch, me, onOpen = openTitle, onCalendar = { pages.add(Page.Calendar) }, onDownloads = { pages.add(Page.Downloads) })

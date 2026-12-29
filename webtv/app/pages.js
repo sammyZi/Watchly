@@ -220,14 +220,18 @@ function homePage() {
       tvButton('Press me', () => openPage(pressPage()), { icon: 'dices', primary: true }),
       h('div.t-meta', { text: 'A random film, series or anime, by genre and rating.', style: 'align-self:center' })
     ]));
-    const row = rows.pop(), at = rows.findIndex(r => r.key === 'resume' ? cw.length + paused.length > 0 : /^(list$|picks$|chart:|shelf:)/.test(r.key));
-    rows.splice(at + 1, 0, row);
+    const own = rows.splice(-1);
+    // Search's two rows, for who wants them here too: off until switched on in Edit Home. TMDB knows whose is whose, so not without it.
+    if (KEY.TMDB_KEY) [['networks', 'Networks'], ['studios', 'Studios']].forEach(t => own.push({ key: t[0], name: t[1], heading: t[1],
+      fill: into => swap(into, STUDIOS.filter(x => x.network === (t[0] === 'networks')).map(studioCard)) }));
+    const at = rows.findIndex(r => r.key === 'resume' ? cw.length + paused.length > 0 : /^(list$|picks$|chart:|shelf:)/.test(r.key));
+    rows.splice.apply(rows, [at + 1, 0].concat(own));
   }
 
   const byKey = {};
   rows.forEach(r => { byKey[r.key] = r; });
   const order = arrangeRows(rows.map(r => r.key), s.homeOrder);
-  const shown = order.filter(k => s.homeHidden.indexOf(k) < 0);
+  const shown = order.filter(k => !hidesRow(s.homeHidden, k));
   const jobs = [], rowEls = [];
   shown.forEach(k => {
     const r = byKey[k];
@@ -301,7 +305,7 @@ function homePage() {
       TV.focus(line.firstChild);
     }
     function onOff(k, b) {
-      const off = settings().homeHidden.indexOf(k) >= 0;
+      const off = hidesRow(settings().homeHidden, k);
       lines[k].classList.toggle('off', off);
       swap(b, h('span', { text: off ? 'Off' : 'On' }));
     }

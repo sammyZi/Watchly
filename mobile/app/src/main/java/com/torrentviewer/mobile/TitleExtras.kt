@@ -23,6 +23,7 @@ import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.GridItemSpan
@@ -30,6 +31,7 @@ import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.items
 import androidx.compose.foundation.lazy.grid.rememberLazyGridState
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
@@ -188,15 +190,20 @@ fun ReviewsSheet(title: Title, reviews: List<Review>, onDismiss: () -> Unit) {
 fun StudioRow(heading: String, studios: List<Studio>, onStudio: (Studio) -> Unit, modifier: Modifier = Modifier, margin: Dp = 0.dp) {
     Column(modifier) {
         Text(heading, Modifier.padding(bottom = 10.dp), style = Type.title.copy(fontSize = 17.sp, fontWeight = FontWeight.Bold))
-        LazyRow(Modifier.bleed(margin), contentPadding = PaddingValues(horizontal = margin), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-            items(studios, key = { "${it.network}:${it.id}" }) { s ->
-                Tap({ onStudio(s) }, Modifier.width(128.dp).height(72.dp), RoundedCornerShape(12.dp)) {
-                    StudioPlate(s, Modifier.fillMaxSize(), Modifier.width(84.dp).height(36.dp))
-                }
+        StudioCards(studios, onStudio, margin, Modifier.bleed(margin))
+    }
+}
+
+/** [StudioRow]'s cards alone. */
+@Composable
+fun StudioCards(studios: List<Studio>, onStudio: (Studio) -> Unit, margin: Dp, modifier: Modifier = Modifier, state: LazyListState = rememberLazyListState()) =
+    LazyRow(modifier, state, PaddingValues(horizontal = margin), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+        items(studios, key = { "${it.network}:${it.id}" }) { s ->
+            Tap({ onStudio(s) }, Modifier.width(128.dp).height(72.dp), RoundedCornerShape(12.dp)) {
+                StudioPlate(s, Modifier.fillMaxSize(), Modifier.width(84.dp).height(36.dp))
             }
         }
     }
-}
 
 /** The title's logo with its network's or first studio's beside it, which opens what else is theirs. */
 @Composable

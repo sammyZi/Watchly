@@ -118,14 +118,7 @@ public sealed partial class DetailView
     /// <summary>Studios or networks by their logos, each opening what else is theirs.</summary>
     FrameworkElement StudioRow(List<Studio> studios)
     {
-        var plates = studios.Select(studio =>
-        {
-            var button = Ui.Button(new Grid { Width = 128, Height = 72, Children = { StudioLogo.Make(studio, 84, 36, plate: true) } }, () => shell.OpenStudio(studio), "Lift");
-            AutomationProperties.SetName(button, studio.Name);
-            button.Margin = new Thickness(0, 0, 10, 0);
-            return (UIElement)button;
-        });
-        return new StackPanel { Margin = new Thickness(0, 18, 0, 0), Children = { Heading(title.Kind == "tv" ? "Network" : "Studios", 16), OrderUi.Strip(plates) } };
+        return new StackPanel { Margin = new Thickness(0, 18, 0, 0), Children = { Heading(title.Kind == "tv" ? "Network" : "Studios", 16), OrderUi.Studios(studios) } };
     }
 
     // ── Reviews ──

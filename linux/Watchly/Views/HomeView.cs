@@ -536,6 +536,14 @@ public sealed class HomeView : UserControl, IDisposable
 
         // Right under what is being watched. Not for kids: it picks from every film there is.
         if (!KidsMode.On) made.Add(("random", "Can't decide?", PressMeView.Card(new Thickness(Ui.Gutter, RowGap, Ui.Gutter, 0))));
+        // Search's two rows, for who wants them here too: off until switched on in Edit Home, and their logos not asked for till then.
+        if (!KidsMode.On && Tmdb.HasKey)
+            foreach (var (key, name) in new[] { ("networks", "Networks"), ("studios", "Studios") })
+            {
+                var row = new StackPanel { Margin = new Thickness(0, RowGap, 0, 0), Children = { Ui.Head(name, null) } };
+                row.Tag = () => { row.Children.Add(OrderUi.Studios(Tmdb.Studios.Where(s => s.Network == (key == "networks")), Ui.Gutter)); };
+                made.Add((key, name, row));
+            }
 
         // This PC's list with the Stremio and Nuvio libraries: a title saved in either app, or on the phone, shows here too.
         var later = Saved.MyList(shell.SavedList, Saved.Lists().SelectMany(a => a.Seen));
@@ -619,7 +627,13 @@ public sealed class HomeView : UserControl, IDisposable
         foreach (var key in order)
             foreach (var (row, info) in all.Where(r => r.Value.Key == key))
             {
-                row.IsVisible = !hidden.Contains(key);
+                var off = HomeLayout.Hides(hidden, key);
+                row.IsVisible = !off;
+                if (!off && row is StackPanel { Tag: Action fill } filled)
+                {
+                    filled.Tag = null;
+                    fill();
+                }
                 rows.Children.Add(row);
             }
         if (editor.IsVisible) BuildEditor();
@@ -640,7 +654,7 @@ public sealed class HomeView : UserControl, IDisposable
         editor.Children.Add(intro);
         foreach (var key in order)
         {
-            var off = hidden.Contains(key);
+            var off = HomeLayout.Hides(hidden, key);
             var line = new DockPanel { Margin = new Thickness(0, 3, 0, 3), LastChildFill = true };
             var buttons = new StackPanel { Orientation = Orientation.Horizontal };
             DockPanel.SetDock(buttons, Dock.Right);
@@ -650,7 +664,7 @@ public sealed class HomeView : UserControl, IDisposable
             buttons.Children.Add(new Border { Width = 6 });
             buttons.Children.Add(Ui.Button(off ? "Show" : "Hide", () =>
             {
-                if (off) hidden.Remove(key); else hidden.Add(key);
+                if (!hidden.Remove(key)) hidden.Add(key);
                 HomeLayout.Save(order, hidden);
                 Arrange();
             }, "Pill"));

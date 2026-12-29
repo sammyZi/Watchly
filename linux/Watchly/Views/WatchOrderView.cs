@@ -72,6 +72,15 @@ public static class OrderUi
         return strip;
     }
 
+    /// <summary>Studios or networks by their logos, each opening what else is theirs.</summary>
+    public static ScrollViewer Studios(IEnumerable<Studio> studios, double side = 0) => Strip(studios.Select(studio =>
+    {
+        var button = Ui.Button(new Grid { Width = 128, Height = 72, Children = { StudioLogo.Make(studio, 84, 36, plate: true) } }, () => MainWindow.Shell.OpenStudio(studio), "Lift");
+        Avalonia.Automation.AutomationProperties.SetName(button, studio.Name);
+        button.Margin = new Thickness(0, 0, 10, 0);
+        return button;
+    }), side);
+
     /// <summary>A small label over a film's art.</summary>
     public static Border Tag(string text, IBrush background, IBrush words)
     {

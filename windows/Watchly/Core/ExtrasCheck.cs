@@ -30,6 +30,10 @@ static class ExtrasCheck
         var intro = new Intro(60, 90);
         Eq(Intro.At(new[] { intro, before }, 58.5, 2600, false), intro, "intro: with a lead");
 
+        // ── Home ──
+        var switched = new HashSet<string> { "networks", "resume" };
+        Eq(string.Join(",", new[] { "networks", "studios", "resume", "list" }.Where(k => HomeLayout.Hides(switched, k))), "studios,resume", "home: networks and studios start off, and one switch turns a row over");
+
         // ── Sound ──
         foreach (var s in Equalizer.Sounds) Eq(s.Gains.Length == Equalizer.Bands.Length && s.Gains.All(g => Math.Abs(g) <= Equalizer.Most), true, $"equalizer: {s.Label}");
         Eq((Equalizer.Preamp(Equalizer.Sounds[1].Gains), Equalizer.Preamp(new int[10])), (6f, 12f), "equalizer: only a rise needs room");
