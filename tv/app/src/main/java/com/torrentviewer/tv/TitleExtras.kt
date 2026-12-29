@@ -218,8 +218,8 @@ val Studio.key get() = "$network:$id"
 fun StudioRail(heading: String?, studios: List<Studio>, onStudio: (Studio) -> Unit, modifier: Modifier = Modifier, left: Dp = ORDER_LEFT, aim: String? = null, target: FocusRequester? = null, state: LazyListState = rememberLazyListState()) =
     CardRail(heading, modifier, left, state) {
         items(studios, key = { it.key }) { s ->
-            Focusable({ onStudio(s) }, Modifier.width(176.dp).height(99.dp), RoundedCornerShape(10.dp), 1.08f, requester = target.takeIf { s.key == aim }) {
-                StudioPlate(s, Modifier.fillMaxSize(), Modifier.width(116.dp).height(50.dp))
+            Focusable({ onStudio(s) }, Modifier.width(136.dp).height(72.dp), RoundedCornerShape(10.dp), 1.08f, requester = target.takeIf { s.key == aim }) {
+                StudioPlate(s, Modifier.fillMaxSize(), Modifier.width(92.dp).height(38.dp))
             }
         }
     }
