@@ -27,7 +27,9 @@ const LANGS = [['eng', 'English'], ['spa', 'Spanish'], ['por', 'Portuguese'], ['
   ['ind', 'Indonesian'], ['may', 'Malay'], ['tha', 'Thai'], ['vie', 'Vietnamese'], ['jpn', 'Japanese'], ['kor', 'Korean'], ['chi', 'Chinese'],
   ['gre', 'Greek'], ['rum', 'Romanian'], ['hun', 'Hungarian'], ['cze', 'Czech'], ['swe', 'Swedish'], ['nor', 'Norwegian'], ['dan', 'Danish'],
   ['fin', 'Finnish'], ['ukr', 'Ukrainian'], ['bul', 'Bulgarian'], ['hrv', 'Croatian'], ['srp', 'Serbian'], ['per', 'Persian'], ['ben', 'Bengali']];
-const LANG_ALIASES = { pob: 'por', ptb: 'por', fra: 'fre', deu: 'ger', nld: 'dut', zho: 'chi', ell: 'gre', ron: 'rum', ces: 'cze', fas: 'per', msa: 'may', en: 'eng', es: 'spa', pt: 'por', fr: 'fre', de: 'ger', it: 'ita', ru: 'rus', ja: 'jpn', ko: 'kor', zh: 'chi', ar: 'ara', hi: 'hin', tr: 'tur', pl: 'pol', nl: 'dut' };
+const LANG_ALIASES = { pob: 'por', ptb: 'por', fra: 'fre', deu: 'ger', nld: 'dut', zho: 'chi', ell: 'gre', ron: 'rum', ces: 'cze', fas: 'per', msa: 'may', en: 'eng', es: 'spa', pt: 'por', fr: 'fre', de: 'ger', it: 'ita', ru: 'rus', ja: 'jpn', ko: 'kor', zh: 'chi', ar: 'ara', hi: 'hin', tr: 'tur', pl: 'pol', nl: 'dut',
+  he: 'heb', el: 'gre', ro: 'rum', hu: 'hun', cs: 'cze', uk: 'ukr', bg: 'bul', hr: 'hrv', sr: 'srp', fa: 'per', vi: 'vie', th: 'tha', id: 'ind', ms: 'may', sv: 'swe', no: 'nor', da: 'dan', fi: 'fin', ta: 'tam', te: 'tel', bn: 'ben',
+  scr: 'hrv', scc: 'srp', bs: 'bos' }; // the old codes of two, still in some files' tracks
 function langCode(c) { c = String(c || '').toLowerCase(); return LANG_ALIASES[c] || c; }
 function langName(c) { c = langCode(c); const l = LANGS.filter(x => x[0] === c)[0]; return l ? l[1] : c ? c.toUpperCase() : 'Unknown'; }
 const WATCHED_AT = 0.92;
@@ -1111,6 +1113,16 @@ function rankSubtitles(list, lang, release) {
   const inLang = list.filter(s => langCode(s.lang) === lang);
   const once = s => { const k = (langCode(s.lang) + (s.name || s.url)).toLowerCase(), was = seen[k] || seen[s.url]; seen[k] = seen[s.url] = 1; return !was; };
   return (inLang.length ? inLang : list).filter(once).map((s, i) => [s, shared(s), i]).sort((a, b) => (b[1] - a[1]) || (a[2] - b[2])).map(x => x[0]);
+}
+// The encoding subtitles in a language were written in before UTF-8 (ExoView.kt's oldCharset); Western European for any other.
+const OLD_CHARSETS = { rus: 'windows-1251', ukr: 'windows-1251', bul: 'windows-1251', ara: 'windows-1256', per: 'windows-1256', gre: 'windows-1253', tur: 'windows-1254',
+  heb: 'windows-1255', vie: 'windows-1258', pol: 'windows-1250', hrv: 'windows-1250', srp: 'windows-1250', bos: 'windows-1250', rum: 'windows-1250', cze: 'windows-1250',
+  hun: 'windows-1250', tha: 'windows-874', jpn: 'shift_jis', kor: 'euc-kr', chi: 'gb18030' };
+// A subtitle file's bytes as text. The TV's service can't do it: Samsung's old Node knows none of these.
+function subText(b, lang) {
+  const wide = { 0xFFFE: 'utf-16le', 0xFEFF: 'utf-16be' }[b[0] << 8 | b[1]]; // UTF-16 says so in its first two bytes
+  if (wide) return new TextDecoder(wide).decode(b);
+  try { return new TextDecoder('utf-8', { fatal: true }).decode(b); } catch (e) { return new TextDecoder(OLD_CHARSETS[langCode(lang)] || 'windows-1252').decode(b); }
 }
 // "Sync to this line" (SubtitleSync.kt): the delay that puts the line nearest the press at it. Milliseconds; null when none is near.
 const SYNC_REACTION_MS = 250, SYNC_WINDOW_MS = 20000;

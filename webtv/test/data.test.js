@@ -10,7 +10,7 @@ const deep = (a, b) => assert.deepStrictEqual(JSON.parse(JSON.stringify(a)), b);
 
 const mem = {};
 const ctx = vm.createContext({
-  console, setTimeout, clearTimeout, Promise, JSON, Date, Math, URL,
+  console, setTimeout, clearTimeout, Promise, JSON, Date, Math, URL, TextDecoder,
   navigator: { language: 'en-GB' },
   localStorage: { getItem: k => (k in mem ? mem[k] : null), setItem: (k, v) => { mem[k] = String(v); }, removeItem: k => { delete mem[k]; } },
   document: { documentElement: { style: { setProperty() {} } }, createElement: () => ({ style: {} }), getElementById: () => null, addEventListener() {} },
@@ -43,6 +43,16 @@ deep(run('rankSubtitles')(subs, 'eng', 'Film.2020.1080p.WEB.x264-GRP').map(s => 
 deep(run('rankSubtitles')(subs, 'fre', 'Film.2020.1080p').map(s => s.url), ['a', 'c', 'b']); // none in it: every language
 assert.strictEqual(run('subdlLang')('eng'), 'EN');
 assert.strictEqual(run('subdlLang')('fre'), 'FR');
+assert.strictEqual(run('subdlLang')('gre'), 'EL');
+// Its bytes: UTF-8 and UTF-16 as they say, anything older by the language.
+const text = (bytes, lang) => run('subText')(Uint8Array.from(bytes), lang);
+assert.strictEqual(text(Buffer.from('\uFEFFПривет', 'utf8'), 'rus'), 'Привет');
+assert.strictEqual(text(Buffer.from('\uFEFFПривет', 'utf16le'), 'rus'), 'Привет');
+assert.strictEqual(text([0xCF, 0xF0, 0xE8, 0xE2, 0xE5, 0xF2], 'ru'), 'Привет');
+assert.strictEqual(text([0xE3, 0xD1, 0xCD, 0xC8, 0xC7], 'ara'), 'مرحبا');
+assert.strictEqual(text([0xC3, 0xE5, 0xE9, 0xDC], 'ell'), 'Γειά');
+assert.strictEqual(text([0xFE, 0x65, 0x79], 'tur'), 'şey');
+assert.strictEqual(text([0x68, 0xE9], undefined), 'hé');
 
 // Choppy: AV1 at 4K is beyond this decoder; at 1080p it is fine; a name with no codec says nothing.
 assert.strictEqual(run('choppy')('Film.2020.2160p.WEB.AV1-GRP'), 'AV1 4K');

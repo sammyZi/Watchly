@@ -492,7 +492,7 @@ function stats() {
   };
 }
 
-/* ---------- Subtitle files found online: fetched here, unzipped (SubDL sends ZIPs), as text ---------- */
+/* ---------- Subtitle files found online: fetched here, unzipped (SubDL sends ZIPs) ---------- */
 // Through mkv.js's open: redirects followed, and Samsung's old Node given today's certificate authorities.
 function fetchBuf(url, cb) {
   require('./audio/mkv').open(url, null, null, function (e, r, at, req) {
@@ -525,12 +525,6 @@ function unzipFirst(buf) {
     return null;
   }
   return null;
-}
-// UTF-8, else the Windows-1252-ish Latin-1 most older subtitle files are in.
-function subText(buf) {
-  if (buf[0] === 0xEF && buf[1] === 0xBB && buf[2] === 0xBF) buf = buf.slice(3);
-  var s = buf.toString('utf8');
-  return s.indexOf('�') >= 0 ? buf.toString('binary') : s;
 }
 
 /* ---------- KeyDrop.kt: a key, a link or the phone's whole library sent from a phone ---------- */
@@ -675,7 +669,7 @@ var server = http.createServer(function (req, res) {
     return res.end(trailerPage(u.query.v));
   }
   if (u.pathname === '/plugin/fetch') return require('./relay').serve(req, res);
-  // /subfile?url=  →  { text }: a subtitle file found online, unzipped.
+  // /subfile?url=  →  { data }: a subtitle file found online, unzipped, its bytes in base64 (data.js's subText reads them).
   if (u.pathname === '/subfile') {
     if (!/^https?:\/\//.test(u.query.url || '')) return json(res, 400, { error: 'no url' });
     return fetchBuf(u.query.url, function (err, buf) {
@@ -683,7 +677,7 @@ var server = http.createServer(function (req, res) {
       var zip = buf.length > 4 && buf.readUInt32LE(0) === 0x04034b50;
       var file = zip ? unzipFirst(buf) : buf;
       if (!file) return json(res, 422, { error: 'no subtitles in it' });
-      json(res, 200, { text: subText(file) });
+      json(res, 200, { data: file.toString('base64') });
     });
   }
   // The phone page: /drop/open?what=&app=&all=1&asks=&login=1  →  { url } for the QR; /drop/next  →  { id, key }, or {}
@@ -779,7 +773,7 @@ function start(cb) {
   server.listen(PORT, process.env.WATCHLY_ANY_HOST ? '0.0.0.0' : '127.0.0.1', function () { if (cb) cb(null, PORT); });
 }
 
-module.exports = { start: start, stop: stop, rewindBytes: rewindBytes, port: PORT, tapSubtitles: tapSubtitles, subsOf: subsOf, chaptersIn: chaptersIn, lead: lead, unzipFirst: unzipFirst, subText: subText };
+module.exports = { start: start, stop: stop, rewindBytes: rewindBytes, port: PORT, tapSubtitles: tapSubtitles, subsOf: subsOf, chaptersIn: chaptersIn, lead: lead, unzipFirst: unzipFirst };
 
 if (require.main === module) {
   start(function (err) {

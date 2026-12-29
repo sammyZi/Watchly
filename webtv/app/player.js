@@ -884,8 +884,9 @@ function playHit(ctx, hit, allHits) {
       ownT = setInterval(get, 4000);
       return;
     }
-    // SubDL's are ZIPs, and some addons' are Latin-1: the service unpacks and decodes those.
-    (s.zip ? TV.service().then(b => TV.getJSON(b + '/subfile?url=' + enc(s.url), 30000)).then(r => { if (r.error) throw new Error(r.error); return r.text; }) : fetch(s.url).then(r => r.text())).then(t => { if (subOn === s) cues = parseSubs(t); if (!cues.length) toast('Couldn’t read those subtitles.'); }, () => toast('Couldn’t load those subtitles.'));
+    // SubDL's are ZIPs: the service unpacks those.
+    (s.zip ? TV.service().then(b => TV.getJSON(b + '/subfile?url=' + enc(s.url), 30000)).then(r => { if (r.error) throw new Error(r.error); return Uint8Array.from(atob(r.data), ch => ch.charCodeAt(0)); })
+      : fetch(s.url).then(r => r.arrayBuffer()).then(b => new Uint8Array(b))).then(b => { if (subOn === s) cues = parseSubs(subText(b, s.lang)); if (!cues.length) toast('Couldn’t read those subtitles.'); }, () => toast('Couldn’t load those subtitles.'));
   }
   // Sync to this line: the press is when a line began; the nearest line in the file is moved to it.
   let syncNote = '', anchored = null;
