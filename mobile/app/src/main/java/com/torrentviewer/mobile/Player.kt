@@ -2521,7 +2521,6 @@ private fun SeekBar(at: () -> Double, playing: () -> Double, duration: Double, c
                 }
                 val knob = 8.dp.toPx() * (0.6f + 0.6f * lift)
                 val held = if (scrubbing) jump else red
-                drawCircle(held.copy(alpha = 0.28f * lift), knob * 1.9f, Offset(size.width * shown, size.height / 2))
                 drawCircle(held, knob, Offset(size.width * shown, size.height / 2))
             }
             // Qualified: inside the Row the RowScope overload would be picked and refused.

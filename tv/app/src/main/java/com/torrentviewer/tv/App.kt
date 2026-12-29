@@ -470,7 +470,7 @@ private fun Shell(watch: Watch, incoming: MutableState<Uri?>) {
                     }
                 } else {
                     when (tab) {
-                        Tab.HOME -> androidx.compose.runtime.key(home) { HomeScreen(home, watch, onOpen = openTitle, onTop = { open(Stop.Top(it)) }, onRandom = { com.torrentviewer.core.PressMe.clear(); open(Stop.Random) }, onStudio = { open(Stop.Studio(it)) }) }
+                        Tab.HOME -> androidx.compose.runtime.key(home) { HomeScreen(home, watch, onOpen = openTitle, onTop = { open(Stop.Top(it)) }, onStudio = { open(Stop.Studio(it)) }) }
                         // Kept while a title found by it is open, and gone back to.
                         Tab.SEARCH -> pages.SaveableStateProvider("search:${who?.id}") { SearchScreen(watch, onOpen = openTitle, onStudio = { open(Stop.Studio(it)) }, onGenre = { open(Stop.Genre(it)) }) }
                         Tab.LIBRARY -> LibraryScreen(watch, who!!, onOpen = openTitle)
@@ -486,7 +486,10 @@ private fun Shell(watch: Watch, incoming: MutableState<Uri?>) {
         val settingsNow by com.torrentviewer.core.SettingsStore.value.collectAsState()
         // Joining by code, from the rail: not three pages into Settings.
         val canJoin = Party.available && settingsNow.partyOn && !com.torrentviewer.core.Kids.on && Party.room == null
-        if (top == null) NavRail(tab, who!!, rail, page, onTab = { tab = it }, onProfile = { switching = true }, haze = pageHaze, onOpen = { railOpen = it }, onJoin = if (canJoin) ({ joiningParty = true }) else null)
+        if (top == null) NavRail(tab, who!!, rail, page, onTab = { tab = it }, onProfile = { switching = true }, haze = pageHaze, onOpen = { railOpen = it }, onJoin = if (canJoin) ({ joiningParty = true }) else null,
+            // Not for kids: it picks from every film there is. Back lands on it again; the other pages take the remote themselves.
+            onRandom = if (Kids.on) null else ({ if (tab == Tab.HOME) home.restore = "rail"; com.torrentviewer.core.PressMe.clear(); open(Stop.Random) }),
+            landing = home.restore == "rail", onLanded = { home.restore = null })
         if (joiningParty) JoinPartyScreen(who!!) { joiningParty = false }
 
         if (watch.phase == Phase.INSPECTING) Opening(watch)
@@ -558,7 +561,7 @@ private fun Shell(watch: Watch, incoming: MutableState<Uri?>) {
  * opens with labels only while the remote is in it.
  */
 @Composable
-private fun NavRail(tab: Tab, who: Profile, current: FocusRequester, page: FocusRequester, onTab: (Tab) -> Unit, onProfile: () -> Unit, haze: dev.chrisbanes.haze.HazeState? = null, onOpen: (Boolean) -> Unit = {}, onJoin: (() -> Unit)? = null) {
+private fun NavRail(tab: Tab, who: Profile, current: FocusRequester, page: FocusRequester, onTab: (Tab) -> Unit, onProfile: () -> Unit, haze: dev.chrisbanes.haze.HazeState? = null, onOpen: (Boolean) -> Unit = {}, onJoin: (() -> Unit)? = null, onRandom: (() -> Unit)? = null, landing: Boolean = false, onLanded: () -> Unit = {}) {
     var focused by remember { mutableStateOf(false) }
     /** Snapping shut to hand focus to the page: the open rail lies over the page's
      *  first column, so focus search from it found nothing to the right. */
@@ -665,27 +668,36 @@ private fun NavRail(tab: Tab, who: Profile, current: FocusRequester, page: Focus
                     if (on && !focused) Box(Modifier.align(Alignment.CenterStart).width(3.dp).height(20.dp).clip(RoundedCornerShape(2.dp)).background(Ink.accent))
                 }
             }
-            // Under the pages, apart from them: an action, not a place. The page it opens takes focus itself.
-            onJoin?.let { join ->
-                Box(Modifier.padding(vertical = 8.dp, horizontal = 12.dp).fillMaxWidth().height(1.dp).background(Ink.stroke))
-                Focusable(onClick = { join(); leave() }, modifier = Modifier.fillMaxWidth(), shape = RoundedCornerShape(8.dp), scale = 1f, ring = false) { focused ->
-                    val tint = if (focused) Color.Black else Ink.accent
-                    Row(
-                        Modifier.background(if (focused) Color.White else Color.Transparent).height(44.dp).fillMaxWidth().padding(horizontal = 12.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                    ) {
-                        Lc(L.drawable.lucide_ic_users, tint = tint, size = 21.dp)
-                        if (open) {
-                            Spacer(Modifier.width(16.dp))
-                            Text("Join a party", style = Type.label.copy(color = if (focused) Color.Black else Ink.text, fontWeight = FontWeight.SemiBold))
-                        }
-                    }
+            // Under the pages, apart from them: actions, not places. The page one opens takes focus itself.
+            if (onRandom != null || onJoin != null) Box(Modifier.padding(vertical = 8.dp, horizontal = 12.dp).fillMaxWidth().height(1.dp).background(Ink.stroke))
+            onRandom?.let { random ->
+                val button = remember { FocusRequester() }
+                RailAction("Can't decide?", L.drawable.lucide_ic_dices, open, random, button)
+                if (remember { landing }) {
+                    button.claim()
+                    LaunchedEffect(Unit) { onLanded() }
                 }
             }
+            onJoin?.let { join -> RailAction("Join a party", L.drawable.lucide_ic_users, open, { join(); leave() }) }
             Spacer(Modifier.weight(1.4f))
         }
     }
 }
+
+@Composable
+private fun RailAction(label: String, @DrawableRes icon: Int, open: Boolean, onClick: () -> Unit, requester: FocusRequester? = null) =
+    Focusable(onClick, Modifier.fillMaxWidth(), RoundedCornerShape(8.dp), scale = 1f, ring = false, requester = requester) { focused ->
+        Row(
+            Modifier.background(if (focused) Color.White else Color.Transparent).height(44.dp).fillMaxWidth().padding(horizontal = 12.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Lc(icon, tint = if (focused) Color.Black else Ink.accent, size = 21.dp)
+            if (open) {
+                Spacer(Modifier.width(16.dp))
+                Text(label, style = Type.label.copy(color = if (focused) Color.Black else Ink.text, fontWeight = FontWeight.SemiBold))
+            }
+        }
+    }
 
 /** Resolving a torrent is a DHT round trip — seconds. Say so, over the title's own art. */
 @Composable

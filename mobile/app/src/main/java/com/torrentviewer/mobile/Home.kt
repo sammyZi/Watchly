@@ -345,8 +345,6 @@ fun HomeScreen(state: HomeState, watch: Watch, who: Profile, onOpen: (Title) -> 
                 }
         }
     }
-    // Right under the hero, or under what is being watched. Not for kids: it picks from every film there is.
-    if (!kids.on) homeRows += HomeRow("random", "Can't decide?") { item(key = "random") { PressMeCard(onRandom) } }
     // Search's two rows, for who wants them here too: off until switched on in Edit Home.
     if (!kids.on && com.torrentviewer.core.Tmdb.key.isNotEmpty()) listOf("networks" to "Networks", "studios" to "Studios").forEach { (key, name) ->
         homeRows += HomeRow(key, name) {
@@ -467,7 +465,12 @@ fun HomeScreen(state: HomeState, watch: Watch, who: Profile, onOpen: (Title) -> 
                     },
             )
             Row(Modifier.fillMaxWidth().statusBarsPadding().padding(horizontal = EDGE, vertical = 10.dp), verticalAlignment = Alignment.CenterVertically) {
-                Text("WATCHLY", Modifier.weight(1f), style = Type.title.copy(color = Ink.accent, fontWeight = FontWeight.Black, letterSpacing = 2.sp))
+                Text("WATCHLY", Modifier.weight(1f), style = Type.title.copy(color = Ink.accent, fontWeight = FontWeight.Black, letterSpacing = 2.sp), maxLines = 1)
+                // "Press me". Not for kids: it picks from every film there is.
+                if (!kids.on) {
+                    HeaderTile(L.drawable.lucide_ic_dices, "Can't decide?", solid, onRandom, haze)
+                    Spacer(Modifier.width(10.dp))
+                }
                 // Joining takes the code the leader shared: right here, not three screens into Settings.
                 // Not while in one: a second code walked out of the party you were in without a word.
                 if (com.torrentviewer.core.Party.available && settings.partyOn && !com.torrentviewer.core.Kids.on && com.torrentviewer.core.Party.room == null) {

@@ -115,7 +115,7 @@ class HomeState {
     /** The card the remote is on. Read only by the billboard's loader, never by the page:
      *  a page that read it redrew every row on every press. */
     var aim by mutableStateOf<Title?>(null)
-    /** "row/imdb" of the card that opened a title, to hand focus back to. */
+    /** "row/imdb" of the card that opened a title, to hand focus back to; "rail" for the rail's own button. */
     var restore: String? = null
     var picks by mutableStateOf<List<Shelf>>(emptyList())
     var forYou by mutableStateOf(ForYou())
@@ -141,7 +141,7 @@ private fun resumeStamp(item: Item): String? {
 }
 
 @Composable
-fun HomeScreen(state: HomeState, watch: Watch, onOpen: (Title) -> Unit, onTop: (String) -> Unit, onRandom: () -> Unit, onStudio: (Studio) -> Unit) {
+fun HomeScreen(state: HomeState, watch: Watch, onOpen: (Title) -> Unit, onTop: (String) -> Unit, onStudio: (Studio) -> Unit) {
     val scope = rememberCoroutineScope()
     val history by History.items.collectAsState()
     val saved by SavedStore.items.collectAsState()
@@ -290,20 +290,6 @@ fun HomeScreen(state: HomeState, watch: Watch, onOpen: (Title) -> Unit, onTop: (
             }, onFocus = aim, onOpen = onOpen)
         }
     }
-    // Not for kids: it picks from every film there is.
-    val random = TvRow("random", "Can't decide?", "random") { _, enter, _ ->
-        val button = remember { FocusRequester() }
-        Rail("Can't decide?", enter) {
-            Row(Modifier.padding(start = GUTTER), verticalAlignment = Alignment.CenterVertically) {
-                TvButton("Press me", { state.restore = "random"; onRandom() }, icon = L.drawable.lucide_ic_dices, primary = true, requester = button)
-                Text("A random film, series or anime, by genre and rating.", Modifier.padding(start = 16.dp), style = Type.meta)
-            }
-        }
-        if (state.restore == "random") {
-            button.claim()
-            LaunchedEffect(Unit) { state.restore = null }
-        }
-    }
     // Search's two rows, for who wants them here too: off until switched on in Edit Home.
     val studios = if (Tmdb.key.isEmpty()) emptyList() else listOf("networks" to "Networks", "studios" to "Studios").map { (key, name) ->
         TvRow(key, name, "studios") { _, enter, _ ->
@@ -353,7 +339,7 @@ fun HomeScreen(state: HomeState, watch: Watch, onOpen: (Title) -> Unit, onTop: (
         }
     }
     // Right under the row the remote starts on, Continue Watching mostly: a row over that one is scrolled off, unseen.
-    if (!Kids.on) homeRows.addAll(homeRows.indexOfFirst { it.key == "resume" || it.key == "list" || it.key.startsWith("shelf:") } + 1, listOf(random) + studios)
+    if (!Kids.on) homeRows.addAll(homeRows.indexOfFirst { it.key == "resume" || it.key == "list" || it.key.startsWith("shelf:") } + 1, studios)
     val order = arrangeRows(homeRows.map { it.key }, settings.homeOrder)
     val byKey = homeRows.associateBy { it.key }
     val shownRows = order.filter { !settings.hides(it) }

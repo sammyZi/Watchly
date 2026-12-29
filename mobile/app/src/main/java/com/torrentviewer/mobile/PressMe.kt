@@ -60,21 +60,6 @@ import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withTimeoutOrNull
 
-/** Home's card for it, a row like the others: Edit Home moves it or puts it away. */
-@Composable
-fun PressMeCard(onPress: () -> Unit) {
-    Row(
-        Modifier.fillMaxWidth().padding(horizontal = EDGE).clip(RoundedCornerShape(16.dp)).background(Ink.surface).padding(16.dp),
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        Column(Modifier.weight(1f).padding(end = 12.dp)) {
-            Text("Can't decide?", style = Type.title.copy(fontWeight = FontWeight.Bold))
-            Text("A random film, series or anime, by genre and rating.", Modifier.padding(top = 2.dp), style = Type.meta)
-        }
-        Button("Press me", onPress, icon = L.drawable.lucide_ic_dices, primary = true)
-    }
-}
-
 /**
  * One title at random, its own picture filling the screen. Swiped left it is skipped, and right is the one before again:
  * it goes with the finger, and the next comes in from the other side. The four filters are one line of buttons, each dropping its list.

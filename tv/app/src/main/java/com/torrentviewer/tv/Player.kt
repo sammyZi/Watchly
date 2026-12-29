@@ -1709,8 +1709,6 @@ private fun SeekBar(at: () -> Double, playing: () -> Double, duration: Double, c
                 val knob = 10.dp.toPx() * lift
                 if (knob > 0.5f) {
                     val held = if (scrubbing) jump else red
-                    // A soft halo under the knob while it is held.
-                    drawCircle(held.copy(alpha = 0.28f * lift), knob * 1.9f, Offset(size.width * shown, size.height / 2))
                     drawCircle(held, knob, Offset(size.width * shown, size.height / 2))
                 }
             }
