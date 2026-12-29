@@ -697,7 +697,6 @@ function detailPage(preview) {
       const row = h('div.in'), at = order.films.indexOf(m.id), done = order.films.filter(seen).length;
       order.films.forEach(() => row.appendChild(h('div.placeholder')));
       add(body, [h('div.t-title.bold', { text: order.name, style: 'margin-top:18rem' }), h('div.t-meta.faint', { text: tr('Film ' + (at + 1) + ' of ' + order.films.length) + (done ? '  ·  ' + tr(done + ' watched') : '') }),
-        order.story ? h('div.t-body.muted.clamp3', { text: order.story, style: 'max-width:860rem;margin-top:6rem' }) : null,
         h('div.track.prow.tall', { 'data-row': '1' }, row)]);
       Promise.all(order.films.map(id => getMeta('movie', id).catch(() => ({ id, type: 'movie', name: id })))).then(ms => {
         if (!body.contains(row)) return;
