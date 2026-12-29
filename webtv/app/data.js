@@ -707,7 +707,8 @@ function rememberSearch(q) {
 }
 
 /* ---------- Stremio: link sign-in, addons, library both ways ---------- */
-const stremioLib = { list: [], paused: [], films: {} };
+// episodes: only the one last played, when it was finished — a show's others are in Stremio's compressed `watched`, not read.
+const stremioLib = { list: [], paused: [], films: {}, episodes: {}, finishedAt: {} };
 function stremioAccount() { return pstore.get('stremio', null); }
 function stremioCall(method, body, acct) {
   acct = acct || stremioAccount();
@@ -717,7 +718,7 @@ function stremioCall(method, body, acct) {
   return TV.postJSON(STREMIO_API + method, body, 30000).then(r => { if (r.error) throw new Error(r.error.message || 'Stremio refused'); return r.result; });
 }
 function stremioLoad() {
-  stremioLib.list = []; stremioLib.paused = []; stremioLib.films = {};
+  stremioLib.list = []; stremioLib.paused = []; stremioLib.films = {}; stremioLib.episodes = {}; stremioLib.finishedAt = {};
   if (!stremioAccount()) return Promise.resolve();
   const owner = pstore.who;
   return stremioCall('datastoreGet', { collection: 'libraryItem', all: true, ids: [] }).then(items => {
@@ -725,19 +726,24 @@ function stremioLoad() {
     (items || []).forEach(it => {
       if (!it || !it._id || it.type === 'other') return;
       const st = it.state || {};
-      const m = { id: it._id, type: it.type, name: it.name, poster: it.poster, background: it.background, year: it.year || '' };
+      const p = it.type !== 'movie' && /:(\d+):(\d+)$/.exec(st.video_id || ''), ep = p ? { season: Number(p[1]), episode: Number(p[2]) } : null;
+      const m = { id: it._id, type: it.type, name: it.name, poster: it.poster, background: it.background, year: it.year || '', at: Date.parse(st.lastWatched || it._mtime) || 0, last: ep };
       if (!it.removed && !it.temp) stremioLib.list.push(m);
+      if ((st.timesWatched > 0 || st.flaggedWatched) && !(st.timeOffset > 0 && st.duration > 0)) {
+        stremioLib.finishedAt[m.id] = m.at;
+        if (ep) addEp(stremioLib, m.id, ep.season, ep.episode);
+      }
       if (st.timeOffset > 0 && st.duration > 0 && st.timeOffset / st.duration < WATCHED_AT) {
-        const ep = /:(\d+):(\d+)$/.exec(st.video_id || '');
         m.progress = st.timeOffset / st.duration * 100;
         m.t = st.timeOffset / 1000;
-        m.ep = ep ? { season: Number(ep[1]), episode: Number(ep[2]) } : null;
+        m.ep = ep;
         m.mtime = Date.parse(it._mtime) || 0;
         stremioLib.paused.push(m);
       }
       if (it.type === 'movie' && (st.timesWatched > 0 || st.flaggedWatched)) stremioLib.films[it._id] = 1;
     });
     stremioLib.paused.sort((a, b) => b.mtime - a.mtime);
+    stremioLib.list.sort((a, b) => b.at - a.at); // newest first, as on Android
   }, () => {});
 }
 // Stremio.kt's libraryItem: the item as stored with [change] made to its state, or a new one with every field there and

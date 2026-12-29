@@ -85,8 +85,20 @@ const written = () => run('stremioWrites');
   const late = run('stremioLoad()');
   run('pstore.who = { id: "p2", name: "Ann" }; stremioLoad()');
   await late;
-  deep(run('stremioLib'), { list: [], paused: [], films: {} });
+  deep(run('stremioLib'), { list: [], paused: [], films: {}, episodes: {}, finishedAt: {} });
   run('pstore.who = { id: "p1", name: "Sam" }');
+
+  // The episode last finished there has its tick here; one left part-way hasn't. Unticked here, it goes.
+  const show9 = (id, state) => { server.items[id] = { _id: id, name: id, type: 'series', removed: false, temp: false, _mtime: '2026-01-01T00:00:00.000Z', state }; };
+  show9('tt8', { timesWatched: 1, timeOffset: 0, duration: 100, lastWatched: '2026-02-01T00:00:00.000Z', video_id: 'tt8:2:3' });
+  show9('tt9', { timesWatched: 1, timeOffset: 50, duration: 100, lastWatched: '2026-03-01T00:00:00.000Z', video_id: 'tt9:1:1' });
+  await run('stremioLoad()');
+  deep(['tt8:2:3', 'tt8:2:2', 'tt9:1:1'].map(id => run('syncedEp("' + id + '")')), [true, false, false]);
+  deep(run('stremioLib.finishedAt.tt8'), Date.parse('2026-02-01T00:00:00.000Z'));
+  deep(run('stremioLib.list.map(m => m.id).filter(id => id > "tt7")'), ['tt9', 'tt8'], 'the last played first');
+  run('setMarked({ id: "tt8", type: "series", name: "tt8" }, ["tt8:2:3"], false)');
+  deep([run('syncedEp("tt8:2:3")'), run('"tt8" in stremioLib.finishedAt')], [false, false]);
+  await written();
 
   // Send my addons: the account's own stay, in their place and as they were; only what it hasn't got is added.
   const own = [{ transportUrl: 'https://a.example/manifest.json', manifest: { id: 'a' }, flags: { protected: true } }, { transportUrl: 'https://b.example/manifest.json', manifest: { id: 'b' }, flags: { official: true } }];

@@ -994,7 +994,8 @@ function personPage(p) {
   const view = { el };
   let cards = null;
   const show = o => {
-    swap(top.lastChild, [h('div.t-display', { text: o.name }), o.knownFor ? h('div.t-meta.faint', { text: o.knownFor, style: 'margin-top:4rem' }) : null,
+    const line = [o.knownFor, o.credits.length ? o.credits.length + ' titles' : ''].filter(Boolean).map(tr).join('  ·  ');
+    swap(top.lastChild, [h('div.t-display', { text: o.name }), line ? h('div.t-meta.faint', { text: line, style: 'margin-top:4rem' }) : null,
       o.about ? h('div.t-body.muted.clamp4', { text: o.about, style: 'margin-top:10rem' }) : null]);
     if (o.photo) top.firstChild.style.backgroundImage = 'url(' + JSON.stringify(o.photo) + ')';
     // Shown again with what is new since the kept copy: the remote stays on its title, and nothing moves under a page over it.
@@ -1217,7 +1218,7 @@ function stremioCard(asCard, onChange) {
     if (acct) {
       buttons.appendChild(tvButton('Import addons', () => { note = 'Bringing your addons…'; paint(); stremioImportAddons().then(n => { note = n ? 'Added ' + plural(n, 'addon') + '.' : 'Every addon is here already.'; paint(); }, e => { note = e.message; paint(); }); }, { icon: 'puzzle' }));
       buttons.appendChild(tvButton('Send my addons to Stremio', () => { note = 'Sending your addons…'; paint(); stremioPushAddons().then(n => { note = 'Your Stremio account now has this TV’s ' + plural(n, 'addon') + '.'; paint(); }, e => { note = e.message; paint(); }); }, { icon: 'upload' }));
-      buttons.appendChild(tvButton('Sign out', () => { pstore.set('stremio', null); stremioLib.list = []; stremioLib.paused = []; stremioLib.films = {}; note = ''; paint(); TV.focus(box.querySelector('.tvbtn')); if (onChange) onChange(); }, { icon: 'link' }));
+      buttons.appendChild(tvButton('Sign out', () => { pstore.set('stremio', null); stremioLoad(); note = ''; paint(); TV.focus(box.querySelector('.tvbtn')); if (onChange) onChange(); }, { icon: 'link' }));
     } else if (polling) {
       buttons.appendChild(tvButton('Cancel', () => { stop(); paint(); TV.focus(box.querySelector('.tvbtn')); }, { icon: 'x' }));
     } else {

@@ -14,7 +14,7 @@ function syncedEp(videoId) {
   const p = /^(tt\d+):(\d+):(\d+)$/.exec(videoId || '');
   if (!p) return syncedFilm(videoId);
   const k = p[2] + ':' + p[3];
-  return !!((nuvioLib.episodes[p[1]] || {})[k] || (trackLib.episodes[p[1]] || {})[k]);
+  return !!((stremioLib.episodes[p[1]] || {})[k] || (nuvioLib.episodes[p[1]] || {})[k] || (trackLib.episodes[p[1]] || {})[k]);
 }
 // A video id as the accounts take it.
 function partsOf(videoId, type) {
@@ -682,13 +682,14 @@ syncers.push({
   watched(items, m) {
     const ep = items.length && items[items.length - 1].ep;
     if (!stremioAccount() || !items.length || !isImdb(m.id) || (m.type === 'series' && !ep)) return;
-    if (!ep) stremioLib.films[m.id] = 1;
+    items.forEach(x => { if (x.ep) addEp(stremioLib, m.id, x.ep.season, x.ep.episode); else stremioLib.films[m.id] = 1; });
     stremioLib.paused = stremioLib.paused.filter(p => p.id !== m.id);
     stremioUpdate(m, s => { s.timesWatched = (s.timesWatched || 0) + 1; s.flaggedWatched = 1; s.timeOffset = 0; s.lastWatched = new Date().toISOString(); if (ep) s.video_id = m.id + ':' + ep.season + ':' + ep.episode; });
   },
   unwatched(items, m) {
     if (!stremioAccount() || !isImdb(m.id)) return;
-    delete stremioLib.films[m.id];
+    items.forEach(x => { if (x.ep) delete (stremioLib.episodes[m.id] || {})[x.ep.season + ':' + x.ep.episode]; else delete stremioLib.films[m.id]; });
+    delete stremioLib.finishedAt[m.id];
     stremioUpdate(m, s => { if (items.some(x => !x.ep || s.video_id === m.id + ':' + x.ep.season + ':' + x.ep.episode)) s.timesWatched = s.flaggedWatched = s.timeOffset = 0; });
   },
   list(m, on) {
