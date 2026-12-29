@@ -135,6 +135,21 @@ const signedIn = id => run('pstore.who = { id: "' + id + '" }; pstore.set("nuvio
   run('var simkl = TRACKERS[0]; pstore.set("simkl", { access: "a", refresh: "r", expires: Date.now() + 9e9 }); simkl.pull(); simkl.pull()');
   await wait(80);
   deep([renewals, run('simkl.connected()'), run('pstore.get("simkl").access')], [1, true, 'a1']);
+
+  // AniList's own notifications: each kind in its words, tied to a title here where the mapping knows it, and read by being fetched.
+  tokens = null;
+  const media = { id: 7, title: { english: null, romaji: 'Show' }, coverImage: { medium: 'p.jpg' } };
+  answers['graphql.anilist.co'] = () => ({ data: { Page: { notifications: [
+    { id: 1, episode: 3, contexts: ['Episode ', ' of ', ' aired.'], createdAt: 5, media },
+    { id: 2, context: ' started following you.', createdAt: 4, user: { name: 'Ann' } },
+    { id: 3, context: ' was added.', createdAt: 3, media: { id: 8, title: { english: 'Other' } } },
+    { id: 4, context: ' was deleted.', createdAt: 2, deletedMediaTitle: 'Gone' }, {}
+  ] } } });
+  run('pstore.set("anilist", { access: "t", expires: Date.now() + 9e9, user: 1 }); aniUseLines(["tt77 7 1 TV"]); AniList.unread = 2; var said = 0; AniList.onChange = () => { said++; }');
+  deep((await run('aniNotices(true)')).map(n => [n.text, n.at, n.poster, n.title]), [
+    ['Episode 3 of Show aired.', 5000, 'p.jpg', { id: 'tt77', type: 'series', name: 'Show' }],
+    ['Ann started following you.', 4000, '', null], ['Other was added.', 3000, '', null], ['Gone was deleted.', 2000, '', null]]);
+  deep([run('unread()'), run('said')], [0, 1]);
   console.log('accounts ok');
   process.exit(0); // the half minutes its requests were given are still running
 })().catch(e => { console.error(e); process.exit(1); });

@@ -412,7 +412,7 @@ const TRACKERS = [
 const ANILIST_API = 'https://graphql.anilist.co';
 const ANILIST_MAP = 'https://raw.githubusercontent.com/Fribb/anime-lists/master/anime-list-mini.json';
 const ANILIST_WAIT_MS = 60000; // calibration knob: AniList's rate limit resets each minute
-const AniList = { lib: { films: {}, episodes: {}, upNext: [], seen: [] }, byImdb: null, byId: null, parts: {}, flushing: false, mapping: null, onChange: null };
+const AniList = { lib: { films: {}, episodes: {}, upNext: [], seen: [] }, byImdb: null, byId: null, parts: {}, flushing: false, mapping: null, onChange: null, unread: 0 /* AniList's own count of its notifications */ };
 function aniTokens() { const t = pstore.get('anilist', null); return t && t.expires > Date.now() ? t : null; }
 function aniIsFilm(a) { return a.type === 'MOVIE'; }
 function aniIsSeries(a) { return a.type === 'TV' || a.type === 'TV_SHORT' || a.type === 'ONA'; }
@@ -523,7 +523,7 @@ function aniFurthestOnly(targets) {
 }
 function aniSave(next) {
   pstore.set('anilist', next);
-  if (!next) { AniList.lib = { films: {}, episodes: {}, upNext: [], seen: [] }; ['anilist-queue', 'anilist-library', 'anilist-caught'].forEach(k => pstore.set(k, null)); }
+  if (!next) { AniList.unread = 0; AniList.lib = { films: {}, episodes: {}, upNext: [], seen: [] }; ['anilist-queue', 'anilist-library', 'anilist-caught'].forEach(k => pstore.set(k, null)); }
   mergeTrackers();
   if (AniList.onChange) AniList.onChange();
 }
@@ -616,11 +616,39 @@ function aniFlush() {
   };
   aniMapping().then(ok => ok ? next() : done(), done);
 }
+/* AniList's own notifications: an episode aired, a follow, a like or reply, a title changed. */
+// The latest 30, newest first, [read] marking them read there too, as AniList's own page does on opening.
+function aniNotices(read) {
+  const owner = pstore.who, media = 'media{id title{english romaji} coverImage{medium}}';
+  const some = (names, what) => names.map(n => '... on ' + n + 'Notification{id context createdAt ' + what + '}').join(' ');
+  const query = 'query($r:Boolean){Page(perPage:30){notifications(resetNotificationCount:$r){... on AiringNotification{id episode contexts createdAt ' + media + '} ' +
+    some(['Following', 'ActivityMessage', 'ActivityMention', 'ActivityReply', 'ActivityReplySubscribed', 'ActivityLike', 'ActivityReplyLike',
+      'ThreadCommentMention', 'ThreadCommentReply', 'ThreadCommentSubscribed', 'ThreadCommentLike', 'ThreadLike'], 'user{name}') + ' ' +
+    some(['RelatedMediaAddition', 'MediaDataChange', 'MediaMerge'], media) + ' ' + some(['MediaDeletion'], 'deletedMediaTitle') + '}}}';
+  return aniMapping().then(() => owner === pstore.who ? aniGql(query, { r: read }) : null).then(d => {
+    if (owner !== pstore.who) return [];
+    if (read) aniUnread(0);
+    return ((d && d.Page && d.Page.notifications) || []).map(aniNoticeOf).filter(Boolean);
+  });
+}
+// { id, text, at, poster, title: the page it opens, when the mapping ties it to one here }; null for one that says nothing.
+function aniNoticeOf(n) {
+  if (!n.id) return null; // a kind not asked for
+  const t = n.media && n.media.title, name = t && (t.english || t.romaji), said = n.context || '';
+  const text = n.contexts ? (n.contexts.length >= 3 ? n.contexts[0] + n.episode + n.contexts[1] + (name || 'a show') + n.contexts[2] : 'Episode ' + n.episode + ' of ' + (name || 'a show') + ' aired.')
+    : n.user ? (n.user.name || 'Someone') + said : name ? name + said : n.deletedMediaTitle !== undefined ? (n.deletedMediaTitle || '') + said : null;
+  if (text == null) return null;
+  const a = n.media && AniList.byId && AniList.byId[n.media.id];
+  return { id: n.id, text: text.trim(), at: (n.createdAt || 0) * 1000, poster: (n.media && n.media.coverImage && n.media.coverImage.medium) || '',
+    title: a ? { id: a.imdb, type: aniIsFilm(a) ? 'movie' : 'series', name: name || '' } : null };
+}
+function aniUnread(n) { AniList.unread = n; if (AniList.onChange) AniList.onChange(); }
 // The anime list, back as films and episodes by IMDb title and season, and what is being watched there.
 function aniPull() {
   const tk = aniTokens();
   if (!tk || !tk.user) return Promise.resolve();
   const owner = pstore.who;
+  aniGql('query{Viewer{unreadNotificationCount}}').then(d => { if (owner === pstore.who) aniUnread(d.Viewer.unreadNotificationCount || 0); }, () => {});
   return aniMapping().then(ok => {
     if (!ok) return;
     const rows = [];
@@ -670,6 +698,7 @@ function aniPull() {
   }).catch(() => {});
 }
 function aniLoad() {
+  AniList.unread = 0; // the last profile's
   AniList.lib = aniTokens() ? pstore.get('anilist-library', null) || { films: {}, episodes: {}, upNext: [], seen: [] } : { films: {}, episodes: {}, upNext: [], seen: [] };
   if (aniTokens()) { aniCatchUp(); aniFlush(); aniPull(); }
 }

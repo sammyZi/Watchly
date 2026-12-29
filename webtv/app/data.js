@@ -841,7 +841,7 @@ function stremioPushAddons() {
 
 /* ---------- Inbox: new episodes of what you follow ---------- */
 function inbox() { return pstore.get('inbox', []); }
-function unread() { const at = pstore.get('readAt', 0); return inbox().filter(n => n.at > at).length; }
+function unread() { const at = pstore.get('readAt', 0); return AniList.unread + inbox().filter(n => n.at > at).length; }
 function episodeAlerts(onNew) {
   if (!settings().episodeAlerts || pstore.who.guest) return;
   const last = pstore.get('alertsAt', 0);

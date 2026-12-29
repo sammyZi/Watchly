@@ -383,6 +383,10 @@ svg.i { display: block; flex: none; fill: none; stroke: currentColor; stroke-wid
 .notice .mk.tall { height: 66rem; }
 .notice .bd { flex: 1; margin-left: 14rem; min-width: 0; }
 .notice .dot { width: 10rem; height: 10rem; border-radius: 50%; background: var(--accent); margin-left: 10rem; flex: none; }
+/* AniList's own blue, so its rows read as its at a glance. */
+.notice.ani .mk { background-color: rgba(2,169,255,.14); color: #02a9ff; }
+.notice.ani .dot { background: #02a9ff; }
+.notice .said { color: var(--text); }
 
 /* ---------- Player ---------- */
 #video { position: absolute; left: 0; top: 0; width: 100%; height: 100%; background: #000; display: none; object-fit: contain; }

@@ -57,14 +57,20 @@ function showTab(name) {
   viewFirst(l);
 }
 function refreshTab() { const had = tabName; showTab(had); }
+function tabFace(t) {
+  const n = t[0] === 'Notifications' ? unread() : 0;
+  return [h('div.ic', null, [icon(t[1], 21), n ? h('div.dot') : null]), h('div.lbl', { text: n ? t[0] + ' (' + n + ')' : t[0] })];
+}
+// The dot as notifications come in, and as they are read, on the rail that is there.
+function paintUnread() {
+  const b = pstore.who && rail && rail.querySelector('[data-tab="Notifications"]');
+  if (b) swap(b, tabFace(TABS.filter(t => t[0] === 'Notifications')[0]));
+}
+AniList.onChange = paintUnread;
 function navRail() {
   const who = pstore.who;
   const tabs = TABS.map(t => {
-    const n = t[0] === 'Notifications' ? unread() : 0;
-    const b = h('button.f.tab' + (t[0] === tabName ? '.on' : ''), { onclick: () => { if (t[0] !== tabName) showTab(t[0]); else leaveRail(); } }, [
-      h('div.ic', null, [icon(t[1], 21), n ? h('div.dot') : null]),
-      h('div.lbl', { text: n ? t[0] + ' (' + n + ')' : t[0] })
-    ]);
+    const b = h('button.f.tab' + (t[0] === tabName ? '.on' : ''), { onclick: () => { if (t[0] !== tabName) showTab(t[0]); else leaveRail(); } }, tabFace(t));
     b.dataset.tab = t[0];
     return b;
   });

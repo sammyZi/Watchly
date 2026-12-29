@@ -1105,33 +1105,44 @@ function libraryPage() {
   return { el, first: () => el.querySelector('.libcard') || el.querySelector('.f'), onShow: paint };
 }
 
-/* ---------- Notifications ---------- */
+/* ---------- Notifications: Watchly's own and AniList's, newest first; opening it marks both read ---------- */
 function notificationsPage() {
-  const seenBefore = pstore.get('readAt', 0);
+  // As they were on opening: what is new stays marked while the page is up.
+  const seenBefore = pstore.get('readAt', 0), aniUnseen = AniList.unread, connected = !!aniTokens();
+  let ani = [], aniError = '';
   pstore.set('readAt', Date.now());
   const body = h('div');
   const el = h('div', null, vscroll(h('div.pagebody', null, body)));
+  if (connected) aniNotices(true).then(l => { ani = l; }, () => { aniError = 'Couldn\'t reach AniList'; }).then(() => {
+    const at = Array.prototype.indexOf.call(body.querySelectorAll('.f'), document.activeElement);
+    paint();
+    if (at >= 0) { const all = body.querySelectorAll('.f'); TV.focus(all[Math.min(at, all.length - 1)]); }
+  });
   function paint() {
-    const s = settings();
-    const lines = inbox();
-    const fresh = lines.filter(n => n.at > seenBefore).length;
+    const s = settings(), mine = inbox();
+    const lines = mine.map(n => ({ title: n.title, text: n.text, at: n.at, from: 'Watchly', icon: /^ep:/.test(n.id) ? 'tv' : 'bell', poster: n.poster, unread: n.at > seenBefore, open: n.link && { id: n.link.id, type: n.link.type, name: n.title } }))
+      .concat(ani.map((n, i) => ({ text: n.text, at: n.at, from: 'AniList', icon: 'bell', poster: n.poster, unread: i < aniUnseen, open: n.title }))).sort((a, b) => b.at - a.at);
+    const fresh = lines.filter(n => n.unread).length;
     const kids = [h('div.head', { style: 'margin-bottom:18rem' }, [
       h('div.grow', null, [h('div.t-display', { text: 'Notifications' }), h('div.t-meta' + (fresh ? '.accentc' : '.faint'), { text: fresh ? fresh + ' new' : 'All caught up' })]),
       h('div.row', { 'data-row': '1' }, [
         chip('New-episode alerts: ' + (s.episodeAlerts ? 'On' : 'Off'), s.episodeAlerts, () => { setSettings({ episodeAlerts: !s.episodeAlerts }); paint(); TV.focus(body.querySelector('.chip')); }, { icon: 'tv', first: true }),
-        lines.length ? chip('Clear', false, () => { pstore.set('inbox', []); paint(); TV.focus(body.querySelector('.chip')); }, { icon: 'trash-2' }) : null
+        mine.length ? chip('Clear', false, () => { pstore.set('inbox', []); paint(); TV.focus(body.querySelector('.chip')); }, { icon: 'trash-2' }) : null
       ])
     ])];
-    if (!lines.length) kids.push(h('div.t-body.faint', { text: 'New episodes of shows you follow show here.', style: 'max-width:640rem' }));
+    if (!lines.length) {
+      kids.push(h('div.t-body.faint', { text: 'New episodes of shows you follow show here' + (connected ? ', with your AniList notifications.' : '. Sign in to AniList in Settings to see its notifications too.'), style: 'max-width:640rem' }));
+      if (aniError) kids.push(h('div.t-meta.danger', { text: aniError, style: 'margin-top:10rem' }));
+    }
     const today = new Date(); today.setHours(0, 0, 0, 0);
     let group = null;
     lines.forEach(n => {
       const g = n.at >= today.getTime() ? 'Today' : n.at >= today.getTime() - 6 * 86400000 ? 'This week' : 'Earlier';
       if (g !== group) { group = g; kids.push(h('div.t-over', { text: g, style: 'margin:10rem 0 10rem' })); }
-      kids.push(h('button.f.fx.ring.notice' + (n.at > seenBefore ? '.unread' : ''), { onclick: () => { if (n.link) openTitle({ id: n.link.id, type: n.link.type, name: n.title }); } }, [
-        h('div.mk' + (n.poster ? '.tall' : ''), { bg: n.poster }, n.poster ? null : icon('tv', 22)),
-        h('div.bd', null, [h('div.t-label.semi.one', { text: n.title }), h('div.t-meta.clamp2', { text: n.text }), h('div.t-meta.faint', { text: 'Watchly · ' + ago(n.at), style: 'margin-top:4rem' })]),
-        n.at > seenBefore ? h('div.dot') : null
+      kids.push(h('button.f.fx.ring.notice' + (n.unread ? '.unread' : '') + (n.from === 'AniList' ? '.ani' : ''), { onclick: () => { if (n.open) openTitle(n.open); } }, [
+        h('div.mk' + (n.poster ? '.tall' : ''), { bg: n.poster }, n.poster ? null : icon(n.icon, 22)),
+        h('div.bd', null, [n.title ? h('div.t-label.semi.one', { text: n.title }) : null, h('div.t-meta.clamp2' + (n.title ? '' : '.said'), { text: n.text }), h('div.t-meta.faint', { text: n.from + ' · ' + ago(n.at), style: 'margin-top:4rem' })]),
+        n.unread ? h('div.dot') : null
       ]));
     });
     swap(body, kids);
