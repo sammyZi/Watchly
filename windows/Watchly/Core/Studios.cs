@@ -109,35 +109,13 @@ public static partial class Tmdb
     /// <summary>What is asked of TMDB for the app's language; null in English, which is what everything comes in.</summary>
     static string? WordsIn() => I18n.Language switch { "en" => null, "pt" => "pt-BR", "zh" => "zh-CN", var tag => tag };
 
-    static readonly System.Collections.Concurrent.ConcurrentDictionary<string, string> Plots = new();
-    static readonly System.Collections.Concurrent.ConcurrentDictionary<string, Dictionary<int, EpisodeWords>> SeasonWords = new();
-
-    /// <summary>A title's story in the app's language; null in English, or when TMDB has none in it.</summary>
-    public static async Task<string?> Plot(string imdb, string kind)
-    {
-        if (WordsIn() is not { } lang || !imdb.StartsWith("tt")) return null;
-        if (Plots.TryGetValue($"{imdb}:{lang}", out var kept)) return kept;
-        try
-        {
-            if (await IdOf(imdb, kind) is not { } id || Str((await Get($"/{(kind == "tv" ? "tv" : "movie")}/{id}?language={lang}"))["overview"]) is not { } plot) return null;
-            return Plots[$"{imdb}:{lang}"] = plot;
-        }
-        catch (Exception e) when (e is HttpRequestException or OperationCanceledException or System.Text.Json.JsonException or InvalidOperationException) { return null; }
-    }
+    /// <summary>A title's story in the app's language; null in English, or when TMDB has none in it. <paramref name="old"/>: see <see cref="Soon"/>.</summary>
+    public static async Task<string?> Plot(string imdb, string kind, Action<string>? old = null) => WordsIn() is not { } lang || !imdb.StartsWith("tt") ? null : await Soon(async get =>
+        await IdOf(imdb, kind, get) is { } id ? Str((await get($"/{(kind == "tv" ? "tv" : "movie")}/{id}?language={lang}"))["overview"]) : null, old);
 
     /// <summary>A season's episodes in the app's language, by number. Empty in English.</summary>
-    public static async Task<Dictionary<int, EpisodeWords>> WordsOf(string imdb, int season)
-    {
-        if (WordsIn() is not { } lang || !imdb.StartsWith("tt")) return new();
-        var slot = $"{imdb}:{season}:{lang}";
-        if (SeasonWords.TryGetValue(slot, out var kept)) return kept;
-        try
-        {
-            if (await IdOf(imdb, "tv") is not { } id) return new();
-            return SeasonWords[slot] = ParseEpisodeWords(await Get($"/tv/{id}/season/{season}?language={lang}"));
-        }
-        catch (Exception e) when (e is HttpRequestException or OperationCanceledException or System.Text.Json.JsonException or InvalidOperationException) { return new(); }
-    }
+    public static async Task<Dictionary<int, EpisodeWords>> WordsOf(string imdb, int season, Action<Dictionary<int, EpisodeWords>>? old = null) => WordsIn() is not { } lang || !imdb.StartsWith("tt") ? new() : await Soon(async get =>
+        await IdOf(imdb, "tv", get) is { } id ? ParseEpisodeWords(await get($"/tv/{id}/season/{season}?language={lang}")) : null, old) ?? new();
 
     internal static Dictionary<int, EpisodeWords> ParseEpisodeWords(JsonNode o)
     {

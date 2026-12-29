@@ -20,11 +20,14 @@ public static class Net
 
     static HttpClient CreateClient()
     {
-        var client = new HttpClient(new SocketsHttpHandler
+        var client = new HttpClient(new Spare(() => Party.Server, Spare.Network, () => Store.Now, "refusing-hosts")
         {
-            AutomaticDecompression = DecompressionMethods.All,
-            PooledConnectionLifetime = TimeSpan.FromMinutes(5),
-            ConnectCallback = Connect,
+            InnerHandler = new SocketsHttpHandler
+            {
+                AutomaticDecompression = DecompressionMethods.All,
+                PooledConnectionLifetime = TimeSpan.FromMinutes(5),
+                ConnectCallback = Connect,
+            },
         })
         {
             Timeout = System.Threading.Timeout.InfiniteTimeSpan,
@@ -183,19 +186,24 @@ public static class Net
     static readonly SemaphoreSlim cinemeta = new(CinemetaAtOnce);
     static long cinemetaRestsUntil;
 
-    static async Task<HttpResponseMessage> SendAny(string url, string host, CancellationToken ct, bool quiet, HttpMethod? method)
+    static Task<HttpResponseMessage> SendAny(string url, string host, CancellationToken ct, bool quiet, HttpMethod? method) =>
+        // Spare does it itself for the hosts it knows, before it turns to our server.
+        (method ?? HttpMethod.Get) == HttpMethod.Get && !Spare.Knows(host) ? Again(host, () => SendOnce(url, ct, quiet, method)) : SendOnce(url, ct, quiet, method);
+
+    /// <summary>A GET, and once more to the address Cloudflare's DNS gives when its connection is cut (see <see cref="viaDoh"/>).</summary>
+    internal static async Task<HttpResponseMessage> Again(string host, Func<Task<HttpResponseMessage>> send)
     {
         // As it was when this one went: of several cut together, the first to look the host up does it for the rest.
         var elsewhere = viaDoh.ContainsKey(host);
         try
         {
-            return await SendOnce(url, ct, quiet, method).ConfigureAwait(false);
+            return await send().ConfigureAwait(false);
         }
-        catch (HttpRequestException e) when ((method ?? HttpMethod.Get) == HttpMethod.Get && Cut(e) && !elsewhere)
+        catch (HttpRequestException e) when (Cut(e) && !elsewhere)
         {
             if (!viaDoh.ContainsKey(host) && !await LookUpElsewhere(host).ConfigureAwait(false)) throw;
         }
-        return await SendOnce(url, ct, quiet, method).ConfigureAwait(false);
+        return await send().ConfigureAwait(false);
     }
 
     static async Task<HttpResponseMessage> SendOnce(string url, CancellationToken ct, bool quiet, HttpMethod? method)

@@ -550,11 +550,14 @@ public sealed class PersonView : UserControl
 
     async void Load(int id, string name, ContentControl body)
     {
-        if (await Tmdb.Person(id) is not { } person)
-        {
-            body.Content = Ui.Empty("wifi-off", "Could not load this page", "Check the connection and try again.");
-            return;
-        }
+        if (await Tmdb.Person(id, old => Show(old, name, body)) is { } person) Show(person, name, body);
+        else body.Content = Ui.Empty("wifi-off", "Could not load this page", "Check the connection and try again.");
+    }
+
+    void Show(TmdbPerson person, string name, ContentControl body)
+    {
+        // The page as it was kept here is being read: not from under the reader.
+        if (body.Content is ScrollViewer { Offset.Y: > 0 }) return;
         var page = new StackPanel();
         var words = new StackPanel { Margin = new Thickness(18, 0, 0, 0), VerticalAlignment = VerticalAlignment.Center, MaxWidth = 760 };
         var line = string.Join("  ·  ", new[] { person.KnownFor, person.Credits.Count > 0 ? $"{person.Credits.Count} titles" : null }.Where(s => s is not null));
@@ -563,7 +566,7 @@ public sealed class PersonView : UserControl
         {
             var text = Ui.Text(about, "Body", "Muted", 14);
             text.TextWrapping = TextWrapping.Wrap;
-            text.MaxHeight = 118;
+            text.MaxHeight = more ? double.PositiveInfinity : 118;
             var open = Ui.Button(text, () =>
             {
                 more = !more;

@@ -21,14 +21,14 @@ public sealed partial class DetailView
     async void LoadPlot()
     {
         if (!shell.Settings.LocalDetails) return;
-        plotHere = await Tmdb.Plot(title.Imdb, title.Kind);
+        plotHere = await Tmdb.Plot(title.Imdb, title.Kind, old => { plotHere = old; RenderSoon(); }) ?? plotHere;
         if (plotHere is not null) RenderSoon();
     }
 
     async void LoadWords(int season)
     {
         if (!shell.Settings.LocalDetails || !episodeWords.TryAdd(season, new())) return;
-        var found = await Tmdb.WordsOf(title.Imdb, season);
+        var found = await Tmdb.WordsOf(title.Imdb, season, old => { episodeWords[season] = old; RenderSoon(); });
         if (found.Count == 0) return;
         episodeWords[season] = found;
         RenderSoon();

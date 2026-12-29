@@ -101,7 +101,8 @@ public static class Meta
         return out_.Count > 0 && out_.All(e => seen.GetValueOrDefault(e.Id) >= EpisodeLinks.Watched);
     }
 
-    static readonly ConcurrentDictionary<string, Task<object?>> Cache = new();
+    /// <summary>When each was asked for: an app left open for days kept its first day's answers.</summary>
+    static readonly ConcurrentDictionary<string, (long At, Task<object?> Task)> Cache = new();
     static readonly TimeSpan Ttl = TimeSpan.FromDays(1);
     const string StorePrefix = "meta4-";
     /// <summary>TMDB's terms: nothing of theirs is kept longer than six months.</summary>
@@ -127,10 +128,13 @@ public static class Meta
         }
     }
 
+    /// <summary>What <see cref="Remember"/> has once it is too old to be the answer by itself; default when it is not, or there is none.</summary>
+    static T? Outdated<T>(string key) => Store.Load<Stored<T>?>(StorePrefix + key, null) is { } stored && Store.Now - stored.At >= Ttl.TotalMilliseconds ? stored.Value : default;
+
     static Task<T> Once<T>(string key, Func<Task<T>> make, T onError)
     {
-        var task = Cache.GetOrAdd(key, _ => Wrap());
-        return task.ContinueWith(t => t.Result is T v ? v : onError, TaskScheduler.Default);
+        if (Cache.TryGetValue(key, out var had) && Store.Now - had.At >= Ttl.TotalMilliseconds) Cache.TryRemove(new(key, had));
+        return Cache.GetOrAdd(key, _ => (Store.Now, Wrap())).Task.ContinueWith(t => t.Result is T v ? v : onError, TaskScheduler.Default);
 
         async Task<object?> Wrap()
         {
@@ -154,6 +158,7 @@ public static class Meta
         Cache.Clear();
         Settled.Clear();
         Store.RemovePrefix("meta");
+        KeptAnswers.Clear();
     }
 
     /// <summary>src/lib/meta.ts — how a shelf can be ordered; "Popular" is the order it arrived in.</summary>
@@ -207,6 +212,18 @@ public static class Meta
             var title = ToTitles(new JsonArray(meta.DeepClone()), kind, true).FirstOrDefault();
             return title is { NumberedThrough: true } ? await WithStills(title) : title;
         }), null);
+
+    /// <summary>The same for a page: what was kept, too old as it is, goes to <paramref name="old"/> while it is asked for again.</summary>
+    public static async Task<Title?> LoadTitle(string imdb, string kind, Action<Title> old)
+    {
+        var asked = LoadTitle(imdb, kind);
+        if (!asked.IsCompleted && await Task.Run(() => Outdated<Title?>($"title2-{kind}-{imdb}")) is { } kept && !asked.IsCompleted) old(kept);
+        return await asked;
+    }
+
+    /// <summary>A row as it was kept, too old for <see cref="LoadCatalog"/> to answer with; null when it isn't.</summary>
+    public static async Task<List<Title>?> OutdatedCatalog(string kind, string? genre) =>
+        await Task.Run(() => Outdated<List<Title>>($"pool-shelf-{kind}-{genre}")) is { Count: > 0 } kept ? UniqueById(kept) : null;
 
     /// <summary>Just a film's genres, for <see cref="WatchOrders.Tag"/>: no addons asked, and nothing built or kept but the names.</summary>
     public static async Task<List<string>> GenresOf(string imdb)

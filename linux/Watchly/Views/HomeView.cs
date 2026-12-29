@@ -427,18 +427,34 @@ public sealed class HomeView : UserControl, IDisposable
         foreach (var shelf in AllShelves())
         {
             if (loaded.ContainsKey(shelf.Key) || !requested.Add(shelf.Key)) continue;
-            _ = Meta.LoadCatalog(shelf.Kind, shelf.Genre).ContinueWith(t => Dispatcher.UIThread.Post(() =>
+            var asked = Meta.LoadCatalog(shelf.Kind, shelf.Genre);
+            // Too old to be the row, but there at once: up until the new one is in.
+            _ = Meta.OutdatedCatalog(shelf.Kind, shelf.Genre).ContinueWith(t => Dispatcher.UIThread.Post(() =>
+            {
+                if (!asked.IsCompleted && t.Result is { } old) Got(shelf, KidsMode.Only(old));
+            }), TaskScheduler.Default);
+            _ = asked.ContinueWith(t => Dispatcher.UIThread.Post(() =>
             {
                 requested.Remove(shelf.Key);
-                var titles = KidsMode.Only(t.Result);
-                if (titles.Count == 0) return;
-                loaded[shelf.Key] = titles;
-                var watched = shell.HistoryList.Select(h => h.Imdb).Where(i => i is not null).ToHashSet();
-                if (shelfControls.TryGetValue(shelf.Key, out var pair) && pair.Body.Content is Control { Tag: Loading })
-                    Fill(shelf, pair.Container, pair.Body, watched);
-                BuildHero(AllShelves(), watched);
+                Got(shelf, KidsMode.Only(t.Result));
             }), TaskScheduler.Default);
         }
+    }
+
+    void Got(Shelf shelf, List<Title> titles)
+    {
+        if (titles.Count == 0) return;
+        if (loaded.ContainsKey(shelf.Key))
+        {
+            // The old one is up. The banner keeps what it shows.
+            Follow(shelf, titles);
+            return;
+        }
+        loaded[shelf.Key] = titles;
+        var watched = shell.HistoryList.Select(h => h.Imdb).Where(i => i is not null).ToHashSet();
+        if (shelfControls.TryGetValue(shelf.Key, out var pair) && pair.Body.Content is Control { Tag: Loading })
+            Fill(shelf, pair.Container, pair.Body, watched);
+        BuildHero(AllShelves(), watched);
     }
 
     /// <summary>A row not yet built: what to build once it comes near the screen.</summary>

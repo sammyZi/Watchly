@@ -162,41 +162,58 @@ public static partial class Tmdb
 
     static readonly string Key = typeof(Tmdb).Assembly.GetCustomAttributes<AssemblyMetadataAttribute>().FirstOrDefault(a => a.Key == "TmdbKey")?.Value ?? "";
 
-    static readonly System.Collections.Concurrent.ConcurrentDictionary<string, TmdbTitle> Titles = new();
-    static readonly System.Collections.Concurrent.ConcurrentDictionary<int, TmdbPerson> People = new();
-
-    static readonly System.Collections.Concurrent.ConcurrentDictionary<string, Dictionary<int, string>> StillsCache = new();
-
     /// <summary>
     /// A season's episode stills by episode number — core's Tmdb.stills: where metahub's are 404s
     /// (Jujutsu Kaisen past season 1). Empty without a key or a connection.
     /// </summary>
-    public static async Task<Dictionary<int, string>> Stills(string imdb, int season)
+    public static async Task<Dictionary<int, string>> Stills(string imdb, int season, Action<Dictionary<int, string>>? old = null) => Key.Length == 0 ? new() : await Soon(async get =>
     {
-        var key = $"{imdb}:{season}";
-        if (StillsCache.TryGetValue(key, out var hit)) return hit;
-        try
-        {
-            if (Key.Length == 0 || Rows((await Get($"/find/{imdb}?external_source=imdb_id"))["tv_results"]).FirstOrDefault() is not { } show) return new();
-            var found = new Dictionary<int, string>();
-            foreach (var e in Rows((await Get($"/tv/{Int(show["id"])}/season/{season}"))["episodes"]))
-                if (Image("w300", Str(e["still_path"])) is { } still) found[Int(e["episode_number"])] = still;
-            return StillsCache[key] = found;
-        }
-        catch
-        {
-            return new();
-        }
-    }
+        var found = new Dictionary<int, string>();
+        if (await IdOf(imdb, "tv", get) is not { } id) return found;
+        foreach (var e in Rows((await get($"/tv/{id}/season/{season}"))["episodes"]))
+            if (Image("w300", Str(e["still_path"])) is { } still) found[Int(e["episode_number"])] = still;
+        return found;
+    }, old) ?? new();
 
     public static bool TooOldForKids(string? certificate) => certificate is not null && !KidsCertificates.Contains(certificate);
 
-    /// <summary>Throws on any failure, so that no answer is never kept as an answer of none.</summary>
+    /// <summary>From this PC while less than a day old (<see cref="KeptAnswers"/>), but the week's trends, which <see cref="Meta"/> keeps. Throws on any failure, so that no answer is never kept as an answer of none.</summary>
     static async Task<JsonNode> Get(string path)
     {
-        using var res = await Net.Send($"{Api}{path}{(path.Contains('?') ? '&' : '?')}api_key={Key}", quiet: true);
-        res.EnsureSuccessStatusCode();
-        return JsonNode.Parse(await res.Content.ReadAsStringAsync())!;
+        async Task<string> Ask()
+        {
+            using var res = await Net.Send($"{Api}{path}{(path.Contains('?') ? '&' : '?')}api_key={Key}", quiet: true).ConfigureAwait(false);
+            res.EnsureSuccessStatusCode();
+            return await res.Content.ReadAsStringAsync().ConfigureAwait(false);
+        }
+        return JsonNode.Parse(await (path.StartsWith("/trending/") ? Ask() : KeptAnswers.Get("tmdb:" + path, Ask)))!;
+    }
+
+    /// <summary>
+    /// What <paramref name="load"/> makes of TMDB's answers; null when they can't be had. For a page, <paramref name="old"/>
+    /// gets it first as made of the answers kept here, however old, when any is due to be asked for again.
+    /// </summary>
+    internal static async Task<T?> Soon<T>(Func<Func<string, Task<JsonNode>>, Task<T?>> load, Action<T>? old) where T : class
+    {
+        if (old is not null)
+        {
+            var late = false;
+            T? had = null;
+            try
+            {
+                had = await load(async path =>
+                {
+                    var kept = await Task.Run(() => KeptAnswers.Peek("tmdb:" + path)) ?? throw new KeyNotFoundException();
+                    late |= !kept.Fresh;
+                    return JsonNode.Parse(kept.Text)!;
+                });
+            }
+            catch (Exception e) when (e is KeyNotFoundException or System.Text.Json.JsonException or InvalidOperationException) { }
+            if (had is not null && !late) return had;
+            if (had is not null) old(had);
+        }
+        try { return await load(Get); }
+        catch (Exception e) when (e is HttpRequestException or OperationCanceledException or System.Text.Json.JsonException or InvalidOperationException) { return null; }
     }
 
     static string? Str(JsonNode? n) => n is JsonValue v && v.TryGetValue<string>(out var s) && s.Trim().Length > 0 ? s : null;
@@ -240,51 +257,29 @@ public static partial class Tmdb
     }
 
     /// <summary>TMDB's own number for a title, which plugins know it by; null when it has none. Throws when it can't be asked.</summary>
-    public static async Task<int?> IdOf(string imdb, string kind) => Key.Length == 0 ? null
-        : Rows((await Get($"/find/{imdb}?external_source=imdb_id"))[kind == "tv" ? "tv_results" : "movie_results"]).Select(r => (int?)Int(r["id"])).FirstOrDefault();
+    public static async Task<int?> IdOf(string imdb, string kind, Func<string, Task<JsonNode>>? get = null) => Key.Length == 0 ? null
+        : Rows((await (get ?? Get)($"/find/{imdb}?external_source=imdb_id"))[kind == "tv" ? "tv_results" : "movie_results"]).Select(r => (int?)Int(r["id"])).FirstOrDefault();
 
-    /// <summary>A title's rating, cast and recommendations.</summary>
-    public static async Task<TmdbTitle?> Title(string imdb, string kind)
+    /// <summary>A title's rating, cast and recommendations. <paramref name="old"/>: see <see cref="Soon"/>.</summary>
+    public static async Task<TmdbTitle?> Title(string imdb, string kind, Action<TmdbTitle>? old = null) => Key.Length == 0 || !imdb.StartsWith("tt") ? null : await Soon(async get =>
     {
-        if (Key.Length == 0 || !imdb.StartsWith("tt")) return null;
-        if (Titles.TryGetValue(imdb, out var kept)) return kept;
-        try
-        {
-            var tv = kind == "tv";
-            var found = await Get($"/find/{imdb}?external_source=imdb_id");
-            if (Rows(found[tv ? "tv_results" : "movie_results"]).FirstOrDefault() is not { } hit) return null;
-            var id = Int(hit["id"]);
-            var title = ParseTitle(await Get(tv ? $"/tv/{id}?append_to_response=credits,content_ratings,recommendations,reviews,videos" : $"/movie/{id}?append_to_response=credits,release_dates,recommendations,reviews,videos"), tv ? "tv" : "movie");
-            return Titles[imdb] = title;
-        }
-        catch (Exception e) when (e is HttpRequestException or OperationCanceledException or System.Text.Json.JsonException or InvalidOperationException)
-        {
-            return null;
-        }
-    }
+        if (await IdOf(imdb, kind, get) is not { } id) return null;
+        return ParseTitle(await get(kind == "tv" ? $"/tv/{id}?append_to_response=credits,content_ratings,recommendations,reviews,videos" : $"/movie/{id}?append_to_response=credits,release_dates,recommendations,reviews,videos"), kind == "tv" ? "tv" : "movie");
+    }, old);
 
     /// <summary>What they're in, best known first, each title once.</summary>
-    public static async Task<TmdbPerson?> Person(int id)
+    public static async Task<TmdbPerson?> Person(int id, Action<TmdbPerson>? old = null) => Key.Length == 0 ? null : await Soon(async get =>
     {
-        if (Key.Length == 0) return null;
-        if (People.TryGetValue(id, out var kept)) return kept;
-        try
-        {
-            var o = await Get($"/person/{id}?append_to_response=combined_credits");
-            // What they acted in, and what they directed or created: a director's page is the second.
-            var credits = Rows(o["combined_credits"]?["cast"]).Concat(Rows(o["combined_credits"]?["crew"]).Where(c => Str(c["job"]) is "Director" or "Creator"))
-                .Where(c => !Flag(c["adult"]) && Str(c["media_type"]) is "movie" or "tv" && !Rows(c["genre_ids"]).Any(g => NotShows.Contains(Int(g))))
-                .OrderByDescending(c => Num(c["popularity"]))
-                .Select(c => CardOf(c, Str(c["media_type"])!)).OfType<TmdbCard>()
-                .DistinctBy(c => (c.Kind, c.Id))
-                .Take(60).ToList();
-            return People[id] = new TmdbPerson(Str(o["name"]) ?? "", Image("w342", Str(o["profile_path"])), Str(o["known_for_department"]), Str(o["biography"]), credits);
-        }
-        catch (Exception e) when (e is HttpRequestException or OperationCanceledException or System.Text.Json.JsonException or InvalidOperationException)
-        {
-            return null;
-        }
-    }
+        var o = await get($"/person/{id}?append_to_response=combined_credits");
+        // What they acted in, and what they directed or created: a director's page is the second.
+        var credits = Rows(o["combined_credits"]?["cast"]).Concat(Rows(o["combined_credits"]?["crew"]).Where(c => Str(c["job"]) is "Director" or "Creator"))
+            .Where(c => !Flag(c["adult"]) && Str(c["media_type"]) is "movie" or "tv" && !Rows(c["genre_ids"]).Any(g => NotShows.Contains(Int(g))))
+            .OrderByDescending(c => Num(c["popularity"]))
+            .Select(c => CardOf(c, Str(c["media_type"])!)).OfType<TmdbCard>()
+            .DistinctBy(c => (c.Kind, c.Id))
+            .Take(60).ToList();
+        return new TmdbPerson(Str(o["name"]) ?? "", Image("w342", Str(o["profile_path"])), Str(o["known_for_department"]), Str(o["biography"]), credits);
+    }, old);
 
     static readonly System.Collections.Concurrent.ConcurrentDictionary<(string Kind, int Id), string> Imdbs = new();
 

@@ -119,7 +119,7 @@ public sealed partial class DetailView : UserControl, IDisposable
 
     async void LoadTmdb()
     {
-        tmdb = await Tmdb.Title(title.Imdb, title.Kind);
+        tmdb = await Tmdb.Title(title.Imdb, title.Kind, old => { tmdb = old; RenderSoon(); }) ?? tmdb;
         if (tmdb is not null) RenderSoon();
         if (inOrder is null && title.Kind == "movie" && await Tmdb.OrderOf(title.Imdb) is { } order)
         {
@@ -232,7 +232,7 @@ public sealed partial class DetailView : UserControl, IDisposable
     {
         var key = $"{imdb}:{season}";
         if (!stills.TryAdd(key, new())) return;
-        var found = await Tmdb.Stills(imdb, season);
+        var found = await Tmdb.Stills(imdb, season, old => { stills[key] = old; RenderSoon(); });
         if (found.Count == 0) return;
         stills[key] = found;
         RenderSoon();
@@ -286,8 +286,12 @@ public sealed partial class DetailView : UserControl, IDisposable
     async void LoadFull()
     {
         if (title.Plot is not null && title.Logo is not null && (title.Kind == "movie" || title.Episodes.Count > 0)) return;
-        var full = await Meta.LoadTitle(title.Imdb, title.Kind);
-        if (full is null) return;
+        if (await Meta.LoadTitle(title.Imdb, title.Kind, Took) is { } full) Took(full);
+    }
+
+    /// <summary>The full record, in the page: once as it was kept here, when that is over a day old, and again as it is now.</summary>
+    void Took(Title full)
+    {
         title = full;
         if (title.Kind == "tv" && title.Episodes.Count > 0)
         {
@@ -301,6 +305,7 @@ public sealed partial class DetailView : UserControl, IDisposable
                 season = next.Season;
                 if (!same) FindReleases();
             }
+            else picked = title.Episodes.FirstOrDefault(e => e.Id == picked.Id) ?? picked;
         }
         RenderSoon();
     }

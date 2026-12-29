@@ -1,3 +1,6 @@
+using System.IO;
+using System.Net;
+using System.Net.Http;
 using System.Text.Json.Nodes;
 
 namespace Watchly.Core;
@@ -88,6 +91,105 @@ static class ExtrasCheck
         var white = new uint[] { 0xFFFFFFFF, 0xFFFFFFFF, 0xFF000000, 0xFFE50914, 0 };
         Tmdb.LogoOnLight(white);
         Eq(string.Join(" ", white.Select(p => p.ToString("X8"))), "FF000000 FF000000 FFFFFFFF FFE50914 00000000", "logo: a white one dark on a light page");
+
+        // ── Our server, for a service this network won't have (SpareTest.kt) ──
+        var net = new FakeNet();
+        var clock = 20_000 * Spare.DayMs;
+        var (service, server, network) = (200, 200, "home");
+        Exception? broken = null;
+        net.Answer = ours =>
+        {
+            if (ours && broken is not null) throw broken;
+            var code = ours ? server : service;
+            if (code == 0) throw new HttpRequestException("no answer");
+            var res = new HttpResponseMessage((HttpStatusCode)code) { Content = new StringContent(ours ? "[\"ours\"]" : "service") };
+            if (ours) res.Headers.Add("x-watchly-cache", "1");
+            return res;
+        };
+        const string kept = "smoke-refusing", film = "https://api.themoviedb.org/3/movie/11?api_key=k";
+        Store.Remove(kept);
+        HttpClient Client() => new(new Spare(() => "https://ours.example", () => network, () => clock, kept) { InnerHandler = net });
+        var client = Client();
+        string Get(string url = film)
+        {
+            net.Asked.Clear();
+            string got;
+            // Off the window's thread, which this waits on.
+            try { got = Task.Run(async () => { using var res = await client.GetAsync(url); return $"{(int)res.StatusCode} {await res.Content.ReadAsStringAsync()}"; }).GetAwaiter().GetResult(); }
+            catch (HttpRequestException) { got = "none"; }
+            return $"{got}: {string.Join(" ", net.Asked)}";
+        }
+        const string direct = "200 service: api.themoviedb.org/3/movie/11?api_key=k";
+        const string both = "200 [\"ours\"]: api.themoviedb.org/3/movie/11?api_key=k ours.example/cache/api.tmdb.org/3/movie/11?api_key=k", spareOnly = "200 [\"ours\"]: ours.example/cache/api.tmdb.org/3/movie/11?api_key=k";
+        Eq(Get(), direct, "spare: a service that answers is asked alone");
+        service = 404;
+        Eq(Get().StartsWith("404 service"), true, "spare: missing is not refused");
+        service = 0;
+        Eq((Get(), Get()), (both, spareOnly), "spare: blocked, our server; and then it alone");
+        network = "elsewhere";
+        Eq(Get(), both, "spare: on that network only");
+        network = "home";
+        clock += Spare.WhileMs - 1;
+        client = Client();
+        Eq(Get(), spareOnly, "spare: ten minutes, over a restart");
+        clock += 1;
+        Eq(Get(), both, "spare: then the service again");
+        clock += Spare.DayMs - 1;
+        Eq(Get(), spareOnly, "spare: still silent, a day");
+        clock += 1;
+        service = 200;
+        Eq((Get(), Get()), (direct, direct), "spare: back, and forgotten");
+        service = 429;
+        Eq(Get(), both, "spare: too many requests");
+        clock += Spare.WhileMs;
+        Eq(Get(), both, "spare: too many again");
+        clock += Spare.WhileMs;
+        Eq(Get(), both, "spare: a refusal is never a day");
+        clock += Spare.WhileMs;
+        broken = new InvalidOperationException("anything at all");
+        Eq(Get().StartsWith("429 service"), true, "spare: ours broken, the service's own answer");
+        broken = null;
+        Eq(Get(), "429 service: api.themoviedb.org/3/movie/11?api_key=k", "spare: ours left alone a while");
+        clock += Spare.AwayMs;
+        service = server = 0;
+        Eq(Get().StartsWith("none"), true, "spare: neither, the service's own failure");
+        Eq(Get("https://other.example/x"), "none: other.example/x", "spare: another host is left alone");
+        Store.Remove(kept);
+
+        // ── Pages from what is kept on this PC ──
+        (string? First, string? Then, int Asked) Page(Func<Task<string>> fetch, int daysOld)
+        {
+            var (asked, passes, first) = (0, 0, (string?)null);
+            return Task.Run(async () =>
+            {
+                var text = await KeptAnswers.Get("tmdb:/smoke", () => { asked++; return fetch(); });
+                File.SetLastWriteTimeUtc(KeptAnswers.PathOf("tmdb:/smoke"), DateTime.UtcNow.AddDays(-daysOld));
+                // The second time round is the one that asks TMDB.
+                var then = await Tmdb.Soon(async get => ++passes == 1 ? (await get("/smoke"))["is"]!.ToString() : "new", old => first = old);
+                return (first, then, asked);
+            }).GetAwaiter().GetResult();
+        }
+        Directory.CreateDirectory(Path.GetDirectoryName(KeptAnswers.PathOf(""))!);
+        File.Delete(KeptAnswers.PathOf("tmdb:/smoke"));
+        Eq(Page(() => Task.FromResult("""{"is":"kept"}"""), 0), (null, "kept", 1), "kept: the answer of the day is the page");
+        Eq(Page(() => throw new HttpRequestException(), 2), ("kept", "new", 0), "kept: not asked for again within the day; older, up at once and then the new one");
+        Eq(Page(() => throw new HttpRequestException(), 2), ("kept", "new", 1), "kept: an old answer when there is no new one");
+        File.Delete(KeptAnswers.PathOf("tmdb:/smoke"));
+
+        var today = DateTime.UtcNow;
+        Eq(string.Join(" ", KeptAnswers.TooMuch(new[] { ("old", today.AddDays(-181), 1L), ("b", today.AddDays(-2), 60L), ("a", today.AddDays(-1), 60L), ("c", today.AddDays(-3), 60L) }, today, 150)), "c old", "kept: so much, and so long");
         return failed;
+    }
+
+    sealed class FakeNet : HttpMessageHandler
+    {
+        public readonly List<string> Asked = new();
+        public Func<bool, HttpResponseMessage> Answer = _ => throw new HttpRequestException();
+
+        protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken ct)
+        {
+            Asked.Add(request.RequestUri!.Host + request.RequestUri.PathAndQuery);
+            return Task.FromResult(Answer(request.RequestUri.Host == "ours.example"));
+        }
     }
 }
