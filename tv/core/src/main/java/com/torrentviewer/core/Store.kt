@@ -54,6 +54,10 @@ object Kv {
             prefs.edit().apply { old.forEach(::remove) }.apply()
         }
         importExpo(context)
+        val networks = context.applicationContext.getSystemService(android.net.ConnectivityManager::class.java)
+        Spare.here = {
+            runCatching { networks.getLinkProperties(networks.activeNetwork)?.let { "${it.interfaceName?.trimEnd { c -> c.isDigit() }} ${it.dnsServers.map { s -> s.hostAddress }.sorted()}" } }.getOrNull().orEmpty()
+        }
         Secrets.init(context)
         TorBox.load()
         MediaServers.load()
@@ -114,6 +118,9 @@ object Kv {
      */
     fun cached(key: String): String? = runCatching { cacheFile(key).takeIf { it.exists() }?.readText() }.getOrNull()
 
+    /** Kept, and longer ago than [freshMs]. */
+    fun old(key: String, freshMs: Long = 24 * 3600_000L) = System.currentTimeMillis() - runCatching { cacheFile(key).lastModified() }.getOrDefault(0L) >= freshMs
+
     fun cache(key: String, value: String) {
         runCatching {
             val file = cacheFile(key)
@@ -128,8 +135,7 @@ object Kv {
      * when [fetch] can't get it. A title's page opened once is there again on a network that won't have it.
      */
     suspend fun kept(key: String, freshMs: Long = 24 * 3600_000L, fetch: suspend () -> String): String = withContext(Dispatchers.IO) {
-        val at = runCatching { cacheFile(key).lastModified() }.getOrDefault(0L)
-        if (System.currentTimeMillis() - at < freshMs) cached(key)?.let { return@withContext it }
+        if (!old(key, freshMs)) cached(key)?.let { return@withContext it }
         try {
             // Some other page in its place is not kept, or it would be the answer for a day.
             fetch().also { if (looksJson(it)) cache(key, it) }

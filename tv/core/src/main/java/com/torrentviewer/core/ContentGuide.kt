@@ -15,7 +15,7 @@ object ContentGuide {
     suspend fun of(imdb: String): List<ContentWarning> {
         if (!imdb.startsWith("tt")) return emptyList()
         cache[imdb]?.let { return it }
-        return runCatching { parseContentGuide(Kv.kept("guide:$imdb") { Net.get("https://api.tiffara.com/titles/$imdb/parentsGuide", timeoutMs = 8000, quiet = true) }).also { cache[imdb] = it } }
+        return runCatching { parseContentGuide(Kv.kept("guide:$imdb", 7 * 24 * 3600_000L) { Net.get("https://api.tiffara.com/titles/$imdb/parentsGuide", timeoutMs = 8000, quiet = true) }).also { cache[imdb] = it } }
             .getOrDefault(emptyList())
     }
 }

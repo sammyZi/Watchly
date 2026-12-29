@@ -49,6 +49,10 @@ object Services {
                 .build()
             coil3.ImageLoader.Builder(ctx)
                 .components { add(coil3.network.okhttp.OkHttpNetworkFetcherFactory(callFactory = { client })) }
+                // Coil's own folder and share of the disk (2%), with twice its most: about 500 titles' pictures.
+                .diskCache {
+                    coil3.disk.DiskCache.Builder().directory(okio.Path.Companion.run { ctx.cacheDir.resolve("coil3_disk_cache").toOkioPath() }).maximumMaxSizeBytes(500L * 1024 * 1024).build()
+                }
                 .build()
         }
         Kv.init(context)

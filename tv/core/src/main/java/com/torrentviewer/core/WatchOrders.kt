@@ -128,6 +128,20 @@ object Tmdb {
     private suspend fun get(path: String): String =
         if (path.startsWith("/trending/")) ask(path) else Kv.kept("tmdb:$path") { ask(path) }
 
+    /**
+     * What [read] makes of its answers, off the main thread; null when it can't. For a page, which gives [old]: made of
+     * what is kept, however long ago, that is there at once, and it is asked again only if some of it is over a day old.
+     */
+    private suspend fun <T : Any> soon(old: ((T) -> Unit)?, read: suspend (get: suspend (String) -> String) -> T?): T? = withContext(Dispatchers.Default) {
+        if (old != null) {
+            var late = false
+            val kept = runCatching { read { path -> Kv.cached("tmdb:$path")!!.also { if (Kv.old("tmdb:$path")) late = true } } }.getOrNull()
+            if (kept != null && !late) return@withContext kept
+            kept?.let(old)
+        }
+        runCatching { read { get(it) } }.getOrNull()
+    }
+
     private suspend fun ask(path: String): String {
         val query = "$path${if ('?' in path) '&' else '?'}api_key=$key"
         return try {
@@ -154,18 +168,16 @@ object Tmdb {
     }
 
     /** A title's rating, cast and recommendations; null with no key, when TMDB doesn't know it, or can't be reached. */
-    suspend fun title(imdb: String, kind: String): TmdbTitle? {
+    suspend fun title(imdb: String, kind: String, old: ((TmdbTitle) -> Unit)? = null): TmdbTitle? {
         if (key.isEmpty()) return null
         titles[imdb]?.let { return it }
-        return withContext(Dispatchers.Default) {
-            runCatching {
-                val found = JSONObject(get("/find/$imdb?external_source=imdb_id"))
-                val tv = kind == "tv"
-                val id = found.optJSONArray(if (tv) "tv_results" else "movie_results")?.optJSONObject(0)?.optInt("id") ?: return@withContext null
-                val json = get(if (tv) "/tv/$id?append_to_response=credits,content_ratings,recommendations,reviews,videos" else "/movie/$id?append_to_response=credits,release_dates,recommendations,reviews,videos")
-                parseTmdbTitle(json, if (tv) "tv" else "movie").also { titles[imdb] = it }
-            }.getOrNull()
-        }
+        return soon(old) { get ->
+            val found = JSONObject(get("/find/$imdb?external_source=imdb_id"))
+            val tv = kind == "tv"
+            found.optJSONArray(if (tv) "tv_results" else "movie_results")?.optJSONObject(0)?.optInt("id")?.let { id ->
+                parseTmdbTitle(get(if (tv) "/tv/$id?append_to_response=credits,content_ratings,recommendations,reviews,videos" else "/movie/$id?append_to_response=credits,release_dates,recommendations,reviews,videos"), if (tv) "tv" else "movie")
+            }
+        }?.also { titles[imdb] = it }
     }
 
     /** What is asked of TMDB for the app's language; null in English, which is what everything comes in. */
@@ -216,16 +228,13 @@ object Tmdb {
      * season 1 for much of anime (Jujutsu Kaisen's 2–4 answer 404), and every episode showed the show's backdrop.
      * Empty with no key, or when TMDB can't be reached.
      */
-    suspend fun stills(imdb: String, season: Int): Map<Int, String> {
+    suspend fun stills(imdb: String, season: Int, old: ((Map<Int, String>) -> Unit)? = null): Map<Int, String> {
         if (key.isEmpty()) return emptyMap()
         stills["$imdb:$season"]?.let { return it }
-        return withContext(Dispatchers.Default) {
-            runCatching {
-                val id = JSONObject(get("/find/$imdb?external_source=imdb_id")).optJSONArray("tv_results")?.optJSONObject(0)?.optInt("id")
-                    ?: return@withContext emptyMap()
-                parseStills(get("/tv/$id/season/$season")).also { stills["$imdb:$season"] = it }
-            }.getOrDefault(emptyMap())
-        }
+        return soon(old) { get ->
+            JSONObject(get("/find/$imdb?external_source=imdb_id")).optJSONArray("tv_results")?.optJSONObject(0)?.optInt("id")
+                ?.let { id -> parseStills(get("/tv/$id/season/$season")) }
+        }?.also { stills["$imdb:$season"] = it }.orEmpty()
     }
 
     private val posters = java.util.concurrent.ConcurrentHashMap<String, String>()
@@ -254,12 +263,10 @@ object Tmdb {
     /** Already asked for this run: going back to a person's page lands where it was, not on an empty one. */
     fun knownPerson(id: Int): TmdbPerson? = people[id]
 
-    suspend fun person(id: Int): TmdbPerson? {
+    suspend fun person(id: Int, old: ((TmdbPerson) -> Unit)? = null): TmdbPerson? {
         if (key.isEmpty()) return null
         people[id]?.let { return it }
-        return withContext(Dispatchers.Default) {
-            runCatching { parseTmdbPerson(get("/person/$id?append_to_response=combined_credits")).also { people[id] = it } }.getOrNull()
-        }
+        return soon(old) { get -> parseTmdbPerson(get("/person/$id?append_to_response=combined_credits")) }?.also { people[id] = it }
     }
 
     /** What the app knows a card by; null if TMDB has none for it, and it can't be opened. */

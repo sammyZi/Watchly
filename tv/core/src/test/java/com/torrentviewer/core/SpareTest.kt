@@ -20,12 +20,13 @@ class SpareTest {
     private val film = "https://api.tmdb.org/3/movie/11?language=hi&api_key=k"
     private val poster = "https://images.metahub.space/poster/medium/tt1160419/img"
     private var clock = 0L
-    /** Who was asked, in order; the copy with a "+wait" when it was to fetch what it hasn't. */
+    /** Who was asked, in order. */
     private val asked = mutableListOf<String>()
     /** What each answers: a status, or null for no answer at all. */
     private var service: Int? = 200
     private var copy: Int? = 200
-    private var copyWaiting: Int? = 200
+    private var kept: String? = null
+    private var network = "wifi"
     private var marked = true
     private var copyBody = { "[copy]".toResponseBody() }
     /** What asking our server throws. */
@@ -34,61 +35,84 @@ class SpareTest {
     private val internet = Interceptor { chain ->
         val url = chain.request().url
         val ours = url.host == "ours.example"
-        val wait = chain.request().header("x-watchly-wait") != null
-        asked += if (!ours) "service" else if (wait) "copy+wait" else "copy"
+        asked += if (ours) "copy" else "service"
+        if (ours && "cache" in url.encodedPath) assertEquals("1", chain.request().header("x-watchly-wait"))
         if (ours && "tmdb" in url.encodedPath) assertEquals("/cache/api.tmdb.org/3/movie/11?language=hi&api_key=k", "${url.encodedPath}?${url.encodedQuery}")
         if (ours) down?.let { throw it }
-        val code = (if (!ours) service else if (wait) copyWaiting else copy) ?: throw IOException("no answer")
+        val code = (if (ours) copy else service) ?: throw IOException("no answer")
         Response.Builder().request(chain.request()).protocol(Protocol.HTTP_1_1).code(code).message("")
-            .apply { if (ours && marked) header(Spare.MARK, "1") }.body(if (code == 204) "".toResponseBody() else if (ours) copyBody() else "service".toResponseBody()).build()
+            .apply { if (ours && marked) header(Spare.MARK, "1") }.body(if (ours) copyBody() else "service".toResponseBody()).build()
     }
     private var server = "https://ours.example/"
-    private val client = OkHttpClient.Builder().addInterceptor(Spare({ server }) { clock }).addInterceptor(internet).build()
+    private fun started() = OkHttpClient.Builder().addInterceptor(Spare({ server }, { network }, { kept }, { kept = it }) { clock }).addInterceptor(internet).build()
+    private var client = started()
 
     private fun get(url: String = film): String {
         asked.clear()
         return client.newCall(Request.Builder().url(url).build()).execute().use { "${it.code} ${it.body.string().trim('[', ']')}" }
     }
 
-    @Test fun keptItComesFromTheCopyAlone() {
-        assertEquals("200 copy", get())
-        assertEquals(listOf("copy"), asked)
+    @Test fun ourServerIsLeftAloneWhileTheServiceAnswers() {
+        repeat(3) { assertEquals("200 service", get()) }
+        service = 404
+        assertEquals("404 service", get())
+        assertEquals(listOf("service"), asked)
+        assertEquals(null, kept)
     }
 
-    @Test fun notKeptTheServiceIsAsked() {
-        copy = 204
-        assertEquals("200 service", get())
-        assertEquals(listOf("copy", "service"), asked)
-    }
-
-    @Test fun aNetworkThatCutsTheServiceOffGoesThroughTheCopyForAWhile() {
-        copy = 204
+    @Test fun aNetworkThatCutsTheServiceOffGoesThroughOurs() {
         service = null
         assertEquals("200 copy", get())
-        assertEquals(listOf("copy", "service", "copy+wait"), asked)
+        assertEquals(listOf("service", "copy"), asked)
         // One trip from then on, no waiting for a cut-off each time.
         assertEquals("200 copy", get())
-        assertEquals(listOf("copy+wait"), asked)
-        clock += Spare.WHILE_MS + 1
+        assertEquals(listOf("copy"), asked)
+        clock += Spare.WHILE_MS
         service = 200
         assertEquals("200 service", get())
-    }
-
-    @Test fun refusedForTooManyRequestsToo() {
-        copy = 204
-        service = 429
+        // Forgotten: the next time counts as the first.
+        service = null
         assertEquals("200 copy", get())
+        clock += Spare.WHILE_MS
+        assertEquals("200 copy", get())
+        assertEquals(listOf("service", "copy"), asked)
     }
 
-    @Test fun withoutTheCopyEverythingIsAsItWas() {
-        copy = null
-        copyWaiting = null
-        assertEquals("200 service", get())
-        // Not looked in again for a while.
+    @Test fun cutOffTwiceItIsRememberedForADayOnThatNetwork() {
+        service = null
+        get()
+        clock += Spare.WHILE_MS
+        get()
+        clock += Spare.DAY_MS - 1
+        // The app started anew.
+        client = started()
+        assertEquals("200 copy", get())
+        assertEquals(listOf("copy"), asked)
+        network = "mobile"
+        service = 200
         assertEquals("200 service", get())
         assertEquals(listOf("service"), asked)
+        network = "wifi"
+        clock++
+        assertEquals("200 service", get())
+    }
+
+    @Test fun refusedForTooManyRequestsIsNeverMoreThanAWhile() {
+        service = 429
+        repeat(3) {
+            assertEquals("200 copy", get())
+            assertEquals(listOf("service", "copy"), asked)
+            clock += Spare.WHILE_MS
+        }
+    }
+
+    @Test fun withoutOurServerEverythingIsAsItWas() {
+        copy = null
         service = 429
         assertEquals("429 service", get())
+        // Not looked in again for a while.
+        assertEquals("429 service", get())
+        assertEquals(listOf("service"), asked)
         service = null
         assertThrows(IOException::class.java) { get() }
         clock += Spare.AWAY_MS + 1
@@ -96,7 +120,7 @@ class SpareTest {
         assertEquals("200 copy", get())
     }
 
-    @Test fun whateverGoesWrongWithOursTheServiceAnswers() {
+    @Test fun whateverGoesWrongWithOursTheServiceIsAskedToo() {
         val wrong = listOf<() -> Unit>(
             { down = IOException("connection reset") },
             { down = java.net.SocketTimeoutException() },
@@ -113,11 +137,16 @@ class SpareTest {
             }) }.buffer().asResponseBody() } },
         )
         wrong.forEachIndexed { i, break_ ->
-            down = null; marked = true; copy = 200; copyBody = { "[copy]".toResponseBody() }
+            down = null; marked = true; copy = 200; copyBody = { "[copy]".toResponseBody() }; service = null
             clock += Spare.DAY_MS
             assertEquals("200 copy", get())
+            // While the service is out of reach here: it is tried again rather than nothing.
             break_()
+            service = 200
             assertEquals("case $i", "200 service", get())
+            // And its own refusal is what the app sees.
+            service = 429
+            assertEquals("case $i", "429 service", get())
         }
     }
 
@@ -126,12 +155,12 @@ class SpareTest {
         service = null
         for (minutes in Spare.AWAY_STEPS + 60) {
             assertThrows(IOException::class.java) { get() }
-            assertEquals(listOf("copy", "service"), asked)
+            assertEquals(listOf("service", "copy"), asked)
             clock += minutes * 60_000L - 1
             // Not for a network that blocks the service, nor a picture, nor the daily count either.
             for (url in listOf(film, poster, "https://ours.example/ping")) {
                 assertThrows(IOException::class.java) { get(url) }
-                assertEquals(0, asked.count { it.startsWith("copy") })
+                assertEquals(0, asked.count { it == "copy" })
             }
             clock += 1
         }
@@ -141,12 +170,13 @@ class SpareTest {
 
     @Test fun aDayUsedUpIsLeftAloneUntilTheNext() {
         clock = 5 * Spare.DAY_MS + 3600_000L
+        service = 429
         copy = 429
         marked = false
         copyBody = { "error code: 1027".toResponseBody() }
-        assertEquals("200 service", get())
+        assertEquals("429 service", get())
         clock = 6 * Spare.DAY_MS - 1
-        assertEquals("200 service", get())
+        assertEquals("429 service", get())
         assertEquals(listOf("service"), asked)
         clock++
         copy = 200
@@ -155,55 +185,28 @@ class SpareTest {
         assertEquals("200 copy", get())
     }
 
-    @Test fun thisDeviceBeingOfflineIsNotHeldAgainstIt() {
+    @Test fun thisDeviceBeingOfflineIsNotHeldAgainstEither() {
         down = UnknownHostException()
-        repeat(5) { assertEquals("200 service", get()); clock += Spare.OFFLINE_MS }
+        service = null
+        repeat(5) { assertThrows(IOException::class.java) { get() }; clock += Spare.OFFLINE_MS }
+        assertEquals(null, kept)
         down = null
         assertEquals("200 copy", get())
     }
 
-    @Test fun oneDeviceDoesNotUseUpEveryonesDay() {
-        repeat(Spare.MOST_LOOKS) { get() }
-        assertEquals("200 service", get())
-        assertEquals(listOf("service"), asked)
-        // A blocked one still gets there.
-        service = null
-        assertEquals("200 copy", get())
-        service = 200
-        clock += Spare.DAY_MS
-        assertEquals("200 copy", get())
-    }
-
-    @Test fun aPathTheCopyDoesNotTakeLeavesTheRestAlone() {
-        copy = 400
-        assertEquals("200 service", get())
-        copy = 200
-        assertEquals("200 copy", get())
-    }
-
-    @Test fun picturesAreAskedOfTheirOwnHostFirst() {
+    @Test fun picturesToo() {
         assertEquals("200 service", get(poster))
         assertEquals(listOf("service"), asked)
         service = 429
         assertEquals("200 copy", get(poster))
-        assertEquals(listOf("service", "copy+wait"), asked)
         assertEquals("200 copy", get(poster))
-        assertEquals(listOf("copy+wait"), asked)
+        assertEquals(listOf("copy"), asked)
     }
 
-    @Test fun missingIsMissingAndNotRefused() {
-        copy = 204
-        service = 404
-        assertEquals("404 service", get())
-        assertEquals(listOf("copy", "service"), asked)
+    @Test fun missingThereIsMissing() {
         service = null
-        copyWaiting = 404
+        copy = 404
         assertEquals("404 copy", get())
-    }
-
-    @Test fun whatIsTypedIsNotLookedFor() {
-        assertEquals("200 service", get("https://v3-cinemeta.strem.io/catalog/movie/top/search=dune.json"))
-        assertEquals(listOf("service"), asked)
     }
 
     @Test fun otherSitesAndABuildWithNoServerAreLeftAlone() {

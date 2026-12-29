@@ -9,29 +9,34 @@ import okhttp3.Interceptor
 import okhttp3.Request
 import okhttp3.Response
 import okhttp3.ResponseBody.Companion.toResponseBody
+import org.json.JSONObject
 
 /**
- * What a title's page shows, from Watchly's own copy (party/cache.js) before the service it comes from: a tenth of a
- * second against TMDB's one. What isn't kept there it says at once, and fetches for the next one, while the service
- * itself is asked here.
+ * What a title's page shows, through Watchly's own server (party/cache.js) where this network won't have the service it
+ * comes from. Some mobile networks, several in India, cut a connection as soon as it names TMDB: no cast, directors or
+ * networks until a VPN was on. Others are refused for the many phones that share their IP address.
  *
- * And from the copy alone when this network won't have the service. Some mobile networks, several in India, cut a
- * connection as soon as it names TMDB: no cast, directors or networks until a VPN was on. Others are refused for the
- * many phones that share their IP address. Such a host is asked for through the copy only, for [WHILE_MS].
- *
- * Pictures are asked of their own host first: a page has dozens, and the free plan's day of requests is for everyone.
+ * Only then: the free plan's day of requests is for everyone, and with each app asking there first it would be used up
+ * by a few hundred people. A host that refused is asked for there alone for [WHILE_MS], and for a day once it is found
+ * cut off a second time, on this [network]; the first word from the service itself ends it.
  *
  * Nothing our server does may be felt. When it is down, slow, out of its day's requests or answering nonsense, nothing
  * at all is sent to it for a while ([failed]), the daily count included, and everything is as it would be without this.
  */
-internal class Spare(private val server: () -> String = { Party.server }, private val now: () -> Long = System::currentTimeMillis) : Interceptor {
-    /** Until when each host is out of reach from here. */
-    private val refusing = ConcurrentHashMap<String, Long>()
+internal class Spare(
+    private val server: () -> String = { Party.server },
+    private val network: () -> String = { here() },
+    private val load: () -> String? = { Kv.cached(KEPT) },
+    private val save: (String) -> Unit = { Kv.cache(KEPT, it) },
+    private val now: () -> Long = System::currentTimeMillis,
+) : Interceptor {
+    /** Until when each host is out of reach, by [slot]; one whose time is up stays until the service answers. */
+    private val refusing by lazy {
+        ConcurrentHashMap<String, Long>().also { all -> runCatching { JSONObject(load() ?: "{}").let { o -> o.keys().forEach { all[it] = o.getLong(it) } } } }
+    }
     /** Until when nothing is sent to our server, and how many times running it has failed. */
     @Volatile private var away = 0L
     private var failures = 0
-    private var lookDay = 0L
-    private var looks = 0
 
     override fun intercept(chain: Interceptor.Chain): Response {
         val asked = chain.request()
@@ -39,12 +44,10 @@ internal class Spare(private val server: () -> String = { Party.server }, privat
         if (asked.url.host == ours.host) return toOurs(chain, asked)
         val copy = copyOf(asked) ?: return chain.proceed(asked)
         val host = asked.url.host
-        val refused = now() < (refusing[host] ?: 0L)
-        // What is typed into Search is never kept, so there is nothing to look for.
-        if (refused || host !in PICTURES && "search=" !in asked.url.encodedPath && mayLook()) {
-            fromCopy(chain, copy, wait = refused)?.let { return it }
-            refusing.remove(host)
-        }
+        // Which network this is, is only looked up when it matters.
+        val until = if (refusing.isEmpty()) null else refusing[slot(host)]
+        val refused = until != null && now() < until
+        if (refused) fromCopy(chain, copy)?.let { return it }
 
         var answer: Response? = null
         var failure: IOException? = null
@@ -55,25 +58,35 @@ internal class Spare(private val server: () -> String = { Party.server }, privat
             if (chain.call().isCanceled()) throw e
             failure = e
         }
-        if (refused || now() < away || answer != null && answer.code !in REFUSALS) return answer ?: throw failure!!
+        if (answer != null && answer.code !in REFUSALS) {
+            if (until != null) refuse(host, null)
+            return answer
+        }
+        if (refused || now() < away) return answer ?: throw failure!!
         // Read before it is let go: the caller may still get it.
         val refusal = answer?.let { it.newBuilder().body(it.peekBody(MAX_REFUSAL)).build().also { _ -> it.close() } }
-        val kept = fromCopy(chain, copy, wait = true) ?: return refusal ?: throw failure!!
-        refusing[host] = now() + WHILE_MS
+        val kept = fromCopy(chain, copy) ?: return refusal ?: throw failure!!
+        refuse(host, now() + if (until != null && failure != null) DAY_MS else WHILE_MS)
         return kept
     }
 
+    private fun slot(host: String) = "$host ${network()}"
+
+    /** On disk too: the next start of the app would wait for each cut-off again. */
+    @Synchronized private fun refuse(host: String, until: Long?) {
+        if (until == null) refusing.remove(slot(host)) else refusing[slot(host)] = until
+        save(JSONObject(refusing as Map<*, *>).toString())
+    }
+
     /**
-     * The copy's answer, a title or picture there is none of (404) too; null when it has nothing. With [wait] it
-     * fetches what it doesn't have; without, it says so and does that behind our back. Read to its end here: one that
-     * breaks off half way is no answer either, and the service is still to be asked.
+     * Our server's answer, fetched there if it isn't kept, and a title or picture there is none of (404) too; null when
+     * it has nothing. Read to its end here: one that breaks off half way is no answer either.
      */
-    private fun fromCopy(chain: Interceptor.Chain, copy: Request, wait: Boolean): Response? {
+    private fun fromCopy(chain: Interceptor.Chain, copy: Request): Response? {
         if (now() < away) return null
-        val request = if (wait) copy.newBuilder().header("x-watchly-wait", "1").build() else copy
         try {
-            chain.withConnectTimeout(if (wait) 5_000 else LOOK_MS, TimeUnit.MILLISECONDS)
-                .withReadTimeout(if (wait) 10_000 else LOOK_MS, TimeUnit.MILLISECONDS).proceed(request).use { answer ->
+            chain.withConnectTimeout(5_000, TimeUnit.MILLISECONDS)
+                .withReadTimeout(10_000, TimeUnit.MILLISECONDS).proceed(copy).use { answer ->
                     if (answer.header(MARK) == null) {
                         failed(allDay = dayUsedUp(answer))
                         return null
@@ -122,20 +135,10 @@ internal class Spare(private val server: () -> String = { Party.server }, privat
         }
     }
 
-    /** So many looks a device each day: past them the services are asked as before, and watch parties keep their requests. */
-    @Synchronized private fun mayLook(): Boolean {
-        val day = now() / DAY_MS
-        if (day != lookDay) {
-            lookDay = day
-            looks = 0
-        }
-        return now() >= away && looks++ < MOST_LOOKS
-    }
-
     private fun copyOf(asked: Request): Request? {
         if (asked.method != "GET" || asked.url.host !in DETAILS && asked.url.host !in PICTURES) return null
         val url = "${server().trimEnd('/')}/cache/${asked.url.host}${asked.url.encodedPath}".toHttpUrlOrNull() ?: return null
-        return asked.newBuilder().url(url.newBuilder().encodedQuery(asked.url.encodedQuery).build()).build()
+        return asked.newBuilder().url(url.newBuilder().encodedQuery(asked.url.encodedQuery).build()).header("x-watchly-wait", "1").build()
     }
 
     companion object {
@@ -156,9 +159,13 @@ internal class Spare(private val server: () -> String = { Party.server }, privat
         const val AWAY_MS = 60_000L
         val AWAY_STEPS = listOf(1, 5, 25, 60)
         const val OFFLINE_MS = 10_000L
-        const val MOST_LOOKS = 400
-        /** A look in the copy is only worth it while it is quick. */
-        private const val LOOK_MS = 2_000
+        private const val KEPT = "refusing"
+
+        /**
+         * This network, near enough: its kind and its name servers, which are the provider's on mobile data and the VPN's
+         * on one. Its name would take the location permission. Set in [Kv.init]; never leaves the device.
+         */
+        @Volatile var here: () -> String = { "" }
         private const val DIRECT_WAIT_MS = 6_000
         private const val MAX_REFUSAL = 64 * 1024L
     }

@@ -194,28 +194,30 @@ fun HomeScreen(state: HomeState, watch: Watch, onOpen: (Title) -> Unit, onTop: (
     // Top-down, not all at once: a 2GB television and a burst of parallel fetches do not mix.
     // A kids profile's rows are filtered again once the family list is in.
     LaunchedEffect(shelves, tops, online, Kids.allowed) {
+        fun show(shelf: Shelf, titles: List<Title>) {
+            val before = state.loaded[shelf.key].orEmpty()
+            if (titles.isEmpty() || titles == before) return
+            // Not while it would take the card the remote is on away — from here, or, a title showing once
+            // on Home, from a row below. An addon's row is looked at again; another waits for the next start.
+            val on = state.aim?.imdb
+            val here = before.any { it.imdb == on }
+            if (before.isNotEmpty() && here != titles.any { it.imdb == on }) return
+            state.loaded[shelf.key] = titles
+            // A row holds on to the card at its edge: what is new came in before it, out of sight.
+            if (!here) state.row(shelf.key).let { if (it.firstVisibleItemIndex == 0) it.requestScrollToItem(0) }
+        }
         val first = maxOf(1, chosen.size)
         for (shelf in shelves.take(first) + tops + shelves.drop(first)) {
             if (state.loaded[shelf.key].isNullOrEmpty() || Kids.on) {
-                val titles = Kids.only(Meta.peekCatalog(shelf.kind, shelf.genre) ?: Meta.catalog(shelf.kind, shelf.genre))
-                if (titles.isNotEmpty()) state.loaded[shelf.key] = titles
+                // Yesterday's row at once, while today's is asked for.
+                show(shelf, Kids.only(Meta.peekCatalog(shelf.kind, shelf.genre) ?: Meta.catalog(shelf.kind, shelf.genre) { old -> Kids.only(old).let { if (it.isNotEmpty()) state.loaded[shelf.key] = it } }))
             }
         }
         // The addons' and media servers' rows follow what is new there: as Home comes up, and while it stays up.
         lifecycle.repeatOnLifecycle(Lifecycle.State.STARTED) {
             while (true) {
                 for (shelf in shelves) {
-                    val titles = Meta.renewed(shelf.kind, shelf.genre?.takeIf { it.startsWith(ADDON_SHELF) } ?: continue)
-                    val before = state.loaded[shelf.key].orEmpty()
-                    if (titles.isEmpty() || titles == before) continue
-                    // Not while it would take the card the remote is on away — from here, or, a title showing once
-                    // on Home, from a row below. The next look does it.
-                    val on = state.aim?.imdb
-                    val here = before.any { it.imdb == on }
-                    if (here != titles.any { it.imdb == on }) continue
-                    state.loaded[shelf.key] = titles
-                    // A row holds on to the card at its edge: what is new came in before it, out of sight.
-                    if (!here) state.row(shelf.key).let { if (it.firstVisibleItemIndex == 0) it.requestScrollToItem(0) }
+                    show(shelf, Meta.renewed(shelf.kind, shelf.genre?.takeIf { it.startsWith(ADDON_SHELF) } ?: continue))
                 }
                 delay(RENEW_LOOK_MS)
             }

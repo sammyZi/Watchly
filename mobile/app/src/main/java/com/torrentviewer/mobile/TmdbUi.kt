@@ -127,7 +127,7 @@ fun SimilarRail(cards: List<TmdbCard>, onOpen: (Title) -> Unit, modifier: Modifi
 @Composable
 fun PersonScreen(id: Int, name: String, onOpen: (Title) -> Unit, onBack: () -> Unit) {
     BackHandler(onBack = onBack)
-    val person by produceState<TmdbPerson?>(null, id) { value = Tmdb.person(id) }
+    val person by produceState<TmdbPerson?>(null, id) { value = Tmdb.person(id) { value = it } ?: value }
     val open = rememberCardOpener(onOpen)
     var more by rememberSaveable(id) { mutableStateOf(false) }
     val p = person

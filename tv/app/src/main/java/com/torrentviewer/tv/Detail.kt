@@ -77,9 +77,9 @@ private const val FIRST_SOURCES = 5
 fun DetailScreen(initial: Title, watch: Watch, onBack: () -> Unit, onOrder: (WatchOrder) -> Unit, onOpen: (Title) -> Unit, onPerson: (CastMember) -> Unit, onStudio: (Studio) -> Unit) {
     val scope = rememberCoroutineScope()
     var title by remember(initial.imdb) { mutableStateOf(initial) }
-    LaunchedEffect(initial.imdb) { Meta.title(initial.imdb, initial.kind)?.let { title = it } }
+    LaunchedEffect(initial.imdb) { Meta.title(initial.imdb, initial.kind) { title = it }?.let { title = it } }
     // Rating, cast and what's like it. Without a key or a connection the page is as it was.
-    val tmdb by produceState<TmdbTitle?>(null, initial.imdb) { value = Tmdb.title(initial.imdb, initial.kind) }
+    val tmdb by produceState<TmdbTitle?>(null, initial.imdb) { value = Tmdb.title(initial.imdb, initial.kind) { value = it } ?: value }
     val certificate = tmdb?.certificate
     if (Kids.on && tooOldForKids(certificate)) {
         TooOldForKids(title, certificate.orEmpty(), onBack)

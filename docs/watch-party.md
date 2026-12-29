@@ -115,19 +115,19 @@ The totals are at `/stats` on the Worker's address: any user name, and `STATS_KE
 
 ## Titles' details and artwork
 
-The phone and Android TV apps look a title's details up on the same Worker first, at `/cache/…`
-(`party/cache.js`, `Spare.kt`). It is quicker than the services they come from, and is there on mobile
-networks that block or limit those.
+The apps show the copy they keep themselves, then ask the services. Only where a network blocks or limits
+a service do they ask the same Worker, at `/cache/…` (`party/cache.js`, `Spare.kt`).
 
-- **Kept:** answered at once. Past half a day old it is still answered at once, and renewed behind it.
-- **Not kept:** said at once. The app asks the service itself while the Worker fetches a copy for the next one.
-- **The network blocks the service:** the Worker fetches it for the app, and that host goes through it for ten minutes.
-- **Artwork** is asked of its own host first, and through the Worker only if that fails. Cloudflare's own cache keeps it.
+- **Kept there:** answered at once. Past half a day old it is still answered at once, and renewed behind it.
+- **Not kept:** the Worker fetches it for the app.
+- **Next time:** that service goes through the Worker for ten minutes, and for a day once it is found cut off a
+  second time on the same network. The first answer from the service itself ends it.
+- **Artwork** goes the same way. Cloudflare's own cache keeps it.
 
 Details are kept in a second database and deleted once nobody has asked for them in 30 days. Searches
 are never stored, and nothing says who asked. The free plan allows 100,000 requests a day. The cache takes
 at most 60,000 (`SHARE` in `cache.js`) and then rests until midnight UTC, so the watch parties always have
-the others; and one device looks up at most 400 a day. Twice an hour the home screens' rows are fetched
+the others. Twice an hour the home screens' rows are fetched
 anew, with the details of the titles new in them. When the Worker is down, slow or out of
 requests, the apps send it nothing for a while (a minute at first, up to an hour, or until midnight UTC
 once the day is used up) and ask the services themselves, as before. The first deploy makes the

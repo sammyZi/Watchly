@@ -5,7 +5,7 @@
 //   /room/<id>  WebSocket into a room
 //   /j/<id>     the invite link: a page that hands the link on to the app
 //   /ping, /stats  how many devices use Watchly: count.js, apart from the parties
-//   /cache/…    titles' details, looked up here first, and what a phone's network blocks: cache.js
+//   /cache/…    titles' details and artwork, for networks that block or limit where they come from: cache.js
 
 import { cached, stock, sweep } from './cache.js';
 import { cachePage } from './cachepage.js';

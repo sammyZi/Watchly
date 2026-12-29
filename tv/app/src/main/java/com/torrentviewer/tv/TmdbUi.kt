@@ -138,7 +138,7 @@ fun SimilarRail(cards: List<TmdbCard>, onOpen: (Title) -> Unit, modifier: Modifi
 /** One person: their photo, a little about them, and what they're in, best known first. */
 @Composable
 fun PersonScreen(id: Int, name: String, onOpen: (Title) -> Unit) {
-    val person by produceState(Tmdb.knownPerson(id), id) { value = Tmdb.person(id) }
+    val person by produceState(Tmdb.knownPerson(id), id) { value = Tmdb.person(id) { value = it } ?: value }
     val open = rememberCardOpener(onOpen)
     /** The card that opened a title, to come back to. */
     var last by rememberSaveable(id) { mutableStateOf<Int?>(null) }

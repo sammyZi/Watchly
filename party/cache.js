@@ -1,5 +1,5 @@
-// What a title's page shows, asked for here before the services it comes from (Spare.kt): nearer, and there for phones
-// that can't reach them. Some mobile networks, several in India, cut off TMDB by name (no cast, directors or
+// What a title's page shows, for the apps whose network won't have the services it comes from (Spare.kt); the rest ask
+// those themselves, so a day's requests go to the few who need them. Some mobile networks, several in India, cut off TMDB by name (no cast, directors or
 // networks), and the others limit by IP address, which on mobile data is a whole carrier's.
 //
 //   GET /cache/<host>/<path>

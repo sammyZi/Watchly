@@ -182,9 +182,10 @@ object Meta {
     /**
      * Memory over disk over network; a stale disk copy is served if the fetch fails. Off the main
      * thread past the memory: callers are on it, and a chart alone parses megabytes of JSON, which
-     * on the TV held pages still and left a third of the frames late.
+     * on the TV held pages still and left a third of the frames late. A stale copy goes to [old] at once, for a page
+     * to show until the answer is in.
      */
-    private suspend fun <T> remember(key: String, read: (String) -> T, write: (T) -> String, ttl: Long = TTL, fetch: suspend () -> T): T {
+    private suspend fun <T> remember(key: String, read: (String) -> T, write: (T) -> String, ttl: Long = TTL, old: ((T) -> Unit)? = null, fetch: suspend () -> T): T {
         @Suppress("UNCHECKED_CAST")
         (memory[key] as T?)?.let { if (System.currentTimeMillis() - (fetchedAt[key] ?: 0L) < ttl) return it }
         return withContext(Dispatchers.Default) {
@@ -201,6 +202,7 @@ object Meta {
                     stale = value
                 }
             }
+            stale?.let { old?.invoke(it) }
             try {
                 val value = fetch()
                 memory[key] = value as Any
@@ -220,10 +222,11 @@ object Meta {
     /**
      * A [genre] starting [ADDON_SHELF] is one of the viewer's addons' catalogues, by [Addons.shelves]' key.
      * A Cinemeta row it can't get, with no copy kept, is filled from the viewer's own catalogue addon
-     * instead ([standIn]) — not kept, so Cinemeta is asked again once it has rested.
+     * instead ([standIn]) — not kept, so Cinemeta is asked again once it has rested. [old] is given yesterday's row,
+     * if that is what is kept, while today's is asked for.
      */
-    suspend fun catalog(kind: String, genre: String? = null): List<Title> =
-        shelf(kind, genre).ifEmpty { if (genre == TRENDING_SHELF) catalog(kind) else if (genre == ANIME_GENRE || genre?.startsWith(ADDON_SHELF) == true || genre?.startsWith(TOP_SHELF) == true) emptyList() else standInShelf(kind, genre) }
+    suspend fun catalog(kind: String, genre: String? = null, old: ((List<Title>) -> Unit)? = null): List<Title> =
+        shelf(kind, genre, old = old).ifEmpty { if (genre == TRENDING_SHELF) catalog(kind) else if (genre == ANIME_GENRE || genre?.startsWith(ADDON_SHELF) == true || genre?.startsWith(TOP_SHELF) == true) emptyList() else standInShelf(kind, genre) }
 
     /**
      * An addon's or a media server's row as it is now, asked for again once it is [RENEW_AFTER] old; as it was if that
@@ -240,12 +243,12 @@ object Meta {
         toTitles(metas ?: JSONArray(), kindOfType(c.type), anyId = true, type = c.type).also { if (it.isNotEmpty()) memory[key] = it }
     }.getOrDefault(emptyList())
 
-    private suspend fun shelf(kind: String, genre: String?, ttl: Long = TTL): List<Title> = runCatching {
+    private suspend fun shelf(kind: String, genre: String?, ttl: Long = TTL, old: ((List<Title>) -> Unit)? = null): List<Title> = runCatching {
         // Kitsu's catalogue is series: asked for as films too (Search's anime filter, films and series), the same
         // anime came back labelled films, won the de-duplication, and opened as film pages with no seasons.
         // Before the cache, as what was kept under that key is that list.
         if (genre == ANIME_GENRE && kind != "tv") return@runCatching emptyList()
-        remember("shelf:$kind:${genre.orEmpty()}", ::titlesFrom, ::titlesJson, ttl) {
+        remember("shelf:$kind:${genre.orEmpty()}", ::titlesFrom, ::titlesJson, ttl, old) {
             if (genre?.startsWith(ADDON_SHELF) == true) {
                 MediaServers.shelf(genre)?.let { (server, library) -> return@remember MediaServers.newest(server, library) }
                 val (addon, list) = Addons.shelf(genre) ?: error("addon gone")
@@ -338,11 +341,11 @@ object Meta {
     /**
      * A title's full entry: from the viewer's meta addons first, in their order and by the types they
      * list for the id, so an addon's own ids ("kitsu:…", a channel's) open too; Cinemeta for an IMDb id
-     * none of them knows.
+     * none of them knows. A page gives [old]: it opens on a copy of any age, and is put right by the answer.
      */
-    suspend fun title(imdb: String, kind: String): Title? = runCatching {
+    suspend fun title(imdb: String, kind: String, old: ((Title) -> Unit)? = null): Title? = runCatching {
         // "title2": what was kept under "title" may be such a stub film for a series.
-        remember("title2:$kind:$imdb", { titlesFrom(it).first() }, { titlesJson(listOf(it)) }) {
+        remember("title2:$kind:$imdb", { titlesFrom(it).first() }, { titlesJson(listOf(it)) }, old = old) {
             fromAddons(imdb, kind)?.let { return@remember it }
             require(imdb.startsWith("tt")) { "no meta addon for $imdb" }
             val type = if (kind == "tv") "series" else "movie"
@@ -654,7 +657,7 @@ private val photos = ConcurrentHashMap<String, String>()
 suspend fun castPhoto(name: String): String? {
     photos[name]?.let { return it.ifEmpty { null } }
     val answer = try {
-        Kv.kept("face:$name") { Net.get("https://en.wikipedia.org/w/api.php?action=query&format=json&redirects=1&prop=pageimages%7Cdescription&pithumbsize=250&titles=${enc(name)}", quiet = true, headers = mapOf("User-Agent" to WIKI_AGENT)) }
+        Kv.kept("face:$name", 7 * 24 * 3600_000L) { Net.get("https://en.wikipedia.org/w/api.php?action=query&format=json&redirects=1&prop=pageimages%7Cdescription&pithumbsize=250&titles=${enc(name)}", quiet = true, headers = mapOf("User-Agent" to WIKI_AGENT)) }
     } catch (e: java.io.IOException) {
         // Not reached is not "has none": asked again the next time the name is on screen.
         return null
