@@ -1316,3 +1316,4 @@ This title
 episode {}
 Faster start
 While a title's page is open, the video Play would open starts loading, so it begins almost at once.
+How much of a film may sit on this TV at once. When it fills, what you've watched is let go to make room.

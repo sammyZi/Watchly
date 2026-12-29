@@ -1316,3 +1316,4 @@ Este título
 episodio {1}
 Inicio más rápido
 Mientras la página de un título está abierta, el vídeo que abriría Reproducir empieza a cargarse y así comienza casi al instante.
+Cuánto de una película puede guardarse en esta TV a la vez. Cuando se llena, lo que ya viste se libera para hacer espacio.

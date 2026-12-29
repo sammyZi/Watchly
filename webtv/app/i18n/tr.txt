@@ -1316,3 +1316,4 @@ Bu yapım
 bölüm {1}
 Daha hızlı başlangıç
 Bir yapımın sayfası açıkken Oynat’ın açacağı video yüklenmeye başlar, böylece neredeyse anında oynar.
+Bir filmin ne kadarının aynı anda bu TV'de durabileceği. Dolunca izlediğin kısım yer açmak için silinir.

@@ -1316,3 +1316,4 @@ Ce titre
 épisode {1}
 Démarrage plus rapide
 Tant que la page d'un titre est ouverte, la vidéo que Lecture ouvrirait commence à se charger et démarre presque aussitôt.
+Quelle part d'un film peut rester sur cette TV à la fois. Quand c'est plein, ce que vous avez vu est libéré pour faire de la place.

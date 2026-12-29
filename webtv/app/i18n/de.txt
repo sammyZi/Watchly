@@ -1316,3 +1316,4 @@ Dieser Titel
 Folge {1}
 Schnellerer Start
 Solange die Seite eines Titels offen ist, lädt das Video schon, das „Abspielen“ öffnen würde, und startet dann fast sofort.
+Wie viel eines Films auf einmal auf diesem Fernseher liegen darf. Ist es voll, wird Gesehenes freigegeben.

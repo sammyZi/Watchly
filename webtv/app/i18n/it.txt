@@ -1316,3 +1316,4 @@ Questo titolo
 episodio {1}
 Avvio più rapido
 Mentre la pagina di un titolo è aperta, il video che Riproduci aprirebbe inizia a caricarsi, così parte quasi subito.
+Quanto di un film può stare su questa TV alla volta. Quando è pieno, ciò che hai visto viene liberato per fare spazio.

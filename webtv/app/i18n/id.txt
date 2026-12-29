@@ -1316,3 +1316,4 @@ Judul ini
 episode {1}
 Mulai lebih cepat
 Selama halaman sebuah judul terbuka, video yang akan dibuka Putar mulai dimuat, jadi langsung mulai hampir seketika.
+Seberapa banyak film boleh ada di TV ini sekaligus. Saat penuh, yang sudah ditonton dilepas untuk memberi ruang.
