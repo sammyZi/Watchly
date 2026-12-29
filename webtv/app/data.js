@@ -629,10 +629,14 @@ function dropTitle(id) { const all = history(); Object.keys(all).forEach(k => { 
 
 /* ---------- My List ---------- */
 function myList() { return pstore.get('list', []); }
+// Whether a film was watched, here or on an account. What is kept is read once for all that are asked about: a library runs to hundreds.
+function filmsSeen() {
+  const all = history(), ticked = marks();
+  return id => !!(ticked[id] || syncedFilm(id) || (all[id] && all[id].t / all[id].d >= WATCHED_AT));
+}
 // As it is shown: with the accounts' own, each title once, and no film already watched (Store.kt's myList).
 function shownList() {
-  const mine = myList(), all = history(), ticked = marks(); // read once: a library runs to hundreds
-  const seen = id => ticked[id] || syncedFilm(id) || (all[id] && all[id].t / all[id].d >= WATCHED_AT);
+  const mine = myList(), seen = filmsSeen();
   return mine.concat(syncedList().filter(x => !mine.some(y => y.id === x.id))).filter(m => !(m.type === 'movie' && seen(m.id)));
 }
 /* ---------- The rail's "Can't decide?" (PressMe.kt): a title at random, of what is asked for ---------- */
@@ -1008,7 +1012,11 @@ function orderOf(imdb, old) {
     }), old);
   }).catch(() => null);
 }
-// "3 films · 1 watched · more coming".
+// "19h 12m": what the films add up to; '' while no length is known.
+function totalRuntime(films) {
+  const min = films.reduce((n, m) => n + Number((/(\d+)\s*min/i.exec(m.runtime || '') || [])[1] || 0), 0);
+  return min ? Math.floor(min / 60) + 'h ' + min % 60 + 'm' : '';
+}
 
 /* ---------- Recaps, intros and credits (IntroDb): introdb.app, then TheIntroDB ---------- */
 // Each stretch worth skipping, by its button's words: what introdb.app and TheIntroDB call it.

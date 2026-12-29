@@ -270,6 +270,33 @@ svg.i { display: block; flex: none; fill: none; stroke: currentColor; stroke-wid
 .person .nm { margin-top: 8rem; font-size: 13rem; line-height: 18rem; font-weight: 600 !important; }
 .person .ch { font-size: 11rem; line-height: 15rem; color: var(--faint); }
 
+/* ---------- Watch orders (WatchOrder.kt): a franchise's posters on a title's page, and its own page ---------- */
+.oposter, .ocard { flex: none; border-radius: 10rem; overflow: hidden; contain: layout paint; transform-origin: left center; text-align: left; }
+.oposter { width: 112rem; height: 168rem; --grow: 1.07; }
+.ocard { width: 290rem; height: 163rem; background-color: #000; --grow: 1.06; }
+.oposter .fade, .ocard .fade, .oposter .dim, .ocard .dim { position: absolute; left: 0; top: 0; width: 100%; height: 100%; }
+.oposter .fade { background: linear-gradient(to bottom, transparent 55%, rgba(0,0,0,.85)); }
+.ocard .fade { background: linear-gradient(to bottom, transparent 30%, rgba(0,0,0,.92)); }
+.oposter .dim { background: rgba(0,0,0,.4); }
+.ocard .dim { background: rgba(0,0,0,.45); }
+.oposter .no { position: absolute; left: 8rem; bottom: 4rem; font-size: 22rem; line-height: 28rem; font-weight: 800 !important; color: #fff; }
+.oposter .dot { position: absolute; right: 6rem; top: 6rem; width: 20rem; height: 20rem; border-radius: 50%; background: var(--good); color: #000; display: flex; align-items: center; justify-content: center; }
+.arttag { position: absolute; left: 6rem; top: 6rem; padding: 3rem 7rem; border-radius: 5rem; background: rgba(0,0,0,.6); color: #fff; font-size: 11rem; line-height: 14rem; font-weight: 700 !important; letter-spacing: .6rem; text-transform: uppercase; }
+.ocard .arttag { left: 10rem; top: 10rem; }
+.arttag.done { background: var(--good); color: #000; }
+.ocard .no { position: absolute; right: 10rem; top: 0; font-size: 48rem; line-height: 54rem; font-weight: 800 !important; color: transparent; -webkit-text-stroke: 1.5rem rgba(255,255,255,.75); }
+.ocard .words { position: absolute; left: 10rem; bottom: 10rem; width: 218rem; }
+.ocard .words .t-title { font-size: 16rem; line-height: 20rem; }
+.ocard .ln { display: flex; align-items: center; margin-top: 4rem; font-size: 12rem; line-height: 18rem; color: rgba(255,255,255,.8); }
+.ocard .imdbbadge { margin: 0 0 0 8rem; }
+.ocard .go { position: absolute; right: 10rem; bottom: 10rem; width: 36rem; height: 36rem; border-radius: 50%; background: #fff; color: #000; display: flex; align-items: center; justify-content: center; opacity: 0; }
+.ocard:focus .go { opacity: 1; }
+.orderpage .bbart { width: 80%; height: 82%; }
+.orderpage .col { position: absolute; left: 0; top: 0; width: 100%; height: 100%; padding: calc(var(--sy) + 24rem) 0 var(--sy); display: flex; flex-direction: column; z-index: 2; }
+.orderpage .ohead { flex: none; padding: 0 var(--sx) 0 calc(var(--sx) + 12rem); max-width: calc(572rem + 2 * var(--sx)); }
+.orderpage .track.tall { flex: none; margin: auto 0 0 calc(var(--sx) - 6rem); }
+.orderpage .credit { flex: none; margin: 4rem 0 0 calc(var(--sx) + 12rem); font-size: 11rem; }
+
 /* ---------- Sheet, toast, opening ---------- */
 .sheetwrap { position: absolute; left: 0; top: 0; width: 100%; height: 100%; background: rgba(0,0,0,.45); z-index: 50; animation: fadein 200ms both; }
 .sheet { position: absolute; right: 0; top: 0; height: 100%; width: 440rem; padding: calc(var(--sy) + 8rem) var(--sx) var(--sy) 28rem; background: linear-gradient(to right, rgba(var(--surface-rgb),.96), rgba(16,16,16,.95)); animation: slidein 320ms var(--spring) both; overflow: hidden; display: flex; flex-direction: column; }

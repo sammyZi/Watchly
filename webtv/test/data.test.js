@@ -116,6 +116,12 @@ assert.strictEqual(run('pressPick')([], ['d']), null);
   deep([fits({ releaseInfo: '1972' }, 0, 0), fits({}, 0, 0), fits({}, 6, null)], [true, false, false]);
 }
 
+// A watch order: what its films add up to, and which were seen, here or on an account.
+deep([run('totalRuntime')([{ runtime: '107 min' }, { runtime: '95 min' }, {}]), run('totalRuntime')([{}])], ['3h 22m', '']);
+run('function syncedFilm(id) { return id === "tt3"; } pstore.set("marks", { tt1: 1 }); pstore.set("history", { tt2: { t: 95, d: 100 }, tt4: { t: 50, d: 100 } })');
+deep(['tt1', 'tt2', 'tt3', 'tt4', 'tt5'].filter(run('filmsSeen()')), ['tt1', 'tt2', 'tt3']);
+run('pstore.set("marks", null); pstore.set("history", null)');
+
 // The day streak:nothing watched yet today doesn't break it, a whole day without does.
 const streak = (...on) => run('streakOf')(on.reduce((o, n) => { o[new Date(2026, 11, n).toDateString()] = 1; return o; }, {}), new Date(2026, 11, 25));
 deep([streak(23, 24, 25), streak(23, 24), streak(22, 23), streak(22, 24, 25), streak()], [3, 2, 0, 2, 0]);
