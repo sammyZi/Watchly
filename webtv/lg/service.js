@@ -4,11 +4,11 @@
 var fs = require('fs');
 // An LG's /tmp is RAM: a film's pieces there ran a 1.3 GB set out of memory, again and again. They go to the
 // built-in storage (1.2 GB free on that set), a rolling 600 MB of them; what an older version left in /tmp goes.
-['/media/internal/watchly', '/media/developer/temp/watchly'].some(function (dir) {
+if (!['/media/internal/watchly', '/media/developer/temp/watchly'].some(function (dir) {
   try { if (!fs.existsSync(dir)) fs.mkdirSync(dir); fs.accessSync(dir, fs.W_OK); } catch (e) { return false; }
   process.env.WATCHLY_CACHE = process.env.WATCHLY_CACHE || dir;
   return true;
-});
+})) process.env.WATCHLY_FIXED = '1'; // in memory after all: no more of a film there than that, whatever is picked in Settings
 process.env.WATCHLY_BUDGET_MB = process.env.WATCHLY_BUDGET_MB || '600';
 require('rimraf')('/tmp/watchly-torrents', function () {});
 var Service = require('webos-service'); // the TV's own module

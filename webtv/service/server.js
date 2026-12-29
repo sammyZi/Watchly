@@ -74,6 +74,39 @@ process.on('uncaughtException', function (e) {
 var current = null; // { hash, engine, ready: [callbacks] | null, reader }
 var BUDGET = (Number(process.env.WATCHLY_BUDGET_MB) || 0) * 1048576; // 0: the whole film may stay (a PC)
 var piecesDir = function (hash) { return path.join(CACHE, hash, 'pieces'); };
+// The viewer's own "Storage for one film" comes with /create?cap=MB; without it, Auto: the budget above. It never leaves
+// less than SPARE on the disk: looked at as a film opens and every half minute, as the rest of the TV writes there too.
+// Where the pieces are in memory (WATCHLY_FIXED, the TVs' own service.js) or the room can't be told, Auto it stays.
+var AUTO = BUDGET, SPARE = 512 * 1048576, wanted = 0;
+function budgetFor(auto, want, used, free) { return free == null || want <= auto ? auto : Math.max(auto || SPARE, Math.min(want, used + free - SPARE)); }
+/** Bytes free where the films are, or null. Node says since 18; before, a TV's `df` does. */
+function freeSpace(cb) {
+  if (process.env.WATCHLY_FIXED) return cb(null);
+  if (fs.statfs) return fs.statfs(CACHE, function (e, s) { cb(e ? null : s.bavail * s.bsize); });
+  try {
+    require('child_process').execFile('df', ['-k', CACHE], { timeout: 5000 }, function (e, out) {
+      var m = /(\d+)\s+(\d+)\s+(\d+)\s+\d+%/.exec(out || ''); // all, used, free, how full
+      cb(m ? Number(m[3]) * 1024 : null);
+    });
+  } catch (e) { cb(null); }
+}
+function fit(c) {
+  if (wanted <= AUTO) { BUDGET = AUTO; return; }
+  freeSpace(function (free) {
+    var st = c.engine.store && c.engine.store.store;
+    if (current === c) BUDGET = budgetFor(AUTO, wanted, st && st.used ? st.used() : 0, free);
+  });
+}
+/** What the films on the disk take: room too, as they go when another opens. */
+function kept() {
+  var n = 0;
+  try {
+    fs.readdirSync(CACHE).forEach(function (hash) {
+      pieceStore.pieces(piecesDir(hash)).forEach(function (i) { try { n += fs.statSync(path.join(piecesDir(hash), String(i))).size; } catch (e) { /* gone meanwhile */ } });
+    });
+  } catch (e) { /* no cache yet */ }
+  return n;
+}
 /** Kept behind the picture, so that going back to hear a line again downloads nothing: Store.kt's rewindBytes. */
 // ponytail: 128 MB, as Android with a film's rate unknown (two minutes at 8 Mb/s); its rate would come from the app.
 function rewindBytes(cap) { return Math.max(32 * 1048576, Math.min(128 * 1048576, cap / 4)); }
@@ -177,7 +210,7 @@ function open(hash, trackers, cb, warm) {
   var c = current = { hash: hash, engine: engine, trackers: trackers, ready: [cb], warm: !!warm, had: had.length > 0, finish: finish, wait: wait };
   engine.swarm.secure = mse.secure; // patch.js: peers that hang up on a plain hello
   loadPeers(hash).forEach(function (a) { engine.connect(a); });
-  c.keep = setInterval(function () { savePeers(c); }, 30000);
+  c.keep = setInterval(function () { savePeers(c); fit(c); }, 30000);
   c.trim = setInterval(function () {
     if (c.ready) return;
     if (c.on && Date.now() - c.asked > 10000) stay(c); // the player has gone
@@ -663,6 +696,8 @@ var server = http.createServer(function (req, res) {
   }
   if (u.pathname === '/status') return json(res, 200, { ok: true, version: 1 });
   if (u.pathname === '/stats') return json(res, 200, stats());
+  // /storage  →  { auto, most }, in MB: what one film takes here unless told otherwise, and the most it may; 0: no telling.
+  if (u.pathname === '/storage') return freeSpace(function (free) { json(res, 200, { auto: AUTO / 1048576, most: free == null ? 0 : Math.max(0, Math.floor((kept() + free - SPARE) / 1048576)) }); });
   if (u.pathname === '/stop' && sound) sound.stop();
   if (u.pathname === '/stop') return stop(function () { json(res, 200, { ok: true }); }, true); // the app is closing
   // Sound a TV can't play (DTS, TrueHD, FLAC), as Dolby Digital: service/audio/, whose encoder runs in the app (sound.js).
@@ -719,11 +754,12 @@ var server = http.createServer(function (req, res) {
   var trackers = [].concat(u.query.tr || []).filter(function (t) { return /^(udp|https?):\/\//.test(t); });
   if (u.query.x !== '0') trackers = TRACKERS.concat(trackers); // x=0: Settings → Extra trackers is off
 
-  // /{hash}/create?idx=&s=&e=&tr=  →  { files, idx }: waits for the file list from peers.
+  // /{hash}/create?idx=&s=&e=&tr=&cap=  →  { files, idx }: waits for the file list from peers.
   if (parts[1] === 'create') {
     return open(hash, trackers, function (err, engine) {
       if (err) return json(res, 504, { error: err.message });
-      if (current) current.at = null; // opened again: not where it was left
+      wanted = (Number(u.query.cap) || 0) * 1048576;
+      if (current) { current.at = null; fit(current); } // opened again: not where it was left
       var idx = pick(engine.files, Number(u.query.idx === undefined ? -1 : u.query.idx), Number(u.query.s) || 0, Number(u.query.e) || 0);
       if (idx >= 0) prefetch(engine, engine.files[idx], Number(u.query.at) || 0); // at: where it resumes, 0–1
       json(res, 200, {
@@ -788,7 +824,7 @@ function start(cb) {
   server.listen(PORT, process.env.WATCHLY_ANY_HOST ? '0.0.0.0' : '127.0.0.1', function () { if (cb) cb(null, PORT); });
 }
 
-module.exports = { start: start, stop: stop, rewindBytes: rewindBytes, port: PORT, tapSubtitles: tapSubtitles, subsOf: subsOf, chaptersIn: chaptersIn, lead: lead, unzipFirst: unzipFirst };
+module.exports = { start: start, stop: stop, rewindBytes: rewindBytes, budgetFor: budgetFor, port: PORT, tapSubtitles: tapSubtitles, subsOf: subsOf, chaptersIn: chaptersIn, lead: lead, unzipFirst: unzipFirst };
 
 if (require.main === module) {
   start(function (err) {

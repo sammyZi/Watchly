@@ -20,6 +20,10 @@ var bncode = require('module').createRequire(require.resolve('torrent-stream'))(
 var MB = 1048576;
 assert.deepStrictEqual([600, 240, 40].map(function (m) { return server.rewindBytes(m * MB) / MB; }), [128, 60, 32]);
 
+// "Storage for one film", with Auto at 600 MB: as asked where there is room, else what leaves 512 MB, never less than Auto.
+var budget = function (want, used, free) { return server.budgetFor(600 * MB, want * MB, used * MB, free == null ? null : free * MB) / MB; };
+assert.deepStrictEqual([budget(2048, 0, 9000), budget(2048, 400, 1500), budget(2048, 0, 700), budget(2048, 0, null), budget(0, 0, 9000)], [2048, 1388, 600, 600, 600]);
+
 var PIECE = 1 << 18;
 function seed(name, files, cb) {
   var data = Buffer.concat(files.map(function (f) { return f.data; })), hashes = [];
@@ -97,6 +101,9 @@ seed('film', film, function (A, seedA) {
       }).then(function () {
         var ask = setInterval(function () { get('stats').catch(function () {}); }, 200);
         return wait('all of the episode, unread', function () { return kept(B).filter(function (i) { return i < 120; }).length === 120; }).then(function () { clearInterval(ask); });
+      }).then(function () { return get('storage'); }).then(function (r) {
+        var s = JSON.parse(r.body);
+        assert.ok(s.auto === 0 && s.most >= 0, r.body);
       }).then(function () { return get('stats'); }).then(function (r) { // the stats' minutes ahead, and who has all of it
         var s = JSON.parse(r.body);
         assert.deepStrictEqual([s.edge, s.peers, s.seeds], [30 * MB, 1, 1]);

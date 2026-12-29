@@ -46,6 +46,7 @@ if (!process.env.WATCHLY_CACHE) (function () {
   process.env.WATCHLY_CACHE = own || path.join(tmp, 'watchly-torrents');
   process.env.WATCHLY_BUDGET_MB = process.env.WATCHLY_BUDGET_MB || (own ? '400' : '128');
   if (own) require('rimraf')(path.join(tmp, 'watchly-torrents'), function () {}); // an older version's
+  else process.env.WATCHLY_FIXED = '1'; // in memory: 128 MB, whatever is picked in Settings
   console.log('[watchly] films in ' + process.env.WATCHLY_CACHE + ', ' + process.env.WATCHLY_BUDGET_MB + ' MB');
 })();
 

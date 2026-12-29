@@ -44,7 +44,7 @@ function resolveStream(ctx, hit) {
 // What the service is asked with: the file meant, the release's own trackers, and where it resumes.
 function swarmAsk(ctx, hit) {
   const s = hit.stream;
-  const q = (s.sources || []).filter(x => /^tracker:/.test(x)).map(x => '&tr=' + enc(x.slice(8))).join('') + (settings().addTrackers ? '' : '&x=0');
+  const q = (s.sources || []).filter(x => /^tracker:/.test(x)).map(x => '&tr=' + enc(x.slice(8))).join('') + (settings().addTrackers ? '' : '&x=0') + (settings().cacheCapMb ? '&cap=' + settings().cacheCapMb : '');
   // Where it resumes, as a share of the film: the service fetches that piece alongside the start, not after.
   const spot = ctx.start > 0 && spotOf(ctx.videoId), d = (spot && spot.d) || (parseInt(ctx.meta && ctx.meta.runtime) || 0) * 60;
   const at = spot !== false && d > ctx.start ? '&at='+ (ctx.start / d).toFixed(4) : '';
