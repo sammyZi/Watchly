@@ -54,6 +54,12 @@ assert.strictEqual(text([0xC3, 0xE5, 0xE9, 0xDC], 'ell'), 'Γειά');
 assert.strictEqual(text([0xFE, 0x65, 0x79], 'tur'), 'şey');
 assert.strictEqual(text([0x68, 0xE9], undefined), 'hé');
 
+// A release with programs in it (LibTest.kt's runnableInRelease): named, two of them, the links to a site not counted.
+const beside = names => run('runnableWarning')(names.map(name => ({ name })));
+assert.strictEqual(beside(['Film/Film.mkv', 'Film/Codec Installer.exe', 'Film/Play.LNK', 'Film/Film.mp4.exe. ', 'Film/English.srt', 'app.apk', 'Film/More films.url']),
+  'This release also holds a program (Codec Installer.exe, Play.LNK and 2 more). Releases like that are usually fake or carry malware — Watchly never downloads it, but consider another release.');
+assert.strictEqual(beside(['Film/Film.mkv', 'Film/More films.url']), null);
+
 // Choppy: AV1 at 4K is beyond this decoder; at 1080p it is fine; a name with no codec says nothing.
 assert.strictEqual(run('choppy')('Film.2020.2160p.WEB.AV1-GRP'), 'AV1 4K');
 assert.strictEqual(run('choppy')('Film.2020.1080p.WEB.AV1-GRP'), null);

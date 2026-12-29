@@ -1180,7 +1180,16 @@ function torboxMatch(files, name, size) {
   const same = files.filter(f => f.size === size);
   return same.filter(f => short(f.name) === short(name))[0] || (same.length === 1 ? same[0] : null) || files.filter(f => short(f.name) === short(name))[0] || null;
 }
-const VIDEO_FILE = /\.(mkv|mp4|m4v|avi|mov|webm|ts|m2ts|wmv|flv|mpg|mpeg)$/i;
+// Programs, scripts, installers and shortcuts (Runnable.kt): beside a video they mark a fake release. Never fetched in any
+// case, but said, so the viewer knows to pick another. A web link (.url) is none: good releases carry them.
+const RUNNABLE = /\.(exe|scr|com|pif|bat|cmd|msi|msp|lnk|vbs|vbe|js|jse|wsf|wsh|hta|ps1|psm1|jar|cpl|reg|dll|apk|xapk|apks|aab|app|dmg|pkg|sh|run|bin|deb)$/i;
+// What to tell the viewer of a release with these files in it; null when there is nothing to.
+function runnableWarning(files) {
+  const r = files.map(f => String(f.name).replace(/[ .]+$/, '')).filter(n => RUNNABLE.test(n)); // as Windows drops them: "setup.exe. "
+  return r.length ? 'This release also holds a program (' + r.slice(0, 2).map(n => n.split('/').pop()).join(', ') + (r.length > 2 ? ' and ' + (r.length - 2) + ' more' : '') +
+    '). Releases like that are usually fake or carry malware — Watchly never downloads it, but consider another release.' : null;
+}
+const VIDEO_FILE =/\.(mkv|mp4|m4v|avi|mov|webm|ts|m2ts|wmv|flv|mpg|mpeg)$/i;
 // The file of a cached torrent to play: the addon's name for it, else the episode, else the biggest video.
 function torboxPickFile(files, hit, season, episode) {
   const want = hit.stream.behaviorHints && hit.stream.behaviorHints.filename;
@@ -1201,7 +1210,9 @@ function torboxLink(hit, ctx) {
     const files = torboxCachedOf(j)[hash];
     if (!files || !files.length) { TorBox.missing[hash] = 1; return null; }
     TorBox.cached[hash] = 1;
-    const file = torboxPickFile(files, hit, ctx.season, ctx.episode);
+    const fake = runnableWarning(files);
+    if (fake) toast(fake);
+    const file =torboxPickFile(files, hit, ctx.season, ctx.episode);
     if (!file) return null;
     const form = new FormData();
     form.append('magnet', 'magnet:?xt=urn:btih:' + hash); form.append('seed', '3'); form.append('allow_zip', 'false'); form.append('add_only_if_cached', 'true');

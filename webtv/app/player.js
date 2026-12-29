@@ -75,6 +75,8 @@ function swarmStream(ctx, hit) {
   const hash = hit.stream.infoHash.toLowerCase(), a = swarmAsk(ctx, hit), q = a.q;
   return TV.service().then(base => TV.getJSON(base + '/' + hash + '/create?' + a.file + a.at + q, 75000).then(r => {
     let idx = r.idx;
+    const fake = runnableWarning(r.files);
+    if (fake) toast(fake);
     // A watch party's film: the leader's file, by name, whatever this engine numbers it.
     if (hit.wantFile) { const i = r.files.findIndex(f => fileBase(f.name) === fileBase(hit.wantFile)); if (i >= 0) idx = i; }
     if (idx < 0) throw new Error('No video in this release.');
