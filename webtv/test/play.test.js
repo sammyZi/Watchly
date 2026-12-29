@@ -196,5 +196,28 @@ function play(c, h, all) { tv.loads.length = tv.seeks.length = asked.length = 0;
   assert.deepStrictEqual([tv.seeks.length, !!run('playing')], [0, true]);
   run('playing.close()');
   console.log('ok: a key held down');
+
+  // The remote's Next and Previous: the episode beside this one; pressed again while that opens, nothing.
+  const show = { id: 'tt2', type: 'series', name: 'Show', videos: [1, 2, 3].map(e => ({ id: 'tt2:1:' + e, season: 1, episode: e, name: 'E' + e })) };
+  const went = () => asked.filter(u => /addon\/stream/.test(u)).map(u => decodeURIComponent(u).slice(-12, -5)).join(' ');
+  run('addons.push({ url: "http://addon", name: "A", on: true, resources: [{ name: "stream", types: ["series"] }] })');
+  run("setTorboxKey('')");
+  play({ meta: show, videoId: 'tt2:1:1', season: 1, episode: 1, start: 0 }, hitOf());
+  await pass(1000);
+  extra = u => /addon\/stream/.test(u) ? { streams: [{ infoHash: HASH, title: 'Show' }] } : /\/create/.test(u) ? new Promise(() => {}) : null; // the next one never opens
+  press('prev');
+  press('next');
+  await pass(1500);
+  press('next');
+  await pass(1500);
+  assert.strictEqual(went(), 'tt2:1:2');
+  await pass(8000);
+  press('next');
+  await pass(1500);
+  press('prev');
+  await pass(1500);
+  assert.strictEqual(went(), 'tt2:1:2 tt2:1:3');
+  run('playing.close()');
+  console.log('ok: Next and Previous');
   process.exit(0);
 })().catch(e => { console.error(e); process.exit(1); });

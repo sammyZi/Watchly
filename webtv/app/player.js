@@ -137,6 +137,8 @@ function setRate(r) {
 /* ---------- The player ---------- */
 // Next pressed this far into an episode is done with it: an anime's ending and preview are skipped before the watched mark.
 const NEXT_FINISHES = 0.7;
+// The remote's Next pressed twice, the second time while the next episode was still opening, went on again: not this soon.
+const NEXT_SETTLE_MS = 8000;
 // Episodes in a row with nobody touching the remote, the one ending included, before it asks whether anyone is there.
 const STILL_AFTER = 3;
 // How long what a film holds stays up as it starts, once all of it is there.
@@ -159,7 +161,7 @@ function playHit(ctx, hit, allHits) {
   const series = m.type === 'series' && ctx.season != null;
   const epLine = series ? epCode(ctx.season, ctx.episode) + (ctx.epTitle ? '  ·  ' + ctx.epTitle : '') : '';
   const torrent = !hit.direct;
-  const set = settings();
+  const set = settings(), openedAt = Date.now();
   let p = null, closed = false, started = false, bar = false, hideT = 0, pausedT = 0, saveT = 0, tick = 0, statsT = 0;
   let stats = null, rate = 1, cues = [], subOn = null, subDelay = 0 /* s; less than none: earlier */, added = [], subDone = false, showStats = false, upNext = null, upCancelled = false;
   let scrubAt = null, scrubN = 0, scrubT = 0, flashSum = 0, flashT = 0;
@@ -650,6 +652,11 @@ function playHit(ctx, hit, allHits) {
     if (k === 'ff' || k === 'rw') { skim(k === 'ff' ? 1 : -1); return true; }
     if (k === 'stop') { close(); return true; }
     if (k === 'back') return false;
+    if (k === 'next' || k === 'prev') {
+      const v = series && !led() && !upNext && (k === 'next' ? nextEp() : prevEp());
+      if (v && (started || Date.now() - openedAt > NEXT_SETTLE_MS)) { if (k === 'next') goNext(); else playEpisode(v, 0); }
+      return true;
+    }
     if (!started) return true;
     if (upNext && upNext.contains(document.activeElement)) { if (k === 'up' || k === 'down') return true; return false; }
     if (!bar) {

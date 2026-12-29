@@ -12,14 +12,16 @@ var TV = (function () {
     37: 'left', 38: 'up', 39: 'right', 40: 'down', 13: 'ok',
     461: 'back', 10009: 'back', 27: 'back', 8: 'back',
     415: 'play', 19: 'pause', 10252: 'playpause', 179: 'playpause', 413: 'stop', 417: 'ff', 412: 'rw',
+    10233: 'next', 10232: 'prev', 176: 'next', 177: 'prev', // Samsung's, and everyone else's
     65376: 'done', 65385: 'cancel' // Samsung's on-screen keyboard
   };
   function keyName(e) { return KEYS[e.keyCode] || null; }
 
   if (isTizen) {
-    try {
-      tizen.tvinputdevice.registerKeyBatch(['MediaPlayPause', 'MediaPlay', 'MediaPause', 'MediaStop', 'MediaFastForward', 'MediaRewind']);
-    } catch (e) { /* older firmware: the remote's own keys still work */ }
+    // One by one: a name this set doesn't know fails a whole batch.
+    ['MediaPlayPause', 'MediaPlay', 'MediaPause', 'MediaStop', 'MediaFastForward', 'MediaRewind', 'MediaTrackNext', 'MediaTrackPrevious'].forEach(function (k) {
+      try { tizen.tvinputdevice.registerKey(k); } catch (e) { /* the remote's own keys still work */ }
+    });
   }
 
   function exit() {
