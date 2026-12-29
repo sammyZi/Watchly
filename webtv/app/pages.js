@@ -1109,11 +1109,10 @@ function libraryPage() {
   }
   function paint() {
     const items = latestPerTitle(), built = body.querySelectorAll('.libcell').length; // as many again: the one in focus may be far down
-    const fromStremio = syncedPaused().filter(p => !items.some(e => e.id === p.id));
-    const listed = shownList();
-    const watched = items.filter(e => e.type === 'movie' && e.t / e.d >= WATCHED_AT);
+    const fromStremio = syncedNotHere(), paused = syncedPaused();
+    const listed = shownList(), watched = watchedShelf();
     const all = {};
-    items.concat(fromStremio).concat(listed).forEach(x => { all[x.id] = x.type === 'series'; });
+    items.concat(fromStremio, listed, watched).forEach(x => { all[x.id] = x.type === 'series'; });
     const films = Object.keys(all).filter(k => !all[k]).length, seriesN = Object.keys(all).length - films;
     const acct = stremioAccount();
     const kids = [h('div.head', null, [
@@ -1145,13 +1144,15 @@ function libraryPage() {
       return cell;
     }, built));
     const st = fromStremio.filter(p => keep(p.type === 'series'));
-    if (st.length) kids.push(h('div.t-title.bold', { text: 'From Stremio  ·  ' + st.length, style: 'margin:14rem 0 16rem' }), feedGrid(h('div.libgrid'), st, p => libCard(p, { progress: p.progress / 100, stamp: [p.ep ? epCode(p.ep.season, p.ep.episode) : null, Math.round(p.progress) + '% in', 'on Stremio'].filter(Boolean).join('  ·  ') }), built));
+    if (st.length) kids.push(h('div.t-title.bold', { text: 'From Stremio  ·  ' + st.length, style: 'margin:14rem 0 16rem' }), feedGrid(h('div.libgrid'), st, p => {
+      const left = paused.indexOf(p) >= 0, ep = left ? p.ep : p.last, code = ep && 'S' + pad2(ep.season) + 'E' + pad2(ep.episode);
+      const how = left ? [code, Math.floor(p.progress) + '% in'].filter(Boolean).join('  ·  ') : code ? 'Last watched ' + code : 'Watched';
+      return libCard(p, { progress: left ? p.progress / 100 : 0, stamp: tr(how) + '  ·  ' + tr('on Stremio') });
+    }, built));
     const l = listed.filter(x => keep(x.type === 'series'));
     if (l.length) kids.push(h('div.t-title.bold', { text: 'My List  ·  ' + l.length, style: 'margin:14rem 0 16rem' }), feedGrid(h('div.libgrid'), l, x => libCard(x, { stamp: [x.type === 'series' ? 'Series' : 'Film', x.year].filter(Boolean).join('  ·  ') }), built));
-    // With AniList: what it has as watched, not played here, after the films played here.
-    const w = watched.filter(x => keep(false)).map(x => [x, 'Watched']).concat(AniList.lib.seen.filter(x => keep(x.type === 'series') && !items.some(e => e.id === x.id))
-      .map(x => [x, ['AniList', x.season != null ? epCode(x.season, x.episode) : null].filter(Boolean).join('  ·  ')]));
-    if (w.length) kids.push(h('div.t-title.bold', { text: 'Watched  ·  ' + w.length, style: 'margin:14rem 0 16rem' }), feedGrid(h('div.libgrid'), w, x => libCard(x[0], { art: x[0].background, stamp: x[1], good: true }), built));
+    const w = watched.filter(x => keep(x.type === 'series'));
+    if (w.length) kids.push(h('div.t-title.bold', { text: 'Watched  ·  ' + w.length, style: 'margin:14rem 0 16rem' }), feedGrid(h('div.libgrid'), w, x => libCard(x, { stamp: 'Watched', good: true }), built));
     // Focus stays at its place, a card's or a button's, not on its words: a film played moves to the top with a new
     // stamp, and every card has a "Remove", hidden but on the one in focus.
     const at = (l, x) => Array.prototype.indexOf.call(l, x), near = (l, i) => l[Math.min(i, l.length - 1)];

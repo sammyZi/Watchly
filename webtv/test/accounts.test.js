@@ -30,7 +30,7 @@ const signedIn = id => run('pstore.who = { id: "' + id + '" }; pstore.set("nuvio
 
 (async () => {
   // One profile's Nuvio isn't the next one's: gone at once, and an answer that comes after the switch is let go.
-  const none = { list: [], paused: [], films: {}, episodes: {} };
+  const none = { list: [], paused: [], films: {}, episodes: {}, finishedAt: {} };
   nuvio.library = [{ content_id: 'tt1', content_type: 'movie', name: 'Film' }];
   nuvio.progress = [{ content_id: 'tt1', content_type: 'movie', position: 600000, duration: 6000000, last_watched: 5 }];
   nuvio.watched = [{ content_id: 'tt2', content_type: 'movie' }, { content_id: 'tt3', content_type: 'series', season: 1, episode: 2 }];
@@ -93,5 +93,20 @@ const signedIn = id => run('pstore.who = { id: "' + id + '" }; pstore.set("nuvio
   // One only ticked as watched is not shown there, but not taken out of it either, as on Android.
   run('setMarked(film("tt8"), ["tt8"], true)');
   deep([run('shownList()').map(x => x.id), run('inList("tt8")')], [['tt5'], true]);
+
+  // The Library: what the accounts have and this TV never played, left part-way first; and Watched, newest first — films and
+  // series, played here, on an account, a tracker's by its name, and one only ticked here last.
+  nuvio.library = [{ content_id: 'tt21', content_type: 'movie', name: 'Saved', added_at: 9 }, { content_id: 'tt22', content_type: 'movie', name: 'Half', added_at: 1 }, { content_id: 'tt23', content_type: 'movie', name: 'Mine' }];
+  nuvio.progress = [{ content_id: 'tt22', content_type: 'movie', position: 600, duration: 1000, last_watched: 50 }];
+  nuvio.watched = [{ content_id: 'tt21', content_type: 'movie', watched_at: 40 }, { content_id: 'tt22', content_type: 'movie', watched_at: 30 }, { content_id: 'tt24', content_type: 'series', season: 1, episode: 2, watched_at: 60 }];
+  signedIn('p7');
+  await run('nuvioLoad()');
+  run('see(film("tt23"), "tt23", 950); see(film("tt25"), "tt25", 500); setMarked(show, ["tt5:1:1"], true)');
+  run('parseSimkl({ movies: [{ status: "completed", movie: { title: "Named", ids: { imdb: "tt26" } } }] }, TRACKERS[0].lib = { films: {}, episodes: {}, names: {} }); mergeTrackers()');
+  deep(run('syncedNotHere()').map(x => x.id), ['tt22', 'tt21']);
+  deep(run('nuvioLib.finishedAt'), { tt21: 40, tt24: 60 }, 'one left part-way since is not finished');
+  const shelf = run('watchedShelf()');
+  deep(shelf.slice(0, 3).map(x => x.id + ' ' + x.type + ' ' + x.name), ['tt23 movie tt23', 'tt24 series ', 'tt21 movie Saved']);
+  deep(shelf.slice(3).map(x => x.id + ' ' + x.name).sort(), ['tt22 Half', 'tt26 Named', 'tt5 ']);
   console.log('accounts ok');
 })().catch(e => { console.error(e); process.exit(1); });
