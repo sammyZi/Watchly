@@ -143,6 +143,8 @@ const STILL_AFTER = 3;
 const WARNINGS_MS = 5000;
 // The chapter playing at [at]; null before the first, or with none.
 function chapterAt(chapters, at) { return chapters.filter(c => c.at <= at + 0.5).pop() || null; }
+// A key held down walks up these: ten seconds at first, two minutes once hunting for a scene.
+function stepFor(repeat) { return repeat < 3 ? 10 : repeat < 8 ? 30 : repeat < 16 ? 60 : 120; }
 // The longest a film is held back for more of it to come in. Android has no such end; here the service's word for how
 // much is in is all there is to go by. Calibration knob.
 const HOLD_MAX_MS = 45000;
@@ -171,6 +173,13 @@ function playHit(ctx, hit, allHits) {
   const el = h('div.page.player');
   // The remote used, here or in a panel over it: the episodes that came on by themselves count from none again.
   ['keydown', 'click'].forEach(k => el.addEventListener(k, () => { ctx.untouched = 0; }, true));
+  // How often the key held down has repeated. A TV that doesn't say so sends more of them with no key up between (shell.js).
+  let downKey = 0, downAt = 0, repeats = 0;
+  el.addEventListener('keydown', e => {
+    repeats = e.repeat || (e.keyCode === downKey && Date.now() - downAt < 400) ? repeats + 1 : 0;
+    downKey = e.keyCode; downAt = Date.now();
+  }, true);
+  el.addEventListener('keyup', () => { downKey = repeats = 0; }, true);
   const letters = set.subtitles;
   const subsEl = h('div.subs' + (letters.yellow ? '.yellow' : '') + (letters.box ? '.box' : letters.edge === 'outline' ? '' : '.edge' + letters.edge) + (letters.font === 'serif' ? '.serif' : ''));
   subsEl.style.setProperty('--raise', letters.raise + '%');
@@ -590,10 +599,10 @@ function playHit(ctx, hit, allHits) {
   }
 
   /* ---- Seeking: the bar scrubs with growing steps; with the bar hidden, ±10 s and the flash ---- */
-  function scrub(dir) {
+  function scrub(dir, step) {
     if (!p) return;
     scrubN++;
-    const step = scrubN < 4 ? 10 : scrubN < 8 ? 30 : scrubN < 12 ? 60 : 120;
+    step = step || (scrubN < 4 ? 10 : scrubN < 8 ? 30 : scrubN < 12 ? 60 : 120);
     const d = p.duration() || 1e9;
     scrubAt = Math.max(0, Math.min(d - 1, (scrubAt != null ? scrubAt : p.time()) + dir * step));
     seek.classList.add('scrub');
@@ -605,7 +614,20 @@ function playHit(ctx, hit, allHits) {
     bubble.style.left = Math.max(0, Math.min(wide - 220, wide * scrubAt / d - 110)) + 'rem';
     update();
     clearTimeout(scrubT);
-    scrubT = setTimeout(() => { if (!drv.onSeek(scrubAt)) p.seek(scrubAt); scrubAt = null; scrubN = 0; seek.classList.remove('scrub'); armHide(); }, 700);
+    scrubT = setTimeout(() => { if (!drv.onSeek(scrubAt)) p.seek(scrubAt); scrubDone(); }, 700);
+  }
+  function scrubDone() {
+    clearTimeout(scrubT);
+    scrubAt = null; scrubN = 0;
+    seek.classList.remove('scrub'); el.classList.remove('skim');
+    if (bar) armHide();
+  }
+  // Player.kt's nudge: a press jumps at once; held down, the steps grow and one jump is made at the end, as each one has
+  // the film loading anew. With the bar hidden, the seek bar alone shows where to.
+  function skim(dir) {
+    if (!repeats || !started) return jump(dir * 10);
+    if (!bar) el.classList.add('skim');
+    scrub(dir, stepFor(repeats));
   }
   function jump(s) {
     if (!p || drv.onSeek(p.time() + s)) return;
@@ -625,13 +647,13 @@ function playHit(ctx, hit, allHits) {
     if (k === 'play') { if (p && p.paused()) toggle(); return true; }
     if (k === 'pause') { if (p && !p.paused()) toggle(); showBar(); return true; }
     if (k === 'playpause') { toggle(); if (p && p.paused()) showBar(); return true; }
-    if (k === 'ff' || k === 'rw') { jump(k === 'ff' ? 10 : -10); return true; }
+    if (k === 'ff' || k === 'rw') { skim(k === 'ff' ? 1 : -1); return true; }
     if (k === 'stop') { close(); return true; }
     if (k === 'back') return false;
     if (!started) return true;
     if (upNext && upNext.contains(document.activeElement)) { if (k === 'up' || k === 'down') return true; return false; }
     if (!bar) {
-      if (k === 'left' || k === 'right') { jump(k === 'right' ? 10 : -10); return true; }
+      if (k === 'left' || k === 'right') { skim(k === 'right' ? 1 : -1); return true; }
       if (k === 'ok' && skipEl.style.display !== 'none') { skipOn(); return true; }
       if (k === 'ok') { toggle(); showBar(controls.querySelector('[data-k="play"]')); return true; }
       showBar(k === 'down' ? controls.querySelector('[data-k="play"]') : seek);
@@ -648,6 +670,7 @@ function playHit(ctx, hit, allHits) {
   }
   function back() {
     if (upNext) { cancelUpNext(); return; }
+    if (scrubAt != null) { scrubDone(); update(); return; } // the jump isn't made after all
     if (bar && started) { clearTimeout(hideT); hideBar(); return; }
     close();
   }

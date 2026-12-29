@@ -167,5 +167,34 @@ function play(c, h, all) { tv.loads.length = tv.seeks.length = asked.length = 0;
   await pass(500);
   assert.deepStrictEqual([tv.loads.length, run('playing')], [1, null]);
   console.log('ok: a stream that broke off');
+
+  // The bar hidden: each press jumps at once. Held, on a TV that says it repeats and one that doesn't: the first jump, then one.
+  play(film(), link);
+  await pass(500);
+  tv.tell('playing');
+  await pass(6000);
+  assert.ok(!run('topLayer()').el.classList.contains('bar'));
+  tv.t = 1000;
+  press('right'); press('right'); press('left');
+  assert.deepStrictEqual(tv.seeks, [1010, 1020, 1010]);
+  for (const says of [true, false]) {
+    tv.seeks.length = 0;
+    tv.t = 1000;
+    press('right', {});
+    assert.deepStrictEqual(tv.seeks, [1010]);
+    for (let i = 1; i <= 17; i++) { await pass(100); press('right', { repeat: says }); }
+    assert.deepStrictEqual(tv.seeks, [1010], 'nothing more while it is held');
+    document.activeElement.fire('keyup', {});
+    await pass(800);
+    assert.deepStrictEqual(tv.seeks, [1010, 1010 + 2 * 10 + 5 * 30 + 8 * 60 + 2 * 120]);
+  }
+  // Back while it is held: no jump, and still in the film.
+  tv.seeks.length = 0;
+  press('left', { repeat: true });
+  run('topLayer()').onBack();
+  await pass(800);
+  assert.deepStrictEqual([tv.seeks.length, !!run('playing')], [0, true]);
+  run('playing.close()');
+  console.log('ok: a key held down');
   process.exit(0);
 })().catch(e => { console.error(e); process.exit(1); });

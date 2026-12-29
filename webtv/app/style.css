@@ -399,7 +399,10 @@ body.playing #app > .page:not(.player), body.playing .rail { visibility: hidden;
 /* Blu-ray subtitles: pictures placed on the disc's 1920×1080 frame, which is the screen (app/pgs.js) */
 .player .pgs { position: absolute; left: 0; top: 0; width: 100%; height: 100%; pointer-events: none; }
 .pover { position: absolute; left: 0; top: 0; width: 100%; height: 100%; opacity: 0; transition: opacity 220ms; }
-.player.bar .pover { opacity: 1; }
+.player.bar .pover, .player.skim .pover { opacity: 1; }
+/* A key held down with the bar hidden: the seek bar by itself, the rest kept out until it has faded. */
+.ptop, .controls { transition: opacity 0s 220ms; }
+.player.skim .ptop, .player.skim .controls { opacity: 0; transition: none; }
 .ptopshade { position: absolute; left: 0; top: 0; width: 100%; height: 200rem; background: linear-gradient(to bottom, rgba(0,0,0,.8), transparent); }
 .pfoot { position: absolute; left: 0; bottom: 0; width: 100%; padding: 60rem var(--sx) var(--sy); background: linear-gradient(to bottom, transparent 0%, rgba(0,0,0,.62) 50%, rgba(0,0,0,.92) 100%); }
 .ptop { position: absolute; left: 0; top: 0; width: 100%; display: flex; align-items: flex-start; padding: var(--sy) var(--sx); }
