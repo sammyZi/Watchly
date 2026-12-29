@@ -23,14 +23,14 @@ const ctx = vm.createContext({
     const method = url.split('/').pop();
     server.calls.push([method, body.authKey]);
     if (server.down) return no(new Error('Timed out'));
-    ok({ result: JSON.parse(JSON.stringify(answer[method](body))) });
+    try { ok({ result: JSON.parse(JSON.stringify(answer[method](body))) }); } catch (e) { no(e); }
   }, 2)) }
 });
 ctx.window = ctx;
 const read = f => fs.readFileSync(path.join(__dirname, '..', 'app', f), 'utf8');
 vm.runInContext(read('core.js') + '\n' + read('data.js') + '\n' + read('sync.js') + '\nthis.pstore = pstore; this.store = store;', ctx);
 const run = js => vm.runInContext(js, ctx);
-const written = () => run('stremioWrites');
+const written = () => run('stremioBox.flush(pstore.who)').catch(() => {});
 
 (async () => {
   run('pstore.who = { id: "p1", name: "Sam" }; pstore.set("stremio", { authKey: "k1" });');
@@ -57,12 +57,36 @@ const written = () => run('stremioWrites');
   await written();
   deep([server.items.tt5.removed, server.items.tt5.state.timeOffset], [true, 300000]);
 
-  // The read fails: nothing is written.
+  // The read fails: nothing is written, and the change waits, on the TV, for the next load, which it goes ahead of.
   server.down = true; server.calls.length = 0;
-  run('toggleList(show)');
+  run('toggleList(show)'); // off the list
   await written();
-  deep(server.calls.map(c => c[0]), ['datastoreGet']);
-  server.down = false;
+  deep(server.calls.filter(c => c[0] !== 'datastoreGet'), []);
+  assert.strictEqual(JSON.parse(mem['watchly.p.p1.stremio-queue']).length, 1);
+  server.down = false; server.items.tt5.removed = false; server.calls.length = 0;
+  await run('stremioLoad()');
+  deep(server.calls.map(c => c[0]), ['datastoreGet', 'datastorePut', 'datastoreGet']);
+  deep([server.items.tt5.removed, run('stremioLib.list.length'), run('stremioBox.rows(pstore.who)')], [true, 0, []]);
+
+  // One it refuses, or five times an error of its own, doesn't hold back the ones after it.
+  const get = answer.datastoreGet;
+  for (const [status, tries] of [[400, 1], [503, 5]]) {
+    answer.datastoreGet = b => { if (b.ids[0] === 'tt5') throw Object.assign(new Error('no'), { status }); return get(b); };
+    run('stremioUpdate(show, { keep: true }); stremioUpdate({ id: "tt9", type: "movie", name: "After" }, { keep: true })');
+    for (let i = 1; i < tries; i++) await written();
+    await written();
+    deep([run('stremioBox.rows(pstore.who)'), !!server.items.tt9], [[], true], status);
+    delete server.items.tt9;
+  }
+  answer.datastoreGet = get;
+
+  // One that waited (Stremio.kt's changed): the list whatever, its state only if not watched since, and unticking only what was last played.
+  const at = Date.parse('2026-11-05T12:00:00Z'), hour = 36e5;
+  const waited = (row, watched, wait) => run('stremioChanged')({ _id: 'tt1', removed: false, state: { lastWatched: watched, video_id: 'tt1:1:2', timesWatched: 1, timeOffset: 9 } }, Object.assign({ m: { id: 'tt1' }, at }, row), at + wait);
+  const spot = { state: { timeOffset: 5 }, played: true };
+  assert.strictEqual(waited({ keep: false }, '2026-11-05T12:30:00.000Z', hour).removed, true);
+  deep([waited(spot, '2026-11-05T11:00:00.000Z', hour), waited(spot, '2026-11-05T12:30:00.000Z', hour)].map(x => [x.state.timeOffset, x.state.timesWatched]), [[5, 2], [9, 1]]);
+  deep([['tt1:1:1'], ['tt1:1:2']].map(only => waited({ state: { timeOffset: 5 }, only }, '2026-11-05T11:00:00.000Z', 0).state.timeOffset), [9, 5]);
 
   // A film Stremio hasn't got: whole, and only in Continue Watching. The profile changed meanwhile: still the first one's account.
   server.calls.length = 0;

@@ -702,6 +702,44 @@ function rememberSearch(q) {
   return l;
 }
 
+/* ---------- What an account hasn't been told yet (Outbox.kt) ---------- */
+// Per profile, and kept on the TV: a title taken off My List with no network was never sent, and the next load put it back.
+// Sent in order, one at a time, by send(row, who) → a Promise: two of Stremio's at once lost one of them.
+function kvOf(who, k) { return who.guest ? guestMemory[k] : store.get('p.' + who.id + '.' + k, null); }
+function outbox(key, send) {
+  let busy = null, of = null, refusals = 0;
+  const keep = (who, l) => { if (who.guest) guestMemory[key] = l; else store.set('p.' + who.id + '.' + key, l.length ? l : null); };
+  const box = {
+    rows: who => kvOf(who, key) || [],
+    clear(who) { keep(who, []); },
+    add(who, some) { keep(who, box.rows(who).concat(some)); box.flush(who).catch(() => {}); },
+    // Fails when the service can't be reached or is busy: the rest waits for the next time. One at it already takes the
+    // new rows along: with no answer coming, each would wait out its own half minute.
+    flush(who) {
+      if (busy && of === who) return busy;
+      const mine = (busy || Promise.resolve()).catch(() => {}).then(() => next(who)), done = () => { if (busy === mine) busy = null; };
+      busy = mine; of = who;
+      mine.then(done, done);
+      return mine;
+    }
+  };
+  function next(who) {
+    const row = box.rows(who)[0];
+    if (!row) return null;
+    return send(row, who).catch(e => {
+      // A change it can't take must not hold back the others for good: refused, or five times an error of its own.
+      const code = e.status || e.code || 0, refused = code >= 400 && code < 500 && [401, 408, 429].indexOf(code) < 0;
+      if (!refused && (code < 500 || ++refusals < 5)) throw e;
+    }).then(() => {
+      refusals = 0;
+      const now = box.rows(who);
+      if (JSON.stringify(now[0]) === JSON.stringify(row)) keep(who, now.slice(1)); // cleared meanwhile, by a sign-out: nothing to drop
+      return next(who);
+    });
+  }
+  return box;
+}
+
 /* ---------- Stremio: link sign-in, addons, library both ways ---------- */
 const stremioLib = { list: [], paused: [], films: {} };
 function stremioAccount() { return pstore.get('stremio', null); }
@@ -710,13 +748,14 @@ function stremioCall(method, body, acct) {
   if (!acct) return Promise.reject(new Error('Not signed in'));
   body.authKey = acct.authKey;
   body.type = body.type || method.charAt(0).toUpperCase() + method.slice(1);
-  return TV.postJSON(STREMIO_API + method, body, 30000).then(r => { if (r.error) throw new Error(r.error.message || 'Stremio refused'); return r.result; });
+  return TV.postJSON(STREMIO_API + method, body, 30000).then(r => { if (r.error) throw Object.assign(new Error(r.error.message || 'Stremio refused'), { status: 400 }); return r.result; });
 }
 function stremioLoad() {
   stremioLib.list = []; stremioLib.paused = []; stremioLib.films = {};
   if (!stremioAccount()) return Promise.resolve();
   const owner = pstore.who;
-  return stremioCall('datastoreGet', { collection: 'libraryItem', all: true, ids: [] }).then(items => {
+  // What waits goes first, or what comes back undoes what was changed here with no network.
+  return stremioBox.flush(owner).then(() => owner === pstore.who ? stremioCall('datastoreGet', { collection: 'libraryItem', all: true, ids: [] }) : null).then(items => {
     if (owner !== pstore.who) return; // another profile's by now
     (items || []).forEach(it => {
       if (!it || !it._id || it.type === 'other') return;
@@ -747,16 +786,31 @@ function stremioItem(old, m, change, keep) {
   if (keep != null) { o.removed = !keep; o.temp = false; }
   return o;
 }
-let stremioWrites = Promise.resolve();
-// Read, changed and written back, one at a time: two reads before either write lost one of them. A read that failed
-// writes nothing, as a new item would take the title's progress away.
-function stremioUpdate(m, change, keep) {
-  const acct = stremioAccount(); // now: the profile may be another's by the time it is written
-  stremioWrites = stremioWrites.then(() => stremioCall('datastoreGet', { collection: 'libraryItem', ids: [m.id], all: false }, acct)).then(items => {
-    if (!Array.isArray(items)) throw new Error('Stremio sent no items');
-    return stremioCall('datastorePut', { collection: 'libraryItem', changes: [stremioItem(items.filter(x => x && x._id === m.id)[0], m, change, keep)] }, acct);
-  }).catch(() => {});
-  return stremioWrites;
+// How long a change can have waited to be sent and still be the last word: clocks differ from device to device.
+const STREMIO_LATE_MS = 5 * 60e3;
+// The item [old] with one change made here ([row], as stremioUpdate queues it). One that waited for the network leaves
+// the state alone if the title was watched since, on another device.
+function stremioChanged(old, row, now) {
+  const since = now - row.at > STREMIO_LATE_MS && (Date.parse((old && old.state && old.state.lastWatched) || '') || 0) > row.at;
+  return stremioItem(old, row.m, s => {
+    if (since || (row.only && row.only.indexOf(s.video_id) < 0)) return;
+    Object.assign(s, row.state);
+    if (row.played) s.timesWatched = (s.timesWatched || 0) + 1;
+  }, row.keep);
+}
+// Read, changed and written back. A read that failed writes nothing, as a new item would take the title's progress away.
+const stremioBox = outbox('stremio-queue', (row, who) => {
+  const acct = kvOf(who, 'stremio'); // the one it was made for: the profile in use may be another by now
+  if (!acct) return Promise.reject(new Error('Not signed in'));
+  return stremioCall('datastoreGet', { collection: 'libraryItem', ids: [row.m.id], all: false }, acct).then(items => {
+    if (!Array.isArray(items)) throw Object.assign(new Error('Stremio sent no items'), { status: 500 });
+    return stremioCall('datastorePut', { collection: 'libraryItem', changes: [stremioChanged(items.filter(x => x && x._id === row.m.id)[0], row, Date.now())] }, acct);
+  });
+});
+// o: { keep: in the library or out of it; state: put into its state, only while its last played is one of [only], if given;
+// played: once more }.
+function stremioUpdate(m, o) {
+  stremioBox.add(pstore.who, [Object.assign({ m: { id: m.id, name: m.name, type: m.type, poster: posterOf(m) }, at: Date.now() }, o)]);
 }
 function stremioImportAddons() {
   return stremioCall('addonCollectionGet', { update: true }).then(r => {

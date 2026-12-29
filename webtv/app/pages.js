@@ -1156,7 +1156,7 @@ function stremioCard(asCard, onChange) {
     if (acct) {
       buttons.appendChild(tvButton('Import addons', () => { note = 'Bringing your addons…'; paint(); stremioImportAddons().then(n => { note = n ? 'Added ' + plural(n, 'addon') + '.' : 'Every addon is here already.'; paint(); }, e => { note = e.message; paint(); }); }, { icon: 'puzzle' }));
       buttons.appendChild(tvButton('Send my addons to Stremio', () => { note = 'Sending your addons…'; paint(); stremioPushAddons().then(n => { note = 'Your Stremio account now has this TV’s ' + plural(n, 'addon') + '.'; paint(); }, e => { note = e.message; paint(); }); }, { icon: 'upload' }));
-      buttons.appendChild(tvButton('Sign out', () => { pstore.set('stremio', null); stremioLib.list = []; stremioLib.paused = []; stremioLib.films = {}; note = ''; paint(); TV.focus(box.querySelector('.tvbtn')); if (onChange) onChange(); }, { icon: 'link' }));
+      buttons.appendChild(tvButton('Sign out', () => { pstore.set('stremio', null); stremioBox.clear(pstore.who); stremioLib.list = []; stremioLib.paused = []; stremioLib.films = {}; note = ''; paint(); TV.focus(box.querySelector('.tvbtn')); if (onChange) onChange(); }, { icon: 'link' }));
     } else if (polling) {
       buttons.appendChild(tvButton('Cancel', () => { stop(); paint(); TV.focus(box.querySelector('.tvbtn')); }, { icon: 'x' }));
     } else {

@@ -432,12 +432,14 @@ document.addEventListener('wheel', e => {
 });
 
 /* ---------- Boot ---------- */
+window.addEventListener('online', sendWaiting);
 applyAccent();
 loadLanguage().then(() => agreement(() => { dailyCount(); checkUpdate(toast); profilesScreen(enterProfile, null); }));
 // A TV keeps the app in the background for days: counted as it comes back too, and Home looks for what is new.
 document.addEventListener('visibilitychange', () => {
   if (document.hidden) return;
   dailyCount();
+  sendWaiting();
   if (pstore.who) checkUpdate(toast);
   if (tabLayer && tabName === 'Home' && topLayer() === tabLayer) tabLayer.onShow();
 });
