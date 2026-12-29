@@ -208,6 +208,8 @@ function withSound(p, film) {
     paused: () => moving && moving.again ? moving.paused : p.paused(),
     time: () => moving ? moving.t : p.time(),
     duration: () => moving ? moving.d : p.duration(),
+    // The same film given to the TV once more, from t: a stream that broke off.
+    reload: t => { moving = { t, d: api.duration(), paused: false, again: true }; again(now); },
     seek: t => { if (moving) moving.t = Math.max(0, t); else p.seek(t); },
     stop: () => { turn++; asked++; endSession(); if (p.beforeSeek) p.beforeSeek(null); p.on(() => {}); p.stop(); },
     knows: () => !!tracks,

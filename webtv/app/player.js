@@ -148,6 +148,8 @@ function chapterAt(chapters, at) { return chapters.filter(c => c.at <= at + 0.5)
 const HOLD_MAX_MS = 45000;
 // A TorBox link given to the TV that hasn't played a second of film in this long goes to the peers instead (Watch.kt).
 const TORBOX_STALL_MS = 45000;
+// A stream that ends this far from its length gave up: it is opened again, at most this many times (Player.kt).
+const EARLY_END_S = 60, MAX_RECOVERIES = 3;
 function playHit(ctx, hit, allHits) {
   if (playing) playing.close(true);
   clearTimeout(coolT); clearTimeout(stayedT); warmHash = null; // what was made ready is played, or gives way to what is
@@ -163,7 +165,7 @@ function playHit(ctx, hit, allHits) {
   let fileAudio = []; // an .mkv's audio tracks, as the engine read them: for a player that can't list them itself
   let held = false, filled = 0, shown = 0; // open and waiting for enough film; how much of that is in; the ring's figure
   let gone = false, nextFound = null; // on its way to another episode, this one's spot saved; the next one's sources
-  let lastAt = ctx.start || 0, played = 0, stallT = 0; // the spot last seen (a player that failed or ended tells another), and seconds played
+  let lastAt = ctx.start || 0, played = 0, stallT = 0, recoveries = 0; // the spot last seen (a player that failed or ended tells another), and seconds played
   let chapters = [], warns = null, askL = null, shownCue = ''; // askL: "Are you still watching?" is up; the line on screen, as the file has it
 
   const el = h('div.page.player');
@@ -375,6 +377,8 @@ function playHit(ctx, hit, allHits) {
     }
     if (kind === 'playing') el.classList.remove('stalled');
     if (kind === 'ended') {
+      // Where it stopped, rather than out of the film or on to the next one.
+      if (p.duration() > 0 && lastAt < p.duration() - EARLY_END_S && recoveries < MAX_RECOVERIES) { recoveries++; p.reload(lastAt); return; }
       save();
       if (SLEEP[sleepStep] < 0) { sleepStep = 0; close(); }
       else if (drv.guest()) closeLayer(layer); // still in the party: what comes next is the leader's to open (party.js)

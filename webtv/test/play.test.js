@@ -80,12 +80,12 @@ const TV = {
   })
 };
 class Clock extends Date { constructor(...a) { super(...(a.length ? a : [now])); } static now() { return now; } }
-const ctx = vm.createContext({ TV, document, console: { warn() {}, log: console.log }, Date: Clock, URL, FormData: function () { this.append = () => {}; }, TextDecoder, atob, Image: function () { return new El('img'); }, innerWidth: 960, innerHeight: 540, addEventListener() {}, syncAll() {},
+const ctx = vm.createContext({ TV, document, console: { warn() {}, log: console.log }, Date: Clock, URL, FormData: function () { this.append = () => {}; }, TextDecoder, atob, Image: function () { return new El('img'); }, innerWidth: 960, innerHeight: 540, addEventListener() {},
   navigator: { language: 'en', userAgent: '' }, setTimeout: (f, ms) => later(f, ms), clearTimeout: drop, setInterval: (f, ms) => later(f, ms, ms), clearInterval: drop,
   localStorage: { getItem: k => (k in kept ? kept[k] : null), setItem: (k, v) => { kept[k] = v; }, removeItem: k => { delete kept[k]; }, key: i => Object.keys(kept)[i], get length() { return Object.keys(kept).length; } },
   fetch: u => { const a = answers(u); return a ? Promise.resolve({ ok: true, json: () => Promise.resolve(a) }) : Promise.reject(new Error('no net')); } });
 ctx.window = ctx;
-['icons', 'pgs', 'core', 'data', 'servers', 'party', 'title', 'sound', 'player'].forEach(f => vm.runInContext(fs.readFileSync(path.join(__dirname, '../app', f + '.js'), 'utf8'), ctx, { filename: f + '.js' }));
+['icons', 'pgs', 'core', 'data', 'servers', 'sync', 'party', 'title', 'sound', 'player'].forEach(f => vm.runInContext(fs.readFileSync(path.join(__dirname, '../app', f + '.js'), 'utf8'), ctx, { filename: f + '.js' }));
 const run = s => vm.runInContext(s, ctx);
 run('ICONS').x = [];
 
@@ -135,5 +135,37 @@ function play(c, h, all) { tv.loads.length = tv.seeks.length = asked.length = 0;
   assert.strictEqual(tv.loads.length, 1);
   run('playing.close()');
   console.log('ok: TorBox to peers');
+
+  // A plain link that breaks off half way, the TV putting it at its very end: from where it was, three times and no more.
+  const link = hitOf({ id: 'https://x.test/film.mp4', direct: true, stream: { url: 'https://x.test/film.mp4' } });
+  play(film(), link);
+  await pass(500);
+  tv.tell('playing');
+  tv.t = 3000;
+  for (let i = 1; i <= 3; i++) {
+    await pass(2000, running);
+    tv.t = tv.d; tv.still = true;
+    tv.tell('ended');
+    await pass(500);
+    assert.ok(tv.loads.length === 1 + i && /film\.mp4@30\d\d/.test(tv.loads[i]) && !tv.still, tv.loads.join());
+    tv.tell('playing');
+  }
+  assert.ok(run('spotOf')('tt1').t < 5000, 'not watched to its end');
+  await pass(1000, running);
+  tv.t = tv.d;
+  tv.tell('ended');
+  await pass(500);
+  assert.strictEqual(run('playing'), null);
+  // One that ends where films do: the end.
+  play(film(), link);
+  await pass(500);
+  tv.tell('playing');
+  tv.t = 5970;
+  await pass(500);
+  tv.t = tv.d;
+  tv.tell('ended');
+  await pass(500);
+  assert.deepStrictEqual([tv.loads.length, run('playing')], [1, null]);
+  console.log('ok: a stream that broke off');
   process.exit(0);
 })().catch(e => { console.error(e); process.exit(1); });
