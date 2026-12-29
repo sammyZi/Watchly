@@ -42,6 +42,12 @@ fun remoteTv(link: String): RemoteTv? {
     return RemoteTv(id, part("name").orEmpty().trim().take(60).ifEmpty { "TV" }, host, port, key)
 }
 
+/** The TV whose code the app's own scanner read: its page's address, with the key and the id after the #. Its name comes later. */
+fun remoteScan(text: String): RemoteTv? {
+    val (host, port, key, id) = Regex("""http://([\d.]+):(\d{1,5})/r#([0-9a-f]{32})([0-9a-f]{16})""").matchEntire(text.trim())?.destructured ?: return null
+    return remoteTv(remoteLink(id, "", host, port.toIntOrNull() ?: 0) + key)
+}
+
 /** [bytes] random bytes, in hex: a pairing key (16), a TV's id (8). */
 fun remoteSecret(bytes: Int) = hex(ByteArray(bytes).also(SecureRandom()::nextBytes))
 

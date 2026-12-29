@@ -1480,12 +1480,21 @@ Bu telefon TV'nin kumandası olsun mu?
 Evet, kullan
 TV'lerin
 Bu TV'yi kaldır
-Yeniden kullanmak için kodunu tekrar tara
+Başka bir TV ekle
 Bu telefonu TV'nin kumandası olarak kullan
 Android TV'nde Watchly'yi aç ve Ayarlar → Telefon kumandası bölümüne git.
 Telefon ekle'yi seç. Bir kod çıkar.
-TV ile aynı Wi-Fi'dayken bu telefonun kamerasıyla tara.
-Bu TV artık bu telefonu tanımıyor. Ayarlar → Telefon kumandası bölümündeki kodu tekrar tara.
+TV'nin kodunu tara
+Kamerayı TV'deki koda doğrult
+Watchly'nin açık olduğu TV'ler
+Yeniden eşleştir
+{1} üzerinde görünen kodu yaz
+TV'deki kod bu değil. Tekrar dene.
+TV'ye ulaşılamadı ya da kodu kayboldu. Yeniden seç.
+TV'den kod isteniyor…
+Bu kodu {1} üzerinde yaz
+Telefonundaki Watchly'de Ayarlar → TV kumandası bölümüne git ve bu TV'yi seç. Ya da bir kod tara:
+Bu TV artık bu telefonu tanımıyor.
 TV'n aranıyor. Bu telefon aynı Wi-Fi'dayken TV'de Watchly'yi aç.
 Sesi kıs
 Sessiz

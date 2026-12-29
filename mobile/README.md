@@ -137,9 +137,10 @@ session picks the film up on the phone where the TV left it.
 
 **TV remote.** Settings → TV remote makes the phone a remote for Watchly on an Android TV:
 arrows, OK and Back, Home and Search, the film's own play and seek, the volume, and the
-phone's keyboard for whatever box the TV has open. Paired by the code in the TV's Settings →
-Phone remote. The two talk over the home network, sealed with the key in that code
-(`RemoteLink.kt` in `tv/core`), and only while Watchly is on screen on the TV.
+phone's keyboard for whatever box the TV has open. It lists the TVs with Watchly open on the
+network: pick one and type the four digits it shows, or scan the code in the TV's Settings →
+Phone remote with the scanner on the same page. The two talk over the home network, sealed with the key pairing gave them
+(`RemoteLink.kt` and `RemoteAsk.kt` in `tv/core`), and only while Watchly is on screen on the TV.
 
 **Watch party.** The player's party button opens a room and shares its link; anyone with it
 joins from a phone, TV or PC, on the leader's torrent or a release of their own. The leader's

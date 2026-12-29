@@ -99,6 +99,8 @@ dependencies {
     implementation("androidx.work:work-runtime-ktx:2.10.0")
     // Only for the AppCompat theme that chooser dialog insists on.
     implementation("androidx.appcompat:appcompat:1.7.1")
+    // Reads the TV's pairing code with the camera, inside the app (Apache-2.0, nothing of Google's).
+    implementation("com.journeyapps:zxing-android-embedded:4.3.0")
     // The frosted bar over a scrolled page: Compose's own blur blurs a view itself, not what scrolls behind it.
     implementation("dev.chrisbanes.haze:haze:1.7.1")
     // Nuvio's torrent engine, from NuvioTV's app/libs (GPL-3.0): Settings → Streaming → Torrent engine.

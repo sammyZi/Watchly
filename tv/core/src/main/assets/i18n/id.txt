@@ -1480,12 +1480,21 @@ Pakai ponsel ini sebagai remote TV?
 Ya, pakai
 TV kamu
 Hapus TV ini
-Untuk memakainya lagi, pindai lagi kodenya
+Tambah TV lain
 Pakai ponsel ini sebagai remote TV-mu
 Buka Watchly di Android TV dan masuk ke Pengaturan → Ponsel sebagai remote.
 Pilih Tambah ponsel. Sebuah kode akan muncul.
-Pindai dengan kamera ponsel ini, di Wi-Fi yang sama dengan TV.
-TV ini tidak lagi mengenali ponsel ini. Pindai lagi kode di Pengaturan → Ponsel sebagai remote.
+Pindai kode TV
+Arahkan kamera ke kode di TV
+TV yang membuka Watchly
+Sandingkan lagi
+Ketik kode yang ditampilkan {1}
+Itu bukan kode di TV. Coba lagi.
+TV tidak terjangkau, atau kodenya sudah hilang. Pilih lagi.
+Meminta kode dari TV…
+Ketik kode ini di {1}
+Di Watchly di ponselmu, masuk ke Pengaturan → Remote TV dan pilih TV ini. Atau pindai kode:
+TV ini tidak lagi mengenali ponsel ini.
 Mencari TV-mu. Buka Watchly di sana, dengan ponsel ini di Wi-Fi yang sama.
 Kecilkan volume
 Bisukan

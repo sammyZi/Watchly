@@ -1480,12 +1480,21 @@ Escanea con la cámara de tu teléfono y toca "Open Watchly on this phone" en la
 Sí, usarlo
 Tus TV
 Quitar esta TV
-Para volver a usarla, escanea su código otra vez
+Añadir otra TV
 Usa este teléfono como control remoto de tu TV
 Abre Watchly en tu Android TV y ve a Ajustes → Teléfono como control remoto.
 Elige Añadir un teléfono. Aparecerá un código.
-Escanéalo con la cámara de este teléfono, en la misma Wi-Fi que la TV.
-Esta TV ya no reconoce este teléfono. Escanea otra vez el código en Ajustes → Teléfono como control remoto.
+Escanear el código de la TV
+Apunta la cámara al código de la TV
+TV con Watchly abierto
+Vincular de nuevo
+Escribe el código que muestra {1}
+Ese no es el código de la TV. Inténtalo de nuevo.
+No se pudo contactar con la TV, o su código ya no está. Elígela otra vez.
+Pidiendo un código a la TV…
+Escribe este código en {1}
+En Watchly en tu teléfono, ve a Ajustes → Control remoto de la TV y elige esta TV. O escanea un código:
+Esta TV ya no reconoce este teléfono.
 Buscando tu TV. Abre Watchly en ella, con este teléfono en la misma Wi-Fi.
 Bajar volumen
 Silenciar

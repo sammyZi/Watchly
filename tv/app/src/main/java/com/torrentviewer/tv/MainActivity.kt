@@ -74,6 +74,7 @@ class MainActivity : ComponentActivity() {
             androidx.compose.foundation.layout.Box {
                 App(Services.watch, incoming)
                 com.torrentviewer.core.Splash(skip = incoming.value != null)
+                RemoteCode()
             }
         }
         // Compose paints an opaque page over all of it; the window's own fill was wasted work.

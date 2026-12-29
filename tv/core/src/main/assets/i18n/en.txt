@@ -1480,12 +1480,21 @@ Use this phone as the TV's remote?
 Yes, use it
 Your TVs
 Remove this TV
-To use it again, scan its code again
+Add another TV
 Use this phone as your TV's remote
 Open Watchly on your Android TV and go to Settings → Phone remote.
 Choose Add a phone. A code comes up.
-Scan it with this phone's camera, on the same Wi-Fi as the TV.
-This TV no longer knows this phone. Scan the code in its Settings → Phone remote again.
+Scan the TV's code
+Point the camera at the code on the TV
+TVs with Watchly open
+Pair again
+Type the code {} is showing
+That isn't the code on the TV. Try again.
+Couldn't reach the TV, or its code has gone. Choose it again.
+Asking the TV for a code…
+Type this code on {}
+In Watchly on your phone, go to Settings → TV remote and choose this TV. Or scan a code:
+This TV no longer knows this phone.
 Looking for your TV. Open Watchly on it, with this phone on the same Wi-Fi.
 Volume down
 Mute

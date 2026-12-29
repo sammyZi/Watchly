@@ -1480,12 +1480,21 @@ Usare questo telefono come telecomando della TV?
 Sì, usalo
 Le tue TV
 Rimuovi questa TV
-Per usarla di nuovo, scansiona ancora il suo codice
+Aggiungi un'altra TV
 Usa questo telefono come telecomando della tua TV
 Apri Watchly sulla tua Android TV e vai in Impostazioni → Telefono come telecomando.
 Scegli Aggiungi un telefono. Compare un codice.
-Scansionalo con la fotocamera di questo telefono, sulla stessa Wi-Fi della TV.
-Questa TV non riconosce più questo telefono. Scansiona di nuovo il codice in Impostazioni → Telefono come telecomando.
+Scansiona il codice della TV
+Punta la fotocamera sul codice della TV
+TV con Watchly aperto
+Associa di nuovo
+Scrivi il codice mostrato da {1}
+Non è il codice mostrato sulla TV. Riprova.
+TV non raggiungibile, o il suo codice non c'è più. Sceglila di nuovo.
+Richiesta di un codice alla TV…
+Scrivi questo codice su {1}
+In Watchly sul telefono, vai in Impostazioni → Telecomando TV e scegli questa TV. Oppure scansiona un codice:
+Questa TV non riconosce più questo telefono.
 Ricerca della tua TV. Apri Watchly sulla TV, con questo telefono sulla stessa Wi-Fi.
 Abbassa volume
 Disattiva audio

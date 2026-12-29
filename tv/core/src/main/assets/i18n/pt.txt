@@ -1480,12 +1480,21 @@ Usar este celular como controle da TV?
 Sim, usar
 Suas TVs
 Remover esta TV
-Para usá-la de novo, escaneie o código dela outra vez
+Adicionar outra TV
 Use este celular como controle da sua TV
 Abra o Watchly na sua Android TV e vá em Configurações → Celular como controle.
 Escolha Adicionar um celular. Um código aparece.
-Escaneie com a câmera deste celular, no mesmo Wi-Fi da TV.
-Esta TV não reconhece mais este celular. Escaneie de novo o código em Configurações → Celular como controle.
+Escanear o código da TV
+Aponte a câmera para o código na TV
+TVs com o Watchly aberto
+Parear de novo
+Digite o código que {1} está mostrando
+Esse não é o código da TV. Tente de novo.
+Não foi possível alcançar a TV, ou o código dela sumiu. Escolha-a de novo.
+Pedindo um código à TV…
+Digite este código em {1}
+No Watchly do celular, vá em Configurações → Controle da TV e escolha esta TV. Ou escaneie um código:
+Esta TV não reconhece mais este celular.
 Procurando sua TV. Abra o Watchly nela, com este celular no mesmo Wi-Fi.
 Diminuir volume
 Silenciar

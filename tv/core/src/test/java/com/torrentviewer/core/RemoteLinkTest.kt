@@ -53,6 +53,44 @@ class RemoteLinkTest {
         }
     }
 
+    /** The keys phone and TV end with for the codes [typed], the TV showing 4821; the TV's is null when it gave none. */
+    private fun pair(vararg typed: String): Pair<List<String?>, String?> = ServerSocket(0, 1, InetAddress.getByName("127.0.0.1")).use { server ->
+        val id = "0011223344556677"
+        val tv = CompletableFuture.supplyAsync {
+            var key: String? = null
+            server.accept().use { s ->
+                assertEquals("Sam's phone", RemoteAsk.name(RemoteLink.readLine(s.getInputStream(), 512)))
+                runCatching { RemoteAsk.answer(s, id, "4821", onWrong = {}, onKey = { key = it }) }
+            }
+            key
+        }
+        RemoteAsk("127.0.0.1", server.localPort, id).use { phone ->
+            phone.open("Sam's phone")
+            typed.map { phone.tryCode(it) } to tv.get()
+        }
+    }
+
+    @Test fun theDigitsOnTheTvGiveBothTheSameKey() {
+        val (phone, tv) = pair("1111", "4821")
+        assertNull(phone[0])
+        assertEquals(32, tv!!.length)
+        assertEquals(tv, phone[1])
+        // Squares stay in the one large group only if this holds.
+        assertEquals(true, RemoteAsk.P.isProbablePrime(40) && RemoteAsk.P.shiftRight(1).isProbablePrime(40))
+    }
+
+    @Test fun threeWrongCodesEndIt() {
+        assertThrows(IOException::class.java) { pair("1111", "2222", "3333") }
+    }
+
+    @Test fun theTvsCodeIsReadByTheAppsOwnScanner() {
+        val id = "0011223344556677"
+        assertEquals(RemoteTv(id, "TV", "192.168.1.5", 6891, key), remoteScan("http://192.168.1.5:6891/r#$key$id"))
+        assertNull(remoteScan("http://8.8.8.8:6891/r#$key$id"))
+        assertNull(remoteScan("https://example.com"))
+        assertNull(RemoteAsk.name("GET /r HTTP/1.1"))
+    }
+
     @Test fun theTvsLinkIsReadBack() {
         val id = "0011223344556677"
         assertEquals(RemoteTv(id, "Sam's TV & co", "192.168.1.5", 6891, key), remoteTv(remoteLink(id, "Sam's TV & co", "192.168.1.5", 6891) + key))

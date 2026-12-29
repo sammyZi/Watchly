@@ -7,6 +7,17 @@ import android.os.Build
 import android.os.SystemClock
 import android.provider.Settings
 import androidx.activity.compose.BackHandler
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.mutableStateMapOf
+import com.journeyapps.barcodescanner.ScanContract
+import com.journeyapps.barcodescanner.ScanOptions
+import com.torrentviewer.core.RemoteAsk
+import com.torrentviewer.core.remoteScan
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 import androidx.compose.foundation.background
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
@@ -149,6 +160,76 @@ private class TvNow(o: JSONObject) {
     val film = o.optJSONObject("film")?.let(::Film)
 }
 
+/** What the TV calls this phone. */
+private fun phoneName(context: Context) =
+    runCatching { Settings.Global.getString(context.contentResolver, "device_name") }.getOrNull()?.takeIf { it.isNotBlank() } ?: Build.MODEL ?: "Phone"
+
+/** The TVs with Watchly on screen on this network, each told to [onFound] as it answers (with no key), until closed. */
+private class RemoteFinder(context: Context, private val onFound: (RemoteTv) -> Unit, private val onLost: (id: String) -> Unit = {}) : java.io.Closeable {
+    private val nsd = context.applicationContext.getSystemService(Context.NSD_SERVICE) as? NsdManager
+    private val asked = ArrayDeque<NsdServiceInfo>()
+    private var asking = false
+    private var closed = false
+    private val retry = android.os.Handler(android.os.Looper.getMainLooper())
+
+    private val listener = object : NsdManager.DiscoveryListener {
+        override fun onServiceFound(info: NsdServiceInfo) = ask(info)
+        override fun onServiceLost(info: NsdServiceInfo) { idOf(info)?.let(onLost) }
+        override fun onDiscoveryStarted(type: String) = Unit
+        override fun onDiscoveryStopped(type: String) = Unit
+        override fun onStartDiscoveryFailed(type: String, error: Int) = Unit
+        override fun onStopDiscoveryFailed(type: String, error: Int) = Unit
+    }
+
+    init {
+        runCatching { nsd?.discoverServices(REMOTE_SERVICE, NsdManager.PROTOCOL_DNS_SD, listener) }
+    }
+
+    /** The network may have added a number to the name: "Watchly-… (2)". */
+    private fun idOf(info: NsdServiceInfo) = info.serviceName.removePrefix(remoteServiceName("")).take(16).takeIf { Regex("[0-9a-f]{16}").matches(it) }
+
+    @Synchronized
+    private fun ask(info: NsdServiceInfo) {
+        if (idOf(info) == null) return
+        asked += info
+        next()
+    }
+
+    /** Where one is: Android looks up a single service at a time, and refuses the next until it has. */
+    @Synchronized
+    private fun next() {
+        if (closed || asking) return
+        val info = asked.removeFirstOrNull() ?: return
+        asking = true
+        @Suppress("DEPRECATION")
+        runCatching {
+            nsd!!.resolveService(info, object : NsdManager.ResolveListener {
+                override fun onResolveFailed(failed: NsdServiceInfo, error: Int) = done(info)
+                override fun onServiceResolved(it: NsdServiceInfo) {
+                    val at = (if (Build.VERSION.SDK_INT >= 34) it.hostAddresses else listOfNotNull(it.host)).firstOrNull { a -> a is Inet4Address }?.hostAddress
+                    if (at != null) onFound(RemoteTv(idOf(info)!!, it.attributes["name"]?.let { b -> String(b) }?.trim()?.ifEmpty { null } ?: "TV", at, it.port, ""))
+                    done(null)
+                }
+            })
+        }.onFailure { done(info) }
+    }
+
+    /** [again]: it didn't answer, or another search was at it: asked once more in a second. */
+    @Synchronized
+    private fun done(again: NsdServiceInfo?) {
+        asking = false
+        if (closed) return
+        if (again != null) retry.postDelayed({ ask(again) }, 1000)
+        next()
+    }
+
+    @Synchronized
+    override fun close() {
+        closed = true
+        runCatching { nsd?.stopServiceDiscovery(listener) }
+    }
+}
+
 /** The line to one TV while its remote is on screen: made again whenever it drops, wherever the TV has moved to. */
 private class RemoteSession(context: Context, private var tv: RemoteTv) {
     /** Null until the TV answers, and again when it has gone. */
@@ -162,12 +243,12 @@ private class RemoteSession(context: Context, private var tv: RemoteTv) {
         private set
 
     private val app = context.applicationContext
-    private val myName = runCatching { Settings.Global.getString(app.contentResolver, "device_name") }.getOrNull()?.takeIf { it.isNotBlank() } ?: Build.MODEL ?: "Phone"
+    private val myName = phoneName(app)
     private val sender = Executors.newSingleThreadScheduledExecutor()
     @Volatile private var link: RemoteLink? = null
     @Volatile private var closed = false
     private val waiting = Object()
-    private var finder: NsdManager.DiscoveryListener? = null
+    private var finder: RemoteFinder? = null
 
     init {
         sender.scheduleWithFixedDelay({ tell(JSONObject().put("t", "ping")) }, 4, 4, TimeUnit.SECONDS)
@@ -211,42 +292,22 @@ private class RemoteSession(context: Context, private var tv: RemoteTv) {
         RemoteTvs.update(to)
     }
 
-    private fun nsd() = app.getSystemService(Context.NSD_SERVICE) as? NsdManager
-
-    /** Looks for the TV by its name on the network, as the router may have given it another address. */
+    /** Looks for the TV by its id on the network, as the router may have given it another address. */
     @Synchronized
     private fun find() {
         if (finder != null || closed) return
-        val name = remoteServiceName(tv.id)
-        val l = object : NsdManager.DiscoveryListener {
-            override fun onServiceFound(info: NsdServiceInfo) {
-                // The network may have added a number to it: "Watchly-… (2)".
-                if (!info.serviceName.startsWith(name)) return
-                @Suppress("DEPRECATION")
-                runCatching {
-                    nsd()?.resolveService(info, object : NsdManager.ResolveListener {
-                        override fun onResolveFailed(info: NsdServiceInfo, error: Int) = Unit
-                        override fun onServiceResolved(info: NsdServiceInfo) {
-                            val at = (if (Build.VERSION.SDK_INT >= 34) info.hostAddresses else listOfNotNull(info.host)).firstOrNull { it is Inet4Address }?.hostAddress ?: return
-                            if (closed || at == tv.host && info.port == tv.port) return
-                            moved(tv.copy(host = at, port = info.port))
-                            synchronized(waiting) { waiting.notifyAll() }
-                        }
-                    })
-                }
+        finder = RemoteFinder(app, { found ->
+            if (!closed && found.id == tv.id) {
+                if (found.host != tv.host || found.port != tv.port) moved(tv.copy(host = found.host, port = found.port))
+                // There again: no need to wait out the pause between two tries.
+                synchronized(waiting) { waiting.notifyAll() }
             }
-            override fun onServiceLost(info: NsdServiceInfo) = Unit
-            override fun onDiscoveryStarted(type: String) = Unit
-            override fun onDiscoveryStopped(type: String) = Unit
-            override fun onStartDiscoveryFailed(type: String, error: Int) = Unit
-            override fun onStopDiscoveryFailed(type: String, error: Int) = Unit
-        }
-        runCatching { nsd()?.discoverServices(REMOTE_SERVICE, NsdManager.PROTOCOL_DNS_SD, l) }.onSuccess { finder = l }
+        })
     }
 
     @Synchronized
     private fun stopFinding() {
-        finder?.let { l -> runCatching { nsd()?.stopServiceDiscovery(l) } }
+        finder?.close()
         finder = null
     }
 
@@ -300,25 +361,33 @@ fun RemoteScreen(onBack: () -> Unit) {
     val tvs by RemoteTvs.list.collectAsState()
     var picked by rememberSaveable { mutableStateOf<String?>(null) }
     var menu by remember { mutableStateOf(false) }
-    val tv = tvs.find { it.id == picked } ?: tvs.firstOrNull()
+    /** Pairing another, with one or more paired already. */
+    var adding by rememberSaveable { mutableStateOf(false) }
+    val tv = (tvs.find { it.id == picked } ?: tvs.firstOrNull()).takeIf { !adding }
+    BackHandler(adding && tvs.isNotEmpty()) { adding = false }
     Column(
         Modifier.fillMaxSize().statusBarsPadding().navigationBarsPadding().imePadding().padding(horizontal = EDGE),
     ) {
         Row(Modifier.fillMaxWidth().padding(vertical = 6.dp), verticalAlignment = Alignment.CenterVertically) {
-            RoundIcon(L.drawable.lucide_ic_arrow_left, onBack)
+            RoundIcon(L.drawable.lucide_ic_arrow_left, { if (adding && tvs.isNotEmpty()) adding = false else onBack() })
             Text(tv?.name ?: "TV remote", Modifier.weight(1f).padding(horizontal = 12.dp), style = Type.title.copy(fontWeight = FontWeight.Bold), maxLines = 1, overflow = TextOverflow.Ellipsis)
             if (tv != null) Tap({ menu = true }, Modifier.semantics { contentDescription = tr("Your TVs") }, CircleShape) { Lc(L.drawable.lucide_ic_settings_2, Modifier.padding(9.dp), size = 22.dp) }
         }
-        if (tv == null) PairFirst()
-        else androidx.compose.runtime.key(tv.key) { Remote(tv) }
+        if (tv == null) AddTv(tvs) {
+            RemoteTvs.use(it)
+            picked = it.id
+            adding = false
+        }
+        else androidx.compose.runtime.key(tv.key) { Remote(tv, onPairAgain = { RemoteTvs.forget(tv); adding = true }) }
     }
     if (menu && tv != null) Sheet(
         title = "Your TVs",
-        options = tvs.map { Option(it.id, it.name) } + Option("remove", "Remove this TV", "To use it again, scan its code again"),
+        options = tvs.map { Option(it.id, it.name) } + Option("add", "Add another TV") + Option("remove", "Remove this TV"),
         selected = tv.id,
         onPick = { id ->
             menu = false
-            if (id == "remove") {
+            if (id == "add") adding = true
+            else if (id == "remove") {
                 RemoteTvs.forget(tv)
                 picked = null
             } else tvs.find { it.id == id }?.let {
@@ -330,28 +399,120 @@ fun RemoteScreen(onBack: () -> Unit) {
     )
 }
 
+/** The TVs there are to pair with, listed as they are found; or the TV's own code, read by the camera. */
 @Composable
-private fun PairFirst() {
-    Column(Modifier.fillMaxSize().padding(horizontal = 12.dp), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.Center) {
-        Lc(L.drawable.lucide_ic_tv, tint = Ink.faint, size = 56.dp)
-        Text("Use this phone as your TV's remote", Modifier.padding(top = 20.dp, bottom = 18.dp), style = Type.title.copy(fontWeight = FontWeight.Bold))
-        listOf(
-            "Open Watchly on your Android TV and go to Settings → Phone remote.",
-            "Choose Add a phone. A code comes up.",
-            "Scan it with this phone's camera, on the same Wi-Fi as the TV.",
-        ).forEachIndexed { i, step ->
-            Row(Modifier.fillMaxWidth().padding(vertical = 8.dp)) {
-                Box(Modifier.size(24.dp).clip(CircleShape).background(Ink.accent), contentAlignment = Alignment.Center) {
-                    Text("${i + 1}", style = Type.meta.copy(color = Ink.onAccent, fontWeight = FontWeight.Bold))
+private fun AddTv(paired: List<RemoteTv>, onPaired: (RemoteTv) -> Unit) {
+    val context = LocalContext.current
+    val found = remember { mutableStateMapOf<String, RemoteTv>() }
+    var asked by remember { mutableStateOf<RemoteTv?>(null) }
+    var problem by remember { mutableStateOf<String?>(null) }
+    LifecycleStartEffect(Unit) {
+        val finder = RemoteFinder(context, { found[it.id] = it }, { found.remove(it) })
+        onStopOrDispose {
+            finder.close()
+            found.clear()
+        }
+    }
+    val scan = rememberLauncherForActivityResult(ScanContract()) { result ->
+        // Nothing read: shut again, or not let use the camera.
+        val text = result.contents ?: return@rememberLauncherForActivityResult
+        remoteScan(text)?.let(onPaired) ?: run { problem = "That isn't a Watchly TV on your home network." }
+    }
+    asked?.let { tv ->
+        TypeCode(tv, onPaired) { why ->
+            problem = why
+            asked = null
+        }
+        return
+    }
+    Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(top = 14.dp, bottom = 24.dp)) {
+        Text("Use this phone as your TV's remote", style = Type.title.copy(fontWeight = FontWeight.Bold))
+        problem?.let { Text(it, Modifier.padding(top = 10.dp), style = Type.meta.copy(color = Ink.warn)) }
+        Text("TVs with Watchly open", Modifier.padding(top = 26.dp, bottom = 4.dp), style = Type.meta)
+        found.values.sortedBy { it.name.lowercase() }.forEach { tv ->
+            Tap({
+                problem = null
+                // Known already: only where it is may be new.
+                paired.find { it.id == tv.id }?.let { onPaired(it.copy(host = tv.host, port = tv.port)) } ?: run { asked = tv }
+            }, Modifier.fillMaxWidth().padding(top = 8.dp), RoundedCornerShape(18.dp)) { pressed ->
+                Row(Modifier.background(if (pressed) Ink.surface2 else Ink.surface).padding(horizontal = 18.dp, vertical = 16.dp), verticalAlignment = Alignment.CenterVertically) {
+                    Lc(L.drawable.lucide_ic_tv, tint = Ink.text, size = 24.dp)
+                    Column(Modifier.weight(1f).padding(horizontal = 16.dp)) {
+                        Text(tv.name, style = Type.label.copy(fontWeight = FontWeight.SemiBold), maxLines = 1, overflow = TextOverflow.Ellipsis)
+                        Text(tv.host, style = Type.meta)
+                    }
+                    Lc(L.drawable.lucide_ic_chevron_right, tint = Ink.faint, size = 20.dp)
                 }
-                Text(step, Modifier.padding(start = 14.dp), style = Type.body)
             }
+        }
+        // Goes on looking with one found: there may be another.
+        Row(Modifier.padding(top = 16.dp, start = 4.dp), verticalAlignment = Alignment.CenterVertically) {
+            Spinner(size = 18.dp)
+            Text(if (found.isEmpty()) "Looking for your TV. Open Watchly on it, with this phone on the same Wi-Fi." else "Searching…", Modifier.padding(start = 14.dp), style = Type.meta)
+        }
+        Button("Scan the TV's code", {
+            problem = null
+            scan.launch(
+                ScanOptions().setDesiredBarcodeFormats(ScanOptions.QR_CODE).setPrompt(tr("Point the camera at the code on the TV")).setBeepEnabled(false).setOrientationLocked(false),
+            )
+        }, Modifier.fillMaxWidth().padding(top = 32.dp), icon = L.drawable.lucide_ic_scan_line)
+        Text("Open Watchly on your Android TV and go to Settings → Phone remote.", Modifier.padding(top = 12.dp), style = Type.meta)
+        Text("Choose Add a phone. A code comes up.", Modifier.padding(top = 2.dp), style = Type.meta)
+    }
+}
+
+/** The digits [tv] is showing for this phone. [onOver]: it can't be reached, or has taken them down. */
+@Composable
+private fun TypeCode(tv: RemoteTv, onPaired: (RemoteTv) -> Unit, onOver: (String?) -> Unit) {
+    val context = LocalContext.current
+    val ask = remember { RemoteAsk(tv.host, tv.port, tv.id) }
+    var shown by remember { mutableStateOf(false) }
+    var typed by remember { mutableStateOf("") }
+    var wrong by remember { mutableStateOf(false) }
+    val focus = remember { FocusRequester() }
+    val over = "Couldn't reach the TV, or its code has gone. Choose it again."
+    BackHandler { onOver(null) }
+    // Closed, whatever it is waiting on gives up, and the TV takes its code down.
+    DisposableEffect(Unit) { onDispose { ask.close() } }
+    LaunchedEffect(Unit) {
+        runCatching { withContext(Dispatchers.IO) { ask.open(phoneName(context)) } }.onFailure {
+            if (it is kotlinx.coroutines.CancellationException) throw it
+            return@LaunchedEffect onOver(over)
+        }
+        shown = true
+    }
+    LaunchedEffect(shown) { if (shown) runCatching { focus.requestFocus() } }
+    LaunchedEffect(typed) {
+        if (typed.length < 4) return@LaunchedEffect
+        val key = runCatching { withContext(Dispatchers.IO) { ask.tryCode(typed) } }.getOrElse {
+            if (it is kotlinx.coroutines.CancellationException) throw it
+            return@LaunchedEffect onOver(over)
+        }
+        if (key != null) return@LaunchedEffect onPaired(tv.copy(key = key))
+        wrong = true
+        typed = ""
+    }
+    Column(Modifier.fillMaxSize().padding(top = 14.dp)) {
+        if (!shown) Row(verticalAlignment = Alignment.CenterVertically) {
+            Spinner(size = 20.dp)
+            Text("Asking the TV for a code…", Modifier.padding(start = 14.dp), style = Type.body)
+        } else {
+            Text("Type the code ${tv.name} is showing", style = Type.title.copy(fontWeight = FontWeight.Bold))
+            Field(
+                typed,
+                // While four are being tried, no more: they would be tried over them on the same line.
+                { new -> if (typed.length < 4) typed = new.filter { it in '0'..'9' }.take(4) },
+                "0000",
+                Modifier.fillMaxWidth().padding(top = 18.dp).focusRequester(focus),
+                digits = true,
+            )
+            if (wrong && typed.isEmpty()) Text("That isn't the code on the TV. Try again.", Modifier.padding(top = 12.dp), style = Type.meta.copy(color = Ink.warn))
         }
     }
 }
 
 @Composable
-private fun Remote(tv: RemoteTv) {
+private fun Remote(tv: RemoteTv, onPairAgain: () -> Unit) {
     val context = LocalContext.current
     var session by remember { mutableStateOf<RemoteSession?>(null) }
     // Only while it is on screen: the TV stays awake for a phone on the line.
@@ -369,10 +530,11 @@ private fun Remote(tv: RemoteTv) {
         if (now == null) Row(Modifier.padding(vertical = 14.dp), verticalAlignment = Alignment.CenterVertically) {
             if (!s.refused) Spinner(size = 20.dp)
             Text(
-                if (s.refused) "This TV no longer knows this phone. Scan the code in its Settings → Phone remote again." else "Looking for your TV. Open Watchly on it, with this phone on the same Wi-Fi.",
-                Modifier.padding(start = 12.dp),
+                if (s.refused) "This TV no longer knows this phone." else "Looking for your TV. Open Watchly on it, with this phone on the same Wi-Fi.",
+                Modifier.weight(1f).padding(start = 12.dp),
                 style = Type.meta,
             )
+            if (s.refused) Button("Pair again", onPairAgain, compact = true)
         }
         now?.field?.let { box -> androidx.compose.runtime.key(box.id) { TypeBox(box, s) } }
         now?.film?.let { FilmCard(it, s) }

@@ -1480,12 +1480,21 @@ Dieses Handy als Fernbedienung für den Fernseher nutzen?
 Ja, nutzen
 Deine Fernseher
 Diesen Fernseher entfernen
-Um ihn wieder zu nutzen, scanne seinen Code erneut
+Weiteren Fernseher hinzufügen
 Nutze dieses Handy als Fernbedienung für deinen Fernseher
 Öffne Watchly auf deinem Android TV und gehe zu Einstellungen → Handy als Fernbedienung.
 Wähle „Handy hinzufügen“. Ein Code erscheint.
-Scanne ihn mit der Kamera dieses Handys, im selben WLAN wie der Fernseher.
-Dieser Fernseher kennt dieses Handy nicht mehr. Scanne den Code unter Einstellungen → Handy als Fernbedienung erneut.
+Code des Fernsehers scannen
+Richte die Kamera auf den Code auf dem Fernseher
+Fernseher mit geöffnetem Watchly
+Erneut koppeln
+Gib den Code ein, den {1} zeigt
+Das ist nicht der Code auf dem Fernseher. Versuch es noch einmal.
+Der Fernseher ist nicht erreichbar oder sein Code ist weg. Wähle ihn erneut.
+Der Fernseher wird nach einem Code gefragt…
+Gib diesen Code auf {1} ein
+Gehe in Watchly auf deinem Handy zu Einstellungen → TV-Fernbedienung und wähle diesen Fernseher. Oder scanne einen Code:
+Dieser Fernseher kennt dieses Handy nicht mehr.
 Dein Fernseher wird gesucht. Öffne dort Watchly, mit diesem Handy im selben WLAN.
 Leiser
 Stumm
