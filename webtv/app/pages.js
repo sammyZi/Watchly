@@ -195,21 +195,22 @@ function homePage() {
     taken[sh.key] = 1;
     rail(sh.key, sh.title, sh.title, into => {
       const known = peekCatalog(sh.url);
-      let shown = [], asked = 0;
-      const fill = metas => { shown = claim(metas); feedRow(into, shown, card); if (!heroWant && shown[0]) setHero(shown[0], true); };
+      let shown = [], asked = 0, from = '';
+      const ids = l => l.map(x => x.id).join();
+      const fill = metas => { from = ids(metas); shown = claim(metas); feedRow(into, shown, card); if (!heroWant && shown[0]) setHero(shown[0], true); };
       const ask = () => { const p = catalog(sh.url); asked = Date.now(); return p; };
       if (known && known.length) fill(known);
-      if (!/^(addon|server):/.test(sh.key)) return ask().then(m => { if (!shown.length) fill(m); });
-      // An addon's or a media server's row follows what is new there, not only at the next start.
+      // A row follows what is new, not only at the next start: an addon's or a media server's all day, the others once a day.
       const turn = m => {
-        if (!m.length) return;
+        if (!m.length || ids(m) === from) return;
         const was = shown;
+        from = ids(m);
         was.forEach(x => { delete onHome[x.id]; });
         shown = claim(m);
-        if (shown.map(x => x.id).join() !== was.map(x => x.id).join()) refill(into, was, shown, at => feed(into, shown, card, Math.max(ROW_FIRST, at + 1), ROW_AHEAD));
+        if (ids(shown) !== ids(was)) refill(into, was, shown, at => feed(into, shown, card, Math.max(ROW_FIRST, at + 1), ROW_AHEAD));
       };
       follow.push(() => { if (Date.now() - asked >= RENEW) ask().then(turn, () => {}); });
-      return ask().then(m => { if (shown.length) turn(m); else fill(m); });
+      return ask().then(m => { if (!shown.length) fill(m); else if (/^(addon|server):/.test(sh.key)) turn(m); });
     });
   });
 

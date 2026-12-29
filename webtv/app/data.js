@@ -52,9 +52,9 @@ let online = true;
 const memo = {}, askedAt = {};
 // An addon's list can be of what came out in the last hour: kept as long as the rest, it looked as if it never changed (Meta.kt's RENEW_AFTER).
 const RENEW = 20 * 60e3;
-// [renew]: asked for again once it is that old. The rest stay for as long as the app is open.
+// [renew]: asked for again once it is that old; the rest after a day, in an app left open for days (Meta.kt).
 function cached(url, ms, renew) {
-  if (memo[url] && !(renew && Date.now() - askedAt[url] >= renew)) return memo[url];
+  if (memo[url] && Date.now() - askedAt[url] < (renew || 864e5)) return memo[url];
   askedAt[url] = Date.now();
   const p = TV.getJSON(url, ms || 15000).then(r => {
     online = p.here = true;
@@ -189,7 +189,7 @@ function searchAll(q) {
   });
 }
 // [old]: a page's, given the copy kept here from another day at once, however old, while the title is asked for again.
-// One kept today is the answer. Without it (new episodes, Upcoming) the title is asked for, once while the app is open.
+// One kept today is the answer. Without it (Upcoming) the title is asked for, once a day while the app is open.
 function getMeta(type, id, old) {
   const tries = [];
   if (isImdb(id)) tries.push(CINEMETA);
@@ -197,7 +197,7 @@ function getMeta(type, id, old) {
   // Saved before the Anime row went by IMDb id: Kitsu's own addon still knows it.
   if (/^kitsu:/.test(id)) tries.push('https://anime-kitsu.strem.fun');
   const urls = tries.map(base => base + '/meta/' + type + '/' + enc(id) + '.json'), typed = m => { m.type = m.type || type; return m; };
-  if (old && !urls.some(u => memo[u] && memo[u].here)) {
+  if (old && !urls.some(u => memo[u] && memo[u].here && Date.now() - askedAt[u] < 864e5)) {
     const u = urls.filter(x => (peek(x) || {}).meta)[0], m = u && peek(u).meta;
     // A series kept from before its first episode is another page than the one it has now.
     if (m && (type !== 'series' || episodesOf(m).length)) {
@@ -842,30 +842,40 @@ function stremioPushAddons() {
 /* ---------- Inbox: new episodes of what you follow ---------- */
 function inbox() { return pstore.get('inbox', []); }
 function unread() { const at = pstore.get('readAt', 0); return AniList.unread + inbox().filter(n => n.at > at).length; }
+// The episodes out by now, oldest first. Specials (season 0) are not new ones, and Cinemeta lists episodes ahead of their date.
+function airedOf(m, now) {
+  const day = v => String(v.released || v.firstAired || '').slice(0, 10);
+  return episodesOf(m).filter(v => v.season > 0 && Date.parse(day(v)) <= now)
+    .sort((a, b) => day(a) < day(b) ? -1 : day(a) > day(b) ? 1 : a.season - b.season || a.episode - b.episode);
+}
+// How often the TV looks for them while the app is open, as on Android (Notifications.kt).
+const ALERTS_MS = 12 * 36e5;
+let alertsAt = 0;
+// Every profile's followed series (Library.kt's NewEpisodes.alerts), told into its own notifications: those with more
+// episodes out than it was last told of. One met for the first time only sets its count, so it never floods.
+// onNew(what to say) for the profile in use. The titles come one after another, from the copy kept a day.
 function episodeAlerts(onNew) {
-  if (!settings().episodeAlerts || pstore.who.guest) return;
-  const last = pstore.get('alertsAt', 0);
   const now = Date.now();
-  if (now - last < 6 * 3600000) return;
-  pstore.set('alertsAt', now);
-  const follow = {};
-  latestPerTitle().forEach(e => { if (e.type === 'series') follow[e.id] = e; });
-  myList().forEach(x => { if (x.type === 'series') follow[x.id] = x; });
-  Object.keys(follow).slice(0, 25).forEach(id => {
-    getMeta('series', id).then(m => {
-      const since = last || now - 7 * 86400000;
-      episodesOf(m).forEach(v => {
-        const at = Date.parse(v.released || v.firstAired || '');
-        if (!(at > since && at <= now) || !v.season) return;
-        const list = inbox();
-        const key = 'ep:' + v.id;
-        if (list.some(n => n.id === key)) return;
-        list.unshift({ id: key, title: m.name, text: epCode(v.season, v.episode) + '  “' + (v.name || v.title || 'Episode ' + v.episode) + '” is out', at: now, link: { id: m.id, type: 'series' }, poster: posterOf(m) });
-        pstore.set('inbox', list.slice(0, 100));
-        if (onNew) onNew(m.name + ': new episode ' + epCode(v.season, v.episode));
-      });
-    }, () => {});
-  });
+  if (now - alertsAt < ALERTS_MS) return Promise.resolve();
+  alertsAt = now;
+  let said = false;
+  return profiles().filter(p => !p.kids && (kvOf(p, 'settings') || {}).episodeAlerts !== false).reduce((before, p) => {
+    const key = k => 'p.' + p.id + '.' + k, all = kvOf(p, 'history') || {}, seen = {};
+    const ids = Object.keys(all).map(k => all[k]).sort((a, b) => b.at - a.at).concat(kvOf(p, 'list') || [])
+      .filter(x => x.type === 'series' && isImdb(x.id) && !seen[x.id] && (seen[x.id] = 1)).slice(0, 25).map(x => x.id);
+    return ids.reduce((done, id) => done.then(() => getMeta('series', id, () => {})).then(m => {
+      const counts = kvOf(p, 'alerted-counts') || {}, aired = airedOf(m, now), more = aired.length - counts[id];
+      if (!episodesOf(m).length || more <= 0) return;
+      counts[id] = aired.length;
+      store.set(key('alerted-counts'), counts);
+      if (!more) return; // met for the first time
+      const v = aired.pop(), name = v.name || v.title || '', note = 'ep:' + id + ':' + v.season + ':' + v.episode, list = kvOf(p, 'inbox') || [];
+      if (list.some(n => n.id === note)) return;
+      store.set(key('inbox'), [{ id: note, title: m.name, text: 'New episode: ' + (more > 1 ? more + ' new episodes, the latest is ' : '') + epCode(v.season, v.episode) + (name.trim() && !/^Episode/.test(name) ? ' · ' + name : ''),
+        at: now, link: { id, type: 'series' }, poster: posterOf(m) }].concat(list).slice(0, 100));
+      if (!said && pstore.who && pstore.who.id === p.id) { said = true; onNew('New episode of ' + m.name); }
+    }).catch(() => {}), before);
+  }, Promise.resolve());
 }
 
 /* ---------- Legal ---------- */

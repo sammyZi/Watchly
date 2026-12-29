@@ -260,6 +260,9 @@ function profilesScreen(onPick, onCancel) {
   openLayer(l);
   paint();
 }
+// Asked often, it looks twice a day: a timer that long would not count the TV's hours asleep.
+function lookForEpisodes() { episodeAlerts(toast).then(paintUnread); }
+setInterval(lookForEpisodes, 30 * 60e3);
 function enterProfile(p) {
   pstore.who = p;
   applyAccent();
@@ -270,7 +273,7 @@ function enterProfile(p) {
     if (document.activeElement === (tabLayer.at || document.body)) refreshTab(); else tabLayer.onShow();
   });
   if (p.kids) loadFamily();
-  setTimeout(() => episodeAlerts(toast), 8000);
+  setTimeout(lookForEpisodes, 8000);
   if (!store.get('toured', false) && !p.guest) return welcome(() => { store.set('toured', true); store.set('whats-new', KEY.VERSION); showTab('Home'); });
   showTab('Home');
   if (whatsNewDue()) whatsNew();

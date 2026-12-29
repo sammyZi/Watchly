@@ -204,8 +204,37 @@ asked.soon.then(r => {
   ctx.TV.getJSON = () => Promise.reject(new Error('offline'));
   clock += 21 * 60e3;
   assert.strictEqual(await ids(own), 'tt2', 'offline: as it was');
-  Date.now = now;
+  ctx.TV.getJSON = () => Promise.resolve({ metas: [{ id: 'tt3', name: 'Day 3', poster: 'p' }] });
+  clock += 864e5;
+  assert.strictEqual(await ids(theirs), 'tt3', 'an app left open: a day at most');
   console.log('addon lists ok');
+
+  // New episodes (Library.kt's alerts): for every profile but the kids', the first look only counting, twice a day at most.
+  const at = d => new Date(clock + d * 864e5).toISOString(), told = [];
+  const videos = [{ season: 0, episode: 1, released: at(-9) }, { season: 1, episode: 1, released: at(-8), name: 'Pilot' }, { season: 1, episode: 2, released: at(-7), name: 'Episode 2' }, { season: 1, episode: 5, released: at(99) }];
+  ctx.TV.getJSON = u => Promise.resolve({ meta: { id: 'tt50', type: 'series', name: 'Show', videos: videos.slice() } });
+  const show = { id: 'tt50', type: 'series', name: 'Show' }, store = ctx.store;
+  store.set('profiles', [{ id: 'a1' }, { id: 'a2' }, { id: 'a3', kids: true }, { id: 'a4' }]);
+  store.set('p.a1.history', { x: Object.assign({ at: 1, t: 1, d: 2 }, show) });
+  ['a2', 'a3', 'a4'].forEach(p => store.set('p.' + p + '.list', [show]));
+  store.set('p.a4.settings', { episodeAlerts: false });
+  run('pstore.who = { id: "a2" }');
+  const look = () => run('episodeAlerts')(t => told.push(t)), texts = p => store.get('p.' + p + '.inbox', []).map(n => n.text);
+  await look();
+  deep([told, texts('a1'), store.get('p.a1.alerted-counts')], [[], [], { tt50: 2 }]);
+  videos.push({ season: 1, episode: 3, released: at(0), name: 'Third' });
+  clock += 11 * 36e5;
+  await look();
+  deep(texts('a1'), []);
+  clock += 864e5;
+  await look();
+  deep([told, texts('a1'), texts('a2'), texts('a3'), texts('a4')], [['New episode of Show'], ['New episode: S1:E3 · Third'], ['New episode: S1:E3 · Third'], [], []]);
+  videos.push({ season: 1, episode: 4, released: at(0), name: 'Episode 4' }, { season: 2, episode: 1, released: at(1) });
+  clock += 2 * 864e5;
+  await look();
+  assert.strictEqual(texts('a1')[0], 'New episode: 2 new episodes, the latest is S2:E1');
+  Date.now = now;
+  console.log('alerts ok');
 }).catch(e => { console.error(e); process.exit(1); });
 
 console.log('data ok');
