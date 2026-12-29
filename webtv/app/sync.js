@@ -51,7 +51,7 @@ function nuvioParse(j, email) { return { access: j.access_token, refresh: j.refr
 function nuvioForget() { nuvioPending = null; nuvioLib.list = []; nuvioLib.paused = []; nuvioLib.films = {}; nuvioLib.episodes = {}; nuvioLib.finishedAt = {}; }
 function nuvioSave(s) {
   pstore.set('nuvio', s);
-  if (!s) nuvioForget();
+  if (!s) { nuvioForget(); nuvioBox.clear(pstore.who); } // the next account signed in to is not the one these were for
 }
 // Signed in: the account's profiles come back; with one it is chosen here, with more the caller asks which.
 function nuvioSignIn(email, password) {
@@ -86,29 +86,48 @@ function nuvioSignOut() {
 // The profile was switched while its sign-in was being renewed: kept for the one that asked, whose old refresh token is
 // spent, and never put in the new one's place. Null: whoever asked for it has gone.
 function keepFor(owner, key, s) { if (owner && !owner.guest) store.set('p.' + owner.id + '.' + key, s); return null; }
-// A refused refresh means the session was ended there: signed out here too.
-function nuvioRefreshed() {
+// A refresh token is good for one renewal: two requests renewing at once, the second was refused and signed the viewer
+// out. So everyone waiting on the same token shares the one renewal.
+const renewing = {};
+function renewOnce(refresh, renew) {
+  const done = () => { delete renewing[refresh]; };
+  if (!renewing[refresh]) { renewing[refresh] = renew(); renewing[refresh].then(done, done); }
+  return renewing[refresh];
+}
+// A refused refresh means the session was ended there: signed out here too. [used]: the one just refused, or about to run out.
+function nuvioRefreshed(used) {
   const old = nuvioSession(), owner = pstore.who;
   if (!old) return Promise.resolve(null);
-  return nuvioFetch('/auth/v1/token?grant_type=refresh_token', null, { refresh_token: old.refresh }).then(j => {
+  if (old.access !== used.access) return Promise.resolve(old); // renewed by another request meanwhile
+  return renewOnce(old.refresh, () => nuvioFetch('/auth/v1/token?grant_type=refresh_token', null, { refresh_token: old.refresh }).then(j => {
     const n = nuvioParse(j, old.email);
     const s = Object.assign({}, old, { access: n.access, refresh: n.refresh, expires: n.expires });
     if (owner !== pstore.who) return keepFor(owner, 'nuvio', s);
     nuvioSave(s);
     return s;
-  }, e => { if ((e.code === 400 || e.code === 401) && owner === pstore.who) nuvioSave(null); return null; });
+  }, e => { if ((e.code === 400 || e.code === 401) && owner === pstore.who) nuvioSave(null); return null; }));
 }
 function nuvioAuthed(call) {
   const now = nuvioSession(), owner = pstore.who;
   if (!now) return Promise.resolve(null);
-  return (now.expires - Date.now() < 60000 ? nuvioRefreshed() : Promise.resolve(now)).then(s => {
+  return (now.expires - Date.now() < 60000 ? nuvioRefreshed(now) : Promise.resolve(now)).then(s => {
     if (!s) return null;
-    return call(s).catch(e => { if (e.code !== 401 || owner !== pstore.who) throw e; return nuvioRefreshed().then(again => again ? call(again) : null); });
+    return call(s).catch(e => { if (e.code !== 401 || owner !== pstore.who) throw e; return nuvioRefreshed(s).then(again => again ? call(again) : null); });
   });
 }
 function nuvioRpc(name, body, profiled) {
   return nuvioAuthed(s => { if (profiled !== false) body.p_profile_id = s.profile; return nuvioFetch('/rest/v1/rpc/' + name, s, body); });
 }
+// [[name, body]] told in the background: what doesn't go through waits. Each says which of the account's profiles it is
+// for: another may be chosen by the time it goes. A row of a profile switched away from waits until it is back.
+const nuvioBox = outbox('nuvio-queue', (row, who) => who !== pstore.who ? Promise.reject(new Error('not now'))
+  : nuvioAuthed(s => nuvioFetch('/rest/v1/rpc/' + row.name, s, row.body).then(() => true)).then(ok => { if (!ok) throw new Error('not now'); }));
+function nuvioSend(calls) {
+  const profile = nuvioSession().profile;
+  nuvioBox.add(pstore.who, calls.map(c => ({ name: c[0], body: Object.assign({ p_profile_id: profile }, c[1]) })));
+}
+// Back online, or back to the app: what couldn't be sent goes.
+function sendWaiting() { if (pstore.who) [stremioBox, nuvioBox].forEach(b => b.flush(pstore.who).catch(() => {})); }
 function nuvioPages(get) {
   const all = [];
   const step = i => get(i).then(page => { if (page == null) return null; page.forEach(x => all.push(x)); return page.length < NPAGE || i >= 39 ? all : step(i + 1); });
@@ -118,11 +137,12 @@ function nuvioLoad() {
   nuvioForget(); // what is there may be the last profile's
   if (!nuvioSession()) return Promise.resolve();
   const owner = pstore.who;
-  return Promise.all([
+  // What waits goes first, or what comes back undoes what was changed here with no network.
+  return nuvioBox.flush(owner).then(() => owner !== pstore.who ? [] : Promise.all([
     nuvioRpc('sync_pull_watch_progress', { p_limit: 200 }),
     nuvioPages(i => nuvioRpc('sync_pull_watched_items', { p_page: i + 1, p_page_size: NPAGE })),
     nuvioPages(i => nuvioRpc('sync_pull_library', { p_limit: NPAGE, p_offset: i * NPAGE }))
-  ]).then(r => {
+  ])).then(r => {
     if (owner !== pstore.who) return;
     const tt = x => String(x.content_id || '').indexOf('tt') === 0;
     const lib = (r[2] || []).filter(tt), names = {}, finished = {};
@@ -179,14 +199,17 @@ function nuvioBacklog() {
 }
 function nuvioKey(r) { return r.season != null ? r.content_id + '_s' + r.season + 'e' + r.episode : r.content_id; }
 // Watched rows, 500 to a call as Nuvio's own clients send them, and each no longer part-way there either.
-function nuvioPushWatched(rows) {
-  let p = Promise.resolve();
-  const owner = pstore.who, mine = f => owner === pstore.who ? f() : null; // not to the account of a profile switched to
+function nuvioWatchedCalls(rows) {
+  const calls = [];
   for (let i = 0; i < rows.length; i += NPAGE) {
     const some = rows.slice(i, i + NPAGE);
-    p = p.then(() => mine(() => nuvioRpc('sync_push_watched_items', { p_items: some }))).then(() => mine(() => nuvioRpc('sync_delete_watch_progress', { p_keys: some.map(nuvioKey) })));
+    calls.push(['sync_push_watched_items', { p_items: some }], ['sync_delete_watch_progress', { p_keys: some.map(nuvioKey) }]);
   }
-  return p;
+  return calls;
+}
+function nuvioPushWatched(rows) {
+  const owner = pstore.who; // not to the account of a profile switched to
+  return nuvioWatchedCalls(rows).reduce((p, c) => p.then(() => owner === pstore.who ? nuvioRpc(c[0], c[1]) : null), Promise.resolve());
 }
 function nuvioImportAddons() {
   return nuvioAuthed(s => nuvioFetch('/rest/v1/addons?select=url,enabled&profile_id=eq.' + s.addons + '&order=sort_order', s, null, 'GET')).then(rows => {
@@ -286,26 +309,27 @@ function makeTracker(c) {
     post(c.revoke, { token: gone.access, client_id: t.clientId }).catch(() => {});
   };
   // A refused refresh means the app was taken away there: signed out here too.
-  function refreshed() {
+  function refreshed(used) {
     const old = tokens(), owner = pstore.who;
     if (!old) return Promise.resolve(null);
+    if (old.access !== used.access) return Promise.resolve(old); // renewed by another request meanwhile
     if (!old.refresh) { save(null); return Promise.resolve(null); }
-    return post(c.token, { grant_type: 'refresh_token', client_id: t.clientId, refresh_token: old.refresh }).then(r => {
+    return renewOnce(old.refresh, () => post(c.token, { grant_type: 'refresh_token', client_id: t.clientId, refresh_token: old.refresh }).then(r => {
       const tk = r.ok && parseTokens(r.json);
       if (!tk) { if ((r.status === 400 || r.status === 401) && owner === pstore.who) save(null); return null; }
       if (!tk.refresh) tk.refresh = old.refresh;
       if (owner !== pstore.who) return keepFor(owner, key, tk);
       save(tk);
       return tk;
-    });
+    }));
   }
   function authed(call) {
     const now = tokens(), owner = pstore.who;
     if (!now) return Promise.resolve(null);
-    return (now.expires - Date.now() < 86400000 ? refreshed() : Promise.resolve(now)).then(tk => {
+    return (now.expires - Date.now() < 86400000 ? refreshed(now) : Promise.resolve(now)).then(tk => {
       if (!tk) return null;
       // Refused after a switch: the tokens held now are another profile's.
-      return call(tk).then(r => r.status === 401 ? owner !== pstore.who ? null : refreshed().then(again => again ? call(again) : null) : r);
+      return call(tk).then(r => r.status === 401 ? owner !== pstore.who ? null : refreshed(tk).then(again => again ? call(again) : null) : r);
     });
   }
   const send = (tk, path, body) => trackFetch(url(path), { method: body === undefined ? 'GET' : 'POST', ms: 60000, headers: { Authorization: 'Bearer ' + tk.access, 'Content-Type': 'application/json' }, body: body === undefined ? undefined : body });
@@ -393,7 +417,7 @@ const TRACKERS = [
 const ANILIST_API = 'https://graphql.anilist.co';
 const ANILIST_MAP = 'https://raw.githubusercontent.com/Fribb/anime-lists/master/anime-list-mini.json';
 const ANILIST_WAIT_MS = 60000; // calibration knob: AniList's rate limit resets each minute
-const AniList = { lib: { films: {}, episodes: {}, upNext: [], seen: [] }, byImdb: null, byId: null, parts: {}, flushing: false, mapping: null, onChange: null };
+const AniList = { lib: { films: {}, episodes: {}, upNext: [], seen: [] }, byImdb: null, byId: null, parts: {}, flushing: false, mapping: null, onChange: null, unread: 0 /* AniList's own count of its notifications */ };
 function aniTokens() { const t = pstore.get('anilist', null); return t && t.expires > Date.now() ? t : null; }
 function aniIsFilm(a) { return a.type === 'MOVIE'; }
 function aniIsSeries(a) { return a.type === 'TV' || a.type === 'TV_SHORT' || a.type === 'ONA'; }
@@ -504,7 +528,7 @@ function aniFurthestOnly(targets) {
 }
 function aniSave(next) {
   pstore.set('anilist', next);
-  if (!next) { AniList.lib = { films: {}, episodes: {}, upNext: [], seen: [] }; ['anilist-queue', 'anilist-library', 'anilist-caught'].forEach(k => pstore.set(k, null)); }
+  if (!next) { AniList.unread = 0; AniList.lib = { films: {}, episodes: {}, upNext: [], seen: [] }; ['anilist-queue', 'anilist-library', 'anilist-caught'].forEach(k => pstore.set(k, null)); }
   mergeTrackers();
   if (AniList.onChange) AniList.onChange();
 }
@@ -597,11 +621,39 @@ function aniFlush() {
   };
   aniMapping().then(ok => ok ? next() : done(), done);
 }
+/* AniList's own notifications: an episode aired, a follow, a like or reply, a title changed. */
+// The latest 30, newest first, [read] marking them read there too, as AniList's own page does on opening.
+function aniNotices(read) {
+  const owner = pstore.who, media = 'media{id title{english romaji} coverImage{medium}}';
+  const some = (names, what) => names.map(n => '... on ' + n + 'Notification{id context createdAt ' + what + '}').join(' ');
+  const query = 'query($r:Boolean){Page(perPage:30){notifications(resetNotificationCount:$r){... on AiringNotification{id episode contexts createdAt ' + media + '} ' +
+    some(['Following', 'ActivityMessage', 'ActivityMention', 'ActivityReply', 'ActivityReplySubscribed', 'ActivityLike', 'ActivityReplyLike',
+      'ThreadCommentMention', 'ThreadCommentReply', 'ThreadCommentSubscribed', 'ThreadCommentLike', 'ThreadLike'], 'user{name}') + ' ' +
+    some(['RelatedMediaAddition', 'MediaDataChange', 'MediaMerge'], media) + ' ' + some(['MediaDeletion'], 'deletedMediaTitle') + '}}}';
+  return aniMapping().then(() => owner === pstore.who ? aniGql(query, { r: read }) : null).then(d => {
+    if (owner !== pstore.who) return [];
+    if (read) aniUnread(0);
+    return ((d && d.Page && d.Page.notifications) || []).map(aniNoticeOf).filter(Boolean);
+  });
+}
+// { id, text, at, poster, title: the page it opens, when the mapping ties it to one here }; null for one that says nothing.
+function aniNoticeOf(n) {
+  if (!n.id) return null; // a kind not asked for
+  const t = n.media && n.media.title, name = t && (t.english || t.romaji), said = n.context || '';
+  const text = n.contexts ? (n.contexts.length >= 3 ? n.contexts[0] + n.episode + n.contexts[1] + (name || 'a show') + n.contexts[2] : 'Episode ' + n.episode + ' of ' + (name || 'a show') + ' aired.')
+    : n.user ? (n.user.name || 'Someone') + said : name ? name + said : n.deletedMediaTitle !== undefined ? (n.deletedMediaTitle || '') + said : null;
+  if (text == null) return null;
+  const a = n.media && AniList.byId && AniList.byId[n.media.id];
+  return { id: n.id, text: text.trim(), at: (n.createdAt || 0) * 1000, poster: (n.media && n.media.coverImage && n.media.coverImage.medium) || '',
+    title: a ? { id: a.imdb, type: aniIsFilm(a) ? 'movie' : 'series', name: name || '' } : null };
+}
+function aniUnread(n) { AniList.unread = n; if (AniList.onChange) AniList.onChange(); }
 // The anime list, back as films and episodes by IMDb title and season, and what is being watched there.
 function aniPull() {
   const tk = aniTokens();
   if (!tk || !tk.user) return Promise.resolve();
   const owner = pstore.who;
+  aniGql('query{Viewer{unreadNotificationCount}}').then(d => { if (owner === pstore.who) aniUnread(d.Viewer.unreadNotificationCount || 0); }, () => {});
   return aniMapping().then(ok => {
     if (!ok) return;
     const rows = [];
@@ -651,6 +703,7 @@ function aniPull() {
   }).catch(() => {});
 }
 function aniLoad() {
+  AniList.unread = 0; // the last profile's
   AniList.lib = aniTokens() ? pstore.get('anilist-library', null) || { films: {}, episodes: {}, upNext: [], seen: [] } : { films: {}, episodes: {}, upNext: [], seen: [] };
   if (aniTokens()) { aniCatchUp(); aniFlush(); aniPull(); }
 }
@@ -712,25 +765,25 @@ syncers.push({
     const m = ctx.meta, ep = partsOf(ctx.videoId).ep;
     if (!stremioAccount() || !isImdb(m.id) || !(t / d >= 0.02 && t / d < WATCHED_AT) || (m.type === 'series' && !ep)) return;
     stremioLib.paused = [{ id: m.id, type: m.type, name: m.name, poster: posterOf(m), background: m.background, year: m.releaseInfo || m.year || '', progress: t / d * 100, ep, mtime: Date.now() }].concat(stremioLib.paused.filter(p => p.id !== m.id));
-    stremioUpdate(m, s => { s.timeOffset = Math.round(t * 1000); s.duration = Math.round(d * 1000); s.lastWatched = new Date().toISOString(); if (ep) s.video_id = ctx.videoId; });
+    stremioUpdate(m, { state: Object.assign({ timeOffset: Math.round(t * 1000), duration: Math.round(d * 1000), lastWatched: new Date().toISOString() }, ep ? { video_id: ctx.videoId } : null) });
   },
   watched(items, m) {
     const ep = items.length && items[items.length - 1].ep;
     if (!stremioAccount() || !items.length || !isImdb(m.id) || (m.type === 'series' && !ep)) return;
     items.forEach(x => { if (x.ep) addEp(stremioLib, m.id, x.ep.season, x.ep.episode); else stremioLib.films[m.id] = 1; });
     stremioLib.paused = stremioLib.paused.filter(p => p.id !== m.id);
-    stremioUpdate(m, s => { s.timesWatched = (s.timesWatched || 0) + 1; s.flaggedWatched = 1; s.timeOffset = 0; s.lastWatched = new Date().toISOString(); if (ep) s.video_id = m.id + ':' + ep.season + ':' + ep.episode; });
+    stremioUpdate(m, { played: true, state: Object.assign({ flaggedWatched: 1, timeOffset: 0, lastWatched: new Date().toISOString() }, ep ? { video_id: m.id + ':' + ep.season + ':' + ep.episode } : null) });
   },
   unwatched(items, m) {
     if (!stremioAccount() || !isImdb(m.id)) return;
     items.forEach(x => { if (x.ep) delete (stremioLib.episodes[m.id] || {})[x.ep.season + ':' + x.ep.episode]; else delete stremioLib.films[m.id]; });
     delete stremioLib.finishedAt[m.id];
-    stremioUpdate(m, s => { if (items.some(x => !x.ep || s.video_id === m.id + ':' + x.ep.season + ':' + x.ep.episode)) s.timesWatched = s.flaggedWatched = s.timeOffset = 0; });
+    stremioUpdate(m, { state: { timesWatched: 0, flaggedWatched: 0, timeOffset: 0 }, only: items.some(x => !x.ep) ? undefined : items.map(x => m.id + ':' + x.ep.season + ':' + x.ep.episode) });
   },
   list(m, on) {
     if (!stremioAccount()) return;
     if (!on) stremioLib.list = stremioLib.list.filter(x => x.id !== m.id);
-    stremioUpdate(m, null, on);
+    stremioUpdate(m, { keep: on });
   }
 });
 
@@ -741,7 +794,7 @@ syncers.push({
     const e = { content_id: x.imdb, content_type: x.ep ? 'series' : 'movie', video_id: ctx.videoId, position: Math.round(t * 1000), duration: Math.round(d * 1000), last_watched: Date.now() };
     if (x.ep) { e.season = x.ep.season; e.episode = x.ep.episode; }
     nuvioLib.paused = [{ id: x.imdb, type: e.content_type, name: ctx.meta.name, progress: t / d * 100, ep: x.ep, mtime: Date.now(), t }].concat(nuvioLib.paused.filter(p => p.id !== x.imdb));
-    nuvioRpc('sync_push_watch_progress', { p_entries: [e] }).catch(() => {});
+    nuvioRpc('sync_push_watch_progress', { p_entries: [e] }).catch(() => {}); // not kept: nuvioBacklog sends this TV's spots itself
   },
   watched(items, m) {
     if (!nuvioSession()) return;
@@ -752,7 +805,7 @@ syncers.push({
       if (x.ep) { r.season = x.ep.season; r.episode = x.ep.episode; }
       return r;
     });
-    nuvioPushWatched(rows).catch(() => {});
+    nuvioSend(nuvioWatchedCalls(rows));
   },
   unwatched(items) {
     if (!nuvioSession()) return;
@@ -760,13 +813,13 @@ syncers.push({
       if (x.ep) delete (nuvioLib.episodes[x.imdb] || {})[x.ep.season + ':' + x.ep.episode]; else delete nuvioLib.films[x.imdb];
       return x.ep ? { content_id: x.imdb, season: x.ep.season, episode: x.ep.episode } : { content_id: x.imdb };
     });
-    for (let i = 0; i < keys.length; i += NPAGE) nuvioRpc('sync_delete_watched_items', { p_keys: keys.slice(i, i + NPAGE) }).catch(() => {});
+    for (let i = 0; i < keys.length; i += NPAGE) nuvioSend([['sync_delete_watched_items', { p_keys: keys.slice(i, i + NPAGE) }]]);
   },
   list(m, on) {
     if (!nuvioSession() || !isImdb(m.id)) return;
     const type = m.type === 'movie' ? 'movie' : 'series';
     nuvioLib.list = on ? [{ id: m.id, type, name: m.name, poster: posterOf(m), year: m.releaseInfo || m.year || '', at: Date.now() }].concat(nuvioLib.list.filter(x => x.id !== m.id)) : nuvioLib.list.filter(x => x.id !== m.id);
-    (on ? nuvioRpc('sync_push_library_items', { p_items: [{ content_id: m.id, content_type: type, name: m.name, poster: posterOf(m) || null, release_info: m.releaseInfo || m.year || null, added_at: Date.now() }] })
-      : nuvioRpc('sync_delete_library_items', { p_keys: [{ content_id: m.id, content_type: type }] })).catch(() => {});
+    nuvioSend([on ? ['sync_push_library_items', { p_items: [{ content_id: m.id, content_type: type, name: m.name, poster: posterOf(m) || null, release_info: m.releaseInfo || m.year || null, added_at: Date.now() }] }]
+      : ['sync_delete_library_items', { p_keys: [{ content_id: m.id, content_type: type }] }]]);
   }
 });

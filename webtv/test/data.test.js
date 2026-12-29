@@ -180,10 +180,16 @@ const backup = { app: 'watchly', version: 1, data: {
   saved: JSON.stringify([{ imdb: 'tt6', kind: 'movie', title: 'Film', at: 5 }]),
   searches: JSON.stringify(['dune']),
   settings: JSON.stringify({ subLang: 'EN', playerScale: 'Zoom to fill', subSize: 'large', subColor: 'yellow', partyHoldSec: 45, autoSkipIntro: true,
-    addons: [{ url: 'https://addon.example/manifest.json', on: false, manifest: JSON.stringify({ id: 'x', name: 'X', version: '1', resources: ['stream'], types: ['movie'] }) }] })
+    addons: [{ url: 'https://addon.example/manifest.json', on: false, manifest: JSON.stringify({ id: 'x', name: 'X', version: '1', resources: ['stream'], types: ['movie'], catalogs: [{ type: 'movie', id: 'new' }] }) }] }),
+  'marked-watched': JSON.stringify({ films: ['tt8'], episodes: { tt5: ['1:1', '1:2'] } }),
+  homeOrder: JSON.stringify(['list', 'chart:tv', 'shelf:movie:addon:' + run('javaHash')('https://addon.example|movie|new'), 'shelf:movie:trending', 'shelf:tv:Drama']),
+  homeHidden: JSON.stringify(['upcoming'])
 } };
-assert.strictEqual(run('restoreBackup')(JSON.stringify(backup)), 4);
-const h = run('history()')['tt5:1:4'];
+// Java's own: 99162322, and -2147483648 taken as unsigned.
+deep(['hello', 'polygenelubricants'].map(run('javaHash')), [(99162322).toString(36), (2147483648).toString(36)]);
+assert.strictEqual(run('restoreBackup')(JSON.stringify(backup)), 5);
+deep(Object.keys(run('marks()')), ['tt8', 'tt5:1:1', 'tt5:1:2']);
+deep([run('settings().homeOrder'), run('settings().homeHidden')], [['list', 'chart:series', 'addon:https://addon.example:movie:new', 'shelf:movie:', 'shelf:series:Drama'], ['upcoming']]);const h = run('history()')['tt5:1:4'];
 assert.strictEqual(h.t, 600);
 assert.strictEqual(h.stream.infoHash, 'a'.repeat(40));
 assert.strictEqual(h.stream.behaviorHints.filename, 'Show.S01E04.mkv');
@@ -253,8 +259,46 @@ asked.soon.then(r => {
   ctx.TV.getJSON = () => Promise.reject(new Error('offline'));
   clock += 21 * 60e3;
   assert.strictEqual(await ids(own), 'tt2', 'offline: as it was');
-  Date.now = now;
+  ctx.TV.getJSON = () => Promise.resolve({ metas: [{ id: 'tt3', name: 'Day 3', poster: 'p' }] });
+  clock += 864e5;
+  assert.strictEqual(await ids(theirs), 'tt3', 'an app left open: a day at most');
   console.log('addon lists ok');
+
+  // New episodes (Library.kt's alerts): for every profile but the kids', the first look only counting, twice a day at most.
+  const at = d => new Date(clock + d * 864e5).toISOString(), told = [];
+  const videos = [{ season: 0, episode: 1, released: at(-9) }, { season: 1, episode: 1, released: at(-8), name: 'Pilot' }, { season: 1, episode: 2, released: at(-7), name: 'Episode 2' }, { season: 1, episode: 5, released: at(99) }];
+  ctx.TV.getJSON = u => Promise.resolve({ meta: { id: 'tt50', type: 'series', name: 'Show', videos: videos.slice() } });
+  const show = { id: 'tt50', type: 'series', name: 'Show' }, store = ctx.store;
+  store.set('profiles', [{ id: 'a1' }, { id: 'a2' }, { id: 'a3', kids: true }, { id: 'a4' }]);
+  store.set('p.a1.history', { x: Object.assign({ at: 1, t: 1, d: 2 }, show) });
+  ['a2', 'a3', 'a4'].forEach(p => store.set('p.' + p + '.list', [show]));
+  store.set('p.a4.settings', { episodeAlerts: false });
+  run('pstore.who = { id: "a2" }');
+  const look = () => run('episodeAlerts')(t => told.push(t)), texts = p => store.get('p.' + p + '.inbox', []).map(n => n.text);
+  await look();
+  deep([told, texts('a1'), store.get('p.a1.alerted-counts')], [[], [], { tt50: 2 }]);
+  videos.push({ season: 1, episode: 3, released: at(0), name: 'Third' });
+  clock += 11 * 36e5;
+  await look();
+  deep(texts('a1'), []);
+  clock += 864e5;
+  await look();
+  deep([told, texts('a1'), texts('a2'), texts('a3'), texts('a4')], [['New episode of Show'], ['New episode: S1:E3 · Third'], ['New episode: S1:E3 · Third'], [], []]);
+  videos.push({ season: 1, episode: 4, released: at(0), name: 'Episode 4' }, { season: 2, episode: 1, released: at(1) });
+  clock += 2 * 864e5;
+  await look();
+  assert.strictEqual(texts('a1')[0], 'New episode: 2 new episodes, the latest is S2:E1');
+  Date.now = now;
+  console.log('alerts ok');
+
+  // A kids profile's My List and Upcoming: family titles only, from an account by the family list alone, which has no genres.
+  const soon = new Date(now() + 5 * 864e5).toISOString(), genres = { tt61: ['Family'], tt62: ['Horror'], tt63: ['Horror'], tt64: ['Drama'] };
+  ctx.TV.getJSON = u => { const id = /(tt\d+)\.json/.exec(u)[1]; return Promise.resolve({ meta: { id, type: 'movie', name: id, genres: genres[id], released: soon } }); };
+  run('pstore.who = { id: "k1", kids: true }; familyIds = { tt64: 1 }; syncedFilm = () => false; syncedList = () => ["tt63", "tt64"].map(id => ({ id, type: "movie", name: id }))');
+  run('pstore.set("list", ["tt61", "tt62"].map(id => ({ id, type: "movie", name: id })))');
+  deep((await run('kidsList()')).map(x => x.id), ['tt61', 'tt64']);
+  deep((await run('upcoming()')).map(c => c.meta.id).sort(), ['tt61', 'tt64']);
+  console.log('kids ok');
 }).catch(e => { console.error(e); process.exit(1); });
 
 console.log('data ok');

@@ -7,6 +7,7 @@ const vm = require('vm');
 const deep = (a, b, why) => assert.deepStrictEqual(JSON.parse(JSON.stringify(a)), b, why);
 
 const mem = {}, nuvio = { library: [], progress: [], watched: [], calls: [] };
+let tokens = null; // what a renewal, and Simkl, answer: [status, body]
 const answers = { sync_pull_watch_progress: () => nuvio.progress, sync_pull_watched_items: () => nuvio.watched, sync_pull_library: () => nuvio.library };
 const ctx = vm.createContext({
   console, setTimeout, clearTimeout, Promise, JSON, Date, Math, URL,
@@ -14,8 +15,10 @@ const ctx = vm.createContext({
   localStorage: { getItem: k => (k in mem ? mem[k] : null), setItem: (k, v) => { mem[k] = String(v); }, removeItem: k => { delete mem[k]; } },
   document: { documentElement: { style: { setProperty() {} } }, createElement: () => ({ style: {} }), getElementById: () => null, addEventListener() {} },
   TV: { platform: 'web', getJSON: () => Promise.reject(new Error('offline')) },
-  fetch: (url, o) => new Promise(r => setTimeout(() => {
-    const name = url.split('/').pop();
+  fetch: (url, o) => new Promise((r, no) => setTimeout(() => {
+    const name = url.split('/').pop().replace(/&app-name.*/, '');
+    if (nuvio.down) return no(new TypeError('Failed to fetch'));
+    if (/^token|^activities/.test(name) && tokens) { const a = tokens(name, o); if (a) return r({ ok: a[0] < 300, status: a[0], headers: { get: () => null }, text: () => Promise.resolve(JSON.stringify(a[1])) }); }
     nuvio.calls.push([name, JSON.parse(o.body || '{}')]);
     r({ ok: true, status: 200, headers: { get: () => null }, text: () => Promise.resolve(JSON.stringify((answers[name] || (() => null))())) });
   }, 2))
@@ -24,7 +27,7 @@ ctx.window = ctx;
 const read = f => fs.readFileSync(path.join(__dirname, '..', 'app', f), 'utf8');
 vm.runInContext(read('core.js') + '\n' + read('data.js') + '\n' + read('sync.js') + '\nthis.pstore = pstore;', ctx);
 const run = js => vm.runInContext(js, ctx);
-const wait = ms => new Promise(r => setTimeout(r, ms));
+const wait = async ms => { await new Promise(r => setTimeout(r, ms)); await run('nuvioBox.flush(pstore.who)').catch(() => {}); };
 const told = name => nuvio.calls.filter(c => c[0] === name).map(c => c[1]);
 const signedIn = id => run('pstore.who = { id: "' + id + '" }; pstore.set("nuvio", { access: "a", refresh: "r", expires: Date.now() + 9e6, profile: 1, addons: 1 })');
 
@@ -108,5 +111,60 @@ const signedIn = id => run('pstore.who = { id: "' + id + '" }; pstore.set("nuvio
   const shelf = run('watchedShelf()');
   deep(shelf.slice(0, 3).map(x => x.id + ' ' + x.type + ' ' + x.name), ['tt23 movie tt23', 'tt24 series ', 'tt21 movie Saved']);
   deep(shelf.slice(3).map(x => x.id + ' ' + x.name).sort(), ['tt22 Half', 'tt26 Named', 'tt5 ']);
+
+  // My List changed with no network: it waits on the TV, goes ahead of the next load, for the account's profile it was
+  // made in, and signing out forgets it.
+  signedIn('p9');
+  nuvio.down = true;
+  run('toggleList(film("tt10")); setMarked(film("tt11"), ["tt11"], true)');
+  await wait(30);
+  deep(run('nuvioBox.rows(pstore.who)').map(r => r.name), ['sync_push_library_items', 'sync_push_watched_items', 'sync_delete_watch_progress']);
+  nuvio.down = false; nuvio.calls.length = 0;
+  run('pstore.set("nuvio", Object.assign(nuvioSession(), { profile: 2 }))');
+  await run('nuvioLoad()');
+  deep(nuvio.calls.slice(0, 4).map(c => [c[0], c[1].p_profile_id]), [['sync_push_library_items', 1], ['sync_push_watched_items', 1], ['sync_delete_watch_progress', 1], ['sync_pull_watch_progress', 2]]);
+  deep(run('nuvioBox.rows(pstore.who)'), []);
+  nuvio.down = true;
+  run('toggleList(film("tt10"))');
+  await wait(30);
+  run('nuvioSave(null)');
+  deep(run('nuvioBox.rows(pstore.who)'), []);
+  nuvio.down = false;
+
+  // A renewal is shared: a spent refresh token is refused, and a refusal signs out.
+  let fresh = 'r', renewals = 0;
+  tokens = (name, o) => {
+    if (!/^token/.test(name)) return [o.headers.Authorization === 'Bearer a1' ? 200 : 401, {}];
+    const sent = /refresh_token=([^&]*)$/.exec(o.body) || [0, JSON.parse(/^{/.test(o.body) ? o.body : '{}').refresh_token];
+    if (sent[1] !== fresh) return [400, { error: 'spent' }];
+    renewals++; fresh = 'r' + renewals;
+    return [200, { access_token: 'a' + renewals, refresh_token: fresh, expires_in: 9e6 }];
+  };
+  signedIn('p8');
+  run('pstore.set("nuvio", Object.assign(nuvioSession(), { expires: 0 }))');
+  await run('Promise.all([nuvioRpc("x", {}), nuvioRpc("y", {}), nuvioRpc("z", {})])');
+  deep([renewals, run('nuvioSession().refresh')], [1, 'r1']);
+  await run('nuvioRefreshed({ access: "a" })'); // refused with a token renewed since
+  deep([renewals, run('nuvioSession().access')], [1, 'a1']);
+  fresh = 'r'; renewals = 0;
+  run('var simkl = TRACKERS[0]; pstore.set("simkl", { access: "a", refresh: "r", expires: Date.now() + 9e9 }); simkl.pull(); simkl.pull()');
+  await wait(80);
+  deep([renewals, run('simkl.connected()'), run('pstore.get("simkl").access')], [1, true, 'a1']);
+
+  // AniList's own notifications: each kind in its words, tied to a title here where the mapping knows it, and read by being fetched.
+  tokens = null;
+  const media = { id: 7, title: { english: null, romaji: 'Show' }, coverImage: { medium: 'p.jpg' } };
+  answers['graphql.anilist.co'] = () => ({ data: { Page: { notifications: [
+    { id: 1, episode: 3, contexts: ['Episode ', ' of ', ' aired.'], createdAt: 5, media },
+    { id: 2, context: ' started following you.', createdAt: 4, user: { name: 'Ann' } },
+    { id: 3, context: ' was added.', createdAt: 3, media: { id: 8, title: { english: 'Other' } } },
+    { id: 4, context: ' was deleted.', createdAt: 2, deletedMediaTitle: 'Gone' }, {}
+  ] } } });
+  run('pstore.set("anilist", { access: "t", expires: Date.now() + 9e9, user: 1 }); aniUseLines(["tt77 7 1 TV"]); AniList.unread = 2; var said = 0; AniList.onChange = () => { said++; }');
+  deep((await run('aniNotices(true)')).map(n => [n.text, n.at, n.poster, n.title]), [
+    ['Episode 3 of Show aired.', 5000, 'p.jpg', { id: 'tt77', type: 'series', name: 'Show' }],
+    ['Ann started following you.', 4000, '', null], ['Other was added.', 3000, '', null], ['Gone was deleted.', 2000, '', null]]);
+  deep([run('unread()'), run('said')], [0, 1]);
   console.log('accounts ok');
+  process.exit(0); // the half minutes its requests were given are still running
 })().catch(e => { console.error(e); process.exit(1); });

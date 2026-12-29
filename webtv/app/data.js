@@ -54,9 +54,9 @@ let online = true;
 const memo = {}, askedAt = {};
 // An addon's list can be of what came out in the last hour: kept as long as the rest, it looked as if it never changed (Meta.kt's RENEW_AFTER).
 const RENEW = 20 * 60e3;
-// [renew]: asked for again once it is that old. The rest stay for as long as the app is open.
+// [renew]: asked for again once it is that old; the rest after a day, in an app left open for days (Meta.kt).
 function cached(url, ms, renew) {
-  if (memo[url] && !(renew && Date.now() - askedAt[url] >= renew)) return memo[url];
+  if (memo[url] && Date.now() - askedAt[url] < (renew || 864e5)) return memo[url];
   askedAt[url] = Date.now();
   const p = TV.getJSON(url, ms || 15000).then(r => {
     online = p.here = true;
@@ -191,7 +191,7 @@ function searchAll(q) {
   });
 }
 // [old]: a page's, given the copy kept here from another day at once, however old, while the title is asked for again.
-// One kept today is the answer. Without it (new episodes, Upcoming) the title is asked for, once while the app is open.
+// One kept today is the answer. Without it (Upcoming) the title is asked for, once a day while the app is open.
 function getMeta(type, id, old) {
   const tries = [];
   if (isImdb(id)) tries.push(CINEMETA);
@@ -199,7 +199,7 @@ function getMeta(type, id, old) {
   // Saved before the Anime row went by IMDb id: Kitsu's own addon still knows it.
   if (/^kitsu:/.test(id)) tries.push('https://anime-kitsu.strem.fun');
   const urls = tries.map(base => base + '/meta/' + type + '/' + enc(id) + '.json'), typed = m => { m.type = m.type || type; return m; };
-  if (old && !urls.some(u => memo[u] && memo[u].here)) {
+  if (old && !urls.some(u => memo[u] && memo[u].here && Date.now() - askedAt[u] < 864e5)) {
     const u = urls.filter(x => (peek(x) || {}).meta)[0], m = u && peek(u).meta;
     // A series kept from before its first episode is another page than the one it has now.
     if (m && (type !== 'series' || episodesOf(m).length)) {
@@ -719,7 +719,12 @@ function filmsSeen() {
 // As it is shown: with the accounts' own, each title once, and no film already watched (Store.kt's myList).
 function shownList() {
   const mine = myList(), seen = filmsSeen();
-  return mine.concat(syncedList().filter(x => !mine.some(y => y.id === x.id))).filter(m => !(m.type === 'movie' && seen(m.id)));
+  return mine.concat(kidsOnly(syncedList()).filter(x => !mine.some(y => y.id === x.id))).filter(m => !(m.type === 'movie' && seen(m.id)));
+}
+// Of it, what a kids profile's Home may show, by each title's own genres: the profile may have been a grown-up's before.
+function kidsList() {
+  return Promise.all(shownList().slice(0, 40).map(m => getMeta(m.type === 'series' ? 'series' : 'movie', m.id, () => {}).catch(() => m).then(full => kidsOnly([full]).length ? m : null)))
+    .then(l => l.filter(Boolean));
 }
 /* ---------- The rail's "Can't decide?" (PressMe.kt): a title at random, of what is asked for ---------- */
 // The genres the anime catalogue has too, by the same names.
@@ -788,6 +793,44 @@ function rememberSearch(q) {
   return l;
 }
 
+/* ---------- What an account hasn't been told yet (Outbox.kt) ---------- */
+// Per profile, and kept on the TV: a title taken off My List with no network was never sent, and the next load put it back.
+// Sent in order, one at a time, by send(row, who) → a Promise: two of Stremio's at once lost one of them.
+function kvOf(who, k) { return who.guest ? guestMemory[k] : store.get('p.' + who.id + '.' + k, null); }
+function outbox(key, send) {
+  let busy = null, of = null, refusals = 0;
+  const keep = (who, l) => { if (who.guest) guestMemory[key] = l; else store.set('p.' + who.id + '.' + key, l.length ? l : null); };
+  const box = {
+    rows: who => kvOf(who, key) || [],
+    clear(who) { keep(who, []); },
+    add(who, some) { keep(who, box.rows(who).concat(some)); box.flush(who).catch(() => {}); },
+    // Fails when the service can't be reached or is busy: the rest waits for the next time. One at it already takes the
+    // new rows along: with no answer coming, each would wait out its own half minute.
+    flush(who) {
+      if (busy && of === who) return busy;
+      const mine = (busy || Promise.resolve()).catch(() => {}).then(() => next(who)), done = () => { if (busy === mine) busy = null; };
+      busy = mine; of = who;
+      mine.then(done, done);
+      return mine;
+    }
+  };
+  function next(who) {
+    const row = box.rows(who)[0];
+    if (!row) return null;
+    return send(row, who).catch(e => {
+      // A change it can't take must not hold back the others for good: refused, or five times an error of its own.
+      const code = e.status || e.code || 0, refused = code >= 400 && code < 500 && [401, 408, 429].indexOf(code) < 0;
+      if (!refused && (code < 500 || ++refusals < 5)) throw e;
+    }).then(() => {
+      refusals = 0;
+      const now = box.rows(who);
+      if (JSON.stringify(now[0]) === JSON.stringify(row)) keep(who, now.slice(1)); // cleared meanwhile, by a sign-out: nothing to drop
+      return next(who);
+    });
+  }
+  return box;
+}
+
 /* ---------- Stremio: link sign-in, addons, library both ways ---------- */
 // episodes: only the one last played, when it was finished — a show's others are in Stremio's compressed `watched`, not read.
 const stremioLib = { list: [], paused: [], films: {}, episodes: {}, finishedAt: {} };
@@ -797,13 +840,14 @@ function stremioCall(method, body, acct) {
   if (!acct) return Promise.reject(new Error('Not signed in'));
   body.authKey = acct.authKey;
   body.type = body.type || method.charAt(0).toUpperCase() + method.slice(1);
-  return TV.postJSON(STREMIO_API + method, body, 30000).then(r => { if (r.error) throw new Error(r.error.message || 'Stremio refused'); return r.result; });
+  return TV.postJSON(STREMIO_API + method, body, 30000).then(r => { if (r.error) throw Object.assign(new Error(r.error.message || 'Stremio refused'), { status: 400 }); return r.result; });
 }
 function stremioLoad() {
   stremioLib.list = []; stremioLib.paused = []; stremioLib.films = {}; stremioLib.episodes = {}; stremioLib.finishedAt = {};
   if (!stremioAccount()) return Promise.resolve();
   const owner = pstore.who;
-  return stremioCall('datastoreGet', { collection: 'libraryItem', all: true, ids: [] }).then(items => {
+  // What waits goes first, or what comes back undoes what was changed here with no network.
+  return stremioBox.flush(owner).then(() => owner === pstore.who ? stremioCall('datastoreGet', { collection: 'libraryItem', all: true, ids: [] }) : null).then(items => {
     if (owner !== pstore.who) return; // another profile's by now
     (items || []).forEach(it => {
       if (!it || !it._id || it.type === 'other') return;
@@ -839,16 +883,31 @@ function stremioItem(old, m, change, keep) {
   if (keep != null) { o.removed = !keep; o.temp = false; }
   return o;
 }
-let stremioWrites = Promise.resolve();
-// Read, changed and written back, one at a time: two reads before either write lost one of them. A read that failed
-// writes nothing, as a new item would take the title's progress away.
-function stremioUpdate(m, change, keep) {
-  const acct = stremioAccount(); // now: the profile may be another's by the time it is written
-  stremioWrites = stremioWrites.then(() => stremioCall('datastoreGet', { collection: 'libraryItem', ids: [m.id], all: false }, acct)).then(items => {
-    if (!Array.isArray(items)) throw new Error('Stremio sent no items');
-    return stremioCall('datastorePut', { collection: 'libraryItem', changes: [stremioItem(items.filter(x => x && x._id === m.id)[0], m, change, keep)] }, acct);
-  }).catch(() => {});
-  return stremioWrites;
+// How long a change can have waited to be sent and still be the last word: clocks differ from device to device.
+const STREMIO_LATE_MS = 5 * 60e3;
+// The item [old] with one change made here ([row], as stremioUpdate queues it). One that waited for the network leaves
+// the state alone if the title was watched since, on another device.
+function stremioChanged(old, row, now) {
+  const since = now - row.at > STREMIO_LATE_MS && (Date.parse((old && old.state && old.state.lastWatched) || '') || 0) > row.at;
+  return stremioItem(old, row.m, s => {
+    if (since || (row.only && row.only.indexOf(s.video_id) < 0)) return;
+    Object.assign(s, row.state);
+    if (row.played) s.timesWatched = (s.timesWatched || 0) + 1;
+  }, row.keep);
+}
+// Read, changed and written back. A read that failed writes nothing, as a new item would take the title's progress away.
+const stremioBox = outbox('stremio-queue', (row, who) => {
+  const acct = kvOf(who, 'stremio'); // the one it was made for: the profile in use may be another by now
+  if (!acct) return Promise.reject(new Error('Not signed in'));
+  return stremioCall('datastoreGet', { collection: 'libraryItem', ids: [row.m.id], all: false }, acct).then(items => {
+    if (!Array.isArray(items)) throw Object.assign(new Error('Stremio sent no items'), { status: 500 });
+    return stremioCall('datastorePut', { collection: 'libraryItem', changes: [stremioChanged(items.filter(x => x && x._id === row.m.id)[0], row, Date.now())] }, acct);
+  });
+});
+// o: { keep: in the library or out of it; state: put into its state, only while its last played is one of [only], if given;
+// played: once more }.
+function stremioUpdate(m, o) {
+  stremioBox.add(pstore.who, [Object.assign({ m: { id: m.id, name: m.name, type: m.type, poster: posterOf(m) }, at: Date.now() }, o)]);
 }
 function stremioImportAddons() {
   return stremioCall('addonCollectionGet', { update: true }).then(r => {
@@ -879,31 +938,41 @@ function stremioPushAddons() {
 
 /* ---------- Inbox: new episodes of what you follow ---------- */
 function inbox() { return pstore.get('inbox', []); }
-function unread() { const at = pstore.get('readAt', 0); return inbox().filter(n => n.at > at).length; }
+function unread() { const at = pstore.get('readAt', 0); return AniList.unread + inbox().filter(n => n.at > at).length; }
+// The episodes out by now, oldest first. Specials (season 0) are not new ones, and Cinemeta lists episodes ahead of their date.
+function airedOf(m, now) {
+  const day = v => String(v.released || v.firstAired || '').slice(0, 10);
+  return episodesOf(m).filter(v => v.season > 0 && Date.parse(day(v)) <= now)
+    .sort((a, b) => day(a) < day(b) ? -1 : day(a) > day(b) ? 1 : a.season - b.season || a.episode - b.episode);
+}
+// How often the TV looks for them while the app is open, as on Android (Notifications.kt).
+const ALERTS_MS = 12 * 36e5;
+let alertsAt = 0;
+// Every profile's followed series (Library.kt's NewEpisodes.alerts), told into its own notifications: those with more
+// episodes out than it was last told of. One met for the first time only sets its count, so it never floods.
+// onNew(what to say) for the profile in use. The titles come one after another, from the copy kept a day.
 function episodeAlerts(onNew) {
-  if (!settings().episodeAlerts || pstore.who.guest) return;
-  const last = pstore.get('alertsAt', 0);
   const now = Date.now();
-  if (now - last < 6 * 3600000) return;
-  pstore.set('alertsAt', now);
-  const follow = {};
-  latestPerTitle().forEach(e => { if (e.type === 'series') follow[e.id] = e; });
-  myList().forEach(x => { if (x.type === 'series') follow[x.id] = x; });
-  Object.keys(follow).slice(0, 25).forEach(id => {
-    getMeta('series', id).then(m => {
-      const since = last || now - 7 * 86400000;
-      episodesOf(m).forEach(v => {
-        const at = Date.parse(v.released || v.firstAired || '');
-        if (!(at > since && at <= now) || !v.season) return;
-        const list = inbox();
-        const key = 'ep:' + v.id;
-        if (list.some(n => n.id === key)) return;
-        list.unshift({ id: key, title: m.name, text: epCode(v.season, v.episode) + '  “' + (v.name || v.title || 'Episode ' + v.episode) + '” is out', at: now, link: { id: m.id, type: 'series' }, poster: posterOf(m) });
-        pstore.set('inbox', list.slice(0, 100));
-        if (onNew) onNew(m.name + ': new episode ' + epCode(v.season, v.episode));
-      });
-    }, () => {});
-  });
+  if (now - alertsAt < ALERTS_MS) return Promise.resolve();
+  alertsAt = now;
+  let said = false;
+  return profiles().filter(p => !p.kids && (kvOf(p, 'settings') || {}).episodeAlerts !== false).reduce((before, p) => {
+    const key = k => 'p.' + p.id + '.' + k, all = kvOf(p, 'history') || {}, seen = {};
+    const ids = Object.keys(all).map(k => all[k]).sort((a, b) => b.at - a.at).concat(kvOf(p, 'list') || [])
+      .filter(x => x.type === 'series' && isImdb(x.id) && !seen[x.id] && (seen[x.id] = 1)).slice(0, 25).map(x => x.id);
+    return ids.reduce((done, id) => done.then(() => getMeta('series', id, () => {})).then(m => {
+      const counts = kvOf(p, 'alerted-counts') || {}, aired = airedOf(m, now), more = aired.length - counts[id];
+      if (!episodesOf(m).length || more <= 0) return;
+      counts[id] = aired.length;
+      store.set(key('alerted-counts'), counts);
+      if (!more) return; // met for the first time
+      const v = aired.pop(), name = v.name || v.title || '', note = 'ep:' + id + ':' + v.season + ':' + v.episode, list = kvOf(p, 'inbox') || [];
+      if (list.some(n => n.id === note)) return;
+      store.set(key('inbox'), [{ id: note, title: m.name, text: 'New episode: ' + (more > 1 ? more + ' new episodes, the latest is ' : '') + epCode(v.season, v.episode) + (name.trim() && !/^Episode/.test(name) ? ' · ' + name : ''),
+        at: now, link: { id, type: 'series' }, poster: posterOf(m) }].concat(list).slice(0, 100));
+      if (!said && pstore.who && pstore.who.id === p.id) { said = true; onNew('New episode of ' + m.name); }
+    }).catch(() => {}), before);
+  }, Promise.resolve());
 }
 
 /* ---------- Legal ---------- */
@@ -1010,7 +1079,7 @@ function upcoming() {
   });
   const now = Date.now();
   return Promise.all(shows.slice(0, 40).map(id => getMeta('series', id).catch(() => null)).concat(films.slice(0, 40).map(id => getMeta('movie', id).catch(() => null))))
-    .then(ms => upcomingOf(ms.filter(Boolean), dayOf(now), dayOf(now + UPCOMING_DAYS * 864e5)));
+    .then(ms => upcomingOf(kidsOnly(ms.filter(Boolean)),dayOf(now), dayOf(now + UPCOMING_DAYS * 864e5)));
 }
 
 /* ---------- TMDB for a title's page (TmdbTitle.kt): cast, who made it, recommendations, stills, people ---------- */
@@ -1387,6 +1456,8 @@ function popularIds(type) {
 /* ---------- Copy from phone (Backup.restore): the phone's backup, as this app keeps things ---------- */
 // The phone's language codes ("EN", "BR_PT") to this app's ("eng").
 function phoneLang(c) { c = String(c || '').toLowerCase(); return c === 'br_pt' ? 'por' : c ? langCode(c) : ''; }
+// Kotlin's text.hashCode().toUInt().toString(36), which names an addon's row there.
+function javaHash(text) { let n = 0; for (let i = 0; i < text.length; i++) n = (n * 31 + text.charCodeAt(i)) | 0; return (n >>> 0).toString(36); }
 // {app:"watchly", version:1, data:{key: JSON string}} → how many kinds came across. Replaces what is here.
 function restoreBackup(text) {
   let file = null;
@@ -1426,6 +1497,15 @@ function restoreBackup(text) {
   }
   const log = read('watch-log');
   if (log && log.days && log.titles) { pstore.set('watch-log', { base: Number(log.base) || 0, days: log.days, titles: log.titles }); kinds++; }
+  // What was ticked watched (Marks.kt): films, and episodes as "season:episode" by title.
+  const ticked = read('marked-watched');
+  if (ticked) {
+    const all = {}, now = Date.now(), eps = ticked.episodes || {};
+    (ticked.films || []).forEach(id => { all[id] = now; });
+    Object.keys(eps).forEach(id => eps[id].forEach(e => { all[id + ':' + e] = now; }));
+    pstore.set('marks', all);
+    kinds++;
+  }
   const s = read('searches');
   if (Array.isArray(s)) { pstore.set('searches', s.filter(x => typeof x === 'string').slice(0, 6)); kinds++; }
   const genres = read('genres');
@@ -1468,6 +1548,17 @@ function restoreBackup(text) {
       saveAddons();
     }
   }
+  // Home's own order and what is hidden there: the phone's name for a row to this app's.
+  const rowKeys = {};
+  addons.forEach(a => a.catalogs.forEach(c => { rowKeys['addon:' + javaHash(a.url + '|' + c.type + '|' + c.id)] = 'addon:' + a.url + ':' + c.type + ':' + c.id; }));
+  ['homeOrder', 'homeHidden'].forEach(k => {
+    const rows = read(k);
+    if (Array.isArray(rows)) patch[k] = rows.map(r => {
+      const p = /^shelf:(movie|tv):(.*)$/.exec(r);
+      if (!p) return r === 'chart:tv' ? 'chart:series' : r;
+      return rowKeys[p[2]] || 'shelf:' + (p[1] === 'tv' ? 'series' : 'movie') + ':' + (p[2] === 'trending' ? '' : p[2]);
+    });
+  });
   if (Object.keys(patch).length) { setSettings(patch); kinds++; }
   if (!kinds) throw new Error('That backup is empty.');
   return kinds;

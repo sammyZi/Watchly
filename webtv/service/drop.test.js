@@ -82,7 +82,13 @@ function signIn(then) {
       setTimeout(function () {
         get(url, 'address=nas%3A8096+&user=%22sam&password=+p%26w%2B', function (c3, reply) {
           assert.ok(/Wrong/.test(reply) && /value="nas:8096"/.test(reply) && /value="&quot;sam"/.test(reply) && !/p&amp;w/.test(reply));
-          get(api + '/drop/close', null, function () { then(); });
+          // One by email, Nuvio's: no server address asked.
+          get(api + '/drop/open?what=Nuvio%20sign-in&login=email', null, function (c4, s2) {
+            get(JSON.parse(s2).url, null, function (c5, form) {
+              assert.ok(!/name=address/.test(form) && /type=email placeholder=Email/.test(form) && /type=password/.test(form));
+              get(api + '/drop/close', null, function () { then(); });
+            });
+          });
         });
       }, 100);
     });

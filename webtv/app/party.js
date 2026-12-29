@@ -491,7 +491,7 @@ function partyDriver(P, box, parent) {
         else if (mode !== 'off') askCard(d);
       }
     } else if (kind === 'state') follow(d);
-    if (kind === 'react' && settings().partyShowReactions) floatUp(d.emoji);
+    if (kind === 'react' && settings().partyShowReactions) floatUp(d);
     if (kind === 'chat' && !d.mine && d.from && settings().partyShowChat && !panelOpen) peek(d);
     if (kind === 'room') paintCards();
   });
@@ -507,8 +507,8 @@ function partyDriver(P, box, parent) {
       isGuest() && detached ? h('div.ppill', null, [icon('user', 18), h('span', { text: 'On your own — Catch up is on the bar' })]) : null
     ].filter(Boolean));
   }
-  function floatUp(emoji) {
-    const f = h('div.pfloat', { text: emoji, style: 'left:' + (55 + Math.random() * 35) + '%' });
+  function floatUp(d) {
+    const f = h('div.pfloat', { style: 'left:' + (55 + Math.random() * 35) + '%' }, [h('div', { text: d.emoji }), h('div.t-meta.white', { text: d.from })]);
     fx.appendChild(f);
     setTimeout(() => { if (f.parentNode) f.parentNode.removeChild(f); }, 3200);
   }
@@ -725,12 +725,13 @@ function partySettings(repaint) {
   else {
     const said = h('div.t-meta.faint', { style: 'margin-top:8rem' });
     const f = field('K7Q2-M9XD', { width: 260 });
-    kids.push(section('Join a watch party', 'Type the 8-character code the leader shares. The TV asks before it plays anything.', [
+    kids.push(section('Join a watch party', 'Type the 8-character code the leader shares. An older invite link? Scan the code below with your phone and paste it there. The TV asks before it plays anything.', [
       h('div.row', { 'data-row': '1', style: 'gap:10rem;margin-top:12rem' }, [f, tvButton('Join', () => {
         if (!partyCodeOf(f.input.value) && !parseInvite(f.input.value)) { said.textContent = 'That isn’t a party code — it’s 8 letters and numbers, like K7Q2-M9XD.'; return; }
         said.textContent = 'Joining…';
         setTimeout(() => { Party.join(f.input.value); said.textContent = 'Joining — the TV asks before anything plays.'; }, 50);
-      }, { icon: 'users', primary: true })]), said]));
+      }, { icon: 'users', primary: true })]), said,
+      phoneKey('watch party link', link => Party.join(link) == null ? 'That isn\'t a whole watch party link — copy all of it.' : 'Joining — look at the TV.', { label: 'Paste the link from your phone' })]));
   }
   const name = field(me.name, { value: s.partyName, width: 420, onInput: v => setSettings({ partyName: v.slice(0, 24) }) });
   kids.push(section('Your name', 'What the others see. Left blank, it is the profile’s name, ' + me.name + '.', name));

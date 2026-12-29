@@ -49,7 +49,7 @@ function showTab(name) {
   rail = navRail();
   const el = h('div.page', null, [content, rail]);
   const l = { el, root: content, view, page: true, rail, onClose: view.onClose, onShow: view.onShow,
-    onBack: () => { if (view.onBack && view.onBack()) return; if (tabName !== 'Home') showTab('Home'); else TV.exit(); } };
+    onBack: () => { if (closeQr(view.el) || (view.onBack && view.onBack())) return; if (tabName !== 'Home') showTab('Home'); else TV.exit(); } };
   view.layer = l;
   tabLayer = l;
   layers.push(l);
@@ -57,14 +57,20 @@ function showTab(name) {
   viewFirst(l);
 }
 function refreshTab() { const had = tabName; showTab(had); }
+function tabFace(t) {
+  const n = t[0] === 'Notifications' ? unread() : 0;
+  return [h('div.ic', null, [icon(t[1], 21), n ? h('div.dot') : null]), h('div.lbl', { text: n ? t[0] + ' (' + n + ')' : t[0] })];
+}
+// The dot as notifications come in, and as they are read, on the rail that is there.
+function paintUnread() {
+  const b = pstore.who && rail && rail.querySelector('[data-tab="Notifications"]');
+  if (b) swap(b, tabFace(TABS.filter(t => t[0] === 'Notifications')[0]));
+}
+AniList.onChange = paintUnread;
 function navRail() {
   const who = pstore.who;
   const tabs = TABS.map(t => {
-    const n = t[0] === 'Notifications' ? unread() : 0;
-    const b = h('button.f.tab' + (t[0] === tabName ? '.on' : ''), { onclick: () => { if (t[0] !== tabName) showTab(t[0]); else leaveRail(); } }, [
-      h('div.ic', null, [icon(t[1], 21), n ? h('div.dot') : null]),
-      h('div.lbl', { text: n ? t[0] + ' (' + n + ')' : t[0] })
-    ]);
+    const b = h('button.f.tab' + (t[0] === tabName ? '.on' : ''), { onclick: () => { if (t[0] !== tabName) showTab(t[0]); else leaveRail(); } }, tabFace(t));
     b.dataset.tab = t[0];
     return b;
   });
@@ -123,7 +129,10 @@ function profilesScreen(onPick, onCancel) {
   const el = h('div.page.profiles', null, [posterWall(), box]);
   let mode = profiles().length ? 'pick' : 'edit', editing = null, pinFor = null;
   let side = 130, gap = 28; // a face, and the room between two
-  const l = { el, root: el, page: true, onBack: () => {
+  let phone = null; // the editor's phone page, shut with it
+  const endPhone = () => { if (phone) phone._stop(); phone = null; };
+  const l = { el, root: el, page: true, onClose: endPhone, onBack: () => {
+    if (closeQr(box)) return;
     if (mode !== 'pick' && profiles().length) { mode = 'pick'; paint(); return; }
     if (onCancel) { closeLayer(l); onCancel(); } else TV.exit();
   } };
@@ -132,6 +141,7 @@ function profilesScreen(onPick, onCancel) {
     return t;
   }
   function paint() {
+    endPhone();
     if (mode === 'pick' || mode === 'manage') {
       const managing = mode === 'manage';
       const list = profiles();
@@ -173,20 +183,22 @@ function profilesScreen(onPick, onCancel) {
       kidsRow._last = kids ? kidsRow.firstChild : kidsRow.lastChild;
       kidsNote.textContent = kids ? 'Family films and series only. No addons, stream search or links from other apps — give your own profile a PIN so it stays that way.' : 'Every title, addons and stream search included.';
     };
+    // Kept only if it loads: → a Promise.
+    const usePicture = u => new Promise((ok, no) => {
+      const img = new Image(), bad = () => no(new Error('Couldn’t load that picture.'));
+      if (!/^https?:\/\//.test(u)) return bad();
+      img.onload = () => { ic = u; if (!icons.contains(document.activeElement)) paintIcons(); paintPreview(); ok(); };
+      img.onerror = bad;
+      img.src = u;
+    });
+    phone = phoneKey('image link', t => usePicture(t.trim()).then(() => 'Saved — that picture is on the TV now. You can close this page.'), { label: 'Paste from phone' });
     paintPreview(); paintIcons(); paintColours(); paintKids();
     const form = vscroll([
       h('div.t-display', { text: p ? 'Edit profile' : 'Add a profile' }),
       h('div.t-meta', { text: p ? 'Change the name, the face or the colour.' : 'Its own library, My List and resume points.', style: 'margin:4rem 0 20rem' }),
       nameField,
       h('div.t-over', { text: 'Icon', style: 'margin:22rem 0 10rem' }), icons,
-      h('div.row', { 'data-row': '1', style: 'margin-top:14rem;gap:12rem' }, [link, tvButton('Use link', () => {
-        const u = link.input.value.trim();
-        if (!/^https?:\/\//.test(u)) return toast('Couldn’t load that picture.');
-        const img = new Image();
-        img.onload = () => { ic = u; paintPreview(); };
-        img.onerror = () => toast('Couldn’t load that picture.');
-        img.src = u;
-      }, { icon: 'link' })]),
+      h('div.row', { 'data-row': '1', style: 'margin-top:14rem;gap:12rem' }, [link, tvButton('Use link', () => usePicture(link.input.value.trim()).catch(e => toast(e.message)), { icon: 'link' })]), phone,
       h('div.t-over', { text: 'Colour', style: 'margin:20rem 0 10rem' }), colours,
       h('div.t-over', { text: 'Kids', style: 'margin:20rem 0 10rem' }), kidsRow, kidsNote
     ], '.formscroll');
@@ -254,24 +266,34 @@ function profilesScreen(onPick, onCancel) {
   openLayer(l);
   paint();
 }
+// Asked often, it looks twice a day: a timer that long would not count the TV's hours asleep.
+function lookForEpisodes() { episodeAlerts(toast).then(paintUnread); }
+setInterval(lookForEpisodes, 30 * 60e3);
 function enterProfile(p) {
   pstore.who = p;
   applyAccent();
   trackersLoad();
-  Promise.all([stremioLoad(), nuvioLoad()]).then(() => {
+  Promise.all([stremioLoad(), nuvioLoad(), p.kids ? loadFamily() : null]).then(() => {
     if (pstore.who !== p || !tabLayer || tabName !== 'Home' || topLayer() !== tabLayer) return;
     // Built again only while focus is where it began: moved on from there, the place is kept and Continue Watching filled in.
     if (document.activeElement === (tabLayer.at || document.body)) refreshTab(); else tabLayer.onShow();
   });
-  if (p.kids) loadFamily();
-  setTimeout(() => episodeAlerts(toast), 8000);
+  setTimeout(lookForEpisodes, 8000);
   if (!store.get('toured', false) && !p.guest) return welcome(() => { store.set('toured', true); store.set('whats-new', KEY.VERSION); showTab('Home'); });
   showTab('Home');
   if (whatsNewDue()) whatsNew();
 }
+function enterFresh(p) { if (p.guest) for (const k in guestMemory) delete guestMemory[k]; enterProfile(p); }
 function switchProfile() {
   const was = pstore.who;
-  profilesScreen(p => { if (p.guest) for (const k in guestMemory) delete guestMemory[k]; enterProfile(p); }, () => { pstore.who = was; });
+  profilesScreen(enterFresh, () => { pstore.who = was; });
+}
+// Asked again, as at a launch. The last profile's pages go with it, a film still opening too: a kids profile must not
+// land on a grown-up's title.
+function askWho() {
+  layers.slice().reverse().forEach(l => closeLayer(l));
+  tabLayer = rail = pstore.who = null;
+  profilesScreen(enterFresh, null);
 }
 
 /* ---------- The tour: a welcome over a wall of what's trending, then genres ---------- */
@@ -432,14 +454,20 @@ document.addEventListener('wheel', e => {
 });
 
 /* ---------- Boot ---------- */
+window.addEventListener('online', sendWaiting);
 applyAccent();
 loadLanguage().then(() => agreement(() => { dailyCount(); checkUpdate(toast); profilesScreen(enterProfile, null); }));
-// A TV keeps the app in the background for days: counted as it comes back too, and Home looks for what is new.
 Remote.start();
+// A TV keeps the app in the background for days: counted as it comes back too, and Home looks for what is new.
+// Back from standby, the TV's home screen or another app, "Who's watching?" is asked again (App.kt): whoever has the
+// remote now may not be whoever left. Not over a film on screen: that is somebody coming back to it.
 document.addEventListener('visibilitychange', () => {
   if (document.hidden) return Remote.stop();
   Remote.start();
   dailyCount();
-  if (pstore.who) checkUpdate(toast);
-  if (tabLayer && tabName === 'Home' && topLayer() === tabLayer) tabLayer.onShow();
+  if (!pstore.who) return;
+  sendWaiting();
+  checkUpdate(toast);
+  lookForEpisodes();
+  if (!document.body.classList.contains('playing')) askWho();
 });

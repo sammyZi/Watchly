@@ -97,7 +97,7 @@ function homePage() {
   function leftOff() {
     cw = continueWatching().slice(0, 8);
     // AniList's next episodes come after the apps': they carry no picture of their own.
-    paused = syncedPaused().concat(AniList.lib.upNext.filter(u => !syncedPaused().some(p => p.id === u.id)))
+    paused = kidsOnly(syncedPaused().concat(AniList.lib.upNext.filter(u => !syncedPaused().some(p => p.id === u.id))))
       .filter(p => !latestPerTitle().some(e => e.id === p.id)).slice(0, 8);
     return cw.map(e => e.videoId + '@' + e.t).concat(paused.map(p => p.id)).join();
   }
@@ -116,13 +116,18 @@ function homePage() {
     })));
   });
   // Library.kt's Upcoming: the next episodes of followed series and saved films, the next 60 days.
-  if (!kids) rail('upcoming', 'Upcoming', 'Upcoming', into => upcoming().then(list => {
+  rail('upcoming', 'Upcoming', 'Upcoming', into => upcoming().then(list => {
     clear(into);
     list.forEach(c => into.appendChild(landscapeCard(c.meta, { noRating: true, stamp: tr(upcomingLabel(c.date)) + '  ·  ' + upcomingWhat(c), onFocus: () => setHero(c.meta) })));
   }));
-  let listed = shownList(), listBox = null;
+  // For kids it waits for each title's genres: what isn't a family one isn't shown, not on the billboard either.
+  let listed = kids ? [] : shownList(), listBox = null;
   const card = m => landscapeCard(m, { onFocus: () => setHero(m) });
-  if (listed.length && !kids) rail('list', 'My List', 'My List', into => { listBox = into; feedRow(into, listed, card); });
+  if (shownList().length) rail('list', 'My List', 'My List', into => {
+    listBox = into;
+    if (!kids) return feedRow(into, listed, card);
+    return kidsList().then(l => { listed = l; feedRow(into, listed, card); });
+  });
   // What TMDB suggests for the titles this profile last played or saved: not for kids, whose rows are the family ones.
   const played = latestPerTitle().map(e => [e.id, e.type === 'series' ? 'series' : 'movie']);
   const seeds = played.concat(listed.map(m => [m.id, m.type === 'series' ? 'series' : 'movie'])).filter((s, i, a) => isImdb(s[0]) && a.findIndex(x => x[0] === s[0]) === i);
@@ -195,21 +200,22 @@ function homePage() {
     taken[sh.key] = 1;
     rail(sh.key, sh.title, sh.title, into => {
       const known = peekCatalog(sh.url);
-      let shown = [], asked = 0;
-      const fill = metas => { shown = claim(metas); feedRow(into, shown, card); if (!heroWant && shown[0]) setHero(shown[0], true); };
+      let shown = [], asked = 0, from = '';
+      const ids = l => l.map(x => x.id).join();
+      const fill = metas => { from = ids(metas); shown = claim(metas); feedRow(into, shown, card); if (!heroWant && shown[0]) setHero(shown[0], true); };
       const ask = () => { const p = catalog(sh.url); asked = Date.now(); return p; };
       if (known && known.length) fill(known);
-      if (!/^(addon|server):/.test(sh.key)) return ask().then(m => { if (!shown.length) fill(m); });
-      // An addon's or a media server's row follows what is new there, not only at the next start.
+      // A row follows what is new, not only at the next start: an addon's or a media server's all day, the others once a day.
       const turn = m => {
-        if (!m.length) return;
+        if (!m.length || ids(m) === from) return;
         const was = shown;
+        from = ids(m);
         was.forEach(x => { delete onHome[x.id]; });
         shown = claim(m);
-        if (shown.map(x => x.id).join() !== was.map(x => x.id).join()) refill(into, was, shown, at => feed(into, shown, card, Math.max(ROW_FIRST, at + 1), ROW_AHEAD));
+        if (ids(shown) !== ids(was)) refill(into, was, shown, at => feed(into, shown, card, Math.max(ROW_FIRST, at + 1), ROW_AHEAD));
       };
       follow.push(() => { if (Date.now() - asked >= RENEW) ask().then(turn, () => {}); });
-      return ask().then(m => { if (shown.length) turn(m); else fill(m); });
+      return ask().then(m => { if (!shown.length) fill(m); else if (/^(addon|server):/.test(sh.key)) turn(m); });
     });
   });
 
@@ -339,10 +345,14 @@ function homePage() {
   }
   // Back on Home, from a film or a page over it: what was just watched is in Continue Watching, or gone from it and My List.
   function onShow() {
-    const left = cw.concat(paused), list = listed, ids = l => l.map(m => m.id).join();
+    const left = cw.concat(paused), ids = l => l.map(m => m.id).join();
+    const relist = l => {
+      const list = listed;
+      listed = l;
+      if (listBox && ids(listed) !== ids(list)) refill(listBox, list, listed, at => feed(listBox, listed, card, Math.max(ROW_FIRST, at + 1), ROW_AHEAD));
+    };
     if (resumeBox && leftOff() !== resumeShown) refill(resumeBox, left, cw.concat(paused), () => byKey.resume.fill(resumeBox));
-    listed = shownList();
-    if (listBox && ids(listed) !== ids(list)) refill(listBox, list, listed, at => feed(listBox, listed, card, Math.max(ROW_FIRST, at + 1), ROW_AHEAD));
+    if (kids) kidsList().then(relist); else relist(shownList());
     follow.forEach(f => f());
   }
   const view = { el, first: () => list.querySelector('.lcard, .seeall'), waits: true, onShow, edit: editHome };
@@ -1168,33 +1178,44 @@ function libraryPage() {
   return { el, first: () => el.querySelector('.libcard') || el.querySelector('.f'), onShow: paint };
 }
 
-/* ---------- Notifications ---------- */
+/* ---------- Notifications: Watchly's own and AniList's, newest first; opening it marks both read ---------- */
 function notificationsPage() {
-  const seenBefore = pstore.get('readAt', 0);
+  // As they were on opening: what is new stays marked while the page is up.
+  const seenBefore = pstore.get('readAt', 0), aniUnseen = AniList.unread, connected = !!aniTokens();
+  let ani = [], aniError = '';
   pstore.set('readAt', Date.now());
   const body = h('div');
   const el = h('div', null, vscroll(h('div.pagebody', null, body)));
+  if (connected) aniNotices(true).then(l => { ani = l; }, () => { aniError = 'Couldn\'t reach AniList'; }).then(() => {
+    const at = Array.prototype.indexOf.call(body.querySelectorAll('.f'), document.activeElement);
+    paint();
+    if (at >= 0) { const all = body.querySelectorAll('.f'); TV.focus(all[Math.min(at, all.length - 1)]); }
+  });
   function paint() {
-    const s = settings();
-    const lines = inbox();
-    const fresh = lines.filter(n => n.at > seenBefore).length;
+    const s = settings(), mine = inbox();
+    const lines = mine.map(n => ({ title: n.title, text: n.text, at: n.at, from: 'Watchly', icon: /^ep:/.test(n.id) ? 'tv' : 'bell', poster: n.poster, unread: n.at > seenBefore, open: n.link && { id: n.link.id, type: n.link.type, name: n.title } }))
+      .concat(ani.map((n, i) => ({ text: n.text, at: n.at, from: 'AniList', icon: 'bell', poster: n.poster, unread: i < aniUnseen, open: n.title }))).sort((a, b) => b.at - a.at);
+    const fresh = lines.filter(n => n.unread).length;
     const kids = [h('div.head', { style: 'margin-bottom:18rem' }, [
       h('div.grow', null, [h('div.t-display', { text: 'Notifications' }), h('div.t-meta' + (fresh ? '.accentc' : '.faint'), { text: fresh ? fresh + ' new' : 'All caught up' })]),
       h('div.row', { 'data-row': '1' }, [
         chip('New-episode alerts: ' + (s.episodeAlerts ? 'On' : 'Off'), s.episodeAlerts, () => { setSettings({ episodeAlerts: !s.episodeAlerts }); paint(); TV.focus(body.querySelector('.chip')); }, { icon: 'tv', first: true }),
-        lines.length ? chip('Clear', false, () => { pstore.set('inbox', []); paint(); TV.focus(body.querySelector('.chip')); }, { icon: 'trash-2' }) : null
+        mine.length ? chip('Clear', false, () => { pstore.set('inbox', []); paint(); TV.focus(body.querySelector('.chip')); }, { icon: 'trash-2' }) : null
       ])
     ])];
-    if (!lines.length) kids.push(h('div.t-body.faint', { text: 'New episodes of shows you follow show here.', style: 'max-width:640rem' }));
+    if (!lines.length) {
+      kids.push(h('div.t-body.faint', { text: 'New episodes of shows you follow show here' + (connected ? ', with your AniList notifications.' : '. Sign in to AniList in Settings to see its notifications too.'), style: 'max-width:640rem' }));
+      if (aniError) kids.push(h('div.t-meta.danger', { text: aniError, style: 'margin-top:10rem' }));
+    }
     const today = new Date(); today.setHours(0, 0, 0, 0);
     let group = null;
     lines.forEach(n => {
       const g = n.at >= today.getTime() ? 'Today' : n.at >= today.getTime() - 6 * 86400000 ? 'This week' : 'Earlier';
       if (g !== group) { group = g; kids.push(h('div.t-over', { text: g, style: 'margin:10rem 0 10rem' })); }
-      kids.push(h('button.f.fx.ring.notice' + (n.at > seenBefore ? '.unread' : ''), { onclick: () => { if (n.link) openTitle({ id: n.link.id, type: n.link.type, name: n.title }); } }, [
-        h('div.mk' + (n.poster ? '.tall' : ''), { bg: n.poster }, n.poster ? null : icon('tv', 22)),
-        h('div.bd', null, [h('div.t-label.semi.one', { text: n.title }), h('div.t-meta.clamp2', { text: n.text }), h('div.t-meta.faint', { text: 'Watchly · ' + ago(n.at), style: 'margin-top:4rem' })]),
-        n.at > seenBefore ? h('div.dot') : null
+      kids.push(h('button.f.fx.ring.notice' + (n.unread ? '.unread' : '') + (n.from === 'AniList' ? '.ani' : ''), { onclick: () => { if (n.open) openTitle(n.open); } }, [
+        h('div.mk' + (n.poster ? '.tall' : ''), { bg: n.poster }, n.poster ? null : icon(n.icon, 22)),
+        h('div.bd', null, [n.title ? h('div.t-label.semi.one', { text: n.title }) : null, h('div.t-meta.clamp2' + (n.title ? '' : '.said'), { text: n.text }), h('div.t-meta.faint', { text: n.from + ' · ' + ago(n.at), style: 'margin-top:4rem' })]),
+        n.unread ? h('div.dot') : null
       ]));
     });
     swap(body, kids);
@@ -1204,8 +1225,11 @@ function notificationsPage() {
 }
 
 /* ---------- Settings ---------- */
-function section(title, hint, kids) {
-  return h('div.section', null, [h('div.sh', null, h('div.t-title.bold', { text: title })), h('div.hint', { text: hint }), h('div', null, kids)]);
+// [logo]: a service's domain, for its logo beside the title: an account's section.
+function section(title, hint, kids, logo) {
+  const mark = logo && siteLogo(logo);
+  if (mark) { mark.style.width = mark.style.height = '36rem'; mark.style.marginRight = '14rem'; }
+  return h('div.section', null, [h('div.sh', null, [mark, h('div.t-title.bold', { text: title })]), h('div.hint', { text: hint }), h('div', null, kids)]);
 }
 function stremioCard(asCard, onChange) {
   const box = h('div');
@@ -1219,7 +1243,7 @@ function stremioCard(asCard, onChange) {
     if (acct) {
       buttons.appendChild(tvButton('Import addons', () => { note = 'Bringing your addons…'; paint(); stremioImportAddons().then(n => { note = n ? 'Added ' + plural(n, 'addon') + '.' : 'Every addon is here already.'; paint(); }, e => { note = e.message; paint(); }); }, { icon: 'puzzle' }));
       buttons.appendChild(tvButton('Send my addons to Stremio', () => { note = 'Sending your addons…'; paint(); stremioPushAddons().then(n => { note = 'Your Stremio account now has this TV’s ' + plural(n, 'addon') + '.'; paint(); }, e => { note = e.message; paint(); }); }, { icon: 'upload' }));
-      buttons.appendChild(tvButton('Sign out', () => { pstore.set('stremio', null); stremioLoad(); note = ''; paint(); TV.focus(box.querySelector('.tvbtn')); if (onChange) onChange(); }, { icon: 'link' }));
+      buttons.appendChild(tvButton('Sign out', () => { pstore.set('stremio', null); stremioBox.clear(pstore.who); stremioLoad(); note = ''; paint(); TV.focus(box.querySelector('.tvbtn')); if (onChange) onChange(); }, { icon: 'link' }));
     } else if (polling) {
       buttons.appendChild(tvButton('Cancel', () => { stop(); paint(); TV.focus(box.querySelector('.tvbtn')); }, { icon: 'x' }));
     } else {
@@ -1227,12 +1251,11 @@ function stremioCard(asCard, onChange) {
       if (asCard) buttons.appendChild(tvButton('Not now', () => { pstore.set('stremioLater', true); if (onChange) onChange(); }));
     }
     const kids = [];
-    if (polling && polling.code) kids.push(h('div.qrbox', null, [
-      h('div', null, [
-        h('div.t-meta.faint', { text: 'On your phone or computer, go to' }),
-        h('div.t-display', { text: (polling.link || 'https://link.stremio.com').replace(/^https:\/\//, ''), style: 'margin:8rem 0' }),
-        h('div.t-meta.faint', { text: 'sign in to Stremio and enter this code:' }),
-        h('div.code', { text: polling.code }),
+    // Scanned, it opens Stremio's page with the code in it; the address is for typing on any device.
+    if (polling && polling.code) kids.push(h('div.qrbox', null, [QR.canvas(polling.link, 168),
+      h('div', { style: 'max-width:560rem;margin-left:24rem' }, [
+        h('div.t-meta.faint', { text: 'Scan with your phone\'s camera, sign in to Stremio and approve — or go to' }),
+        h('div.t-display', { text: polling.link.replace(/^https:\/\//, ''), style: 'margin:8rem 0' }),
         h('div.t-meta.faint', { text: 'This page notices by itself once you’ve approved.' })
       ])
     ]));
@@ -1240,7 +1263,7 @@ function stremioCard(asCard, onChange) {
     if (note) kids.push(h('div.t-meta.faint', { text: note, style: 'margin-top:10rem' }));
     const had = box.contains(document.activeElement);
     if (asCard) swap(box, h('div.card-surface', { style: 'margin-bottom:20rem' }, [h('div.t-title.bold', { text: 'Bring your Stremio library' }), h('div.t-meta.faint', { text: hint, style: 'margin:4rem 0 16rem;max-width:760rem' })].concat(kids)));
-    else swap(box, section('Stremio account', hint, kids));
+    else swap(box, section('Stremio account', hint, kids, 'stremio.com'));
     if (had) TV.focus(box.querySelector('.tvbtn'));
   }
   function stop() { if (polling) clearInterval(polling.timer); polling = null; }
@@ -1249,7 +1272,7 @@ function stremioCard(asCard, onChange) {
     TV.getJSON('https://link.stremio.com/api/create?type=Create', 15000).then(r => {
       const o = r.result || r;
       stop();
-      polling = { code: o.code, link: o.link, started: Date.now() };
+      polling = { code: o.code, link: o.link || 'https://link.stremio.com/' + o.code, started: Date.now() };
       polling.timer = setInterval(() => {
         if (!polling) return;
         if (Date.now() - polling.started > 600000) { stop(); note = 'That code ran out — sign in again for a new one.'; paint(); return; }
@@ -1267,10 +1290,12 @@ function stremioCard(asCard, onChange) {
       }, 3000);
       paint();
       TV.focus(box.querySelector('.tvbtn'));
+      TV.reveal(box);
     }, e => { note = 'Couldn’t reach Stremio: ' + e.message; paint(); });
   }
   paint();
   box._stop = stop;
+  box._back = () => { if (!polling) return false; stop(); paint(); return true; };
   return box;
 }
 
@@ -1288,9 +1313,21 @@ function nuvioCard() {
     const e = email.input.value.trim(), p = password.input.value;
     if (e.indexOf('@') < 0 || !p) return say('Enter your Nuvio email and password.');
     busy = true; note = ''; paint();
-    nuvioSignIn(e, p).then(all => { password.input.value = ''; busy = false; if (all.length > 1) choices = all; paint(); TV.focus(box.querySelector('.tvbtn')); },
+    nuvioSignIn(e, p).then(all => { viaPhone._stop(); password.input.value = ''; busy = false; if (all.length > 1) choices = all; paint(); TV.focus(box.querySelector('.tvbtn')); },
       err => { busy = false; say(err.message || 'Couldn’t reach Nuvio.'); });
   }
+  // No typing with the remote: a QR, and the email and password typed on the phone, which hands them to the TV.
+  const viaPhone = phoneKey('Nuvio sign-in', t => {
+    const o = JSON.parse(t), who = pstore.who;
+    if (o.user.indexOf('@') < 0 || !o.password) throw new Error('Enter your email and password.');
+    return nuvioSignIn(o.user, o.password).then(all => {
+      if (who !== pstore.who) throw new Error('The TV changed profile — send it again.');
+      if (all.length > 1) choices = all;
+      note = '';
+      paint();
+      return 'Signed in to Nuvio as ' + o.user + '.' + (choices ? ' Pick which Nuvio profile on the TV.' : ' You can close this page.');
+    });
+  }, { label: 'Sign in with your phone', login: 'email' });
   function paint() {
     const s = nuvioSession();
     const hint = s ? 'Signed in' + (s.email ? ' as ' + s.email : '') + (s.profileName ? ', watching as ' + s.profileName : '') + ' — where you stopped on Nuvio is in Continue Watching, My List is your Nuvio library, and what you finish is marked watched.'
@@ -1314,10 +1351,11 @@ function nuvioCard() {
         buttons.appendChild(tvButton('Sign out', () => { nuvioSignOut(); note = ''; paint(); TV.focus(box.querySelector('.tvbtn')); }, { icon: 'link' }));
       } else buttons.appendChild(tvButton(busy ? 'Signing in…' : 'Sign in to Nuvio', signIn, { icon: 'log-in' }));
       kids.push(buttons);
+      if (!s) kids.push(viaPhone);
     }
     if (note) kids.push(h('div.t-meta.faint', { text: note, style: 'margin-top:10rem' }));
     const had = box.contains(document.activeElement);
-    swap(box, section('Nuvio account', hint, kids));
+    swap(box, section('Nuvio account', hint, kids, 'nuvio.tv'));
     if (had && !box.contains(document.activeElement)) TV.focus(box.querySelector('.tvbtn, .field'));
   }
   paint();
@@ -1327,7 +1365,8 @@ function nuvioCard() {
 // A watch-tracking account (Pages.kt TrackerSection): one button that changes its label, and the code to approve.
 // PhoneKey (KeyDrop.kt): a QR the phone scans to send a key — or a backup, or addons — to this TV over the Wi-Fi.
 // onKey(text) → the line the phone is shown (or a Promise of it; a throw's message). o: { label, app, all, asks, several, done,
-// login: a media server's address, username and password asked for instead, as JSON; one that fails leaves the page up }.
+// login: a media server's address, username and password asked for instead, as JSON, or 'email', without the address; one
+// that fails leaves the page up }.
 function phoneKey(what, onKey, o) {
   o = o || {};
   const box = h('div', { style: 'margin-top:14rem' });
@@ -1350,7 +1389,7 @@ function phoneKey(what, onKey, o) {
   function start() {
     const mine = ++run;
     note = '';
-    call('/drop/open?what=' + enc(what) + (o.app ? '&app=' + enc(o.app) : '') + (o.all ? '&all=1' : '') + (o.asks ? '&asks=' + enc(o.asks) : '') + (o.login ? '&login=1' : '')).then(r => {
+    call('/drop/open?what=' + enc(what) + (o.app ? '&app=' + enc(o.app) : '') + (o.all ? '&all=1' : '') + (o.asks ? '&asks=' + enc(o.asks) : '') + (o.login ? '&login=' + (o.login === true ? 1 : o.login) : '')).then(r => {
       if (mine !== run) return;
       if (!r.url) { note = 'The TV isn\'t on a network a phone can reach.'; return paint(); }
       url = r.url; paint(); wait(mine);
@@ -1360,10 +1399,11 @@ function phoneKey(what, onKey, o) {
     const had = box.contains(document.activeElement);
     swap(box, [
       h('div.row', { 'data-row': '1' }, tvButton(url ? (o.several ? 'Done' : 'Cancel') : o.label || 'Show QR code', () => { if (url) { stop(); paint(); } else start(); }, { icon: url ? (o.several ? 'check' : 'x') : 'smartphone' })),
-      url ? h('div.qrbox', { style: 'margin-top:16rem' }, [QR.canvas(url, 168), h('div.t-meta.faint', { style: 'max-width:480rem;margin-left:24rem', text: o.login
+      url ? h('div.qrbox', { style: 'margin-top:16rem' }, [QR.canvas(url, 168), h('div', { style: 'max-width:520rem;margin-left:24rem' }, [h('div.t-meta', { text: o.login
         ? 'Scan with your phone\'s camera and sign in on the page that opens — your phone\'s saved password works there. Your phone needs to be on the same Wi-Fi as the TV.' : o.app
         ? 'Scan with your phone\'s camera and tap "' + o.app + '" on the page that opens — or paste one ' + what + ' there. Your phone needs to be on the same Wi-Fi as the TV.'
-        : 'Scan with your phone\'s camera, paste your ' + what + ' on the page that opens, and tap Save. Your phone needs to be on the same Wi-Fi as the TV.' })]) : null,
+        : 'Scan with your phone\'s camera, paste your ' + what + ' on the page that opens, and tap Save. Your phone needs to be on the same Wi-Fi as the TV.' }),
+        h('div.t-meta.faint', { text: url, style: 'margin-top:6rem' })])]) : null,
       note ? h('div.t-meta.faint', { text: note, style: 'margin-top:10rem' }) : null
     ]);
     if (had) TV.focus(box.querySelector('.tvbtn'));
@@ -1372,8 +1412,11 @@ function phoneKey(what, onKey, o) {
   }
   paint();
   box._stop = stop;
+  box._back = () => { if (!url) return false; stop(); paint(); return true; };
   return box;
 }
+// Back while a QR is up closes it where it is, rather than leaving the page and losing the place on it.
+function closeQr(root) { return Array.prototype.some.call(root.querySelectorAll('*'), n => n._back && n._back()); }
 
 // AniList: its sign-in is a browser page, so the phone signs in and sends it here.
 function aniListCard(repaint) {
@@ -1444,6 +1487,7 @@ function serversPage() {
       { label: 'Sign in with your phone', login: true }), note]);
   paintList(); paintPlex();
   plex._stop = stop;
+  plex._back = () => { if (!pin) return false; stop(); paintPlex(); return true; };
   return [
     section('Media servers', 'Films and series on your own server play straight from it, among a title\'s other sources, and its libraries are rows on Home. Your sign-in stays on this TV.', list),
     section('Jellyfin or Emby', '', form),
@@ -1523,6 +1567,7 @@ function trackerCard(t) {
   }
   paint();
   box._stop = stop;
+  box._back = () => { if (!code) return false; stop(); paint(); return true; };
   return box;
 }
 
@@ -1600,12 +1645,15 @@ function settingsPage() {
       }
       if (page === 'Appearance') {
         const row = h('div.accents', { 'data-row': '1' });
-        ACCENTS.forEach(a => {
+        // How light a colour looks (Color.luminance on Android): the tick on a light one is dark.
+        const light = c => [.2126, .7152, .0722].reduce((n, part, i) => n + part * Math.pow(parseInt(c.substr(1 + i * 2, 2), 16) / 255, 2.2), 0) > .5;
+        // A colour of the viewer's own comes from the phone, and only then has a swatch.
+        (ACCENTS.some(a => a[1] === (s.accent || '')) ? ACCENTS : [['Custom', s.accent]].concat(ACCENTS)).forEach(a => {
           const c = a[1] || '#E50914', on = (s.accent || '') === a[1];
           const b = h('button.f.fx.accent' + (on ? '.on' : ''), { onclick: () => { setSettings({ accent: a[1] }); paint(); } }, [
             h('div.sw', { style: on ? 'border-color:' + c : null }, h('i', { style: 'background:' + c }, on ? icon('check', 22) : null)), h('div.nm', { text: a[0] })]);
           if (on) row._last = b;
-          if (on) b.querySelector('svg').style.color = c === '#F5F5F5' ? '#141414' : '#fff';
+          if (on) b.querySelector('svg').style.color = light(c) ? '#141414' : '#fff';
           row.appendChild(b);
         });
         const own = LANGUAGES[String(navigator.language || 'en').slice(0, 2).toLowerCase()] || 'English';
