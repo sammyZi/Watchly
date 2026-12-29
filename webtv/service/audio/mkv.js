@@ -151,7 +151,7 @@ function text(b, e) { return e ? b.slice(e.dataStart, e.dataEnd).toString('utf8'
 
 function parseTracks(b, tracks) {
   return children(b, tracks).filter(function (e) { return e.id === 0xae; }).map(function (e) {
-    var sound = child(b, e, 0xe1), def = uint(b, child(b, e, 0x88));
+    var sound = child(b, e, 0xe1), def = uint(b, child(b, e, 0x88)), hz = child(b, sound, 0xb5), wide = hz && hz.dataEnd - hz.dataStart;
     return {
       number: uint(b, child(b, e, 0xd7)),
       type: uint(b, child(b, e, 0x83)),
@@ -159,6 +159,7 @@ function parseTracks(b, tracks) {
       language: text(b, child(b, e, 0x22b59d)) || text(b, child(b, e, 0x22b59c)) || 'eng', // unsaid is English
       name: text(b, child(b, e, 0x536e)),
       channels: uint(b, child(b, sound, 0x9f)) || 1,
+      rate: wide === 4 ? b.readFloatBE(hz.dataStart) : wide === 8 ? b.readDoubleBE(hz.dataStart) : 0, // Hz; 0: unsaid
       def: def !== 0, // unsaid is yes
       // The converter reads plain blocks only; it says no to a track packed in any way.
       compression: { type: child(b, e, 0x6d80) ? 'packed' : 'none' }

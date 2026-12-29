@@ -75,14 +75,54 @@ process.on('uncaughtException', function (e) {
 var current = null; // { hash, engine, ready: [callbacks] | null, reader }
 var BUDGET = (Number(process.env.WATCHLY_BUDGET_MB) || 0) * 1048576; // 0: the whole film may stay (a PC)
 var piecesDir = function (hash) { return path.join(CACHE, hash, 'pieces'); };
+// The viewer's own "Storage for one film" comes with /create?cap=MB; without it, Auto: the budget above. It never leaves
+// less than SPARE on the disk: looked at as a film opens and every half minute, as the rest of the TV writes there too.
+// Where the pieces are in memory (WATCHLY_FIXED, the TVs' own service.js) or the room can't be told, Auto it stays.
+var AUTO = BUDGET, SPARE = 512 * 1048576, wanted = 0;
+function budgetFor(auto, want, used, free) { return free == null || want <= auto ? auto : Math.max(auto || SPARE, Math.min(want, used + free - SPARE)); }
+/** Bytes free where the films are, or null. Node says since 18; before, a TV's `df` does. */
+function freeSpace(cb) {
+  if (process.env.WATCHLY_FIXED) return cb(null);
+  if (fs.statfs) return fs.statfs(CACHE, function (e, s) { cb(e ? null : s.bavail * s.bsize); });
+  try {
+    require('child_process').execFile('df', ['-k', CACHE], { timeout: 5000 }, function (e, out) {
+      var m = /(\d+)\s+(\d+)\s+(\d+)\s+\d+%/.exec(out || ''); // all, used, free, how full
+      cb(m ? Number(m[3]) * 1024 : null);
+    });
+  } catch (e) { cb(null); }
+}
+function fit(c) {
+  if (wanted <= AUTO) { BUDGET = AUTO; return; }
+  freeSpace(function (free) {
+    var st = c.engine.store && c.engine.store.store;
+    if (current === c) BUDGET = budgetFor(AUTO, wanted, st && st.used ? st.used() : 0, free);
+  });
+}
+/** What the films on the disk take: room too, as they go when another opens. */
+function kept() {
+  var n = 0;
+  try {
+    fs.readdirSync(CACHE).forEach(function (hash) {
+      pieceStore.pieces(piecesDir(hash)).forEach(function (i) { try { n += fs.statSync(path.join(piecesDir(hash), String(i))).size; } catch (e) { /* gone meanwhile */ } });
+    });
+  } catch (e) { /* no cache yet */ }
+  return n;
+}
 /** Kept behind the picture, so that going back to hear a line again downloads nothing: Store.kt's rewindBytes. */
 // ponytail: 128 MB, as Android with a film's rate unknown (two minutes at 8 Mb/s); its rate would come from the app.
 function rewindBytes(cap) { return Math.max(32 * 1048576, Math.min(128 * 1048576, cap / 4)); }
 
+/** The piece the player is on; null once it has gone. */
+function reading(c) { return c.reader && !c.reader._destroyed ? c.reader._piece : c.on ? c.on.from : null; }
+/** Whether a peer has all of the film. Once found so it isn't counted again: this is asked every second. */
+function seeds(wire, pieces) {
+  for (var i = 0; !wire.seeds && i < pieces; i++) if (!wire.peerPieces[i]) return false;
+  return wire.seeds = true;
+}
 function trim(c) {
-  var e = c.engine, st = e.store && e.store.store, r = c.reader;
+  var e = c.engine, st = e.store && e.store.store;
   if (!BUDGET || !e.torrent || !st || !st.used || !e.forget) return;
-  var at = r && !r._destroyed ? r._piece : c.on ? c.on.from : null;
+  var at = reading(c);
   e.stopAt = at == null ? null : at + Math.max(4, Math.floor(BUDGET / 2 / e.torrent.pieceLength));
   if (at == null || st.used() <= BUDGET) return;
   var behind = Math.ceil(rewindBytes(BUDGET) / e.torrent.pieceLength);
@@ -171,7 +211,7 @@ function open(hash, trackers, cb, warm) {
   var c = current = { hash: hash, engine: engine, trackers: trackers, ready: [cb], warm: !!warm, had: had.length > 0, finish: finish, wait: wait };
   engine.swarm.secure = mse.secure; // patch.js: peers that hang up on a plain hello
   loadPeers(hash).forEach(function (a) { engine.connect(a); });
-  c.keep = setInterval(function () { savePeers(c); }, 30000);
+  c.keep = setInterval(function () { savePeers(c); fit(c); }, 30000);
   c.trim = setInterval(function () {
     if (c.ready) return;
     if (c.on && Date.now() - c.asked > 10000) stay(c); // the player has gone
@@ -468,7 +508,13 @@ function stats() {
   if (e.torrent && e.bitfield) for (var i = 0; i < e.torrent.pieces.length; i++) if (e.bitfield.get(i)) have++;
   // As Android's ring: the bytes in hand straight on from where the player reads, not everything downloaded —
   // that counted pieces the player wasn't on and sat at 99% while the one it needed never came.
-  var at = current.at, ahead = null, left = null;
+  var at = current.at, ahead = null, left = null, edge = null, on = reading(current);
+  // How far into the film all is in from where the player is now. [ahead] counts from where its read began, whose pieces
+  // a rolling cache has let go of by then.
+  if (at && on != null && e.torrent && e.bitfield) {
+    while (e.bitfield.get(on)) on++;
+    edge = Math.max(0, Math.min(on * e.torrent.pieceLength - at.file.offset, at.file.length));
+  }
   if (at && e.torrent && e.bitfield) {
     var len = e.torrent.pieceLength, from = at.file.offset + at.pos, stop = at.file.offset + at.file.length;
     var p = Math.floor(from / len);
@@ -481,10 +527,12 @@ function stats() {
   return {
     ahead: ahead,
     left: left,
+    edge: edge,
     open: true,
     hash: current.hash,
     ready: !current.ready,
     peers: swarm.wires.length,
+    seeds: e.torrent ? swarm.wires.filter(function (w) { return seeds(w, e.torrent.pieces.length); }).length : 0,
     down: Math.round(swarm.downloadSpeed()),
     downloaded: swarm.downloaded,
     pieces: e.torrent ? e.torrent.pieces.length : 0,
@@ -493,7 +541,7 @@ function stats() {
   };
 }
 
-/* ---------- Subtitle files found online: fetched here, unzipped (SubDL sends ZIPs), as text ---------- */
+/* ---------- Subtitle files found online: fetched here, unzipped (SubDL sends ZIPs) ---------- */
 // Through mkv.js's open: redirects followed, and Samsung's old Node given today's certificate authorities.
 function fetchBuf(url, cb) {
   require('./audio/mkv').open(url, null, null, function (e, r, at, req) {
@@ -526,12 +574,6 @@ function unzipFirst(buf) {
     return null;
   }
   return null;
-}
-// UTF-8, else the Windows-1252-ish Latin-1 most older subtitle files are in.
-function subText(buf) {
-  if (buf[0] === 0xEF && buf[1] === 0xBB && buf[2] === 0xBF) buf = buf.slice(3);
-  var s = buf.toString('utf8');
-  return s.indexOf('�') >= 0 ? buf.toString('binary') : s;
 }
 
 /* ---------- KeyDrop.kt: a key, a link or the phone's whole library sent from a phone ---------- */
@@ -657,6 +699,8 @@ var server = http.createServer(function (req, res) {
   if (u.pathname === '/stats') return json(res, 200, stats());
   if (parts[0] === 'remote') return phone.serve(req, res, parts[1], lanAddress()); // a phone as the TV's remote: remote.js
   if (u.pathname === '/stop') phone.close();
+  // /storage  →  { auto, most }, in MB: what one film takes here unless told otherwise, and the most it may; 0: no telling.
+  if (u.pathname === '/storage') return freeSpace(function (free) { json(res, 200, { auto: AUTO / 1048576, most: free == null ? 0 : Math.max(0, Math.floor((kept() + free - SPARE) / 1048576)) }); });
   if (u.pathname === '/stop' && sound) sound.stop();
   if (u.pathname === '/stop') return stop(function () { json(res, 200, { ok: true }); }, true); // the app is closing
   // Sound a TV can't play (DTS, TrueHD, FLAC), as Dolby Digital: service/audio/, whose encoder runs in the app (sound.js).
@@ -678,7 +722,7 @@ var server = http.createServer(function (req, res) {
     return res.end(trailerPage(u.query.v));
   }
   if (u.pathname === '/plugin/fetch') return require('./relay').serve(req, res);
-  // /subfile?url=  →  { text }: a subtitle file found online, unzipped.
+  // /subfile?url=  →  { data }: a subtitle file found online, unzipped, its bytes in base64 (data.js's subText reads them).
   if (u.pathname === '/subfile') {
     if (!/^https?:\/\//.test(u.query.url || '')) return json(res, 400, { error: 'no url' });
     return fetchBuf(u.query.url, function (err, buf) {
@@ -686,7 +730,7 @@ var server = http.createServer(function (req, res) {
       var zip = buf.length > 4 && buf.readUInt32LE(0) === 0x04034b50;
       var file = zip ? unzipFirst(buf) : buf;
       if (!file) return json(res, 422, { error: 'no subtitles in it' });
-      json(res, 200, { text: subText(file) });
+      json(res, 200, { data: file.toString('base64') });
     });
   }
   // The phone page: /drop/open?what=&app=&all=1&asks=&login=1  →  { url } for the QR; /drop/next  →  { id, key }, or {}
@@ -713,11 +757,12 @@ var server = http.createServer(function (req, res) {
   var trackers = [].concat(u.query.tr || []).filter(function (t) { return /^(udp|https?):\/\//.test(t); });
   if (u.query.x !== '0') trackers = TRACKERS.concat(trackers); // x=0: Settings → Extra trackers is off
 
-  // /{hash}/create?idx=&s=&e=&tr=  →  { files, idx }: waits for the file list from peers.
+  // /{hash}/create?idx=&s=&e=&tr=&cap=  →  { files, idx }: waits for the file list from peers.
   if (parts[1] === 'create') {
     return open(hash, trackers, function (err, engine) {
       if (err) return json(res, 504, { error: err.message });
-      if (current) current.at = null; // opened again: not where it was left
+      wanted = (Number(u.query.cap) || 0) * 1048576;
+      if (current) { current.at = null; fit(current); } // opened again: not where it was left
       var idx = pick(engine.files, Number(u.query.idx === undefined ? -1 : u.query.idx), Number(u.query.s) || 0, Number(u.query.e) || 0);
       if (idx >= 0) prefetch(engine, engine.files[idx], Number(u.query.at) || 0); // at: where it resumes, 0–1
       json(res, 200, {
@@ -783,7 +828,7 @@ function start(cb) {
 }
 
 // stop: the app has closed, and a phone is no remote for it any more.
-module.exports = { start: start, stop: function (done, keep) { phone.close(); stop(done, keep); }, rewindBytes: rewindBytes, port: PORT, tapSubtitles: tapSubtitles, subsOf: subsOf, chaptersIn: chaptersIn, lead: lead, unzipFirst: unzipFirst, subText: subText };
+module.exports = { start: start, stop: function (done, keep) { phone.close(); stop(done, keep); }, rewindBytes: rewindBytes, budgetFor: budgetFor, port: PORT, tapSubtitles: tapSubtitles, subsOf: subsOf, chaptersIn: chaptersIn, lead: lead, unzipFirst: unzipFirst };
 
 if (require.main === module) {
   start(function (err) {

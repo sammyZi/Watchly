@@ -1636,6 +1636,14 @@ function settingsPage() {
         kids.push(aniListCard(paint));
       }
       if (page === 'Streaming') {
+        // Only what this TV has room for. Where that is no more than Auto takes, or can't be told, there is nothing to pick.
+        const storage = h('div');
+        kids.push(storage);
+        TV.service().then(base => TV.getJSON(base + '/storage', 5000)).then(r => {
+          const caps = [0].concat([1024, 2048, 4096].filter(mb => mb > r.auto && mb <= r.most));
+          if (caps.length > 1) swap(storage, section('Storage for one film', 'How much of a film may sit on this TV at once. When it fills, what you\'ve watched is let go to make room.',
+            options(caps, caps.filter(mb => mb <= s.cacheCapMb).pop(), mb => mb ? mb / 1024 + ' GB' : tr('Auto') + (r.auto ? '  ·  ' + r.auto + ' MB' : ''), mb => setSettings({ cacheCapMb: mb }))));
+        }, () => {});
         kids.push(section('Buffer before playing', 'Larger starts slower but is steadier on a weak swarm.', options([1, 4, 8, 16], s.prepareMb, v => v + ' MB', v => setSettings({ prepareMb: v }))));
         kids.push(section('Extra trackers', 'Attach public trackers to bare magnet links so they resolve faster.', options([true, false], s.addTrackers, v => v ? 'On' : 'Off', v => setSettings({ addTrackers: v }))));
         const status = h('div.t-meta', { text: 'Checking…' });

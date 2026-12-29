@@ -114,8 +114,8 @@ async function main() {
     for (let s = Math.ceil(from); s <= to; s++) assert(list.some(x => Math.abs(x - s) < 0.05), `${what}: no beep at ${s} s, only ${list}`);
   };
 
-  assert.deepStrictEqual((await get('/audio/tracks?url=' + src('two.mkv'))).tracks.map(t => [t.number, t.codec, t.language, t.name, t.channels]),
-    [[2, 'A_DTS', 'eng', '', 2], [3, 'A_AAC', 'jpn', 'Original', 2]]);
+  assert.deepStrictEqual((await get('/audio/tracks?url=' + src('two.mkv'))).tracks.map(t => [t.number, t.codec, t.language, t.name, t.channels, t.rate]),
+    [[2, 'A_DTS', 'eng', '', 2, 48000], [3, 'A_AAC', 'jpn', 'Original', 2, 48000]]);
   // One of two tracks, as it is: the other out of the list and its blocks empty (0xEC, their first byte), every other
   // byte the film's own, and the same wherever a read starts.
   const one = await get('/audio/open?track=3&url=' + src('two.mkv')), whole = await read(one.path, 0), orig = fs.readFileSync(at('two.mkv'));

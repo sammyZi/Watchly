@@ -38,13 +38,13 @@ function resolveStream(ctx, hit) {
   }
   if (hit.external) return Promise.reject(new Error('This one opens in another app.'));
   // Cached on TorBox: its servers, not the swarm. Anything it can't do falls back to the peers.
-  if (torboxKey() && !TorBox.missing[hit.id]) return torboxLink(hit, ctx).then(l => l ? { url: l.url, torbox: true, file: { name: l.name, size: l.size } } : swarmStream(ctx, hit), e => { toast(e.message); return swarmStream(ctx, hit); });
+  if (torboxKey() && !TorBox.missing[hit.id] && !hit.fromPeers) return torboxLink(hit, ctx).then(l => l ? { url: l.url, torbox: true, file: { name: l.name, size: l.size } } : swarmStream(ctx, hit), e => { toast(e.message); return swarmStream(ctx, hit); });
   return swarmStream(ctx, hit);
 }
 // What the service is asked with: the file meant, the release's own trackers, and where it resumes.
 function swarmAsk(ctx, hit) {
   const s = hit.stream;
-  const q = (s.sources || []).filter(x => /^tracker:/.test(x)).map(x => '&tr=' + enc(x.slice(8))).join('') + (settings().addTrackers ? '' : '&x=0');
+  const q = (s.sources || []).filter(x => /^tracker:/.test(x)).map(x => '&tr=' + enc(x.slice(8))).join('') + (settings().addTrackers ? '' : '&x=0') + (settings().cacheCapMb ? '&cap=' + settings().cacheCapMb : '');
   // Where it resumes, as a share of the film: the service fetches that piece alongside the start, not after.
   const spot = ctx.start > 0 && spotOf(ctx.videoId), d = (spot && spot.d) || (parseInt(ctx.meta && ctx.meta.runtime) || 0) * 60;
   const at = spot !== false && d > ctx.start ? '&at='+ (ctx.start / d).toFixed(4) : '';
@@ -75,6 +75,8 @@ function swarmStream(ctx, hit) {
   const hash = hit.stream.infoHash.toLowerCase(), a = swarmAsk(ctx, hit), q = a.q;
   return TV.service().then(base => TV.getJSON(base + '/' + hash + '/create?' + a.file + a.at + q, 75000).then(r => {
     let idx = r.idx;
+    const fake = runnableWarning(r.files);
+    if (fake) toast(fake);
     // A watch party's film: the leader's file, by name, whatever this engine numbers it.
     if (hit.wantFile) { const i = r.files.findIndex(f => fileBase(f.name) === fileBase(hit.wantFile)); if (i >= 0) idx = i; }
     if (idx < 0) throw new Error('No video in this release.');
@@ -137,15 +139,23 @@ function setRate(r) {
 /* ---------- The player ---------- */
 // Next pressed this far into an episode is done with it: an anime's ending and preview are skipped before the watched mark.
 const NEXT_FINISHES = 0.7;
+// The remote's Next pressed twice, the second time while the next episode was still opening, went on again: not this soon.
+const NEXT_SETTLE_MS = 8000;
 // Episodes in a row with nobody touching the remote, the one ending included, before it asks whether anyone is there.
 const STILL_AFTER = 3;
 // How long what a film holds stays up as it starts, once all of it is there.
 const WARNINGS_MS = 5000;
 // The chapter playing at [at]; null before the first, or with none.
 function chapterAt(chapters, at) { return chapters.filter(c => c.at <= at + 0.5).pop() || null; }
+// A key held down walks up these: ten seconds at first, two minutes once hunting for a scene.
+function stepFor(repeat) { return repeat < 3 ? 10 : repeat < 8 ? 30 : repeat < 16 ? 60 : 120; }
 // The longest a film is held back for more of it to come in. Android has no such end; here the service's word for how
 // much is in is all there is to go by. Calibration knob.
 const HOLD_MAX_MS = 45000;
+// A TorBox link given to the TV that hasn't played a second of film in this long goes to the peers instead (Watch.kt).
+const TORBOX_STALL_MS = 45000;
+// A stream that ends this far from its length gave up: it is opened again, at most this many times (Player.kt).
+const EARLY_END_S = 60, MAX_RECOVERIES = 3;
 function playHit(ctx, hit, allHits) {
   if (playing) playing.close(true);
   clearTimeout(coolT); clearTimeout(stayedT); warmHash = null; // what was made ready is played, or gives way to what is
@@ -153,19 +163,28 @@ function playHit(ctx, hit, allHits) {
   const series = m.type === 'series' && ctx.season != null;
   const epLine = series ? epCode(ctx.season, ctx.episode) + (ctx.epTitle ? '  ·  ' + ctx.epTitle : '') : '';
   const torrent = !hit.direct;
-  const set = settings();
+  const set = settings(), openedAt = Date.now();
   let p = null, closed = false, started = false, bar = false, hideT = 0, pausedT = 0, saveT = 0, tick = 0, statsT = 0;
-  let stats = null, rate = 1, cues = [], subOn = null, subDelay = 0 /* s; less than none: earlier */, added = [], subDone = false, showStats = false, upNext = null, upCancelled = false;
+  let stats = null, rate = 1, cues = [], subOn = null, subDelay = 0 /* s; less than none: earlier */, subDone = false, showStats = false, upNext = null, upCancelled = false;
   let scrubAt = null, scrubN = 0, scrubT = 0, flashSum = 0, flashT = 0;
+  const added = ctx.subs = ctx.subs || (spotOf(ctx.videoId) || {}).subs || []; // found online, now or when it was last on: saveSpot keeps them
   let src = null, ownT = 0, ownSubs = []; // the file's own subtitle tracks, from the engine as it streams
   let fileAudio = []; // an .mkv's audio tracks, as the engine read them: for a player that can't list them itself
   let held = false, filled = 0, shown = 0; // open and waiting for enough film; how much of that is in; the ring's figure
   let gone = false, nextFound = null; // on its way to another episode, this one's spot saved; the next one's sources
+  let lastAt = ctx.start || 0, played = 0, stallT = 0, recoveries = 0; // the spot last seen (a player that failed or ended tells another), and seconds played
   let chapters = [], warns = null, askL = null, shownCue = ''; // askL: "Are you still watching?" is up; the line on screen, as the file has it
 
   const el = h('div.page.player');
   // The remote used, here or in a panel over it: the episodes that came on by themselves count from none again.
   ['keydown', 'click'].forEach(k => el.addEventListener(k, () => { ctx.untouched = 0; }, true));
+  // How often the key held down has repeated. A TV that doesn't say so sends more of them with no key up between (shell.js).
+  let downKey = 0, downAt = 0, repeats = 0;
+  el.addEventListener('keydown', e => {
+    repeats = e.repeat || (e.keyCode === downKey && Date.now() - downAt < 400) ? repeats + 1 : 0;
+    downKey = e.keyCode; downAt = Date.now();
+  }, true);
+  el.addEventListener('keyup', () => { downKey = repeats = 0; }, true);
   const letters = set.subtitles;
   const subsEl = h('div.subs' + (letters.yellow ? '.yellow' : '') + (letters.box ? '.box' : letters.edge === 'outline' ? '' : '.edge' + letters.edge) + (letters.font === 'serif' ? '.serif' : ''));
   subsEl.style.setProperty('--raise', letters.raise + '%');
@@ -338,7 +357,17 @@ function playHit(ctx, hit, allHits) {
 
   function event(kind, detail) {
     // A file given to the TV, the first or another with other sound: the picture's fit and the speed are asked for anew.
-    if (kind === 'opened' && !closed) { applyFit(settings().playerScale); if (rate !== 1) setRate(rate); return; }
+    if (kind === 'opened' && !closed) {
+      applyFit(settings().playerScale);
+      if (rate !== 1) setRate(rate);
+      // Not from the start of it all: reading the sound tracks and converting one take time of their own.
+      played = 0;
+      clearTimeout(stallT);
+      if (src.torbox) stallT = setTimeout(() => {
+        if (played < 1 && !(started && p.paused())) leaveTorBox('TorBox didn\'t start — trying peers. If this won\'t play either, this release\'s video may not suit this device: try another.');
+      }, TORBOX_STALL_MS);
+      return;
+    }
     if (closed || (held && kind !== 'error')) return;
     if (kind === 'buffering') el.classList.toggle('stalled', !!detail && started);
     if (kind === 'playing' && !started) {
@@ -350,7 +379,7 @@ function playHit(ctx, hit, allHits) {
       if (p.textTracks && !ownSubs.length) {
         ownSubs = p.textTracks().map(t => ({ id: 'own' + t.id, native: t.id, lang: t.lang, from: 'In the video' }));
         ownSubOn();
-      }
+      } else if (!src.base || !/\.mkv$/i.test(src.file ? src.file.name : '')) ownSubOn(); // no tracks of its own to wait for
       // The .mkv's chapters: with its sound tracks, or in the bytes the player has read since.
       if (p.chapters().length) setChapters(p.chapters());
       else if (src.base && /\.mkv$/i.test(src.file ? src.file.name : '')) TV.getJSON(src.base + '/' + src.hash + '/' + src.idx + '/subs', 5000).then(r => { if (!closed) setChapters(r.chapters || []); }, () => {});
@@ -362,6 +391,8 @@ function playHit(ctx, hit, allHits) {
     }
     if (kind === 'playing') el.classList.remove('stalled');
     if (kind === 'ended') {
+      // Where it stopped, rather than out of the film or on to the next one.
+      if (p.duration() > 0 && lastAt < p.duration() - EARLY_END_S && recoveries < MAX_RECOVERIES) { recoveries++; p.reload(lastAt); return; }
       save();
       if (SLEEP[sleepStep] < 0) { sleepStep = 0; close(); }
       else if (drv.guest()) closeLayer(layer); // still in the party: what comes next is the leader's to open (party.js)
@@ -374,13 +405,20 @@ function playHit(ctx, hit, allHits) {
     }
   }
   function fail(msg) {
-    if (closed) return;
+    if (closed || leaveTorBox('TorBox stopped — streaming from peers instead.')) return;
     close();
     toast(msg || 'This source didn’t play. Try another.');
   }
+  // Watch.kt's leaveTorBox: the same file from peers, from where it got to. false when it isn't TorBox's.
+  function leaveTorBox(note) {
+    if (!src || !src.torbox || gone) return false;
+    toast(note);
+    playHit(Object.assign({}, ctx, { start: lastAt }), Object.assign({}, hit, { fromPeers: true, wantFile: src.file.name }), allHits);
+    return true;
+  }
   function cleanup() {
     closed = true;
-    [hideT, pausedT, scrubT, flashT].forEach(clearTimeout);
+    [hideT, pausedT, scrubT, flashT, stallT].forEach(clearTimeout);
     [tick, saveT, statsT, ownT].forEach(clearInterval);
     drv.stop();
     if (p) p.stop();
@@ -506,7 +544,9 @@ function playHit(ctx, hit, allHits) {
   }
   function update() {
     if (!p || !started) return;
-    const d = p.duration();
+    const d = p.duration(), t = p.time();
+    if (t > lastAt && t - lastAt <= 3) played += t - lastAt;
+    if (t > 0 && (!d || t < d)) lastAt = t; // Chrome puts a film that ended at its very end, wherever it broke off
     if (bar || scrubAt != null) paintBar();
     const live = p.time() - subDelay;
     if (pics.length || picOn) showPic(live);
@@ -572,10 +612,10 @@ function playHit(ctx, hit, allHits) {
   }
 
   /* ---- Seeking: the bar scrubs with growing steps; with the bar hidden, ±10 s and the flash ---- */
-  function scrub(dir) {
+  function scrub(dir, step) {
     if (!p) return;
     scrubN++;
-    const step = scrubN < 4 ? 10 : scrubN < 8 ? 30 : scrubN < 12 ? 60 : 120;
+    step = step || (scrubN < 4 ? 10 : scrubN < 8 ? 30 : scrubN < 12 ? 60 : 120);
     const d = p.duration() || 1e9;
     scrubAt = Math.max(0, Math.min(d - 1, (scrubAt != null ? scrubAt : p.time()) + dir * step));
     seek.classList.add('scrub');
@@ -587,7 +627,20 @@ function playHit(ctx, hit, allHits) {
     bubble.style.left = Math.max(0, Math.min(wide - 220, wide * scrubAt / d - 110)) + 'rem';
     update();
     clearTimeout(scrubT);
-    scrubT = setTimeout(() => { if (!drv.onSeek(scrubAt)) p.seek(scrubAt); scrubAt = null; scrubN = 0; seek.classList.remove('scrub'); armHide(); }, 700);
+    scrubT = setTimeout(() => { if (!drv.onSeek(scrubAt)) p.seek(scrubAt); scrubDone(); }, 700);
+  }
+  function scrubDone() {
+    clearTimeout(scrubT);
+    scrubAt = null; scrubN = 0;
+    seek.classList.remove('scrub'); el.classList.remove('skim');
+    if (bar) armHide();
+  }
+  // Player.kt's nudge: a press jumps at once; held down, the steps grow and one jump is made at the end, as each one has
+  // the film loading anew. With the bar hidden, the seek bar alone shows where to.
+  function skim(dir) {
+    if (!repeats || !started) return jump(dir * 10);
+    if (!bar) el.classList.add('skim');
+    scrub(dir, stepFor(repeats));
   }
   function jump(s) {
     if (!p || drv.onSeek(p.time() + s)) return;
@@ -607,13 +660,18 @@ function playHit(ctx, hit, allHits) {
     if (k === 'play') { if (p && p.paused()) toggle(); return true; }
     if (k === 'pause') { if (p && !p.paused()) toggle(); showBar(); return true; }
     if (k === 'playpause') { toggle(); if (p && p.paused()) showBar(); return true; }
-    if (k === 'ff' || k === 'rw') { jump(k === 'ff' ? 10 : -10); return true; }
+    if (k === 'ff' || k === 'rw') { skim(k === 'ff' ? 1 : -1); return true; }
     if (k === 'stop') { close(); return true; }
     if (k === 'back') return false;
+    if (k === 'next' || k === 'prev') {
+      const v = series && !led() && !upNext && (k === 'next' ? nextEp() : prevEp());
+      if (v && (started || Date.now() - openedAt > NEXT_SETTLE_MS)) { if (k === 'next') goNext(); else playEpisode(v, 0); }
+      return true;
+    }
     if (!started) return true;
     if (upNext && upNext.contains(document.activeElement)) { if (k === 'up' || k === 'down') return true; return false; }
     if (!bar) {
-      if (k === 'left' || k === 'right') { jump(k === 'right' ? 10 : -10); return true; }
+      if (k === 'left' || k === 'right') { skim(k === 'right' ? 1 : -1); return true; }
       if (k === 'ok' && skipEl.style.display !== 'none') { skipOn(); return true; }
       if (k === 'ok') { toggle(); showBar(controls.querySelector('[data-k="play"]')); return true; }
       showBar(k === 'down' ? controls.querySelector('[data-k="play"]') : seek);
@@ -630,6 +688,7 @@ function playHit(ctx, hit, allHits) {
   }
   function back() {
     if (upNext) { cancelUpNext(); return; }
+    if (scrubAt != null) { scrubDone(); update(); return; } // the jump isn't made after all
     if (bar && started) { clearTimeout(hideT); hideBar(); return; }
     close();
   }
@@ -800,8 +859,8 @@ function playHit(ctx, hit, allHits) {
   // With none of its own it plays without: online ones are only looked for when asked (Find subtitles).
   function ownSubOn() {
     if (subDone) return;
-    // A "Forced" track has only the lines in another language: a full one first.
-    const inLang = lang => lang && ownSubs.filter(x => langCode(x.lang) === lang).sort((a, b) => /forced/i.test(a.from) - /forced/i.test(b.from))[0];
+    // A "Forced" track has only the lines in another language: a full one first, be it one found online last time.
+    const inLang = lang => lang && ownSubs.concat(added).filter(x => langCode(x.lang) === lang).sort((a, b) => /forced/i.test(a.from) - /forced/i.test(b.from))[0];
     const want = inLang(set.subLang) || inLang(set.subLang2) || ownSubs.filter(x => x.def)[0]; // the second language only where the first isn't
     if (want) pickSub(want);
   }
@@ -836,8 +895,9 @@ function playHit(ctx, hit, allHits) {
       ownT = setInterval(get, 4000);
       return;
     }
-    // SubDL's are ZIPs, and some addons' are Latin-1: the service unpacks and decodes those.
-    (s.zip ? TV.service().then(b => TV.getJSON(b + '/subfile?url=' + enc(s.url), 30000)).then(r => { if (r.error) throw new Error(r.error); return r.text; }) : fetch(s.url).then(r => r.text())).then(t => { if (subOn === s) cues = parseSubs(t); if (!cues.length) toast('Couldn’t read those subtitles.'); }, () => toast('Couldn’t load those subtitles.'));
+    // SubDL's are ZIPs: the service unpacks those.
+    (s.zip ? TV.service().then(b => TV.getJSON(b + '/subfile?url=' + enc(s.url), 30000)).then(r => { if (r.error) throw new Error(r.error); return Uint8Array.from(atob(r.data), ch => ch.charCodeAt(0)); })
+      : fetch(s.url).then(r => r.arrayBuffer()).then(b => new Uint8Array(b))).then(b => { if (subOn === s) cues = parseSubs(subText(b, s.lang)); if (!cues.length) toast('Couldn’t read those subtitles.'); }, () => toast('Couldn’t load those subtitles.'));
   }
   // Sync to this line: the press is when a line began; the nearest line in the file is moved to it.
   let syncNote = '', anchored = null;
@@ -979,19 +1039,23 @@ function playHit(ctx, hit, allHits) {
     const row = (k, val) => val ? h('div.r', null, [h('span.k', { text: k }), h('span.v', null, [val])]) : null;
     // The release name says the codec; the element, the size; the file's size over its length, the average bitrate.
     const said = videoOf(hit.release || hit.name), d = p ? p.duration() : 0;
-    const fileSize = (src && src.file && src.file.size) || hit.size;
+    const fileSize = (src && src.file && (src.file.size || src.file.length)) || hit.size;
+    // Downloaded on from the picture, in running time at the film's average rate: the player's own buffer is a few seconds.
+    const ahead = stats && stats.edge != null && src.file && d ? Math.max(0, stats.edge / src.file.length * d - p.time()) : null;
+    const span = s => s >= 3600 ? Math.floor(s / 3600) + 'h ' + Math.floor(s % 3600 / 60) + 'm' : s >= 60 ? Math.floor(s / 60) + 'm ' + Math.floor(s % 60) + 's' : Math.floor(s) + ' s';
+    const heard = (p && p.audioTracks ? p.audioTracks() : []).filter(a => a.on)[0] || {};
     const q = v && v.getVideoPlaybackQuality ? v.getVideoPlaybackQuality() : null;
     let buffered = 0;
     try { if (v && v.buffered.length) buffered = Math.max(0, v.buffered.end(v.buffered.length - 1) - v.currentTime); } catch (e) { /* none yet */ }
     swap(statsEl, [row('Player', TV.platform === 'tizen' ? 'Samsung AVPlay' : TV.platform === 'webos' ? 'webOS media' : 'HTML5 video'),
       row('Video', [said ? said.codec : null, v && v.videoWidth ? v.videoWidth + '×' + v.videoHeight : said ? said.width + '×' + said.height : null, said && said.fps !== 24 ? said.fps + ' fps' : null].filter(Boolean).join('  ·  ')),
-      row('Audio', p && p.audioTracks ? (p.audioTracks().filter(a => a.on)[0] || {}).label || '' : ''),
+      row('Audio', [heard.label, heard.rate ? Math.floor(heard.rate / 1000) + ' kHz' : null].filter(Boolean).join('  ·  ')),
       row('Bitrate', [fileSize && d ? (fileSize * 8 / d / 1e6).toFixed(1) + ' Mb/s average' : null, stats && stats.open ? speed(stats.down) + ' arriving' : null].filter(Boolean).join('  ·  ')),
       row('Frames', q ? q.totalVideoFrames + ' shown  ·  ' + q.droppedVideoFrames + ' dropped' : ''),
-      row('Buffer', buffered ? buffered.toFixed(1) + ' s' : ''),
+      row('Buffer', [ahead != null ? span(ahead) + ' downloaded' : null, buffered ? Math.floor(buffered) + ' s in the player' : null].filter(Boolean).join('  ·  ')),
       row('Position', p ? clock(p.time()) + ' / ' + clock(d) : ''),
       row('Release', hit.name), row('Addon', hit.addon),
-      src && src.torbox ? row('Source', 'TorBox') : stats && stats.open ? [row('Swarm', plural(stats.peers, 'peer') + '  ·  ' + (bytes(stats.downloaded) || '0 B') + ' in'),
+      src && src.torbox ? row('Source', 'TorBox') : stats && stats.open ? [row('Swarm', plural(stats.peers, 'peer') + '  ·  ' + plural(stats.seeds, 'seed') + '  ·  ' + (bytes(stats.downloaded) || '0 B') + ' in'),
         row('Pieces', stats.have + ' of ' + stats.pieces)] : row('Source', 'Direct link'),
       row('File', [fileSize ? bytes(fileSize) : null, src && src.file ? String(src.file.name).split(/[\/]/).pop() : null].filter(Boolean).join('  ·  '))]);
   }

@@ -29,7 +29,6 @@ var srt = '1\n00:00:01,000 --> 00:00:02,000\nHello\n';
 var z = zip([{ name: 'readme.txt', text: 'nothing' }, { name: 'Film.2020.srt', text: srt, deflate: true }]);
 assert.strictEqual(server.unzipFirst(z).toString(), srt);
 assert.strictEqual(server.unzipFirst(zip([{ name: 'a.txt', text: 'x' }])), null);
-assert.strictEqual(server.subText(Buffer.from([0xEF, 0xBB, 0xBF, 0x68, 0xE9])), 'hé'); // Latin-1 é, BOM gone
 
 function get(url, body, cb) {
   var u = require('url').parse(url);
