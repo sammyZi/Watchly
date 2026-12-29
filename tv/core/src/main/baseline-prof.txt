@@ -1,0 +1,14 @@
+# What Android compiles ahead of time, in the TV app and the phone's alike, once the device is next idle: all of Watchly
+# and of what draws it. Without this a sideloaded install runs interpreted until Android has watched it long enough to
+# know what is used, and Home's scrolling stutters meanwhile. No app may have itself compiled sooner; adb can.
+Lcom/torrentviewer/**;
+HSPLcom/torrentviewer/**->**(**)**
+Landroidx/compose/**;
+HSPLandroidx/compose/**->**(**)**
+Ldev/chrisbanes/haze/**;
+HSPLdev/chrisbanes/haze/**->**(**)**
+HSPLandroidx/activity/**->**(**)**
+HSPLandroidx/lifecycle/**->**(**)**
+HSPLandroidx/collection/**->**(**)**
+HSPLkotlinx/coroutines/**->**(**)**
+HSPLkotlin/**->**(**)**
