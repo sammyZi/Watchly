@@ -43,10 +43,10 @@ public static class StudioLogo
     /// is none to show. <paramref name="plate"/>: on a dark rounded plate, every one of a size whatever the logo's shape,
     /// half as wide again as the logo may be and twice as tall. Otherwise bare, made for the theme's light or dark page.
     /// </summary>
-    public static FrameworkElement Make(Studio studio, double maxWidth, double maxHeight, bool plate)
+    public static FrameworkElement Make(Studio studio, double maxWidth, double maxHeight, bool plate, bool onPicture = false)
     {
         var box = new Grid { HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center };
-        var light = !plate && Theme.IsLight;
+        var light = !plate && !onPicture && Theme.IsLight;
         System.Windows.Automation.AutomationProperties.SetName(box, studio.Name);
         void Name()
         {

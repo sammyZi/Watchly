@@ -7,6 +7,7 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -29,6 +30,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.DpSize
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import coil3.compose.AsyncImage
@@ -120,6 +122,13 @@ fun MarkAndStudio(title: Title, studios: List<Studio>, modifier: Modifier, maxWi
             Box(Modifier.padding(start = apart).graphicsLayer { alpha = fade.value }) { plate(studio) }
         }
     }
+}
+
+/** The pause screen's: the title's mark with its network's or first studio's logo, straight on the picture and only to look at. */
+@Composable
+fun PausedMark(title: Title, maxHeight: Dp, style: TextStyle, logo: DpSize, apart: Dp) {
+    val studios by produceState(emptyList<Studio>(), title.imdb) { value = Tmdb.title(title.imdb, title.kind)?.studios.orEmpty() }
+    MarkAndStudio(title, studios, Modifier, Dp.Infinity, maxHeight, style, apart) { StudioPlate(it, Modifier.widthIn(max = logo.width), Modifier.height(logo.height), bare = true) }
 }
 
 /** The scores looked up this run, by what each card is known by. */

@@ -54,14 +54,15 @@ function episodeWords(imdb, season, old) {
 }
 
 /* ---------- The title's mark, with its network or first studio beside it ---------- */
-// [known]: a Promise of the studios. The logo comes after the title's own: before, it would sit at the far side, then jump in.
-function markAndStudio(m, known) {
+// [known]: a Promise of the studios. [still]: only to look at, on the pause screen. The logo comes after the title's own: before, it would sit at the far side, then jump in.
+function markAndStudio(m, known, maxH, maxW, still) {
+  maxH = maxH || 110; maxW = maxW || 440;
   const row = h('div.dmark');
-  row.appendChild(titleMark(m, 110, 440, null, img => {
-    if (img && img.naturalWidth) img.style.width = Math.min(440, 110 * img.naturalWidth / img.naturalHeight) + 'rem'; // no wider than it is drawn
+  row.appendChild(titleMark(m, maxH, maxW, null, img => {
+    if (img && img.naturalWidth) img.style.width = Math.min(maxW, maxH * img.naturalWidth / img.naturalHeight) + 'rem'; // no wider than it is drawn
     known.then(studios => {
       const s = studios.filter(x => x.logo)[0];
-      if (s) row.appendChild(h('button.f.fx.ring.markstudio', { onclick: () => openStudio(s) }, studioPlate(s)));
+      if (s) row.appendChild(still ? h('div.markstudio', null, studioPlate(s)) : h('button.f.fx.ring.markstudio', { onclick: () => openStudio(s) }, studioPlate(s)));
     });
   }));
   return row;

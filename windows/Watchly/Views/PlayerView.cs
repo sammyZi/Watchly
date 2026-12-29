@@ -144,6 +144,8 @@ public sealed partial class PlayerView : UserControl, IDisposable, IPartyPlayer
     Media? media;
     bool disposed;
     Core.Title? titleMeta;
+    /// <summary>The network or first studio, beside the title on the pause card.</summary>
+    Studio? studio;
     /// <summary>The title's logo for the pause card; null (no logo) falls back to its name.</summary>
     BitmapSource? logo;
     bool started;
@@ -404,6 +406,10 @@ public sealed partial class PlayerView : UserControl, IDisposable, IPartyPlayer
         if (disposed) return;
         _ = LoadIntro();
         if (PauseCard || Preparing) Render();
+        if (KidsMode.On) return;
+        try { studio = (await Tmdb.Title(imdb, kind))?.Studios.FirstOrDefault(s => s.Logo is not null); }
+        catch (Exception e) { Log.Warn("player", $"studio: {e.Message}"); }
+        if (studio is not null && !disposed && PauseCard) Render();
     }
 
     /// <summary>The libVLC player, its events wired.</summary>

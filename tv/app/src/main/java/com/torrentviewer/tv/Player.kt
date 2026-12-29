@@ -103,6 +103,7 @@ import androidx.compose.ui.input.key.type
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.DpSize
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.viewinterop.AndroidView
@@ -1887,7 +1888,7 @@ private fun PausedCard(visible: Boolean, title: Title?, episode: Episode?, watch
             Column(Modifier.align(Alignment.CenterStart).padding(start = Safe.x + 24.dp).widthIn(max = 560.dp)) {
                 Text("You're watching", style = Type.title.copy(color = Ink.muted, fontWeight = FontWeight.Medium))
                 Spacer(Modifier.height(10.dp))
-                if (title != null) TitleMark(title, maxHeight = 90.dp) else Text(watch.item?.label.orEmpty(), style = Type.hero)
+                if (title != null) PausedMark(title, 90.dp, Type.hero, DpSize(110.dp, 36.dp), 24.dp) else Text(watch.item?.label.orEmpty(), style = Type.hero)
                 episode?.let {
                     Text("${episodeLabel(title, it.season, it.episode)}  “${it.name}”", Modifier.padding(top = 14.dp), style = Type.title)
                 }

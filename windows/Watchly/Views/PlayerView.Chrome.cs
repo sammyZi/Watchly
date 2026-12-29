@@ -1083,10 +1083,20 @@ public sealed partial class PlayerView
     /// </summary>
     FrameworkElement PauseCardView()
     {
+        var width = Math.Clamp(ActualWidth / ControlsScale - 56, 100, 460);
+        var room = studio is null ? width : Math.Max(60, width - 96);
+        var mark = TitleMark(64, room);
+        if (studio is not null)
+        {
+            mark.MaxWidth = room; // Its name too, when it has no logo.
+            var beside = StudioLogo.Make(studio, 80, 30, plate: false, onPicture: true);
+            beside.Margin = new Thickness(16, 0, 0, 0);
+            mark = new StackPanel { Orientation = Orientation.Horizontal, Children = { mark, beside } };
+        }
         var body = new StackPanel
         {
-            VerticalAlignment = VerticalAlignment.Center, HorizontalAlignment = HorizontalAlignment.Left, Margin = new Thickness(32, 0, 24, 0), Width = Math.Clamp(ActualWidth / ControlsScale - 56, 100, 460),
-            Children = { WText("You're watching", 15, Muted, FontWeights.Medium), At(TitleMark(64, 460), 0, 8) },
+            VerticalAlignment = VerticalAlignment.Center, HorizontalAlignment = HorizontalAlignment.Left, Margin = new Thickness(32, 0, 24, 0), Width = width,
+            Children = { WText("You're watching", 15, Muted, FontWeights.Medium), At(mark, 0, 8) },
         };
         if (EpisodeTitle(quoted: true) is { } episode) body.Children.Add(At(WText(episode, 18, null, FontWeights.SemiBold), 0, 10));
         if (titleMeta is { } t)

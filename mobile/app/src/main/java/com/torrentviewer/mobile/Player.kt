@@ -2612,7 +2612,7 @@ private fun PausedCard(visible: Boolean, title: Title?, episode: Episode?, label
             Column(Modifier.align(Alignment.CenterStart).windowInsetsPadding(WindowInsets.safeDrawing).padding(start = 32.dp, end = 24.dp).widthIn(max = 460.dp)) {
                 Text("You're watching", style = Type.label.copy(color = Ink.muted, fontWeight = FontWeight.Medium))
                 Spacer(Modifier.height(8.dp))
-                if (title != null) TitleMark(title, maxHeight = 64.dp, style = Type.display) else Text(label, style = Type.display, maxLines = 2)
+                if (title != null) com.torrentviewer.core.PausedMark(title, 64.dp, Type.display, androidx.compose.ui.unit.DpSize(80.dp, 30.dp), 16.dp) else Text(label, style = Type.display, maxLines = 2)
                 episode?.let { Text("${episodeLabel(title, it.season, it.episode)}  “${it.name}”", Modifier.padding(top = 10.dp), style = Type.title, maxLines = 1, overflow = TextOverflow.Ellipsis) }
                 if (title != null) Facts(title.copy(genres = title.genres.take(2)), Modifier.padding(top = 10.dp))
                 (episode?.overview ?: title?.plot)?.let { Text(it, Modifier.padding(top = 10.dp), style = Type.body.copy(fontSize = 14.sp, color = Ink.text.copy(alpha = 0.8f)), maxLines = 3, overflow = TextOverflow.Ellipsis) }

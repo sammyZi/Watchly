@@ -422,11 +422,12 @@ function playHit(ctx, hit, allHits) {
     TV.focus(seek);
     if (p && p.paused()) pausedT = setTimeout(paintPaused, 800);
   }
+  function madeBy() { return kidsOn() ? Promise.resolve([]) : tmdbTitle(m.id, m.type).then(t => (t && t.studios) || []); }
   function paintPaused() {
     if (bar || askL || !p || !p.paused()) return;
     const t = p.time(), d = p.duration(), ep = series && episodes()[epIndex()], plot = (ep && (ep.overview || ep.description)) || m.description;
     swap(pausedCard, h('div.col', null, [
-      h('div.t-over.muted', { text: 'You’re watching' }), h('div', { style: 'margin:12rem 0' }, titleMark(m, 90, 420)),
+      h('div.t-over.muted', { text: 'You’re watching' }), h('div', { style: 'margin:12rem 0' }, markAndStudio(m, madeBy(), 90, 420, true)),
       epLine ? h('div.t-title', { text: epLine }) : null, facts(m, '.gap10'),
       plot ? h('div.t-body.muted.clamp4.gap14', { text: plot }) : null,
       d ? h('div.gap20', { style: 'width:420rem' }, progressLine(t / d, 4)) : null,
