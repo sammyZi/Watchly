@@ -1,15 +1,20 @@
 package com.torrentviewer.tv
 
 import androidx.annotation.DrawableRes
+import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.LinearOutSlowInEasing
 import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.VectorConverter
-import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
+import androidx.compose.animation.expandHorizontally
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.shrinkHorizontally
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.focusGroup
@@ -31,10 +36,10 @@ import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.compositionLocalOf
 import androidx.compose.runtime.derivedStateOf
-import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -56,27 +61,23 @@ import androidx.compose.ui.graphics.drawOutline
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.drawscope.translate
 import androidx.compose.ui.graphics.graphicsLayer
-import androidx.compose.ui.layout.LayoutCoordinates
-import androidx.compose.ui.layout.layout
-import androidx.compose.ui.layout.onGloballyPositioned
-import androidx.compose.ui.layout.positionInRoot
-import androidx.compose.ui.unit.Constraints
-import androidx.compose.ui.unit.IntSize
-import androidx.compose.ui.unit.toSize
-import kotlin.math.abs
-import kotlin.math.roundToInt
-import kotlinx.coroutines.CoroutineScope
-import kotlinx.coroutines.Job
-import kotlinx.coroutines.delay
-import kotlinx.coroutines.launch
 import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.input.key.KeyEventType
 import androidx.compose.ui.input.key.key
 import androidx.compose.ui.input.key.onPreviewKeyEvent
 import androidx.compose.ui.input.key.type
+import androidx.compose.ui.layout.LayoutCoordinates
+import androidx.compose.ui.layout.layout
+import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.layout.positionInRoot
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.toSize
 import androidx.compose.ui.zIndex
 import com.torrentviewer.core.Ink
 import com.torrentviewer.core.Lc
@@ -84,6 +85,12 @@ import com.torrentviewer.core.Motion
 import com.torrentviewer.core.Type
 import com.torrentviewer.core.accentGlow
 import com.torrentviewer.core.glow
+import kotlin.math.abs
+import kotlin.math.roundToInt
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
 
 // The remote's half of the theme: focus rings, D-pad scrolling and the TV-safe gutters.
 // The look itself (Ink, Type, artwork, title marks) is in :core, shared with the phone.
@@ -382,20 +389,26 @@ fun TvButton(
     onFocus: (() -> Unit)? = null,
     /** Greyed out: there is nothing behind it. The remote still lands on it, and OK says why. */
     faint: Boolean = false,
+    /** Its icon alone, opening to its [label] while the remote is on it: for a row of more buttons than the screen is wide. */
+    small: Boolean = false,
+    /** What it stands for is so, which a small one can't say in words. */
+    lit: Boolean = false,
 ) {
-    Focusable(onClick, modifier, CircleShape, 1.05f, ring = primary, requester = requester, onFocus = onFocus) { focused ->
+    Focusable(onClick, if (small) modifier.semantics { contentDescription = label } else modifier, CircleShape, 1.05f, ring = primary, requester = requester, onFocus = onFocus) { focused ->
         val bg by animateColorAsState(if (focused) Color.White else Color.White.copy(alpha = 0.14f), Motion.effects(), label = "bg")
-        val fg = if (primary) Ink.onAccent else if (focused) Color.Black else if (faint) Ink.faint else Color.White
+        val fg = if (primary) Ink.onAccent else if (focused) Color.Black else if (faint) Ink.faint else if (lit) Ink.accent else Color.White
         Row(
-            (if (primary) Modifier.glow(accentGlow(), 0.85f, 1.1f) else Modifier.background(bg)).height(44.dp).padding(horizontal = 22.dp),
+            (if (primary) Modifier.glow(accentGlow(), 0.85f, 1.1f) else Modifier.background(bg)).height(44.dp).padding(horizontal = if (small) 13.dp else 22.dp),
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.Center,
         ) {
             if (icon != null) {
                 Lc(icon, tint = fg, size = 18.dp)
-                Spacer(Modifier.width(10.dp))
+                if (!small) Spacer(Modifier.width(10.dp))
             }
-            Text(label, style = Type.label.copy(color = fg, fontWeight = FontWeight.SemiBold), maxLines = 1)
+            val words = @Composable { m: Modifier -> Text(label, m, style = Type.label.copy(color = fg, fontWeight = FontWeight.SemiBold), maxLines = 1, softWrap = false) }
+            if (small) AnimatedVisibility(focused, enter = expandHorizontally(tween(200)) + fadeIn(tween(200)), exit = shrinkHorizontally(tween(140)) + fadeOut(tween(90))) { words(Modifier.padding(start = 10.dp, end = 7.dp)) }
+            else words(Modifier)
         }
     }
 }

@@ -390,9 +390,10 @@ fun DetailScreen(initial: Title, watch: Watch, onBack: () -> Unit, onOrder: (Wat
             item(key = "head") {
                 Column(Modifier.onFocusEnter { pin(0) }) {
                     Column(Modifier.padding(start = Safe.x + 12.dp, end = Safe.x).widthIn(max = 600.dp)) {
-                        MarkAndStudio(title, studios, Modifier, maxWidth = 440.dp, maxHeight = 110.dp, Type.hero, apart = 24.dp) { s ->
-                            Focusable({ onStudio(s) }, Modifier.width(108.dp).height(61.dp), RoundedCornerShape(10.dp), 1.08f) {
-                                StudioPlate(s, Modifier.fillMaxSize(), Modifier.width(76.dp).height(33.dp))
+                        MarkAndStudio(title, studios, Modifier, maxWidth = 440.dp, maxHeight = 110.dp, Type.hero, apart = 12.dp) { s ->
+                            // Straight on the page, as on the phone: the ring shows where the remote is.
+                            Focusable({ onStudio(s) }, Modifier.widthIn(max = 132.dp).height(61.dp), RoundedCornerShape(10.dp), 1.08f) {
+                                StudioPlate(s, Modifier.fillMaxHeight().padding(horizontal = 12.dp), Modifier.height(38.dp), bare = true)
                             }
                         }
                         Facts(title, Modifier.padding(top = 16.dp))
@@ -409,8 +410,8 @@ fun DetailScreen(initial: Title, watch: Watch, onBack: () -> Unit, onOrder: (Wat
                     }
                     // Back up from the seasons or the cast: the button the remote left, or Play — not whichever sits above.
                     Row(
-                        // Not held to the text's width, and scrolls past the screen's: with a resume there are five buttons,
-                        // and a row out of room squeezed its last ones over each other, Mark watched and Language as one.
+                        // With a resume there are six buttons, which all in words ran off the screen: past Play they are icons that
+                        // open as the remote comes to them. It still scrolls, for a long Play in a longer language.
                         // Safe.y of the lead is inside the scroll: the page's scroll keeps that much by the focused
                         // button, so back on Play the row is back in line with the text.
                         Modifier.padding(start = Safe.x + 12.dp - Safe.y, top = 24.dp).focusRow(play)
@@ -440,6 +441,7 @@ fun DetailScreen(initial: Title, watch: Watch, onBack: () -> Unit, onOrder: (Wat
                                 label = "Start over",
                                 onClick = { watch.streamFromTop(shown.first(), title) },
                                 icon = L.drawable.lucide_ic_rotate_ccw,
+                                small = true,
                             )
                         } else if (upNext != null) {
                             val picked = episode?.id == upNext.id
@@ -462,6 +464,7 @@ fun DetailScreen(initial: Title, watch: Watch, onBack: () -> Unit, onOrder: (Wat
                                 label = "Start over",
                                 onClick = { playEpisode(upNext, fromTop = true) },
                                 icon = L.drawable.lucide_ic_rotate_ccw,
+                                small = true,
                             )
                         }
                         TvButton(
@@ -469,8 +472,9 @@ fun DetailScreen(initial: Title, watch: Watch, onBack: () -> Unit, onOrder: (Wat
                             onClick = { SavedStore.toggle(title) },
                             icon = if (inList) L.drawable.lucide_ic_check else L.drawable.lucide_ic_plus,
                             requester = if (title.isSeries && upNext == null) play else null,
+                            small = true,
                         )
-                        (title.trailer ?: tmdb?.trailer)?.let { id -> TvButton("Trailer", { trailer = id }, icon = L.drawable.lucide_ic_film) }
+                        (title.trailer ?: tmdb?.trailer)?.let { id -> TvButton("Trailer", { trailer = id }, icon = L.drawable.lucide_ic_film, small = true) }
                         // Ticked: watched here and on every account; unticked: off them all. A series' is the episode Play is on.
                         val markEp = if (title.isSeries) upNext?.let { Ep(it.season, it.episode) } else null
                         if (!title.isSeries || markEp != null) {
@@ -483,12 +487,16 @@ fun DetailScreen(initial: Title, watch: Watch, onBack: () -> Unit, onOrder: (Wat
                                 },
                                 onClick = { com.torrentviewer.core.Marks.set(title, markEp, !done) },
                                 icon = L.drawable.lucide_ic_circle_check,
+                                small = true,
+                                lit = done,
                             )
                         }
                         TvButton(
                             label = "Language: " + if (lang.isEmpty()) "Any" else langName(lang),
                             onClick = { pickingLang = true },
                             icon = L.drawable.lucide_ic_languages,
+                            small = true,
+                            lit = lang.isNotEmpty(),
                         )
                     }
                 }
