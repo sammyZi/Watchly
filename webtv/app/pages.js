@@ -97,7 +97,7 @@ function homePage() {
   function leftOff() {
     cw = continueWatching().slice(0, 8);
     // AniList's next episodes come after the apps': they carry no picture of their own.
-    paused = syncedPaused().concat(AniList.lib.upNext.filter(u => !syncedPaused().some(p => p.id === u.id)))
+    paused = kidsOnly(syncedPaused().concat(AniList.lib.upNext.filter(u => !syncedPaused().some(p => p.id === u.id))))
       .filter(p => !latestPerTitle().some(e => e.id === p.id)).slice(0, 8);
     return cw.map(e => e.videoId + '@' + e.t).concat(paused.map(p => p.id)).join();
   }
@@ -116,13 +116,18 @@ function homePage() {
     })));
   });
   // Library.kt's Upcoming: the next episodes of followed series and saved films, the next 60 days.
-  if (!kids) rail('upcoming', 'Upcoming', 'Upcoming', into => upcoming().then(list => {
+  rail('upcoming', 'Upcoming', 'Upcoming', into => upcoming().then(list => {
     clear(into);
     list.forEach(c => into.appendChild(landscapeCard(c.meta, { noRating: true, stamp: tr(upcomingLabel(c.date)) + '  ·  ' + upcomingWhat(c), onFocus: () => setHero(c.meta) })));
   }));
-  let listed = shownList(), listBox = null;
+  // For kids it waits for each title's genres: what isn't a family one isn't shown, not on the billboard either.
+  let listed = kids ? [] : shownList(), listBox = null;
   const card = m => landscapeCard(m, { onFocus: () => setHero(m) });
-  if (listed.length && !kids) rail('list', 'My List', 'My List', into => { listBox = into; feedRow(into, listed, card); });
+  if (shownList().length) rail('list', 'My List', 'My List', into => {
+    listBox = into;
+    if (!kids) return feedRow(into, listed, card);
+    return kidsList().then(l => { listed = l; feedRow(into, listed, card); });
+  });
   // What TMDB suggests for the titles this profile last played or saved: not for kids, whose rows are the family ones.
   const played = latestPerTitle().map(e => [e.id, e.type === 'series' ? 'series' : 'movie']);
   const seeds = played.concat(listed.map(m => [m.id, m.type === 'series' ? 'series' : 'movie'])).filter((s, i, a) => isImdb(s[0]) && a.findIndex(x => x[0] === s[0]) === i);
@@ -340,10 +345,14 @@ function homePage() {
   }
   // Back on Home, from a film or a page over it: what was just watched is in Continue Watching, or gone from it and My List.
   function onShow() {
-    const left = cw.concat(paused), list = listed, ids = l => l.map(m => m.id).join();
+    const left = cw.concat(paused), ids = l => l.map(m => m.id).join();
+    const relist = l => {
+      const list = listed;
+      listed = l;
+      if (listBox && ids(listed) !== ids(list)) refill(listBox, list, listed, at => feed(listBox, listed, card, Math.max(ROW_FIRST, at + 1), ROW_AHEAD));
+    };
     if (resumeBox && leftOff() !== resumeShown) refill(resumeBox, left, cw.concat(paused), () => byKey.resume.fill(resumeBox));
-    listed = shownList();
-    if (listBox && ids(listed) !== ids(list)) refill(listBox, list, listed, at => feed(listBox, listed, card, Math.max(ROW_FIRST, at + 1), ROW_AHEAD));
+    if (kids) kidsList().then(relist); else relist(shownList());
     follow.forEach(f => f());
   }
   const view = { el, first: () => list.querySelector('.lcard, .seeall'), waits: true, onShow, edit: editHome };

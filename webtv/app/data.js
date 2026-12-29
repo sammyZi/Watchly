@@ -633,7 +633,12 @@ function myList() { return pstore.get('list', []); }
 function shownList() {
   const mine = myList(), all = history(), ticked = marks(); // read once: a library runs to hundreds
   const seen = id => ticked[id] || syncedFilm(id) || (all[id] && all[id].t / all[id].d >= WATCHED_AT);
-  return mine.concat(syncedList().filter(x => !mine.some(y => y.id === x.id))).filter(m => !(m.type === 'movie' && seen(m.id)));
+  return mine.concat(kidsOnly(syncedList()).filter(x => !mine.some(y => y.id === x.id))).filter(m => !(m.type === 'movie' && seen(m.id)));
+}
+// Of it, what a kids profile's Home may show, by each title's own genres: the profile may have been a grown-up's before.
+function kidsList() {
+  return Promise.all(shownList().slice(0, 40).map(m => getMeta(m.type === 'series' ? 'series' : 'movie', m.id, () => {}).catch(() => m).then(full => kidsOnly([full]).length ? m : null)))
+    .then(l => l.filter(Boolean));
 }
 /* ---------- The rail's "Can't decide?" (PressMe.kt): a title at random, of what is asked for ---------- */
 // The genres the anime catalogue has too, by the same names.
@@ -982,7 +987,7 @@ function upcoming() {
   });
   const now = Date.now();
   return Promise.all(shows.slice(0, 40).map(id => getMeta('series', id).catch(() => null)).concat(films.slice(0, 40).map(id => getMeta('movie', id).catch(() => null))))
-    .then(ms => upcomingOf(ms.filter(Boolean), dayOf(now), dayOf(now + UPCOMING_DAYS * 864e5)));
+    .then(ms => upcomingOf(kidsOnly(ms.filter(Boolean)),dayOf(now), dayOf(now + UPCOMING_DAYS * 864e5)));
 }
 
 /* ---------- TMDB for a title's page (TmdbTitle.kt): cast, who made it, recommendations, stills, people ---------- */
