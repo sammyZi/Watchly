@@ -1468,3 +1468,36 @@ Bunlar bugünkü tarihler. Yenileri için daha sonra tekrar ekle.
 Daha hızlı başlangıç
 Bir yapımın sayfası açıkken Oynat’ın açacağı video yüklenmeye başlar, böylece neredeyse anında oynar. Mobil veride yalnızca 5 saniye sonra, yapım başına yaklaşık 10 MB; indirmeler Yalnızca Wi-Fi ise hiç yüklenmez.
 Bir yapımın sayfası açıkken Oynat’ın açacağı video yüklenmeye başlar, böylece neredeyse anında oynar.
+Telefon kumandası
+TV kumandası
+Telefonundaki Watchly ile bu TV'yi yönet ve yazı yaz
+Android TV'ndeki Watchly'yi bu telefondan yönet
+Telefonundaki Watchly'yi bu TV'nin kumandası, klavyesini de yazmak ve aramak için kullan. Watchly TV'de açıkken ve ikisi de aynı Wi-Fi'dayken çalışır.
+Telefon ekle
+Telefonunun kamerasıyla tara ve açılan sayfada "Open Watchly on this phone" düğmesine dokun. Telefonun TV ile aynı Wi-Fi'da olmalı.
+{1} artık bu TV'nin kumandası.
+Bu telefon TV'nin kumandası olsun mu?
+Evet, kullan
+TV'lerin
+Bu TV'yi kaldır
+Yeniden kullanmak için kodunu tekrar tara
+Bu telefonu TV'nin kumandası olarak kullan
+Android TV'nde Watchly'yi aç ve Ayarlar → Telefon kumandası bölümüne git.
+Telefon ekle'yi seç. Bir kod çıkar.
+TV ile aynı Wi-Fi'dayken bu telefonun kamerasıyla tara.
+Bu TV artık bu telefonu tanımıyor. Ayarlar → Telefon kumandası bölümündeki kodu tekrar tara.
+TV'n aranıyor. Bu telefon aynı Wi-Fi'dayken TV'de Watchly'yi aç.
+Sesi kıs
+Sessiz
+Sesi aç
+Sol
+Sağ
+Filmdeki konum
+10 saniye geri
+10 saniye ileri
+İnternette bul
+Zamanlama ve boyut
+Gece modu
+Biri konuştuğunda dokun
+Altyazılar daha erken
+Altyazılar daha geç

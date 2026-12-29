@@ -158,7 +158,11 @@ sealed interface Page {
     data object Random : Page
     data object Notifications : Page
     data object Calendar : Page
+    data object Remote : Page
 }
+
+/** Has the screen to itself, without the dock. */
+private val Page?.full get() = this is Page.Detail || this == Page.Remote
 
 private fun keyOf(index: Int, page: Page) = when (page) {
     is Page.Detail -> "detail:$index:${page.title.imdb}"
@@ -172,6 +176,7 @@ private fun keyOf(index: Int, page: Page) = when (page) {
     Page.Random -> "random:$index"
     Page.Notifications -> "notifications:$index"
     Page.Calendar -> "calendar:$index"
+    Page.Remote -> "remote:$index"
 }
 
 /** The profile opened last on this phone, so a phone with one owner never asks. */
@@ -399,6 +404,8 @@ private fun Shell(watch: Watch, incoming: MutableState<Uri?>, barHaze: dev.chris
     var sendAniList by remember { mutableStateOf(false) }
     /** A stremio:// link that wants to add an addon, until the viewer says yes or no. */
     var pendingAddon by remember { mutableStateOf<String?>(null) }
+    /** The TV whose code was scanned, to be its remote, until the viewer says yes or no. */
+    var pairing by remember { mutableStateOf<com.torrentviewer.core.RemoteTv?>(null) }
 
     // Another app handed us a torrent, or an addon page's Install button a stremio:// link,
     // or the TV's QR page its watchly:// link asking for the addons.
@@ -419,6 +426,11 @@ private fun Shell(watch: Watch, incoming: MutableState<Uri?>, barHaze: dev.chris
             clearPages()
             tab = Tab.HOME
             pages.add(Page.Detail(Title(imdb, uri.getQueryParameter("kind") ?: "tv", uri.getQueryParameter("name").orEmpty()), uri.getQueryParameter("s")?.toIntOrNull()))
+            return@LaunchedEffect
+        }
+        // The TV's pairing code. Asked first, below: any web page can send one of these links.
+        if (uri.scheme == "watchly" && uri.host == "tv-remote") {
+            pairing = com.torrentviewer.core.remoteTv(uri.toString()) ?: return@LaunchedEffect watch.note("That isn't a Watchly TV on your home network.")
             return@LaunchedEffect
         }
         // A magnet is anything at all: a kids profile plays only what it can browse to.
@@ -601,6 +613,7 @@ private fun Shell(watch: Watch, incoming: MutableState<Uri?>, barHaze: dev.chris
                     is Page.Person -> PersonScreen(top.id, top.name, onOpen = openTitle, onBack = ::pop)
                     is Page.Top -> TopScreen(top.kind, onOpen = openTitle, onBack = ::pop)
                     Page.Calendar -> CalendarScreen(home.upcoming, watch, onOpen = openTitle, onBack = ::pop)
+                    Page.Remote -> RemoteScreen(onBack = ::pop)
                     Page.Random -> PressMeScreen(onOpen = openTitle, onBack = ::pop)
                     is Page.Catalog -> CatalogScreen(top.shelf, onOpen = openTitle, onBack = ::pop)
                     Page.Downloads -> DownloadsScreen(watch, onBack = ::pop)
@@ -627,7 +640,7 @@ private fun Shell(watch: Watch, incoming: MutableState<Uri?>, barHaze: dev.chris
                         }
                         Tab.SEARCH -> SearchScreen(watch, onOpen = openTitle, onStudio = { pages.add(Page.Studio(it)) })
                         Tab.LIBRARY -> LibraryScreen(watch, me, onOpen = openTitle, onCalendar = { pages.add(Page.Calendar) }, onDownloads = { pages.add(Page.Downloads) })
-                        Tab.SETTINGS -> SettingsScreen(watch, me, onSwitchProfile = { switching = true }, onEditHome = { home.editing = true; tab = Tab.HOME })
+                        Tab.SETTINGS -> SettingsScreen(watch, me, onSwitchProfile = { switching = true }, onEditHome = { home.editing = true; tab = Tab.HOME }, onRemote = { pages.add(Page.Remote) })
                     }
                 }
             }
@@ -655,7 +668,7 @@ private fun Shell(watch: Watch, incoming: MutableState<Uri?>, barHaze: dev.chris
             // Every page runs on under the dock, which frosts what passes behind it, and leaves room at its foot
             // for it (LocalTabBarInset). A title's page has the screen to itself: the dock sinks away while it is
             // open, and that page keeps only the system bar's room.
-            val onTitle = pages.lastOrNull() is Page.Detail
+            val onTitle = pages.lastOrNull().full
             val navBar = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
             val bar = if (onTitle) navBar else DOCK_HEIGHT + DOCK_GAP * 2 + navBar
             androidx.compose.runtime.CompositionLocalProvider(LocalTabBarInset provides bar) {
@@ -672,7 +685,7 @@ private fun Shell(watch: Watch, incoming: MutableState<Uri?>, barHaze: dev.chris
         }
 
         // Off the network, on any page: said just over the dock, and a tap goes where films still play.
-        val dockRoom = if (isWide() || pages.lastOrNull() is Page.Detail) 0.dp else DOCK_HEIGHT + DOCK_GAP * 2
+        val dockRoom = if (isWide() || pages.lastOrNull().full) 0.dp else DOCK_HEIGHT + DOCK_GAP * 2
         AnimatedVisibility(
             !rememberOnline(),
             Modifier.align(Alignment.BottomCenter).navigationBarsPadding().padding(bottom = dockRoom + 8.dp),
@@ -716,6 +729,24 @@ private fun Shell(watch: Watch, incoming: MutableState<Uri?>, barHaze: dev.chris
                     }
                 },
                 onDismiss = { pendingAddon = null },
+            )
+        }
+
+        pairing?.let { tv ->
+            Sheet(
+                title = "Use this phone as the TV's remote?",
+                options = listOf(Option(true, "Yes, use it", "${tv.name} · ${tv.host}"), Option(false, "Cancel")),
+                selected = null,
+                onPick = { yes ->
+                    pairing = null
+                    if (yes) {
+                        RemoteTvs.use(tv)
+                        // A new page, not the one open: that one may have another TV picked.
+                        clearPages()
+                        pages.add(Page.Remote)
+                    }
+                },
+                onDismiss = { pairing = null },
             )
         }
 

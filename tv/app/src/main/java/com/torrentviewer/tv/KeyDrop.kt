@@ -161,12 +161,13 @@ button{margin-top:14px;width:100%;padding:14px;border:0;border-radius:10px;backg
         }
         return buf.copyOf(at)
     }
-
-    private fun lanAddress(): String? = runCatching {
-        NetworkInterface.getNetworkInterfaces().toList()
-            .filter { it.isUp && !it.isLoopback }
-            .flatMap { it.inetAddresses.toList() }
-            .firstOrNull { it is Inet4Address && it.isSiteLocalAddress }
-            ?.hostAddress
-    }.getOrNull()
 }
+
+/** This TV's address on the home network; null without one. */
+internal fun lanAddress(): String? = runCatching {
+    NetworkInterface.getNetworkInterfaces().toList()
+        .filter { it.isUp && !it.isLoopback }
+        .flatMap { it.inetAddresses.toList() }
+        .firstOrNull { it is Inet4Address && it.isSiteLocalAddress }
+        ?.hostAddress
+}.getOrNull()

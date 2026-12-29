@@ -384,6 +384,17 @@ private fun Shell(watch: Watch, incoming: MutableState<Uri?>) {
         return
     }
 
+    // The phone remote's Home and Search buttons.
+    androidx.compose.runtime.DisposableEffect(Unit) {
+        val go = { to: String ->
+            joiningParty = false
+            stops = emptyList()
+            tab = if (to == "search") Tab.SEARCH else Tab.HOME
+        }
+        RemoteHost.go = go
+        onDispose { if (RemoteHost.go === go) RemoteHost.go = null }
+    }
+
     val top = stops.lastOrNull()
     BackHandler(top != null) { back() }
     BackHandler(top == null && tab != Tab.HOME) { tab = Tab.HOME }

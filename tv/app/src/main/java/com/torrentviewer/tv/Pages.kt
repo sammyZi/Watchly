@@ -41,6 +41,7 @@ import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -114,6 +115,15 @@ fun Field(
     var editing by remember { mutableStateOf(keyboardOnFocus) }
     val text = remember { FocusRequester() }
     LaunchedEffect(editing) { if (editing && !keyboardOnFocus) runCatching { text.requestFocus() } }
+    // A phone used as the remote types into whichever box has the focus.
+    val valueNow by rememberUpdatedState(value)
+    val onValueNow by rememberUpdatedState(onValue)
+    val onSubmitNow by rememberUpdatedState(onSubmit)
+    if (focused) DisposableEffect(Unit) {
+        val box = RemoteHost.Box(placeholder, secret, digits, { editing }, { valueNow }, { onValueNow(it) }, { onSubmitNow() })
+        RemoteHost.field = box
+        onDispose { if (RemoteHost.field === box) RemoteHost.field = null }
+    }
     Row(
         modifier.height(54.dp).clip(RoundedCornerShape(8.dp)).background(Color.White.copy(alpha = if (focused) 0.16f else 0.09f)).border(2.dp, ring, RoundedCornerShape(8.dp))
             .onFocusChanged { focused = it.hasFocus }
@@ -137,7 +147,7 @@ fun Field(
                 textStyle = Type.title.copy(fontWeight = FontWeight.Medium, letterSpacing = if (secret) 8.sp else 0.sp),
                 cursorBrush = SolidColor(Ink.accent),
                 visualTransformation = if (secret) PasswordVisualTransformation() else VisualTransformation.None,
-                keyboardOptions = KeyboardOptions(keyboardType = if (digits) KeyboardType.NumberPassword else KeyboardType.Text, imeAction = imeAction, showKeyboardOnFocus = keyboardOnFocus),
+                keyboardOptions = KeyboardOptions(keyboardType = if (digits) KeyboardType.NumberPassword else KeyboardType.Text, imeAction = imeAction, showKeyboardOnFocus = keyboardOnFocus && !RemoteHost.driving),
                 // Then what the key does anyway: Done puts the keyboard away.
                 keyboardActions = KeyboardActions(onAny = { onSubmit(); defaultKeyboardAction(imeAction) }),
                 modifier = Modifier.fillMaxWidth()
@@ -681,6 +691,7 @@ fun SettingsScreen(who: Profile, onSwitchProfile: () -> Unit) {
                     listOfNotNull(
                         Entry(L.drawable.lucide_ic_link, "Integrations", "Simkl, MDBList and AniList", "tracking watched sync anime anilist") { page = "Integrations" },
                         Entry(L.drawable.lucide_ic_key, "Services", "SubDL and TorBox keys", "subtitles api") { page = "Services" },
+                        Entry(L.drawable.lucide_ic_gamepad_2, "Phone remote", "Control this TV and type on it from Watchly on your phone", "remote control keyboard typing pair qr scan") { page = "Phone remote" },
                         // Overwrites the profile's library: a kids profile can't.
                         if (Kids.on) null else Entry(L.drawable.lucide_ic_smartphone, "Copy from phone", "Settings, lists and history from Watchly on your phone", "qr scan transfer backup restore sync") { page = "Copy from phone" },
                     ),
@@ -710,6 +721,7 @@ fun SettingsScreen(who: Profile, onSwitchProfile: () -> Unit) {
         }
 
         if (page == "Your stats") StatsPage()
+        if (page == "Phone remote") RemotePage()
         // Few TVs have a browser: the phone opens it.
         if (page == "Watchly website") Row(verticalAlignment = Alignment.CenterVertically) {
             Qr(com.torrentviewer.core.WEBSITE, 168.dp)

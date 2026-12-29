@@ -1468,3 +1468,36 @@ Das sind die Termine von heute. Füge sie später noch einmal hinzu, um neue zu 
 Schnellerer Start
 Solange die Seite eines Titels offen ist, lädt das Video schon, das „Abspielen“ öffnen würde, und startet dann fast sofort. Mit mobilen Daten erst nach 5 Sekunden, etwa 10 MB pro Titel, und nie, wenn Downloads auf „Nur WLAN“ stehen.
 Solange die Seite eines Titels offen ist, lädt das Video schon, das „Abspielen“ öffnen würde, und startet dann fast sofort.
+Handy als Fernbedienung
+TV-Fernbedienung
+Diesen Fernseher mit Watchly auf deinem Handy steuern und darauf tippen
+Watchly auf deinem Android TV mit diesem Handy steuern
+Nutze Watchly auf deinem Handy als Fernbedienung für diesen Fernseher und seine Tastatur zum Tippen und Suchen. Funktioniert, solange Watchly auf dem Fernseher offen ist und beide im selben WLAN sind.
+Handy hinzufügen
+Scanne mit der Handykamera und tippe auf der geöffneten Seite auf "Open Watchly on this phone". Dein Handy muss im selben WLAN sein wie der Fernseher.
+{1} ist jetzt eine Fernbedienung für diesen Fernseher.
+Dieses Handy als Fernbedienung für den Fernseher nutzen?
+Ja, nutzen
+Deine Fernseher
+Diesen Fernseher entfernen
+Um ihn wieder zu nutzen, scanne seinen Code erneut
+Nutze dieses Handy als Fernbedienung für deinen Fernseher
+Öffne Watchly auf deinem Android TV und gehe zu Einstellungen → Handy als Fernbedienung.
+Wähle „Handy hinzufügen“. Ein Code erscheint.
+Scanne ihn mit der Kamera dieses Handys, im selben WLAN wie der Fernseher.
+Dieser Fernseher kennt dieses Handy nicht mehr. Scanne den Code unter Einstellungen → Handy als Fernbedienung erneut.
+Dein Fernseher wird gesucht. Öffne dort Watchly, mit diesem Handy im selben WLAN.
+Leiser
+Stumm
+Lauter
+Links
+Rechts
+Stelle im Film
+10 Sekunden zurück
+10 Sekunden vor
+Online suchen
+Timing und Größe
+Nachtmodus
+Tippen, wenn jemand spricht
+Untertitel früher
+Untertitel später

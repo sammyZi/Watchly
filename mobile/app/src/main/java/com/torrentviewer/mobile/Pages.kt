@@ -823,7 +823,7 @@ private fun HistoryRow(item: Item, releases: Int, onPlay: () -> Unit, onMore: ()
 /* ------------------------------------------------------------- settings */
 
 @Composable
-fun SettingsScreen(watch: Watch, who: Profile, onSwitchProfile: () -> Unit, onEditHome: () -> Unit = {}) {
+fun SettingsScreen(watch: Watch, who: Profile, onSwitchProfile: () -> Unit, onEditHome: () -> Unit = {}, onRemote: () -> Unit = {}) {
     val settings by SettingsStore.value.collectAsState()
     val profiles by Profiles.list.collectAsState()
     val me = profiles.find { it.id == who.id } ?: who
@@ -940,9 +940,10 @@ fun SettingsScreen(watch: Watch, who: Profile, onSwitchProfile: () -> Unit, onEd
                         Entry(L.drawable.lucide_ic_play, "Playback", "Player, languages and subtitles", "vlc media3 skip intro audio") { page = "Playback" },
                         Entry(L.drawable.lucide_ic_download, "Downloads", "Network, order and storage", "wi-fi sd card battery") { page = "Downloads" },
                     ),
-                    if (com.torrentviewer.core.Party.available) listOf(
-                        Entry(L.drawable.lucide_ic_popcorn, "Watch party", "Your name, guests' requests and waiting", "together friends group sync invite") { page = "Watch party" },
-                    ) else null,
+                    listOfNotNull(
+                        Entry(L.drawable.lucide_ic_gamepad_2, "TV remote", "Control Watchly on your Android TV from this phone", "phone remote control keyboard android tv pair", onClick = onRemote),
+                        if (com.torrentviewer.core.Party.available) Entry(L.drawable.lucide_ic_popcorn, "Watch party", "Your name, guests' requests and waiting", "together friends group sync invite") { page = "Watch party" } else null,
+                    ),
                     listOf(
                         Entry(L.drawable.lucide_ic_link, "Integrations", "Simkl, MDBList and AniList", "tracking watched sync anime anilist") { page = "Integrations" },
                         Entry(L.drawable.lucide_ic_key, "Services", "SubDL and TorBox keys", "subtitles api") { page = "Services" },

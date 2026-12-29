@@ -756,6 +756,24 @@ private fun Player(watch: Watch, sleepState: MutableState<Int>, sleepEndsState: 
         if (watch.via != null && !paused && played < 1) watch.leaveTorBox(at, TORBOX_STALL_NOTE)
     }
 
+    /* --------------------------------------------------------- phone remote */
+
+    // What is on, on the phone used as the remote, with its own play, seek and next.
+    DisposableEffect(title, episode, next, guest) {
+        val film = RemoteHost.Film(
+            title = title?.title ?: searchableName(file?.name.orEmpty()).ifBlank { file?.name.orEmpty() },
+            sub = episode?.let { "${episodeLabel(title, it.season, it.episode)}  ${it.name}" } ?: file?.let { fileEpisodeLabel(title, it.name) }.orEmpty(),
+            art = title?.poster ?: watch.item?.poster,
+            next = next != null && !guest,
+            at = { scrub ?: at }, duration = { duration }, paused = { paused },
+            toggle = { untouched.value = 0; togglePause(); show() },
+            seek = { untouched.value = 0; if (loaded) { seekTo(it); show(Band.SLIDER) } },
+            goNext = { untouched.value = 0; goNext() },
+        )
+        RemoteHost.film = film
+        onDispose { if (RemoteHost.film === film) RemoteHost.film = null }
+    }
+
     /* ----------------------------------------------------------------- back */
 
     // BACK closes a panel, then the controls, then the info card — and only then leaves.

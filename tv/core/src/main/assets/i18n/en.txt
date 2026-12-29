@@ -1468,3 +1468,36 @@ These are the dates as they stand today. Add them again later to get new ones.
 Faster start
 While a title's page is open, the video Play would open starts loading, so it begins almost at once. On mobile data only after 5 seconds, about 10 MB a title, and never with downloads set to Wi-Fi only.
 While a title's page is open, the video Play would open starts loading, so it begins almost at once.
+Phone remote
+TV remote
+Control this TV and type on it from Watchly on your phone
+Control Watchly on your Android TV from this phone
+Use Watchly on your phone as the remote for this TV, and its keyboard to type and search. Works while Watchly is open on the TV, with both on the same Wi-Fi.
+Add a phone
+Scan with your phone's camera and tap "Open Watchly on this phone" on the page that opens. Your phone needs to be on the same Wi-Fi as the TV.
+{} is a remote for this TV now.
+Use this phone as the TV's remote?
+Yes, use it
+Your TVs
+Remove this TV
+To use it again, scan its code again
+Use this phone as your TV's remote
+Open Watchly on your Android TV and go to Settings → Phone remote.
+Choose Add a phone. A code comes up.
+Scan it with this phone's camera, on the same Wi-Fi as the TV.
+This TV no longer knows this phone. Scan the code in its Settings → Phone remote again.
+Looking for your TV. Open Watchly on it, with this phone on the same Wi-Fi.
+Volume down
+Mute
+Volume up
+Left
+Right
+Where the film is
+Back 10 seconds
+Forward 10 seconds
+Find online
+Timing and size
+Night mode
+Tap when someone speaks
+Subtitles earlier
+Subtitles later

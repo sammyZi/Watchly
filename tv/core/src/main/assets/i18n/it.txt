@@ -1468,3 +1468,36 @@ Queste sono le date note oggi. Aggiungile di nuovo più avanti per avere quelle 
 Avvio più rapido
 Mentre la pagina di un titolo è aperta, il video che Riproduci aprirebbe inizia a caricarsi, così parte quasi subito. Con i dati mobili solo dopo 5 secondi, circa 10 MB a titolo, e mai se i download sono su Solo Wi-Fi.
 Mentre la pagina di un titolo è aperta, il video che Riproduci aprirebbe inizia a caricarsi, così parte quasi subito.
+Telefono come telecomando
+Telecomando TV
+Controlla questa TV e scrivi da Watchly sul tuo telefono
+Controlla Watchly sulla tua Android TV da questo telefono
+Usa Watchly sul telefono come telecomando di questa TV, e la sua tastiera per scrivere e cercare. Funziona mentre Watchly è aperto sulla TV, con entrambi sulla stessa Wi-Fi.
+Aggiungi un telefono
+Scansiona con la fotocamera del telefono e tocca "Open Watchly on this phone" nella pagina che si apre. Il telefono deve essere sulla stessa Wi-Fi della TV.
+{1} ora è un telecomando di questa TV.
+Usare questo telefono come telecomando della TV?
+Sì, usalo
+Le tue TV
+Rimuovi questa TV
+Per usarla di nuovo, scansiona ancora il suo codice
+Usa questo telefono come telecomando della tua TV
+Apri Watchly sulla tua Android TV e vai in Impostazioni → Telefono come telecomando.
+Scegli Aggiungi un telefono. Compare un codice.
+Scansionalo con la fotocamera di questo telefono, sulla stessa Wi-Fi della TV.
+Questa TV non riconosce più questo telefono. Scansiona di nuovo il codice in Impostazioni → Telefono come telecomando.
+Ricerca della tua TV. Apri Watchly sulla TV, con questo telefono sulla stessa Wi-Fi.
+Abbassa volume
+Disattiva audio
+Alza volume
+Sinistra
+Destra
+Punto del film
+Indietro di 10 secondi
+Avanti di 10 secondi
+Cerca online
+Sincronia e dimensione
+Modalità notte
+Tocca quando qualcuno parla
+Sottotitoli prima
+Sottotitoli dopo

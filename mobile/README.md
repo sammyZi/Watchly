@@ -72,6 +72,7 @@ everything else needs no key.
 | `MediaCard.kt` | The playback card in the shade and on the lock screen, and a headset's buttons. |
 | `Downloads.kt`, `DownloadsPage.kt` | The download engine, its foreground service, and the Downloads tab. |
 | `Cast.kt` | Google Cast, and handing a stream to another app. |
+| `Remote.kt` | The phone as the remote for Watchly on an Android TV. |
 
 ## Features
 
@@ -133,6 +134,12 @@ opening titles with a film reel unrolling the name.
 or Cast TV: the engine serves it to the network as well as to itself, the
 default media receiver plays it, and the phone becomes the remote. Ending the
 session picks the film up on the phone where the TV left it.
+
+**TV remote.** Settings → TV remote makes the phone a remote for Watchly on an Android TV:
+arrows, OK and Back, Home and Search, the film's own play and seek, the volume, and the
+phone's keyboard for whatever box the TV has open. Paired by the code in the TV's Settings →
+Phone remote. The two talk over the home network, sealed with the key in that code
+(`RemoteLink.kt` in `tv/core`), and only while Watchly is on screen on the TV.
 
 **Watch party.** The player's party button opens a room and shares its link; anyone with it
 joins from a phone, TV or PC, on the leader's torrent or a release of their own. The leader's

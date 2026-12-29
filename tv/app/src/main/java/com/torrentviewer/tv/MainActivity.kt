@@ -86,6 +86,17 @@ class MainActivity : ComponentActivity() {
         incoming.value = intent.data
     }
 
+    // A phone is its remote only while this is on screen: its presses go to this app's own windows.
+    override fun onStart() {
+        super.onStart()
+        RemoteHost.start(this)
+    }
+
+    override fun onStop() {
+        RemoteHost.stop()
+        super.onStop()
+    }
+
     override fun onResume() {
         super.onResume()
         preferHighRefreshRate()

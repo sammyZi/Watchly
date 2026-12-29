@@ -1468,3 +1468,36 @@ Ini tanggal per hari ini. Tambahkan lagi nanti untuk mendapatkan yang baru.
 Mulai lebih cepat
 Selama halaman sebuah judul terbuka, video yang akan dibuka Putar mulai dimuat, jadi langsung mulai hampir seketika. Dengan data seluler hanya setelah 5 detik, sekitar 10 MB per judul, dan tidak pernah jika unduhan diatur Hanya Wi-Fi.
 Selama halaman sebuah judul terbuka, video yang akan dibuka Putar mulai dimuat, jadi langsung mulai hampir seketika.
+Ponsel sebagai remote
+Remote TV
+Kendalikan TV ini dan ketik di sini dari Watchly di ponselmu
+Kendalikan Watchly di Android TV dari ponsel ini
+Pakai Watchly di ponselmu sebagai remote TV ini, dan keyboardnya untuk mengetik dan mencari. Berfungsi selama Watchly terbuka di TV, dan keduanya di Wi-Fi yang sama.
+Tambah ponsel
+Pindai dengan kamera ponsel dan ketuk "Open Watchly on this phone" di halaman yang terbuka. Ponselmu harus di Wi-Fi yang sama dengan TV.
+{1} sekarang menjadi remote TV ini.
+Pakai ponsel ini sebagai remote TV?
+Ya, pakai
+TV kamu
+Hapus TV ini
+Untuk memakainya lagi, pindai lagi kodenya
+Pakai ponsel ini sebagai remote TV-mu
+Buka Watchly di Android TV dan masuk ke Pengaturan → Ponsel sebagai remote.
+Pilih Tambah ponsel. Sebuah kode akan muncul.
+Pindai dengan kamera ponsel ini, di Wi-Fi yang sama dengan TV.
+TV ini tidak lagi mengenali ponsel ini. Pindai lagi kode di Pengaturan → Ponsel sebagai remote.
+Mencari TV-mu. Buka Watchly di sana, dengan ponsel ini di Wi-Fi yang sama.
+Kecilkan volume
+Bisukan
+Besarkan volume
+Kiri
+Kanan
+Posisi film
+Mundur 10 detik
+Maju 10 detik
+Cari online
+Waktu dan ukuran
+Mode malam
+Ketuk saat seseorang bicara
+Subtitle lebih awal
+Subtitle lebih lambat

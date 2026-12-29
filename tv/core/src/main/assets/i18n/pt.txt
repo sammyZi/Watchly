@@ -1468,3 +1468,36 @@ Estas são as datas conhecidas hoje. Adicione-as de novo mais tarde para receber
 Início mais rápido
 Enquanto a página de um título está aberta, o vídeo que Reproduzir abriria começa a carregar e assim inicia quase na hora. Nos dados móveis, só após 5 segundos, cerca de 10 MB por título, e nunca se os downloads estiverem em Só Wi-Fi.
 Enquanto a página de um título está aberta, o vídeo que Reproduzir abriria começa a carregar e assim inicia quase na hora.
+Celular como controle
+Controle da TV
+Controle esta TV e digite nela pelo Watchly no seu celular
+Controle o Watchly na sua Android TV por este celular
+Use o Watchly no celular como controle remoto desta TV, e o teclado dele para digitar e buscar. Funciona enquanto o Watchly está aberto na TV, com os dois no mesmo Wi-Fi.
+Adicionar um celular
+Escaneie com a câmera do celular e toque em "Open Watchly on this phone" na página que abrir. Seu celular precisa estar no mesmo Wi-Fi da TV.
+{1} agora é um controle desta TV.
+Usar este celular como controle da TV?
+Sim, usar
+Suas TVs
+Remover esta TV
+Para usá-la de novo, escaneie o código dela outra vez
+Use este celular como controle da sua TV
+Abra o Watchly na sua Android TV e vá em Configurações → Celular como controle.
+Escolha Adicionar um celular. Um código aparece.
+Escaneie com a câmera deste celular, no mesmo Wi-Fi da TV.
+Esta TV não reconhece mais este celular. Escaneie de novo o código em Configurações → Celular como controle.
+Procurando sua TV. Abra o Watchly nela, com este celular no mesmo Wi-Fi.
+Diminuir volume
+Silenciar
+Aumentar volume
+Esquerda
+Direita
+Ponto do filme
+Voltar 10 segundos
+Avançar 10 segundos
+Buscar online
+Sincronia e tamanho
+Modo noturno
+Toque quando alguém falar
+Legendas mais cedo
+Legendas mais tarde
