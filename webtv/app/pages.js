@@ -712,7 +712,8 @@ function detailPage(preview) {
           h('div.fade'), was && !here ? h('div.dim') : null, h('div.no', { text: String(i + 1) }),
           here ? h('div.arttag', { text: 'this film' }) : null, was ? h('div.dot', null, icon('check', 13)) : null]);
       }, Math.max(at + 1 + ROW_FIRST, built), ROW_AHEAD);
-      add(body, [h('div.row', { style: 'gap:24rem;margin-top:18rem' }, [
+      // A row to the remote too: behind a long name the chip lay under none of the tabs, and no arrow came to it.
+      add(body, [h('div.row', { 'data-row': '1', style: 'gap:24rem;margin-top:18rem' }, [
         h('div', null, [h('div.t-title.bold.one', { text: order.name }), h('div.t-meta.faint', { text: tr('Film ' + (at + 1) + ' of ' + order.films.length) + (done ? '  ·  ' + tr(done + ' watched') : '') })]),
         chip('Watch order', false, () => openPage(orderPage(order)), { icon: 'list' })]),
         h('div.track.prow.tall', { 'data-row': '1' }, row)]);
