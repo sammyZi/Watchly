@@ -1153,8 +1153,11 @@ function notificationsPage() {
 }
 
 /* ---------- Settings ---------- */
-function section(title, hint, kids) {
-  return h('div.section', null, [h('div.sh', null, h('div.t-title.bold', { text: title })), h('div.hint', { text: hint }), h('div', null, kids)]);
+// [logo]: a service's domain, for its logo beside the title: an account's section.
+function section(title, hint, kids, logo) {
+  const mark = logo && siteLogo(logo);
+  if (mark) { mark.style.width = mark.style.height = '36rem'; mark.style.marginRight = '14rem'; }
+  return h('div.section', null, [h('div.sh', null, [mark, h('div.t-title.bold', { text: title })]), h('div.hint', { text: hint }), h('div', null, kids)]);
 }
 function stremioCard(asCard, onChange) {
   const box = h('div');
@@ -1188,7 +1191,7 @@ function stremioCard(asCard, onChange) {
     if (note) kids.push(h('div.t-meta.faint', { text: note, style: 'margin-top:10rem' }));
     const had = box.contains(document.activeElement);
     if (asCard) swap(box, h('div.card-surface', { style: 'margin-bottom:20rem' }, [h('div.t-title.bold', { text: 'Bring your Stremio library' }), h('div.t-meta.faint', { text: hint, style: 'margin:4rem 0 16rem;max-width:760rem' })].concat(kids)));
-    else swap(box, section('Stremio account', hint, kids));
+    else swap(box, section('Stremio account', hint, kids, 'stremio.com'));
     if (had) TV.focus(box.querySelector('.tvbtn'));
   }
   function stop() { if (polling) clearInterval(polling.timer); polling = null; }
@@ -1280,7 +1283,7 @@ function nuvioCard() {
     }
     if (note) kids.push(h('div.t-meta.faint', { text: note, style: 'margin-top:10rem' }));
     const had = box.contains(document.activeElement);
-    swap(box, section('Nuvio account', hint, kids));
+    swap(box, section('Nuvio account', hint, kids, 'nuvio.tv'));
     if (had && !box.contains(document.activeElement)) TV.focus(box.querySelector('.tvbtn, .field'));
   }
   paint();
@@ -1569,12 +1572,15 @@ function settingsPage() {
       }
       if (page === 'Appearance') {
         const row = h('div.accents', { 'data-row': '1' });
-        ACCENTS.forEach(a => {
+        // How light a colour looks (Color.luminance on Android): the tick on a light one is dark.
+        const light = c => [.2126, .7152, .0722].reduce((n, part, i) => n + part * Math.pow(parseInt(c.substr(1 + i * 2, 2), 16) / 255, 2.2), 0) > .5;
+        // A colour of the viewer's own comes from the phone, and only then has a swatch.
+        (ACCENTS.some(a => a[1] === (s.accent || '')) ? ACCENTS : [['Custom', s.accent]].concat(ACCENTS)).forEach(a => {
           const c = a[1] || '#E50914', on = (s.accent || '') === a[1];
           const b = h('button.f.fx.accent' + (on ? '.on' : ''), { onclick: () => { setSettings({ accent: a[1] }); paint(); } }, [
             h('div.sw', { style: on ? 'border-color:' + c : null }, h('i', { style: 'background:' + c }, on ? icon('check', 22) : null)), h('div.nm', { text: a[0] })]);
           if (on) row._last = b;
-          if (on) b.querySelector('svg').style.color = c === '#F5F5F5' ? '#141414' : '#fff';
+          if (on) b.querySelector('svg').style.color = light(c) ? '#141414' : '#fff';
           row.appendChild(b);
         });
         const own = LANGUAGES[String(navigator.language || 'en').slice(0, 2).toLowerCase()] || 'English';

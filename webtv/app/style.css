@@ -517,7 +517,7 @@ body.playing #app > .page:not(.player), body.playing .rail { visibility: hidden;
 .pbanner { position: absolute; left: 50%; top: calc(var(--sy) + 56rem); transform: translateX(-50%); display: flex; align-items: center; gap: 10rem; background: rgba(0,0,0,.85); border-radius: 12rem; padding: 10rem 18rem; font-size: 15rem; font-weight: 600 !important; white-space: nowrap; }
 .ppill { position: absolute; left: 50%; bottom: var(--sy); transform: translateX(-50%); display: flex; align-items: center; gap: 8rem; background: rgba(0,0,0,.8); border-radius: 99rem; padding: 9rem 18rem; font-size: 13rem; color: #fff; }
 .ppill svg { color: #7AA7FF; }
-.pfloat { position: absolute; bottom: 120rem; font-size: 44rem; animation: floatup 3s var(--ease) forwards; }
+.pfloat { position: absolute; bottom: 120rem; font-size: 44rem; text-align: center; animation: floatup 3s var(--ease) forwards; }
 @keyframes floatup { 0% { opacity: 0; transform: translateY(0) scale(.6); } 12% { opacity: 1; transform: translateY(-30rem) scale(1.1); } 100% { opacity: 0; transform: translateY(-380rem) scale(1); } }
 .ppeek { position: absolute; left: var(--sx); bottom: calc(var(--sy) + 40rem); max-width: 460rem; display: flex; align-items: center; gap: 12rem; background: rgba(0,0,0,.8); border-radius: 12rem; padding: 10rem 14rem; opacity: 0; transform: translateX(-30rem); transition: opacity 250ms, transform 250ms var(--ease); }
 .ppeek.on { opacity: 1; transform: none; }

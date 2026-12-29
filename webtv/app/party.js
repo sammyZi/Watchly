@@ -491,7 +491,7 @@ function partyDriver(P, box, parent) {
         else if (mode !== 'off') askCard(d);
       }
     } else if (kind === 'state') follow(d);
-    if (kind === 'react' && settings().partyShowReactions) floatUp(d.emoji);
+    if (kind === 'react' && settings().partyShowReactions) floatUp(d);
     if (kind === 'chat' && !d.mine && d.from && settings().partyShowChat && !panelOpen) peek(d);
     if (kind === 'room') paintCards();
   });
@@ -507,8 +507,8 @@ function partyDriver(P, box, parent) {
       isGuest() && detached ? h('div.ppill', null, [icon('user', 18), h('span', { text: 'On your own — Catch up is on the bar' })]) : null
     ].filter(Boolean));
   }
-  function floatUp(emoji) {
-    const f = h('div.pfloat', { text: emoji, style: 'left:' + (55 + Math.random() * 35) + '%' });
+  function floatUp(d) {
+    const f = h('div.pfloat', { style: 'left:' + (55 + Math.random() * 35) + '%' }, [h('div', { text: d.emoji }), h('div.t-meta.white', { text: d.from })]);
     fx.appendChild(f);
     setTimeout(() => { if (f.parentNode) f.parentNode.removeChild(f); }, 3200);
   }
