@@ -1334,6 +1334,8 @@ function popularIds(type) {
 /* ---------- Copy from phone (Backup.restore): the phone's backup, as this app keeps things ---------- */
 // The phone's language codes ("EN", "BR_PT") to this app's ("eng").
 function phoneLang(c) { c = String(c || '').toLowerCase(); return c === 'br_pt' ? 'por' : c ? langCode(c) : ''; }
+// Kotlin's text.hashCode().toUInt().toString(36), which names an addon's row there.
+function javaHash(text) { let n = 0; for (let i = 0; i < text.length; i++) n = (n * 31 + text.charCodeAt(i)) | 0; return (n >>> 0).toString(36); }
 // {app:"watchly", version:1, data:{key: JSON string}} → how many kinds came across. Replaces what is here.
 function restoreBackup(text) {
   let file = null;
@@ -1369,6 +1371,15 @@ function restoreBackup(text) {
   const saved = read('saved');
   if (Array.isArray(saved)) {
     pstore.set('list', saved.filter(x => x && isImdb(x.imdb)).map(x => ({ id: x.imdb, type: x.kind === 'tv' ? 'series' : 'movie', name: x.title || '', poster: x.poster || '', background: '', year: x.year || '', at: x.at || Date.now() })));
+    kinds++;
+  }
+  // What was ticked watched (Marks.kt): films, and episodes as "season:episode" by title.
+  const ticked = read('marked-watched');
+  if (ticked) {
+    const all = {}, now = Date.now(), eps = ticked.episodes || {};
+    (ticked.films || []).forEach(id => { all[id] = now; });
+    Object.keys(eps).forEach(id => eps[id].forEach(e => { all[id + ':' + e] = now; }));
+    pstore.set('marks', all);
     kinds++;
   }
   const s = read('searches');
@@ -1413,6 +1424,17 @@ function restoreBackup(text) {
       saveAddons();
     }
   }
+  // Home's own order and what is hidden there: the phone's name for a row to this app's.
+  const rowKeys = {};
+  addons.forEach(a => a.catalogs.forEach(c => { rowKeys['addon:' + javaHash(a.url + '|' + c.type + '|' + c.id)] = 'addon:' + a.url + ':' + c.type + ':' + c.id; }));
+  ['homeOrder', 'homeHidden'].forEach(k => {
+    const rows = read(k);
+    if (Array.isArray(rows)) patch[k] = rows.map(r => {
+      const p = /^shelf:(movie|tv):(.*)$/.exec(r);
+      if (!p) return r === 'chart:tv' ? 'chart:series' : r;
+      return rowKeys[p[2]] || 'shelf:' + (p[1] === 'tv' ? 'series' : 'movie') + ':' + (p[2] === 'trending' ? '' : p[2]);
+    });
+  });
   if (Object.keys(patch).length) { setSettings(patch); kinds++; }
   if (!kinds) throw new Error('That backup is empty.');
   return kinds;

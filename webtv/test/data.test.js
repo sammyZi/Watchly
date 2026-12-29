@@ -131,10 +131,16 @@ const backup = { app: 'watchly', version: 1, data: {
   saved: JSON.stringify([{ imdb: 'tt6', kind: 'movie', title: 'Film', at: 5 }]),
   searches: JSON.stringify(['dune']),
   settings: JSON.stringify({ subLang: 'EN', playerScale: 'Zoom to fill', subSize: 'large', subColor: 'yellow', partyHoldSec: 45, autoSkipIntro: true,
-    addons: [{ url: 'https://addon.example/manifest.json', on: false, manifest: JSON.stringify({ id: 'x', name: 'X', version: '1', resources: ['stream'], types: ['movie'] }) }] })
+    addons: [{ url: 'https://addon.example/manifest.json', on: false, manifest: JSON.stringify({ id: 'x', name: 'X', version: '1', resources: ['stream'], types: ['movie'], catalogs: [{ type: 'movie', id: 'new' }] }) }] }),
+  'marked-watched': JSON.stringify({ films: ['tt8'], episodes: { tt5: ['1:1', '1:2'] } }),
+  homeOrder: JSON.stringify(['list', 'chart:tv', 'shelf:movie:addon:' + run('javaHash')('https://addon.example|movie|new'), 'shelf:movie:trending', 'shelf:tv:Drama']),
+  homeHidden: JSON.stringify(['upcoming'])
 } };
-assert.strictEqual(run('restoreBackup')(JSON.stringify(backup)), 4);
-const h = run('history()')['tt5:1:4'];
+// Java's own: 99162322, and -2147483648 taken as unsigned.
+deep(['hello', 'polygenelubricants'].map(run('javaHash')), [(99162322).toString(36), (2147483648).toString(36)]);
+assert.strictEqual(run('restoreBackup')(JSON.stringify(backup)), 5);
+deep(Object.keys(run('marks()')), ['tt8', 'tt5:1:1', 'tt5:1:2']);
+deep([run('settings().homeOrder'), run('settings().homeHidden')], [['list', 'chart:series', 'addon:https://addon.example:movie:new', 'shelf:movie:', 'shelf:series:Drama'], ['upcoming']]);const h = run('history()')['tt5:1:4'];
 assert.strictEqual(h.t, 600);
 assert.strictEqual(h.stream.infoHash, 'a'.repeat(40));
 assert.strictEqual(h.stream.behaviorHints.filename, 'Show.S01E04.mkv');
