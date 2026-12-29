@@ -117,8 +117,8 @@ sequenceDiagram
 ## The daily count
 
 On days it is opened, each app posts its name and version to `/ping`, and whether this is the device's
-first day this month or ever. The Worker takes the country from the connection and adds one to a total in
-a D1 database. There is no row per device. Settings turns it off.
+first day this month or ever. The Worker takes the country from the connection and adds one to the day's and
+the hour's total in a D1 database. There is no row per device. Settings turns it off.
 
 ## A release
 

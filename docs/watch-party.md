@@ -99,7 +99,7 @@ watch party.
 
 The same Worker counts how many devices use Watchly, apart from the parties (`party/count.js`). The
 first time an app is opened on a day, it posts its name, its version, and whether this is the device's first day this month or ever.
-The Worker adds one to a total for that day, app, version and country. No ID, IP address or anything
+The Worker adds one to a total for that day and hour, app, version and country. No ID, IP address or anything
 about what is watched is stored, and Settings → Privacy policy turns it off. A debug build never counts.
 
 `wrangler deploy` makes the database. Then, once:
@@ -111,6 +111,8 @@ npx wrangler secret put STATS_KEY
 ```
 
 The totals are at `/stats` on the Worker's address: any user name, and `STATS_KEY` as the password.
+`party/statspage.js` draws them as graphs by hour, day and month, with countries, apps and versions, and gives a CSV.
+After a change to `party/migrations`, apply it before `wrangler deploy`: the Worker writes to every table at once.
 `node --test party/count.test.mjs` checks it.
 
 ## Titles' details and artwork

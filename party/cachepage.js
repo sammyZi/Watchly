@@ -2,7 +2,8 @@
 // Behind the same password as /stats. Nothing here says who asked for anything: that is never written down.
 
 import { KINDS, MOST_BYTES, SHARE, UNSEEN } from './cache.js';
-import { esc, head, html, locked, num, sum } from './count.js';
+import { locked } from './count.js';
+import { esc, head, html, num, sum } from './page.js';
 
 const DAY = 864e5, PAGE = 50;
 /** The free plan's: a database's size, and requests a day. */
@@ -59,7 +60,7 @@ function draw({ kinds, days, log, found, rows, kind, q, page, disk }) {
   const pages = Math.max(1, Math.ceil(found / PAGE)), used = disk ?? stored;
   const oldest = Math.min(...kinds.map((k) => k.oldest));
 
-  return `${head('Watchly title cache', 'cache')}<style>.bar{height:10px;border-radius:9px;background:#333;margin:10px 0 6px;overflow:hidden}.bar i{display:block;height:100%;background:#e50914}.t{margin-top:12px;overflow-x:auto}.t p{margin:0 0 10px}small{display:block;color:#b3b3b3;overflow-wrap:anywhere}.kinds{display:flex;flex-wrap:wrap;gap:8px;margin:12px 0}.kinds a{margin:0;background:#2b2b2b;border:1px solid #444;font-size:14px}.kinds a:hover{background:#3a3a3a}.kinds .on,.kinds .on:hover{background:#e50914;border-color:#e50914}form{display:flex;gap:8px;margin:6px 0 4px}input{flex:1;min-width:0;padding:10px 14px;border:1px solid #333;border-radius:12px;background:#0a0a0a;color:#fff;font:inherit}button{padding:10px 18px;border:0;border-radius:12px;background:#fff;color:#000;font:inherit}.t td:not(:first-child),.t th{white-space:nowrap}.w td:first-child{min-width:170px}</style>
+  return `${head('Watchly title cache', 'cache', '.bar{height:8px;border-radius:9px;background:var(--hover);margin:10px 0 6px;overflow:hidden}.bar i{display:block;height:100%;background:var(--blue)}.t{margin-top:12px;overflow-x:auto}.t p{margin:0 0 10px}small{display:block;color:var(--soft);overflow-wrap:anywhere}.kinds{display:flex;flex-wrap:wrap;gap:8px;margin:12px 0}form{display:flex;gap:8px;margin:6px 0 4px}form input{flex:1;min-width:0}.t td:not(:first-child),.t th{white-space:nowrap}.w td:first-child{min-width:170px}')}
 <h1>Title cache</h1><p>Details the apps look up here before asking the services. Days are UTC. Who asked is never recorded.</p>
 <div class=cards>${card(num(titles), 'titles stored')}${card(num(answers), 'answers stored in all')}${card(bytes(now.got), 'in today, from the services')}${card(bytes(now.sent), 'out today, to the apps')}${card(num(now.looks), 'look-ups today')}${card(share(now.hits, now.looks), 'of them already stored')}</div>
 <div class=grid><section><h2>Storage</h2>${bar(used, PLAN_BYTES)}${bytes(used)} of ${bytes(PLAN_BYTES)} used (${bytes(stored)} of it answers). Past ${bytes(MOST_BYTES)} of answers, the longest unused go.</section>
