@@ -401,9 +401,32 @@ svg.i { display: block; flex: none; fill: none; stroke: currentColor; stroke-wid
 .accent:focus .sw { border-color: #fff !important; }
 .accent.on .nm, .accent:focus .nm { color: var(--text); }
 .accent.on .nm { font-weight: 700 !important; }
-.stats { display: flex; gap: 14rem; flex-wrap: wrap; max-width: 860rem; }
-.stat { background: var(--surface); border-radius: 14rem; padding: 18rem 22rem; width: 270rem; }
-.stat .big { font-size: 28rem; line-height: 34rem; font-weight: 700 !important; }
+/* Your stats (StatsPage.kt) */
+.statpage { max-width: 900rem; }
+.statpage .grow { flex: 1; min-width: 0; }
+.sthead { display: flex; align-items: center; margin-bottom: 10rem; }
+.sthead .t-title { margin-left: 8rem; }
+.stcard { display: block; width: 100%; margin-bottom: 18rem; padding: 20rem; border-radius: 16rem; background: var(--surface); text-align: left; --grow: 1; }
+.stfirst { display: flex; align-items: flex-end; }
+.months { display: flex; gap: 6rem; width: 420rem; flex: none; }
+.months > div { flex: 1; text-align: center; color: var(--faint); font-size: 12rem; line-height: 18rem; }
+.months .barbox { height: 70rem; margin-bottom: 6rem; display: flex; align-items: flex-end; }
+.months i { display: block; width: 100%; border-radius: 4rem; background: var(--surface2); }
+.months .now { color: var(--text); }
+.months .now i { background: var(--accent); }
+.sttiles { display: flex; gap: 14rem; margin-bottom: 18rem; }
+.sttile { flex: 1; min-width: 0; padding: 14rem; border-radius: 16rem; }
+.sttile .ic { width: 34rem; height: 34rem; border-radius: 50%; display: flex; align-items: center; justify-content: center; }
+.sttile .big { margin-top: 10rem; font-size: 22rem; line-height: 28rem; font-weight: 700 !important; }
+.meter { height: 6rem; margin-top: 8rem; border-radius: 3rem; background: var(--surface2); overflow: hidden; }
+.meter i { display: block; height: 100%; border-radius: 3rem; }
+.sttop { display: flex; align-items: center; }
+.sttop + .sttop, .stgenre + .stgenre { margin-top: 14rem; }
+.sttop .n { width: 28rem; flex: none; color: var(--faint); }
+.sttop .pic { width: 44rem; height: 66rem; flex: none; margin-right: 14rem; border-radius: 6rem; }
+.stgenre .ln { display: flex; align-items: center; }
+.stgenre .ln i { width: 10rem; height: 10rem; flex: none; margin-right: 10rem; border-radius: 50%; }
+.stfact { display: flex; justify-content: space-between; padding: 6rem 0; }
 .notice { display: flex; align-items: center; width: 100%; max-width: 900rem; padding: 14rem; border-radius: 14rem; background: var(--surface); text-align: left; margin-bottom: 8rem; --grow: 1.02; }
 .notice.unread { background: var(--surface2); }
 .notice .mk { width: 48rem; height: 48rem; border-radius: 10rem; background: rgba(229,9,20,.14) center / cover no-repeat; color: var(--accent); display: flex; align-items: center; justify-content: center; flex: none; }

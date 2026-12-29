@@ -1809,20 +1809,47 @@ function settingsPage() {
     paintAddons();
     return box;
   }
+  // StatsPage.kt: this year's hours month by month, the titles and genres watched most, and the runs of days. What this TV
+  // timed, with what the accounts say was watched elsewhere; streaks and days stay this TV's own.
   function statsView() {
-    const all = entries();
-    let secs = 0, films = 0, eps = 0;
-    const genres = {}, days = {};
-    all.forEach(e => {
-      secs += Math.min(e.t, e.d);
-      if (e.t / e.d >= WATCHED_AT) { if (e.type === 'movie') films++; else eps++; }
-      days[new Date(e.at).toDateString()] = 1;
+    const known = {}, log = watchLog(), now = Date.now(), ORANGE = '#F59E0B', BLUE = '#3B82F6', GREEN = '#22C55E', PINK = '#EC4899';
+    entries().concat(shownList()).forEach(m => { known[m.id] = known[m.id] || m; });
+    const played = {};
+    entries().forEach(e => { played[e.id] = 1; });
+    const all = withAccounts(log, watchedEverywhere(), played), here = watchStats(log, now), s = watchStats(all.log, now);
+    const colours = ['var(--accent)', BLUE, GREEN, ORANGE, '#14B8A6', PINK], whole = Math.max(1, s.thisYear), most = Math.max.apply(null, s.byMonth.concat(1));
+    const percent = n => Math.max(1, Math.min(100, Math.floor(n * 100 / whole))) + '%';
+    const meter = (n, i) => h('div.meter', null, h('i', { style: 'width:' + Math.max(3, Math.min(100, n * 100 / whole)) + '%;background:' + colours[i % colours.length] }));
+    // Each card takes the remote, so it scrolls down through them.
+    const card = (title, ic, colour, kids) => [title ? h('div.sthead', { style: 'color:' + colour }, [icon(ic, 20), h('div.t-title.bold', { text: title })]) : null, h('button.f.fx.ring.stcard', null, kids)];
+    const tile = (ic, colour, value, label) => h('div.sttile', { style: 'background:' + hexA(colour, 0.14) }, [
+      h('div.ic', { style: 'color:' + colour + ';background:' + hexA(colour, 0.22) }, icon(ic, 18)), h('div.big.one', { text: value }), h('div.t-meta.one', { text: label })]);
+    const fact = (label, value) => h('div.stfact', null, [h('div.t-label.muted', { text: label }), h('div.t-label.bold', { text: value })]);
+    const month = new Date(now).getMonth(), genres = h('div');
+    genreStats(all.log, s.titles).then(list => {
+      if (list.length) add(genres, card('Favourite genres', 'clapperboard', 'var(--accent)', list.map((g, i) => h('div.stgenre', null, [
+        h('div.ln', null, [h('i', { style: 'background:' + colours[i % colours.length] }), h('div.t-label.grow', { text: g[0] }), h('div.t-meta', { text: percent(g[1]) + '  ·  ' + hoursOf(g[1]) })]), meter(g[1], i)]))));
     });
-    const streak = streakOf(days, new Date());
-    const titles = latestPerTitle().length;
-    const stat = (big, label) => h('button.f.fx.stat', { style: 'text-align:left' }, [h('div.big', { text: big }), h('div.t-meta', { text: label })]);
-    return h('div.stats', null, [stat(Math.round(secs / 3600) + ' h', 'Watched'), stat(String(titles), 'Titles played'), stat(String(films), 'Films finished'),
-      stat(String(eps), 'Episodes finished'), stat(plural(streak, 'day'), 'Streak'), stat(String(Object.keys(days).length), 'Days you watched')]);
+    return h('div.statpage', null, [
+      card(null, null, null, [h('div.stfirst', null, [
+        h('div.grow', null, [h('div.t-meta.bold.accentc', { text: String(new Date(now).getFullYear()), style: 'letter-spacing:1.2rem' }), h('div.t-hero', { text: hoursOf(s.thisYear), style: 'margin-top:4rem' }),
+          h('div.t-label.muted', { text: [tr('watched this year'), tr(s.shows + ' series'), tr(plural(s.films, 'film'))].join('  ·  ') })]),
+        h('div.months', null, s.byMonth.map((n, i) => h('div' + (i === month ? '.now' : ''), null, [h('div.barbox', null, h('i', { style: 'height:' + (4 + 66 * n / most) + 'rem' })), h('b', { text: 'JFMAMJJASOND'[i] })])))]),
+        s.allTime > 0 ? null : h('div.t-meta', { text: 'Watch something, and your stats start here.', style: 'margin-top:14rem' })]),
+      h('div.sttiles', null, [tile('flame', ORANGE, String(here.streak), here.streak === 1 ? 'day streak' : 'days streak'), tile('calendar-days', BLUE, String(here.activeDays), here.activeDays === 1 ? 'day watched' : 'days watched'),
+        tile('clock', GREEN, hoursOf(s.thisMonth), 'this month'), tile('crown', PINK, String(here.longest), 'longest streak')]),
+      s.top.length ? card('Most watched', 'trophy', ORANGE, s.top.map((x, i) => {
+        const t = all.log.titles[x[0]], type = t.k === 'tv' ? 'series' : 'movie', name = h('div.t-label.semi.one', { text: t.n });
+        // An account's title may come with no name: Cinemeta has it.
+        if (!t.n) getMeta(type, x[0]).then(m => { name.textContent = m.name; }, () => {});
+        return h('div.sttop', null, [h('div.t-title.bold.n', { text: String(i + 1), style: i ? null : 'color:' + ORANGE }), h('div.pic.art', { bg: posterOf(known[x[0]] || { id: x[0] }) }),
+          h('div.grow', null, [name, h('div.t-meta', { text: tr(type === 'series' ? 'Series' : 'Film') + '  ·  ' + hoursOf(x[1]) + '  ·  ' + tr(percent(x[1]) + ' of your year') }), meter(x[1], i)])]);
+      })) : null,
+      genres,
+      card('Habits', 'trending-up', BLUE, [here.busiest ? fact('You watch most on', here.busiest) : null, fact('All time', hoursOf(s.allTime)),
+        log.base > 0 ? h('div.t-meta.faint', { text: 'All time includes about ' + hoursOf(log.base) + ' from before this log began.', style: 'margin-top:8rem' }) : null,
+        all.estimated > 0 ? h('div.t-meta.faint', { text: 'Includes about ' + hoursOf(all.estimated) + ' watched on your Stremio, Nuvio and tracker accounts, estimated at a typical film and episode length. Streaks and days watched count what this TV played.', style: 'margin-top:8rem' }) : null])
+    ]);
   }
   paint();
   return view;

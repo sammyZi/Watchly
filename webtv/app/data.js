@@ -561,6 +561,11 @@ function startShare(starting, part, fill) { return Math.min(99, Math.floor(start
 function history() { return pstore.get('history', {}); }
 function saveSpot(ctx, t, d) {
   if (!d || t < 5) return;
+  // What the picture moved on since the last save of this play is what was watched: a pause adds nothing, and a jump, or
+  // the first save of a resume, is not watching, so only a step of up to 30 s counts (Watch.kt's savePosition).
+  const step = t - ctx.credited;
+  if (step > 0 && step <= 30) logWatched(ctx.meta, step);
+  ctx.credited = t;
   const all = history();
   const m = ctx.meta;
   const release = ctx.hit ? ctx.hit.name : '', size = ctx.hit ? ctx.hit.size : 0, seeders = ctx.hit ? ctx.hit.seeders : 0;
@@ -626,6 +631,79 @@ function streakOf(days, d) {
 }
 function clearHistory() { pstore.set('history', {}); }
 function dropTitle(id) { const all = history(); Object.keys(all).forEach(k => { if (all[k].id === id) delete all[k]; }); pstore.set('history', all); }
+
+/* ---------- Your stats (Stats.kt): seconds watched, by day and title ---------- */
+// History keeps where each title was left, which says little of hours: the log is written as a film plays, { base, days:
+// { '2026-12-29': { tt1: 3600 } }, titles: { tt1: { n: name, k: 'tv' or 'movie' } } }, as the phone's backup has it. [base]
+// is the rough total from before it began. A year and a bit of days is kept: some 40 KB.
+const KEEP_DAYS = 400;
+function localDay(ms) { const d = new Date(ms); return d.getFullYear() + '-' + pad2(d.getMonth() + 1) + '-' + pad2(d.getDate()); }
+function watchLog() { return pstore.get('watch-log', null) || { base: 0, days: {}, titles: {} }; }
+function logWatched(m, seconds) {
+  const log = watchLog(), day = localDay(Date.now()), titles = {};
+  if (!log.base && !Object.keys(log.days).length) log.base = Math.round(entries().reduce((n, e) => n + e.t, 0));
+  const today = log.days[day] = log.days[day] || {};
+  today[m.id] = Math.round((today[m.id] || 0) + seconds);
+  log.titles[m.id] = { n: m.name || '', k: m.type === 'series' ? 'tv' : 'movie' };
+  Object.keys(log.days).sort().slice(0, -KEEP_DAYS).forEach(d => { delete log.days[d]; });
+  Object.keys(log.days).forEach(d => Object.keys(log.days[d]).forEach(id => { titles[id] = log.titles[id]; }));
+  log.titles = titles;
+  pstore.set('watch-log', log);
+}
+// The accounts keep what was watched, not for how long: a typical film and a typical episode. Calibration knobs.
+const FILM_SECONDS = 110 * 60, EPISODE_SECONDS = 42 * 60;
+// [log] with what the accounts ([far], sync.js's watchedEverywhere) say was watched added, on the day it was finished, or to
+// all time only when they don't say; { log, estimated }. What this TV timed or [played] is left as it was, so nothing counts twice.
+function withAccounts(log, far, played) {
+  const out = { base: log.base, days: {}, titles: Object.assign({}, log.titles) };
+  let estimated = 0;
+  Object.keys(log.days).forEach(d => { out.days[d] = Object.assign({}, log.days[d]); });
+  const credit = (id, k, seconds) => {
+    if (!seconds || log.titles[id] || played[id]) return;
+    out.titles[id] = { n: far.names[id] || '', k };
+    estimated += seconds;
+    if (!far.finishedAt[id]) { out.base += seconds; return; }
+    const day = localDay(far.finishedAt[id]), on = out.days[day] = out.days[day] || {};
+    on[id] = (on[id] || 0) + seconds;
+  };
+  Object.keys(far.films).forEach(id => credit(id, 'movie', FILM_SECONDS));
+  Object.keys(far.episodes).forEach(id => credit(id, 'tv', Object.keys(far.episodes[id]).length * EPISODE_SECONDS));
+  return { log: out, estimated };
+}
+const WEEKDAYS = ['Sundays', 'Mondays', 'Tuesdays', 'Wednesdays', 'Thursdays', 'Fridays', 'Saturdays'];
+// The page's numbers from a log: [byMonth] this year's, January first; [top] this year's five most watched, [[id, seconds]].
+function watchStats(log, now) {
+  const year = new Date(now).getFullYear(), byMonth = new Array(12).fill(0), weekday = new Array(7).fill(0), titles = {}, active = {}, days = [];
+  let allTime = log.base;
+  Object.keys(log.days).sort().forEach(k => {
+    const on = log.days[k], total = Object.keys(on).reduce((n, id) => n + on[id], 0), p = k.split('-'), at = new Date(p[0], p[1] - 1, p[2]);
+    if (!(total > 0)) return;
+    allTime += total;
+    active[at.toDateString()] = 1;
+    days.push(Date.UTC(p[0], p[1] - 1, p[2]) / 864e5);
+    weekday[at.getDay()] += total;
+    if (at.getFullYear() !== year) return;
+    byMonth[at.getMonth()] += total;
+    Object.keys(on).forEach(id => { titles[id] = (titles[id] || 0) + on[id]; });
+  });
+  let run = 0, longest = 0;
+  days.forEach((d, i) => { run = d === days[i - 1] + 1 ? run + 1 : 1; longest = Math.max(longest, run); });
+  const ids = Object.keys(titles).filter(id => log.titles[id]).sort((a, b) => titles[b] - titles[a]), most = Math.max.apply(null, weekday);
+  return { allTime, thisYear: byMonth.reduce((a, b) => a + b), thisMonth: byMonth[new Date(now).getMonth()], byMonth, titles, top: ids.slice(0, 5).map(id => [id, titles[id]]),
+    activeDays: days.length, streak: streakOf(active, new Date(now)), longest, busiest: most > 0 ? WEEKDAYS[weekday.indexOf(most)] : null,
+    shows: ids.filter(id => log.titles[id].k === 'tv').length, films: ids.filter(id => log.titles[id].k !== 'tv').length };
+}
+// This year's seconds by genre, the five most watched: from its twelve most watched titles, each a look-up, and each counted
+// in its first three genres.
+function genreStats(log, titles) {
+  const ids = Object.keys(titles).filter(isImdb).sort((a, b) => titles[b] - titles[a]).slice(0, 12), by = {};
+  return Promise.all(ids.map(id => getMeta((log.titles[id] || {}).k === 'tv' ? 'series' : 'movie', id).catch(() => ({})))).then(ms => {
+    ms.forEach((m, i) => genresIn(m).slice(0, 3).forEach(g => { by[g] = (by[g] || 0) + titles[ids[i]]; }));
+    return Object.keys(by).sort((a, b) => by[b] - by[a]).slice(0, 5).map(g => [g, by[g]]);
+  });
+}
+// "132h 40m", "3h 05m", "42m".
+function hoursOf(seconds) { const m = Math.floor(seconds / 60); return m >= 60 ? Math.floor(m / 60) + 'h ' + pad2(m % 60) + 'm' : m + 'm'; }
 
 /* ---------- My List ---------- */
 function myList() { return pstore.get('list', []); }
@@ -1321,6 +1399,8 @@ function restoreBackup(text) {
     pstore.set('list', saved.filter(x => x && isImdb(x.imdb)).map(x => ({ id: x.imdb, type: x.kind === 'tv' ? 'series' : 'movie', name: x.title || '', poster: x.poster || '', background: '', year: x.year || '', at: x.at || Date.now() })));
     kinds++;
   }
+  const log = read('watch-log');
+  if (log && log.days && log.titles) { pstore.set('watch-log', { base: Number(log.base) || 0, days: log.days, titles: log.titles }); kinds++; }
   const s = read('searches');
   if (Array.isArray(s)) { pstore.set('searches', s.filter(x => typeof x === 'string').slice(0, 6)); kinds++; }
   const genres = read('genres');
