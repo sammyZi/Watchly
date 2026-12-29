@@ -478,7 +478,9 @@ private val grainBrush: androidx.compose.ui.graphics.ShaderBrush by lazy {
 
 @Composable
 fun Spinner(modifier: Modifier = Modifier, size: Dp = 56.dp, color: Color = Ink.accent) {
-    androidx.compose.material3.CircularProgressIndicator(modifier.size(size), color = color, strokeWidth = 4.dp, trackColor = Color.White.copy(alpha = 0.12f))
+    // Its own size, in the middle, wherever it is put: a grid makes what is in it as wide as the row, and the circle,
+    // drawn as wide as its room, was then a giant arc sweeping over the page.
+    androidx.compose.material3.CircularProgressIndicator(modifier.wrapContentSize().size(size), color = color, strokeWidth = 4.dp, trackColor = Color.White.copy(alpha = 0.12f))
 }
 
 /** Quiet text that says why a section is empty. */
