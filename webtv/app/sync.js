@@ -86,24 +86,33 @@ function nuvioSignOut() {
 // The profile was switched while its sign-in was being renewed: kept for the one that asked, whose old refresh token is
 // spent, and never put in the new one's place. Null: whoever asked for it has gone.
 function keepFor(owner, key, s) { if (owner && !owner.guest) store.set('p.' + owner.id + '.' + key, s); return null; }
-// A refused refresh means the session was ended there: signed out here too.
-function nuvioRefreshed() {
+// A refresh token is good for one renewal: two requests renewing at once, the second was refused and signed the viewer
+// out. So everyone waiting on the same token shares the one renewal.
+const renewing = {};
+function renewOnce(refresh, renew) {
+  const done = () => { delete renewing[refresh]; };
+  if (!renewing[refresh]) { renewing[refresh] = renew(); renewing[refresh].then(done, done); }
+  return renewing[refresh];
+}
+// A refused refresh means the session was ended there: signed out here too. [used]: the one just refused, or about to run out.
+function nuvioRefreshed(used) {
   const old = nuvioSession(), owner = pstore.who;
   if (!old) return Promise.resolve(null);
-  return nuvioFetch('/auth/v1/token?grant_type=refresh_token', null, { refresh_token: old.refresh }).then(j => {
+  if (old.access !== used.access) return Promise.resolve(old); // renewed by another request meanwhile
+  return renewOnce(old.refresh, () => nuvioFetch('/auth/v1/token?grant_type=refresh_token', null, { refresh_token: old.refresh }).then(j => {
     const n = nuvioParse(j, old.email);
     const s = Object.assign({}, old, { access: n.access, refresh: n.refresh, expires: n.expires });
     if (owner !== pstore.who) return keepFor(owner, 'nuvio', s);
     nuvioSave(s);
     return s;
-  }, e => { if ((e.code === 400 || e.code === 401) && owner === pstore.who) nuvioSave(null); return null; });
+  }, e => { if ((e.code === 400 || e.code === 401) && owner === pstore.who) nuvioSave(null); return null; }));
 }
 function nuvioAuthed(call) {
   const now = nuvioSession(), owner = pstore.who;
   if (!now) return Promise.resolve(null);
-  return (now.expires - Date.now() < 60000 ? nuvioRefreshed() : Promise.resolve(now)).then(s => {
+  return (now.expires - Date.now() < 60000 ? nuvioRefreshed(now) : Promise.resolve(now)).then(s => {
     if (!s) return null;
-    return call(s).catch(e => { if (e.code !== 401 || owner !== pstore.who) throw e; return nuvioRefreshed().then(again => again ? call(again) : null); });
+    return call(s).catch(e => { if (e.code !== 401 || owner !== pstore.who) throw e; return nuvioRefreshed(s).then(again => again ? call(again) : null); });
   });
 }
 function nuvioRpc(name, body, profiled) {
@@ -295,26 +304,27 @@ function makeTracker(c) {
     post(c.revoke, { token: gone.access, client_id: t.clientId }).catch(() => {});
   };
   // A refused refresh means the app was taken away there: signed out here too.
-  function refreshed() {
+  function refreshed(used) {
     const old = tokens(), owner = pstore.who;
     if (!old) return Promise.resolve(null);
+    if (old.access !== used.access) return Promise.resolve(old); // renewed by another request meanwhile
     if (!old.refresh) { save(null); return Promise.resolve(null); }
-    return post(c.token, { grant_type: 'refresh_token', client_id: t.clientId, refresh_token: old.refresh }).then(r => {
+    return renewOnce(old.refresh, () => post(c.token, { grant_type: 'refresh_token', client_id: t.clientId, refresh_token: old.refresh }).then(r => {
       const tk = r.ok && parseTokens(r.json);
       if (!tk) { if ((r.status === 400 || r.status === 401) && owner === pstore.who) save(null); return null; }
       if (!tk.refresh) tk.refresh = old.refresh;
       if (owner !== pstore.who) return keepFor(owner, key, tk);
       save(tk);
       return tk;
-    });
+    }));
   }
   function authed(call) {
     const now = tokens(), owner = pstore.who;
     if (!now) return Promise.resolve(null);
-    return (now.expires - Date.now() < 86400000 ? refreshed() : Promise.resolve(now)).then(tk => {
+    return (now.expires - Date.now() < 86400000 ? refreshed(now) : Promise.resolve(now)).then(tk => {
       if (!tk) return null;
       // Refused after a switch: the tokens held now are another profile's.
-      return call(tk).then(r => r.status === 401 ? owner !== pstore.who ? null : refreshed().then(again => again ? call(again) : null) : r);
+      return call(tk).then(r => r.status === 401 ? owner !== pstore.who ? null : refreshed(tk).then(again => again ? call(again) : null) : r);
     });
   }
   const send = (tk, path, body) => trackFetch(url(path), { method: body === undefined ? 'GET' : 'POST', ms: 60000, headers: { Authorization: 'Bearer ' + tk.access, 'Content-Type': 'application/json' }, body: body === undefined ? undefined : body });
