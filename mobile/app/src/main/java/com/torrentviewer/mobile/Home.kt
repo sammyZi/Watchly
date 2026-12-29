@@ -457,8 +457,7 @@ fun HomeScreen(state: HomeState, watch: Watch, who: Profile, onOpen: (Title) -> 
                         inputScale = dev.chrisbanes.haze.HazeInputScale.Fixed(0.5f)
                         // The whole effect fades, its fill too: fading only the blur left the page colour ending in a line.
                         mask = Brush.verticalGradient(0f to Color.Black, 0.5f to Color.Black.copy(alpha = 0.75f), 1f to Color.Transparent)
-                    }
-                    .background(calm(page, solid, 0.5f)),
+                    },
             )
             Row(Modifier.fillMaxWidth().statusBarsPadding().padding(horizontal = EDGE, vertical = 10.dp), verticalAlignment = Alignment.CenterVertically) {
                 Text("WATCHLY", Modifier.weight(1f), style = Type.title.copy(color = Ink.accent, fontWeight = FontWeight.Black, letterSpacing = 2.sp))

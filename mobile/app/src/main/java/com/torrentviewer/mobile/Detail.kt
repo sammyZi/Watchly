@@ -25,7 +25,6 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
-import androidx.compose.foundation.layout.wrapContentHeight
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyListScope
 import androidx.compose.foundation.lazy.LazyRow
@@ -434,8 +433,7 @@ fun DetailScreen(initial: Title, watch: Watch, onOrder: (com.torrentviewer.core.
     }
     val tones = tone?.let { com.torrentviewer.core.pageTones(it, Ink.isDark, Ink.pureBlack) }
     val pageTop by androidx.compose.animation.animateColorAsState(tones?.first ?: Ink.bg, tween(600), label = "pageTop")
-    var pageTall by remember { androidx.compose.runtime.mutableIntStateOf(0) }
-    Box(Modifier.fillMaxSize().onSizeChanged { pageTall = it.height }.then(if (artTint) Modifier.background(pageTop) else Modifier)) {
+    Box(Modifier.fillMaxSize().then(if (artTint) Modifier.background(pageTop) else Modifier)) {
       // The frosted bar blurs all of this, the backdrop too, so it reads as part of the page.
       Box(Modifier.fillMaxSize().hazeSource(haze)) {
         if (cinematic) CinematicBackdrop(backdrop)
@@ -700,8 +698,6 @@ fun DetailScreen(initial: Title, watch: Watch, onOrder: (com.torrentviewer.core.
             val page = if (artTint) pageTop else Ink.bg
             val density = androidx.compose.ui.platform.LocalDensity.current.density
             var tall by remember { androidx.compose.runtime.mutableIntStateOf(0) }
-            // The whole effect fades over the tail, its fill too: fading only the blur left a line.
-            val fadeFrom = if (tall > 0) ((tall - FROST_TAIL.value * density * 1.6f) / tall).coerceIn(0f, 1f) else 0.8f
             Box(Modifier.fillMaxWidth()) {
                 Box(
                     Modifier.matchParentSize()
@@ -719,20 +715,11 @@ fun DetailScreen(initial: Title, watch: Watch, onOrder: (com.torrentviewer.core.
                             tints = listOf(dev.chrisbanes.haze.HazeTint(page.copy(alpha = if (cinematic) 0.12f else 0.55f)))
                             blurRadius = 26.dp
                             noiseFactor = if (Ink.pureBlack) 0f else 0.03f
+                            // The whole effect fades over the tail, its fill too: fading only the blur left a line.
+                            val fadeFrom = if (tall > 0) ((tall - FROST_TAIL.value * density * 1.6f) / tall).coerceIn(0f, 1f) else 0.8f
                             mask = androidx.compose.ui.graphics.Brush.verticalGradient(0f to Color.Black, fadeFrom to Color.Black, 1f to Color.Transparent)
-                        }
-                        .then(
-                            if (!cinematic) Modifier.background(calm(page, frost, fadeFrom))
-                            // The page's own backdrop again, for what [calm] is for: in the page's colour it would be a black bar.
-                            else Modifier.graphicsLayer { alpha = frost; compositingStrategy = CompositingStrategy.Offscreen; clip = true }.drawWithContent {
-                                drawContent()
-                                drawRect(Brush.verticalGradient(0f to Color.Black.copy(alpha = 0.86f), fadeFrom to Color.Black.copy(alpha = 0.75f), 1f to Color.Transparent), blendMode = BlendMode.DstIn)
-                            },
-                        ),
-                ) {
-                    // As tall as the page and from its top, so each part of it lies over itself.
-                    if (cinematic) Box(Modifier.wrapContentHeight(Alignment.Top, unbounded = true).height(with(androidx.compose.ui.platform.LocalDensity.current) { pageTall.toDp() })) { CinematicBackdrop(backdrop) }
-                }
+                        },
+                )
                 Row(Modifier.fillMaxWidth().graphicsLayer { alpha = frost }.statusBarsPadding().padding(horizontal = 8.dp, vertical = 6.dp), verticalAlignment = Alignment.CenterVertically) {
                     RoundIcon(L.drawable.lucide_ic_arrow_left, onBack)
                     Text(title.title, Modifier.padding(start = 12.dp), style = Type.title.copy(fontWeight = FontWeight.Bold), maxLines = 1, overflow = TextOverflow.Ellipsis)
