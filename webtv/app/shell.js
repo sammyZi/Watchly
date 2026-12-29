@@ -278,9 +278,17 @@ function enterProfile(p) {
   showTab('Home');
   if (whatsNewDue()) whatsNew();
 }
+function enterFresh(p) { if (p.guest) for (const k in guestMemory) delete guestMemory[k]; enterProfile(p); }
 function switchProfile() {
   const was = pstore.who;
-  profilesScreen(p => { if (p.guest) for (const k in guestMemory) delete guestMemory[k]; enterProfile(p); }, () => { pstore.who = was; });
+  profilesScreen(enterFresh, () => { pstore.who = was; });
+}
+// Asked again, as at a launch. The last profile's pages go with it, a film still opening too: a kids profile must not
+// land on a grown-up's title.
+function askWho() {
+  layers.slice().reverse().forEach(l => closeLayer(l));
+  tabLayer = rail = pstore.who = null;
+  profilesScreen(enterFresh, null);
 }
 
 /* ---------- The tour: a welcome over a wall of what's trending, then genres ---------- */
@@ -445,10 +453,14 @@ window.addEventListener('online', sendWaiting);
 applyAccent();
 loadLanguage().then(() => agreement(() => { dailyCount(); checkUpdate(toast); profilesScreen(enterProfile, null); }));
 // A TV keeps the app in the background for days: counted as it comes back too, and Home looks for what is new.
+// Back from standby, the TV's home screen or another app, "Who's watching?" is asked again (App.kt): whoever has the
+// remote now may not be whoever left. Not over a film on screen: that is somebody coming back to it.
 document.addEventListener('visibilitychange', () => {
   if (document.hidden) return;
   dailyCount();
+  if (!pstore.who) return;
   sendWaiting();
-  if (pstore.who) checkUpdate(toast);
-  if (tabLayer && tabName === 'Home' && topLayer() === tabLayer) tabLayer.onShow();
+  checkUpdate(toast);
+  lookForEpisodes();
+  if (!document.body.classList.contains('playing')) askWho();
 });
