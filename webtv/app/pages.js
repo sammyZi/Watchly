@@ -1176,12 +1176,11 @@ function stremioCard(asCard, onChange) {
       if (asCard) buttons.appendChild(tvButton('Not now', () => { pstore.set('stremioLater', true); if (onChange) onChange(); }));
     }
     const kids = [];
-    if (polling && polling.code) kids.push(h('div.qrbox', null, [
-      h('div', null, [
-        h('div.t-meta.faint', { text: 'On your phone or computer, go to' }),
-        h('div.t-display', { text: (polling.link || 'https://link.stremio.com').replace(/^https:\/\//, ''), style: 'margin:8rem 0' }),
-        h('div.t-meta.faint', { text: 'sign in to Stremio and enter this code:' }),
-        h('div.code', { text: polling.code }),
+    // Scanned, it opens Stremio's page with the code in it; the address is for typing on any device.
+    if (polling && polling.code) kids.push(h('div.qrbox', null, [QR.canvas(polling.link, 168),
+      h('div', { style: 'max-width:560rem;margin-left:24rem' }, [
+        h('div.t-meta.faint', { text: 'Scan with your phone\'s camera, sign in to Stremio and approve — or go to' }),
+        h('div.t-display', { text: polling.link.replace(/^https:\/\//, ''), style: 'margin:8rem 0' }),
         h('div.t-meta.faint', { text: 'This page notices by itself once you’ve approved.' })
       ])
     ]));
@@ -1198,7 +1197,7 @@ function stremioCard(asCard, onChange) {
     TV.getJSON('https://link.stremio.com/api/create?type=Create', 15000).then(r => {
       const o = r.result || r;
       stop();
-      polling = { code: o.code, link: o.link, started: Date.now() };
+      polling = { code: o.code, link: o.link || 'https://link.stremio.com/' + o.code, started: Date.now() };
       polling.timer = setInterval(() => {
         if (!polling) return;
         if (Date.now() - polling.started > 600000) { stop(); note = 'That code ran out — sign in again for a new one.'; paint(); return; }
@@ -1216,10 +1215,12 @@ function stremioCard(asCard, onChange) {
       }, 3000);
       paint();
       TV.focus(box.querySelector('.tvbtn'));
+      TV.reveal(box);
     }, e => { note = 'Couldn’t reach Stremio: ' + e.message; paint(); });
   }
   paint();
   box._stop = stop;
+  box._back = () => { if (!polling) return false; stop(); paint(); return true; };
   return box;
 }
 
@@ -1237,9 +1238,21 @@ function nuvioCard() {
     const e = email.input.value.trim(), p = password.input.value;
     if (e.indexOf('@') < 0 || !p) return say('Enter your Nuvio email and password.');
     busy = true; note = ''; paint();
-    nuvioSignIn(e, p).then(all => { password.input.value = ''; busy = false; if (all.length > 1) choices = all; paint(); TV.focus(box.querySelector('.tvbtn')); },
+    nuvioSignIn(e, p).then(all => { viaPhone._stop(); password.input.value = ''; busy = false; if (all.length > 1) choices = all; paint(); TV.focus(box.querySelector('.tvbtn')); },
       err => { busy = false; say(err.message || 'Couldn’t reach Nuvio.'); });
   }
+  // No typing with the remote: a QR, and the email and password typed on the phone, which hands them to the TV.
+  const viaPhone = phoneKey('Nuvio sign-in', t => {
+    const o = JSON.parse(t), who = pstore.who;
+    if (o.user.indexOf('@') < 0 || !o.password) throw new Error('Enter your email and password.');
+    return nuvioSignIn(o.user, o.password).then(all => {
+      if (who !== pstore.who) throw new Error('The TV changed profile — send it again.');
+      if (all.length > 1) choices = all;
+      note = '';
+      paint();
+      return 'Signed in to Nuvio as ' + o.user + '.' + (choices ? ' Pick which Nuvio profile on the TV.' : ' You can close this page.');
+    });
+  }, { label: 'Sign in with your phone', login: 'email' });
   function paint() {
     const s = nuvioSession();
     const hint = s ? 'Signed in' + (s.email ? ' as ' + s.email : '') + (s.profileName ? ', watching as ' + s.profileName : '') + ' — where you stopped on Nuvio is in Continue Watching, My List is your Nuvio library, and what you finish is marked watched.'
@@ -1263,6 +1276,7 @@ function nuvioCard() {
         buttons.appendChild(tvButton('Sign out', () => { nuvioSignOut(); note = ''; paint(); TV.focus(box.querySelector('.tvbtn')); }, { icon: 'link' }));
       } else buttons.appendChild(tvButton(busy ? 'Signing in…' : 'Sign in to Nuvio', signIn, { icon: 'log-in' }));
       kids.push(buttons);
+      if (!s) kids.push(viaPhone);
     }
     if (note) kids.push(h('div.t-meta.faint', { text: note, style: 'margin-top:10rem' }));
     const had = box.contains(document.activeElement);
@@ -1276,7 +1290,8 @@ function nuvioCard() {
 // A watch-tracking account (Pages.kt TrackerSection): one button that changes its label, and the code to approve.
 // PhoneKey (KeyDrop.kt): a QR the phone scans to send a key — or a backup, or addons — to this TV over the Wi-Fi.
 // onKey(text) → the line the phone is shown (or a Promise of it; a throw's message). o: { label, app, all, asks, several, done,
-// login: a media server's address, username and password asked for instead, as JSON; one that fails leaves the page up }.
+// login: a media server's address, username and password asked for instead, as JSON, or 'email', without the address; one
+// that fails leaves the page up }.
 function phoneKey(what, onKey, o) {
   o = o || {};
   const box = h('div', { style: 'margin-top:14rem' });
@@ -1299,7 +1314,7 @@ function phoneKey(what, onKey, o) {
   function start() {
     const mine = ++run;
     note = '';
-    call('/drop/open?what=' + enc(what) + (o.app ? '&app=' + enc(o.app) : '') + (o.all ? '&all=1' : '') + (o.asks ? '&asks=' + enc(o.asks) : '') + (o.login ? '&login=1' : '')).then(r => {
+    call('/drop/open?what=' + enc(what) + (o.app ? '&app=' + enc(o.app) : '') + (o.all ? '&all=1' : '') + (o.asks ? '&asks=' + enc(o.asks) : '') + (o.login ? '&login=' + (o.login === true ? 1 : o.login) : '')).then(r => {
       if (mine !== run) return;
       if (!r.url) { note = 'The TV isn\'t on a network a phone can reach.'; return paint(); }
       url = r.url; paint(); wait(mine);
@@ -1309,10 +1324,11 @@ function phoneKey(what, onKey, o) {
     const had = box.contains(document.activeElement);
     swap(box, [
       h('div.row', { 'data-row': '1' }, tvButton(url ? (o.several ? 'Done' : 'Cancel') : o.label || 'Show QR code', () => { if (url) { stop(); paint(); } else start(); }, { icon: url ? (o.several ? 'check' : 'x') : 'smartphone' })),
-      url ? h('div.qrbox', { style: 'margin-top:16rem' }, [QR.canvas(url, 168), h('div.t-meta.faint', { style: 'max-width:480rem;margin-left:24rem', text: o.login
+      url ? h('div.qrbox', { style: 'margin-top:16rem' }, [QR.canvas(url, 168), h('div', { style: 'max-width:520rem;margin-left:24rem' }, [h('div.t-meta', { text: o.login
         ? 'Scan with your phone\'s camera and sign in on the page that opens — your phone\'s saved password works there. Your phone needs to be on the same Wi-Fi as the TV.' : o.app
         ? 'Scan with your phone\'s camera and tap "' + o.app + '" on the page that opens — or paste one ' + what + ' there. Your phone needs to be on the same Wi-Fi as the TV.'
-        : 'Scan with your phone\'s camera, paste your ' + what + ' on the page that opens, and tap Save. Your phone needs to be on the same Wi-Fi as the TV.' })]) : null,
+        : 'Scan with your phone\'s camera, paste your ' + what + ' on the page that opens, and tap Save. Your phone needs to be on the same Wi-Fi as the TV.' }),
+        h('div.t-meta.faint', { text: url, style: 'margin-top:6rem' })])]) : null,
       note ? h('div.t-meta.faint', { text: note, style: 'margin-top:10rem' }) : null
     ]);
     if (had) TV.focus(box.querySelector('.tvbtn'));
@@ -1321,8 +1337,11 @@ function phoneKey(what, onKey, o) {
   }
   paint();
   box._stop = stop;
+  box._back = () => { if (!url) return false; stop(); paint(); return true; };
   return box;
 }
+// Back while a QR is up closes it where it is, rather than leaving the page and losing the place on it.
+function closeQr(root) { return Array.prototype.some.call(root.querySelectorAll('*'), n => n._back && n._back()); }
 
 // AniList: its sign-in is a browser page, so the phone signs in and sends it here.
 function aniListCard(repaint) {
@@ -1393,6 +1412,7 @@ function serversPage() {
       { label: 'Sign in with your phone', login: true }), note]);
   paintList(); paintPlex();
   plex._stop = stop;
+  plex._back = () => { if (!pin) return false; stop(); paintPlex(); return true; };
   return [
     section('Media servers', 'Films and series on your own server play straight from it, among a title\'s other sources, and its libraries are rows on Home. Your sign-in stays on this TV.', list),
     section('Jellyfin or Emby', '', form),
@@ -1472,6 +1492,7 @@ function trackerCard(t) {
   }
   paint();
   box._stop = stop;
+  box._back = () => { if (!code) return false; stop(); paint(); return true; };
   return box;
 }
 

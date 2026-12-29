@@ -49,7 +49,7 @@ function showTab(name) {
   rail = navRail();
   const el = h('div.page', null, [content, rail]);
   const l = { el, root: content, view, page: true, rail, onClose: view.onClose, onShow: view.onShow,
-    onBack: () => { if (view.onBack && view.onBack()) return; if (tabName !== 'Home') showTab('Home'); else TV.exit(); } };
+    onBack: () => { if (closeQr(view.el) || (view.onBack && view.onBack())) return; if (tabName !== 'Home') showTab('Home'); else TV.exit(); } };
   view.layer = l;
   tabLayer = l;
   layers.push(l);
@@ -129,7 +129,10 @@ function profilesScreen(onPick, onCancel) {
   const el = h('div.page.profiles', null, [posterWall(), box]);
   let mode = profiles().length ? 'pick' : 'edit', editing = null, pinFor = null;
   let side = 130, gap = 28; // a face, and the room between two
-  const l = { el, root: el, page: true, onBack: () => {
+  let phone = null; // the editor's phone page, shut with it
+  const endPhone = () => { if (phone) phone._stop(); phone = null; };
+  const l = { el, root: el, page: true, onClose: endPhone, onBack: () => {
+    if (closeQr(box)) return;
     if (mode !== 'pick' && profiles().length) { mode = 'pick'; paint(); return; }
     if (onCancel) { closeLayer(l); onCancel(); } else TV.exit();
   } };
@@ -138,6 +141,7 @@ function profilesScreen(onPick, onCancel) {
     return t;
   }
   function paint() {
+    endPhone();
     if (mode === 'pick' || mode === 'manage') {
       const managing = mode === 'manage';
       const list = profiles();
@@ -179,20 +183,22 @@ function profilesScreen(onPick, onCancel) {
       kidsRow._last = kids ? kidsRow.firstChild : kidsRow.lastChild;
       kidsNote.textContent = kids ? 'Family films and series only. No addons, stream search or links from other apps — give your own profile a PIN so it stays that way.' : 'Every title, addons and stream search included.';
     };
+    // Kept only if it loads: → a Promise.
+    const usePicture = u => new Promise((ok, no) => {
+      const img = new Image(), bad = () => no(new Error('Couldn’t load that picture.'));
+      if (!/^https?:\/\//.test(u)) return bad();
+      img.onload = () => { ic = u; if (!icons.contains(document.activeElement)) paintIcons(); paintPreview(); ok(); };
+      img.onerror = bad;
+      img.src = u;
+    });
+    phone = phoneKey('image link', t => usePicture(t.trim()).then(() => 'Saved — that picture is on the TV now. You can close this page.'), { label: 'Paste from phone' });
     paintPreview(); paintIcons(); paintColours(); paintKids();
     const form = vscroll([
       h('div.t-display', { text: p ? 'Edit profile' : 'Add a profile' }),
       h('div.t-meta', { text: p ? 'Change the name, the face or the colour.' : 'Its own library, My List and resume points.', style: 'margin:4rem 0 20rem' }),
       nameField,
       h('div.t-over', { text: 'Icon', style: 'margin:22rem 0 10rem' }), icons,
-      h('div.row', { 'data-row': '1', style: 'margin-top:14rem;gap:12rem' }, [link, tvButton('Use link', () => {
-        const u = link.input.value.trim();
-        if (!/^https?:\/\//.test(u)) return toast('Couldn’t load that picture.');
-        const img = new Image();
-        img.onload = () => { ic = u; paintPreview(); };
-        img.onerror = () => toast('Couldn’t load that picture.');
-        img.src = u;
-      }, { icon: 'link' })]),
+      h('div.row', { 'data-row': '1', style: 'margin-top:14rem;gap:12rem' }, [link, tvButton('Use link', () => usePicture(link.input.value.trim()).catch(e => toast(e.message)), { icon: 'link' })]), phone,
       h('div.t-over', { text: 'Colour', style: 'margin:20rem 0 10rem' }), colours,
       h('div.t-over', { text: 'Kids', style: 'margin:20rem 0 10rem' }), kidsRow, kidsNote
     ], '.formscroll');

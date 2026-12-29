@@ -562,13 +562,13 @@ function dropPage(title, body) {
 }
 function dropForm(d, note) {
   var what = d.what.charAt(0).toUpperCase() + d.what.slice(1);
-  // A sign-in to the viewer's media server, typed on the phone, whose password manager can fill it. The password is never
-  // written back into the page.
+  // A sign-in to the viewer's media server, or one by email, typed on the phone, whose password manager can fill it. The
+  // password is never written back into the page.
   if (d.login) return dropPage(what, (note ? '<p class=note>' + esc(note) + '</p>' : '') +
     '<form method=post action="/' + d.token + '"><label for=e>Sign in here and the TV signs in. It goes from this phone to the TV, and from the TV only to the service.</label>' +
     '<p><small>This page talks to the TV over your home Wi-Fi without encryption. Use it on your own network, not on public or shared Wi-Fi.</small></p>' +
-    '<input name=address autocomplete=off autocapitalize=off spellcheck=false placeholder="Server address" value="' + esc(d.login.address) + '" style="margin-bottom:10px">' +
-    '<input id=e name=user autocomplete=username autocapitalize=off spellcheck=false placeholder=Username value="' + esc(d.login.user) + '" autofocus>' +
+    (d.email ? '' : '<input name=address autocomplete=off autocapitalize=off spellcheck=false placeholder="Server address" value="' + esc(d.login.address) + '" style="margin-bottom:10px">') +
+    '<input id=e name=user autocomplete=username autocapitalize=off spellcheck=false ' + (d.email ? 'type=email placeholder=Email' : 'placeholder=Username') + ' value="' + esc(d.login.user) + '" autofocus>' +
     '<input name=password type=password autocomplete=current-password placeholder=Password style="margin-top:10px"><button>Sign in</button></form>');
   return dropPage(what, (note ? '<p class=note>' + esc(note) + '</p>' : '') +
     (d.app ? '<a class=app href="watchly://tv-addons?to=' + encodeURIComponent(d.address) + (d.all ? '&all=1' : '') + (d.asks ? '&what=' + encodeURIComponent(d.asks) : '') + '">' + esc(d.app) + '</a>' +
@@ -599,7 +599,7 @@ function dropOpen(q, cb) {
   dropClose();
   var ip = lanAddress();
   if (!ip) return cb(new Error('The TV isn’t on a home network'));
-  var d = { token: require('crypto').randomBytes(12).toString('hex'), what: String(q.what || 'key'), app: q.app || null, all: q.all === '1', asks: q.asks || null, login: q.login === '1' ? { address: '', user: '' } : null, queue: [], waiting: [], seq: 0 };
+  var d = { token: require('crypto').randomBytes(12).toString('hex'), what: String(q.what || 'key'), app: q.app || null, all: q.all === '1', asks: q.asks || null, login: q.login ? { address: '', user: '' } : null, email: q.login === 'email', queue: [], waiting: [], seq: 0 };
   d.server = http.createServer(function (req, res) {
     if (req.url.split('?')[0] !== '/' + d.token) return dropAnswer(res, dropPage('Nothing here', '<p>This link isn’t open on the TV any more. Scan the code on the TV again.</p>'), 404);
     if (req.method === 'GET') return dropAnswer(res, dropForm(d));
@@ -686,7 +686,7 @@ var server = http.createServer(function (req, res) {
       json(res, 200, { text: subText(file) });
     });
   }
-  // The phone page: /drop/open?what=&app=&all=1&asks=&login=1  →  { url } for the QR; /drop/next  →  { id, key }, or {}
+  // The phone page: /drop/open?what=&app=&all=1&asks=&login=1 (or email)  →  { url } for the QR; /drop/next  →  { id, key }, or {}
   // after 25 s (ask again); /drop/answer?id=&said=  tells the phone; /drop/close.
   if (u.pathname === '/drop/open') return dropOpen(u.query, function (err, url) { json(res, err ? 503 : 200, err ? { error: err.message } : { url: url }); });
   if (u.pathname === '/drop/close') { dropClose(); return json(res, 200, { ok: true }); }
