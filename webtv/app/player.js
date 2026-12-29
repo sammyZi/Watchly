@@ -38,7 +38,7 @@ function resolveStream(ctx, hit) {
   }
   if (hit.external) return Promise.reject(new Error('This one opens in another app.'));
   // Cached on TorBox: its servers, not the swarm. Anything it can't do falls back to the peers.
-  if (torboxKey() && !TorBox.missing[hit.id]) return torboxLink(hit, ctx).then(l => l ? { url: l.url, torbox: true, file: { name: l.name, size: l.size } } : swarmStream(ctx, hit), e => { toast(e.message); return swarmStream(ctx, hit); });
+  if (torboxKey() && !TorBox.missing[hit.id] && !hit.fromPeers) return torboxLink(hit, ctx).then(l => l ? { url: l.url, torbox: true, file: { name: l.name, size: l.size } } : swarmStream(ctx, hit), e => { toast(e.message); return swarmStream(ctx, hit); });
   return swarmStream(ctx, hit);
 }
 // What the service is asked with: the file meant, the release's own trackers, and where it resumes.
@@ -146,6 +146,8 @@ function chapterAt(chapters, at) { return chapters.filter(c => c.at <= at + 0.5)
 // The longest a film is held back for more of it to come in. Android has no such end; here the service's word for how
 // much is in is all there is to go by. Calibration knob.
 const HOLD_MAX_MS = 45000;
+// A TorBox link given to the TV that hasn't played a second of film in this long goes to the peers instead (Watch.kt).
+const TORBOX_STALL_MS = 45000;
 function playHit(ctx, hit, allHits) {
   if (playing) playing.close(true);
   clearTimeout(coolT); clearTimeout(stayedT); warmHash = null; // what was made ready is played, or gives way to what is
@@ -161,6 +163,7 @@ function playHit(ctx, hit, allHits) {
   let fileAudio = []; // an .mkv's audio tracks, as the engine read them: for a player that can't list them itself
   let held = false, filled = 0, shown = 0; // open and waiting for enough film; how much of that is in; the ring's figure
   let gone = false, nextFound = null; // on its way to another episode, this one's spot saved; the next one's sources
+  let lastAt = ctx.start || 0, played = 0, stallT = 0; // the spot last seen (a player that failed or ended tells another), and seconds played
   let chapters = [], warns = null, askL = null, shownCue = ''; // askL: "Are you still watching?" is up; the line on screen, as the file has it
 
   const el = h('div.page.player');
@@ -338,7 +341,17 @@ function playHit(ctx, hit, allHits) {
 
   function event(kind, detail) {
     // A file given to the TV, the first or another with other sound: the picture's fit and the speed are asked for anew.
-    if (kind === 'opened' && !closed) { applyFit(settings().playerScale); if (rate !== 1) setRate(rate); return; }
+    if (kind === 'opened' && !closed) {
+      applyFit(settings().playerScale);
+      if (rate !== 1) setRate(rate);
+      // Not from the start of it all: reading the sound tracks and converting one take time of their own.
+      played = 0;
+      clearTimeout(stallT);
+      if (src.torbox) stallT = setTimeout(() => {
+        if (played < 1 && !(started && p.paused())) leaveTorBox('TorBox didn\'t start — trying peers. If this won\'t play either, this release\'s video may not suit this device: try another.');
+      }, TORBOX_STALL_MS);
+      return;
+    }
     if (closed || (held && kind !== 'error')) return;
     if (kind === 'buffering') el.classList.toggle('stalled', !!detail && started);
     if (kind === 'playing' && !started) {
@@ -374,13 +387,20 @@ function playHit(ctx, hit, allHits) {
     }
   }
   function fail(msg) {
-    if (closed) return;
+    if (closed || leaveTorBox('TorBox stopped — streaming from peers instead.')) return;
     close();
     toast(msg || 'This source didn’t play. Try another.');
   }
+  // Watch.kt's leaveTorBox: the same file from peers, from where it got to. false when it isn't TorBox's.
+  function leaveTorBox(note) {
+    if (!src || !src.torbox || gone) return false;
+    toast(note);
+    playHit(Object.assign({}, ctx, { start: lastAt }), Object.assign({}, hit, { fromPeers: true, wantFile: src.file.name }), allHits);
+    return true;
+  }
   function cleanup() {
     closed = true;
-    [hideT, pausedT, scrubT, flashT].forEach(clearTimeout);
+    [hideT, pausedT, scrubT, flashT, stallT].forEach(clearTimeout);
     [tick, saveT, statsT, ownT].forEach(clearInterval);
     drv.stop();
     if (p) p.stop();
@@ -498,7 +518,9 @@ function playHit(ctx, hit, allHits) {
   }
   function update() {
     if (!p || !started) return;
-    const d = p.duration();
+    const d = p.duration(), t = p.time();
+    if (t > lastAt && t - lastAt <= 3) played += t - lastAt;
+    if (t > 0 && (!d || t < d)) lastAt = t; // Chrome puts a film that ended at its very end, wherever it broke off
     if (bar || scrubAt != null) paintBar();
     const live = p.time() - subDelay;
     if (pics.length || picOn) showPic(live);

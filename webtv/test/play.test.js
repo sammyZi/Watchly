@@ -1,0 +1,139 @@
+// node test/play.test.js — a film in the player itself, over a TV that only takes notes and a page and a clock made of
+// nothing: TorBox giving up mid-film, a stream that breaks off, a key held down, the remote's Next.
+'use strict';
+const assert = require('assert');
+const fs = require('fs');
+const path = require('path');
+const vm = require('vm');
+
+/* ---- A clock that is wound by hand ---- */
+let now = 1.7e12, timers = [], ids = 0;
+const later = (f, ms, every) => { timers.push({ id: ++ids, at: now + (ms || 0), f, every }); return ids; };
+const drop = id => { timers = timers.filter(t => t.id !== id); };
+const flush = () => new Promise(r => setImmediate(r));
+async function pass(ms, each) {
+  const until = now + ms;
+  await flush();
+  for (;;) {
+    const next = timers.filter(t => t.at <= until).sort((a, b) => a.at - b.at || a.id - b.id)[0];
+    if (!next) break;
+    if (each) each(next.at - now);
+    now = next.at;
+    if (next.every) next.at += next.every; else drop(next.id);
+    next.f();
+    await flush();
+  }
+  if (each) each(until - now);
+  now = until;
+}
+
+/* ---- As much of a page as the player asks of one ---- */
+const NAMES = /\.([\w-]+)|\[([\w-]+)(?:="([^"]*)")?\]|^(\w+)/g;
+class El {
+  constructor(tag) { this.tagName = tag.toUpperCase(); this.children = []; this.parentNode = null; this.attrs = {}; this.on = {}; this.names = new Set(); this.text = ''; this.offsetWidth = 960; this.style = { setProperty() {}, cssText: '' };
+    this.classList = { add: (...n) => n.forEach(x => this.names.add(x)), remove: (...n) => n.forEach(x => this.names.delete(x)), contains: n => this.names.has(n),
+      toggle: (n, on) => { if (on === undefined ? !this.names.has(n) : on) this.names.add(n); else this.names.delete(n); } }; }
+  get className() { return [...this.names].join(' '); } set className(v) { this.names = new Set(v.split(' ').filter(Boolean)); }
+  get firstChild() { return this.children[0] || null; } get lastChild() { return this.children[this.children.length - 1] || null; }
+  get textContent() { return this.text + this.children.map(c => c.textContent).join(''); } set textContent(v) { this.children = []; this.text = String(v); }
+  appendChild(c) { if (c.parentNode) c.parentNode.removeChild(c); c.parentNode = this; this.children.push(c); return c; }
+  insertBefore(c) { return this.appendChild(c); }
+  removeChild(c) { this.children.splice(this.children.indexOf(c), 1); c.parentNode = null; return c; }
+  contains(x) { for (; x; x = x.parentNode) if (x === this) return true; return false; }
+  setAttribute(k, v) { this.attrs[k] = String(v); if (k === 'class') this.className = String(v); } getAttribute(k) { return k in this.attrs ? this.attrs[k] : null; } hasAttribute(k) { return k in this.attrs; }
+  addEventListener(k, f) { (this.on[k] = this.on[k] || []).push(f); }
+  fire(k, e) { for (let x = this; x; x = x.parentNode) (x.on[k] || []).forEach(f => f(e)); }
+  is(sel) { let ok = true; sel.replace(NAMES, (_, name, attr, val, tag) => { if (name ? !this.names.has(name) : attr ? !(attr in this.attrs) || (val != null && this.attrs[attr] !== val) : this.tagName !== tag.toUpperCase()) ok = false; }); return ok; }
+  querySelectorAll(sel) { const last = sel.split(' ').pop(); return this.children.reduce((l, c) => l.concat(c.is && c.is(last) ? [c] : [], c.querySelectorAll ? c.querySelectorAll(last) : []), []); }
+  querySelector(sel) { return this.querySelectorAll(sel)[0] || null; }
+  closest(sel) { for (let x = this; x; x = x.parentNode) if (x.is(sel)) return x; return null; }
+  getClientRects() { return [1]; } getBoundingClientRect() { return { left: 0, right: 0, width: 0, top: 0, bottom: 0 }; }
+}
+const byId = {}, body = new El('body'), kept = {};
+const document = { body, head: new El('head'), documentElement: new El('html'), activeElement: body, addEventListener() {}, createElement: t => new El(t), createElementNS: (_, t) => new El(t),
+  createTextNode: t => ({ textContent: t, parentNode: null }), getElementById: id => byId[id] || (byId[id] = body.appendChild(new El('div'))) };
+
+/* ---- The TV: what it is asked for, and what the test has it say ---- */
+const tv = { loads: [], seeks: [], t: 0, d: 6000, still: true, tell: () => {} };
+const answers = u => {
+  if (/checkcached/.test(u)) return { data: [{ hash: HASH, files: [{ name: 'Film/Film.mkv', size: 9e9 }] }] };
+  if (/createtorrent/.test(u)) return { data: { torrent_id: 1 } };
+  if (/mylist/.test(u)) return { data: { download_finished: true, files: [{ id: 2, name: 'Film/Film.mkv', size: 9e9 }] } };
+  if (/requestdl/.test(u)) return { data: 'https://torbox.test/film.mp4' };
+};
+const HASH = 'a'.repeat(40), asked = [];
+let files = [{ name: 'Sample.mkv', length: 1e6 }, { name: 'Film.mkv', length: 9e9 }], extra = () => null;
+const TV = {
+  platform: 'webos', focus: el => { document.activeElement = el || body; }, avplay() {}, move: () => false, service: () => Promise.resolve('http://127.0.0.1:6987'),
+  sound: () => Promise.resolve({ no: [], convert: false }),
+  getJSON: u => {
+    asked.push(u);
+    const own = extra(u);
+    if (own) return Promise.resolve(own);
+    if (/\/create\?/.test(u)) return Promise.resolve({ idx: 0, files });
+    if (/\/stats/.test(u)) return Promise.resolve({ open: true, peers: 3, down: 0, ahead: 9e9, left: 9e9 });
+    return Promise.reject(new Error('HTTP 404'));
+  },
+  player: () => Promise.resolve({
+    on: f => { tv.tell = f; }, load: (u, t, hold) => { tv.loads.push(u.replace(/\?.*/, '') + '@' + t); tv.t = t; tv.still = false; if (hold) hold(() => tv.tell('playing')); else { tv.tell('ready'); } },
+    play() { tv.still = false; }, pause() { tv.still = true; }, paused: () => tv.still, time: () => tv.t, duration: () => tv.d, seek: t => { tv.t = t; tv.seeks.push(Math.round(t)); }, stop() {}, audioTracks: () => [], setAudio() {}
+  })
+};
+class Clock extends Date { constructor(...a) { super(...(a.length ? a : [now])); } static now() { return now; } }
+const ctx = vm.createContext({ TV, document, console: { warn() {}, log: console.log }, Date: Clock, URL, FormData: function () { this.append = () => {}; }, TextDecoder, atob, Image: function () { return new El('img'); }, innerWidth: 960, innerHeight: 540, addEventListener() {}, syncAll() {},
+  navigator: { language: 'en', userAgent: '' }, setTimeout: (f, ms) => later(f, ms), clearTimeout: drop, setInterval: (f, ms) => later(f, ms, ms), clearInterval: drop,
+  localStorage: { getItem: k => (k in kept ? kept[k] : null), setItem: (k, v) => { kept[k] = v; }, removeItem: k => { delete kept[k]; }, key: i => Object.keys(kept)[i], get length() { return Object.keys(kept).length; } },
+  fetch: u => { const a = answers(u); return a ? Promise.resolve({ ok: true, json: () => Promise.resolve(a) }) : Promise.reject(new Error('no net')); } });
+ctx.window = ctx;
+['icons', 'pgs', 'core', 'data', 'servers', 'party', 'title', 'sound', 'player'].forEach(f => vm.runInContext(fs.readFileSync(path.join(__dirname, '../app', f + '.js'), 'utf8'), ctx, { filename: f + '.js' }));
+const run = s => vm.runInContext(s, ctx);
+run('ICONS').x = [];
+
+const running = ms => { if (!tv.still) tv.t += ms / 1000; }; // the film goes on as the clock does
+const said = () => document.getElementById('toast').textContent;
+/** A key as shell.js passes it on: to the page, then to the layer on top. */
+function press(k, o) {
+  const e = Object.assign({ keyCode: { left: 37, right: 39, next: 176 }[k] || 0, repeat: false }, o);
+  document.activeElement.fire('keydown', e);
+  run('topLayer()').onKey(k);
+  if (!o) document.activeElement.fire('keyup', e);
+}
+const film = () => ({ meta: { id: 'tt1', type: 'movie', name: 'Film' }, videoId: 'tt1', start: 0 });
+const hitOf = o => Object.assign({ id: HASH, name: 'Film.mkv', release: 'Film', stream: { infoHash: HASH }, addon: 'A', size: 9e9 }, o);
+function play(c, h, all) { tv.loads.length = tv.seeks.length = asked.length = 0; tv.d = 6000; ctx.args = [c, h, all || [h]]; run('playHit(args[0], args[1], args[2])'); }
+
+(async () => {
+  run("setTorboxKey('k'); setSettings({ contentWarnings: false, partyOn: false })");
+
+  // TorBox fails 20 minutes in, its player's own time gone: the same file from peers, from there.
+  play(film(), hitOf());
+  await pass(500);
+  assert.deepStrictEqual(tv.loads, ['https://torbox.test/film.mp4@0']);
+  tv.tell('playing');
+  tv.t = 1200;
+  await pass(2000, running);
+  tv.t = 0;
+  tv.tell('error', 'gone');
+  await pass(500);
+  assert.strictEqual(said(), 'TorBox stopped — streaming from peers instead.');
+  assert.strictEqual(tv.loads.length, 2, tv.loads.join());
+  assert.ok(/6987\/a{40}\/1@120[12]/.test(tv.loads[1]), 'the film, not the sample the service took: ' + tv.loads[1]);
+  tv.tell('error', 'gone');
+  await pass(500);
+  assert.strictEqual(run('playing'), null, 'the peers’ failure is the film’s');
+
+  // It opens and never plays: 45 s, then peers. One that plays is left alone.
+  play(film(), hitOf());
+  await pass(44000);
+  assert.strictEqual(tv.loads.length, 1);
+  await pass(2000);
+  assert.ok(/^TorBox didn't start/.test(said()) && tv.loads.length === 2, tv.loads.join());
+  play(film(), hitOf());
+  await pass(500);
+  tv.tell('playing');
+  await pass(60000, running);
+  assert.strictEqual(tv.loads.length, 1);
+  run('playing.close()');
+  console.log('ok: TorBox to peers');
+  process.exit(0);
+})().catch(e => { console.error(e); process.exit(1); });
