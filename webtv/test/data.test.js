@@ -116,9 +116,42 @@ assert.strictEqual(run('pressPick')([], ['d']), null);
   deep([fits({ releaseInfo: '1972' }, 0, 0), fits({}, 0, 0), fits({}, 6, null)], [true, false, false]);
 }
 
+// A watch order: what its films add up to, and which were seen, here or on an account.
+deep([run('totalRuntime')([{ runtime: '107 min' }, { runtime: '95 min' }, {}]), run('totalRuntime')([{}])], ['3h 22m', '']);
+run('function syncedFilm(id) { return id === "tt3"; } pstore.set("marks", { tt1: 1 }); pstore.set("history", { tt2: { t: 95, d: 100 }, tt4: { t: 50, d: 100 } })');
+deep(['tt1', 'tt2', 'tt3', 'tt4', 'tt5'].filter(run('filmsSeen()')), ['tt1', 'tt2', 'tt3']);
+run('pstore.set("marks", null); pstore.set("history", null)');
+
 // The day streak:nothing watched yet today doesn't break it, a whole day without does.
 const streak = (...on) => run('streakOf')(on.reduce((o, n) => { o[new Date(2026, 11, n).toDateString()] = 1; return o; }, {}), new Date(2026, 11, 25));
 deep([streak(23, 24, 25), streak(23, 24), streak(22, 23), streak(22, 24, 25), streak()], [3, 2, 0, 2, 0]);
+
+// Your stats, as Android's LibTest has them: last year's evening isn't this year's, three days in a row, and what the accounts
+// say was watched counted once — not a title timed or played here — with one of no date in all time only.
+{
+  const H = 3600, now = new Date(2026, 10, 14, 12).getTime();
+  const log = { base: 10 * H, days: { '2025-12-31': { tt1: 5 * H }, '2026-03-02': { tt1: 2 * H, tt2: H }, '2026-11-12': { tt2: H }, '2026-11-13': { tt2: 2 * H }, '2026-11-14': { tt3: H / 2 } },
+    titles: { tt1: { n: 'A', k: 'tv' }, tt2: { n: 'B', k: 'movie' }, tt3: { n: 'C', k: 'movie' } } };
+  const s = run('watchStats')(log, now);
+  deep([s.allTime, s.thisYear, s.thisMonth, s.top[0], s.shows, s.films, s.streak, s.longest, s.activeDays, s.busiest], [21.5 * H, 6.5 * H, 3.5 * H, ['tt2', 4 * H], 1, 2, 3, 3, 5, 'Wednesdays']);
+  const far = { films: { tt2: 1, tt4: 1, tt9: 1 }, episodes: { tt5: { '1:1': 1, '1:2': 1, '1:3': 1 } }, finishedAt: { tt4: new Date(2026, 10, 13, 20).getTime() }, names: { tt4: 'Four' } };
+  const all = run('withAccounts')(log, far, { tt9: 1 }), a = run('watchStats')(all.log, now), film = 110 * 60, eps = 3 * 42 * 60;
+  deep([all.estimated, a.allTime, a.thisMonth, a.shows, a.films, all.log.titles.tt4.n], [film + eps, s.allTime + film + eps, s.thisMonth + film, 1, 3, 'Four']);
+  deep(log.days['2026-11-13'], { tt2: 2 * H }, 'the log itself untouched');
+  deep([3 * H + 300, 42 * 60].map(run('hoursOf')), ['3h 05m', '42m']);
+  // As a film plays: the first save counts nothing, nor does a jump or a pause; the days past the most kept go, and their titles.
+  run('pstore.set("history", null); pstore.set("watch-log", null); var c = { meta: { id: "tt1", type: "series", name: "A" }, videoId: "tt1:1:1" }; [100, 110, 110, 500, 512, 505].forEach(t => saveSpot(c, t, 1000))');
+  const kept = run('watchLog()'), today = run('localDay(Date.now())');
+  deep(kept, { base: 100, days: { [today]: { tt1: 22 } }, titles: { tt1: { n: 'A', k: 'tv' } } });
+  const noon = new Date(new Date().setHours(12)); // the clocks changing never skips a day from here
+  for (let i = 1; i <= 400; i++) kept.days[run('localDay')(noon.getTime() - i * 864e5)] = { ['tt' + (100 + i)]: 60 };
+  Object.keys(kept.days).forEach(d => Object.keys(kept.days[d]).forEach(id => { kept.titles[id] = kept.titles[id] || { n: id, k: 'movie' }; }));
+  run('pstore').set('watch-log', kept);
+  run('logWatched({ id: "tt1", type: "series", name: "A" }, 10)');
+  const after = run('watchLog()');
+  deep([Object.keys(after.days).length, 'tt500' in after.titles, 'tt499' in after.titles, after.days[today].tt1], [400, false, true, 32]);
+  run('pstore.set("history", null); pstore.set("watch-log", null)');
+}
 
 // The episode a party's file is, by its name: the file's own before its folder's, and none rather than a guess.
 deep(['Show.S01E03.1080p.mkv', 'Show S01E01/Show s2e07v2.mkv', 'Show.1x04.mkv', 'Show.S01E05/video.mkv', 'Show.S01/Extra.1080p.mkv', null].map(run('epOfName')),

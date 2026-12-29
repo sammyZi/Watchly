@@ -4,7 +4,7 @@
 'use strict';
 
 /* ---------- What every account says, together (Trackers.kt's syncedNow) ---------- */
-const nuvioLib = { list: [], paused: [], films: {}, episodes: {} };
+const nuvioLib = { list: [], paused: [], films: {}, episodes: {}, finishedAt: {} };
 const trackLib = { films: {}, episodes: {} };
 function syncedList() { const seen = {}; return stremioLib.list.concat(nuvioLib.list).filter(m => !seen[m.id] && (seen[m.id] = 1)); }
 function syncedPaused() { const seen = {}; return stremioLib.paused.concat(nuvioLib.paused).sort((a, b) => b.mtime - a.mtime).filter(m => !seen[m.id] && (seen[m.id] = 1)); }
@@ -14,7 +14,7 @@ function syncedEp(videoId) {
   const p = /^(tt\d+):(\d+):(\d+)$/.exec(videoId || '');
   if (!p) return syncedFilm(videoId);
   const k = p[2] + ':' + p[3];
-  return !!((nuvioLib.episodes[p[1]] || {})[k] || (trackLib.episodes[p[1]] || {})[k]);
+  return !!((stremioLib.episodes[p[1]] || {})[k] || (nuvioLib.episodes[p[1]] || {})[k] || (trackLib.episodes[p[1]] || {})[k]);
 }
 // A video id as the accounts take it.
 function partsOf(videoId, type) {
@@ -48,7 +48,7 @@ function nuvioFetch(path, s, body, method) {
   })));
 }
 function nuvioParse(j, email) { return { access: j.access_token, refresh: j.refresh_token, expires: Date.now() + (j.expires_in || 3600) * 1000, email: (j.user && j.user.email) || email }; }
-function nuvioForget() { nuvioPending = null; nuvioLib.list = []; nuvioLib.paused = []; nuvioLib.films = {}; nuvioLib.episodes = {}; }
+function nuvioForget() { nuvioPending = null; nuvioLib.list = []; nuvioLib.paused = []; nuvioLib.films = {}; nuvioLib.episodes = {}; nuvioLib.finishedAt = {}; }
 function nuvioSave(s) {
   pstore.set('nuvio', s);
   if (!s) nuvioForget();
@@ -143,6 +143,8 @@ function nuvioLoad() {
       if (series && !ep) return null;
       return { id: p.content_id, type: series ? 'series' : 'movie', name: names[p.content_id] || '', progress: part * 100, ep: series ? ep : null, mtime: p.last_watched || 0, t: p.position / 1000 };
     }).filter(Boolean).sort((a, b) => b.mtime - a.mtime);
+    nuvioLib.paused.forEach(p => { if ((finished[p.id] || 0) < p.mtime) delete finished[p.id]; }); // left part-way since
+    nuvioLib.finishedAt = finished;
     nuvioLib.list = lib.map(x => ({ id: x.content_id, type: x.content_type === 'movie' ? 'movie' : 'series', name: x.name, poster: x.poster, year: x.release_info || '', at: x.added_at || 0 })).sort((a, b) => b.at - a.at);
     // Names Nuvio's progress rows lack, from the catalogue.
     return Promise.all(nuvioLib.paused.filter(p => !p.name).slice(0, 20).map(p => getMeta(p.type, p.id).then(m => { p.name = m.name; p.background = m.background; }, () => {})))
@@ -218,10 +220,13 @@ function historyBodies(imdb, eps, at, anime) {
   return out;
 }
 function addEp(lib, imdb, s, e) { (lib.episodes[imdb] = lib.episodes[imdb] || {})[s + ':' + e] = 1; }
+// The names of what a tracker has, for the Library's Watched and the stats.
+function nameOf(lib, imdb, media) { if (media.title && lib.names) lib.names[imdb] = media.title; }
 function parseSimkl(j, lib) {
   ['movies', 'shows', 'anime'].forEach(type => ((j && j[type]) || []).forEach(item => {
     const media = item.movie || item.show, imdb = media && media.ids && media.ids.imdb;
     if (!imdb) return;
+    nameOf(lib, imdb, media);
     if (type === 'movies' || item.anime_type === 'movie') { if (item.status === 'completed') lib.films[imdb] = 1; return; }
     (item.seasons || []).forEach(s => (s.episodes || []).forEach(e => {
       if (e.watched === false) return;
@@ -230,10 +235,10 @@ function parseSimkl(j, lib) {
   }));
 }
 function parseMdblist(j, lib) {
-  ((j && j.movies) || []).forEach(row => { const imdb = row.movie && row.movie.ids && row.movie.ids.imdb; if (imdb) lib.films[imdb] = 1; });
+  ((j && j.movies) || []).forEach(row => { const imdb = row.movie && row.movie.ids && row.movie.ids.imdb; if (imdb) { lib.films[imdb] = 1; nameOf(lib, imdb, row.movie); } });
   ((j && j.episodes) || []).forEach(row => {
     const e = row.episode, imdb = e && e.show && e.show.ids && e.show.ids.imdb;
-    if (imdb) addEp(lib, imdb, e.season, e.number);
+    if (imdb) { addEp(lib, imdb, e.season, e.number); nameOf(lib, imdb, e.show); }
   });
   return j && j.pagination && j.pagination.next_cursor;
 }
@@ -337,8 +342,8 @@ function makeTracker(c) {
     get(c.activities).then(act => {
       const a = JSON.stringify(act);
       if (owner !== pstore.who) return;
-      if (a === pstore.get(key + '-activities', null)) return;
-      const lib = { films: {}, episodes: {} };
+      if (a === pstore.get(key + '-activities', null) && t.lib.names) return; // kept from before the names were: asked once more
+      const lib = { films: {}, episodes: {}, names: {} };
       return c.read(get, lib).then(() => {
         if (!tokens() || owner !== pstore.who) return;
         t.lib = lib;
@@ -667,6 +672,36 @@ function mergeTrackers() {
     Object.keys(t.lib.episodes).forEach(id => Object.keys(t.lib.episodes[id]).forEach(k => { (trackLib.episodes[id] = trackLib.episodes[id] || {})[k] = 1; }));
   });
 }
+// The accounts' titles never played here (Stremio.kt's notIn), the ones left part-way first: they are the ones to go back to.
+function syncedNotHere() {
+  const had = {};
+  entries().forEach(e => { had[e.id] = 1; });
+  return kidsOnly(syncedPaused().concat(syncedList()).filter(m => !had[m.id] && (had[m.id] = 1)));
+}
+// Everything the accounts have as watched, with what was only ticked here (Trackers.kt's WatchedEverywhere): the films,
+// the episodes, when a title was finished if they say, and its name if they have one.
+function watchedEverywhere() {
+  const out = { films: {}, episodes: {}, finishedAt: {}, names: {} }, ticked = { films: {}, episodes: {} };
+  Object.keys(marks()).forEach(v => { const x = partsOf(v); if (x.ep) addEp(ticked, x.imdb, x.ep.season, x.ep.episode); else if (isImdb(v)) ticked.films[v] = 1; });
+  [stremioLib, nuvioLib, trackLib, ticked].forEach(l => {
+    Object.assign(out.films, l.films);
+    Object.keys(l.episodes).forEach(id => { if (Object.keys(l.episodes[id]).length) out.episodes[id] = Object.assign(out.episodes[id] || {}, l.episodes[id]); });
+    Object.keys(l.finishedAt || {}).forEach(id => { out.finishedAt[id] = Math.max(out.finishedAt[id] || 0, l.finishedAt[id]); });
+  });
+  TRACKERS.forEach(t => Object.assign(out.names, t.lib.names));
+  AniList.lib.seen.concat(syncedList()).forEach(m => { if (m.name) out.names[m.id] = m.name; });
+  return out;
+}
+// The Library's Watched (Store.kt's watchedShelf), newest first: films seen through and series with an episode seen
+// through, here or on an account. One only an account knows, and not by name, is its picture alone.
+function watchedShelf() {
+  const far = watchedEverywhere(), mine = {}, done = {}, had = {};
+  latestPerTitle().forEach(e => { mine[e.id] = e; });
+  entries().forEach(e => { if ([e].concat(Object.values(e.releases || {})).some(x => x.t / x.d >= WATCHED_AT)) done[e.id] = 1; });
+  const there = (ids, type) => Object.keys(ids).map(id => [far.finishedAt[id] || 0, mine[id] || { id, type, name: far.names[id] || '' }]);
+  return kidsOnly(Object.keys(done).filter(isImdb).map(id => [mine[id].at, mine[id]]).concat(there(far.films, 'movie'), there(far.episodes, 'series'))
+    .sort((a, b) => b[0] - a[0]).map(x => x[1]).filter(m => !had[m.id] && (had[m.id] = 1)));
+}
 function trackersLoad() { TRACKERS.forEach(t => t.load()); aniLoad(); }
 TRACKERS.forEach(t => syncers.push(t.syncer));
 
@@ -682,13 +717,14 @@ syncers.push({
   watched(items, m) {
     const ep = items.length && items[items.length - 1].ep;
     if (!stremioAccount() || !items.length || !isImdb(m.id) || (m.type === 'series' && !ep)) return;
-    if (!ep) stremioLib.films[m.id] = 1;
+    items.forEach(x => { if (x.ep) addEp(stremioLib, m.id, x.ep.season, x.ep.episode); else stremioLib.films[m.id] = 1; });
     stremioLib.paused = stremioLib.paused.filter(p => p.id !== m.id);
     stremioUpdate(m, s => { s.timesWatched = (s.timesWatched || 0) + 1; s.flaggedWatched = 1; s.timeOffset = 0; s.lastWatched = new Date().toISOString(); if (ep) s.video_id = m.id + ':' + ep.season + ':' + ep.episode; });
   },
   unwatched(items, m) {
     if (!stremioAccount() || !isImdb(m.id)) return;
-    delete stremioLib.films[m.id];
+    items.forEach(x => { if (x.ep) delete (stremioLib.episodes[m.id] || {})[x.ep.season + ':' + x.ep.episode]; else delete stremioLib.films[m.id]; });
+    delete stremioLib.finishedAt[m.id];
     stremioUpdate(m, s => { if (items.some(x => !x.ep || s.video_id === m.id + ':' + x.ep.season + ':' + x.ep.episode)) s.timesWatched = s.flaggedWatched = s.timeOffset = 0; });
   },
   list(m, on) {

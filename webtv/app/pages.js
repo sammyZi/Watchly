@@ -671,14 +671,16 @@ function detailPage(preview) {
     function paintSection() {
       const body = tabsBlock.body, on = inFocus(), ep = episodeOn(), inChips = on && body.contains(on) && on.closest('.seasons > .in');
       const chipAt = inChips ? Array.prototype.indexOf.call(inChips.children, on) : -1, was = body.querySelectorAll('.seasons > .in, .eps > .in');
+      const inOrder = section === 'collection' ? Array.prototype.slice.call(body.querySelectorAll('.f')) : [], orderAt = inOrder.indexOf(on);
       clear(body);
       if (section === 'episodes') paintEpisodes(body, was[0], was[1]);
       else if (section === 'cast') paintCast(body);
-      else if (section === 'collection') paintCollection(body);
+      else if (section === 'collection') paintCollection(body, inOrder.length);
       else if (section === 'similar') paintSimilar(body);
       else if (section === 'reviews') body.appendChild(reviewRail(tm.reviews));
       else if (section === 'studios') body.appendChild(studioRail(tm.studios));
       paintSources();
+      if (orderAt >= 0) land(body.querySelectorAll('.f')[orderAt]);
       if (ep) toEpisode(ep); else if (inChips) land(body.querySelector('.seasons > .in').children[chipAt]);
     }
     // The episode whose card is in focus, by its id; null: none is.
@@ -691,25 +693,20 @@ function detailPage(preview) {
       land(card ? card.firstChild : row._last || row.querySelector('.f'));
     }
 
-    // WatchOrders.kt: the films in the order to watch them, this one among them.
-    function paintCollection(body) {
-      const seen = id => ratioOf(id) >= WATCHED_AT || !!(stremioLib.films[id] || nuvioLib.films[id] || trackLib.films[id]);
-      const row = h('div.in'), at = order.films.indexOf(m.id), done = order.films.filter(seen).length;
-      order.films.forEach(() => row.appendChild(h('div.placeholder')));
-      add(body, [h('div.t-title.bold', { text: order.name, style: 'margin-top:18rem' }), h('div.t-meta.faint', { text: tr('Film ' + (at + 1) + ' of ' + order.films.length) + (done ? '  ·  ' + tr(done + ' watched') : '') }),
-        order.story ? h('div.t-body.muted.clamp3', { text: order.story, style: 'max-width:860rem;margin-top:6rem' }) : null,
+    // WatchOrder.kt's FranchiseRail: the films in the order to watch them, opened at the one before this. [built]: how many stood there.
+    function paintCollection(body, built) {
+      const seen = filmsSeen(), at = order.films.indexOf(m.id), done = order.films.filter(seen).length;
+      const row = feed(h('div.in'), order.films, (id, i) => {
+        const here = id === m.id, was = seen(id);
+        return h('button.f.fx.ring.oposter.art', { bg: posterOf({ id }), onclick: here ? null : () => openTitle({ id, type: 'movie' }) }, [
+          h('div.fade'), was && !here ? h('div.dim') : null, h('div.no', { text: String(i + 1) }),
+          here ? h('div.arttag', { text: 'this film' }) : null, was ? h('div.dot', null, icon('check', 13)) : null]);
+      }, Math.max(at + 1 + ROW_FIRST, built), ROW_AHEAD);
+      add(body, [h('div.row', { style: 'gap:24rem;margin-top:18rem' }, [
+        h('div', null, [h('div.t-title.bold.one', { text: order.name }), h('div.t-meta.faint', { text: tr('Film ' + (at + 1) + ' of ' + order.films.length) + (done ? '  ·  ' + tr(done + ' watched') : '') })]),
+        chip('Watch order', false, () => openPage(orderPage(order)), { icon: 'list' })]),
         h('div.track.prow.tall', { 'data-row': '1' }, row)]);
-      Promise.all(order.films.map(id => getMeta('movie', id).catch(() => ({ id, type: 'movie', name: id })))).then(ms => {
-        if (!body.contains(row)) return;
-        const had = row.contains(document.activeElement);
-        swap(row, ms.map((x, i) => posterCard(x, { sub: (i + 1) + '  ·  ' + (x.id === m.id ? tr('This film') : seen(x.id) ? tr('Watched') : String(x.releaseInfo || x.year || '').slice(0, 4)),
-          onClick: x.id === m.id ? () => TV.focus(head.querySelector('.tvbtn')) : null })));
-        // Opened at the film before this one.
-        const from = row.children[Math.max(0, at - 1)];
-        row.parentNode._last = from.querySelector('.f');
-        slideTo(row, 'x', Math.max(0, Math.min(offsetIn(from, row).x, row.scrollWidth - row.parentNode.clientWidth)));
-        if (had) refocus(page);
-      });
+      rowAt(row, row.children[Math.max(0, at - 1)]);
     }
 
     // [chipsWas] and [rowWas]: the rows this one takes the place of; it stands where they stood.
@@ -903,7 +900,7 @@ function detailPage(preview) {
         picked = null;
         if (forEp !== n.id) { toGroup(n); loadSources(n); }
       }
-      paintHead(); if (section === 'episodes') paintSection(); warm(); };
+      paintHead(); if (section === 'episodes' || section === 'collection') paintSection(); warm(); };
     // The title as it is now, on the page its kept copy opened: a new episode is in the row, a rating in the head. The
     // season stays the one on show, and Play goes on to a new episode only while the remote is not among them.
     page.renew = now => {
@@ -923,6 +920,70 @@ function detailPage(preview) {
   return page;
 }
 
+/* ---------- One franchise (WatchOrder.kt's WatchOrderScreen): how far along, and its films in a row, the art behind following the remote ---------- */
+// A row in a page, opened at one of its cards: that one is at its left edge, and the remote comes in on it.
+function rowAt(row, card) {
+  row.parentNode._last = card;
+  slideTo(row, 'x', Math.max(0, Math.min(offsetIn(card, row).x, row.scrollWidth - row.parentNode.clientWidth)));
+}
+function orderPage(order) {
+  const films = {}, art = h('div.bbart.heroscrims'), body = h('div.col'); // films: each one's own details, once they are in
+  let byStory = false, at = null, row = null, line = null, drawn = '', turn = 0, closed = false; // at: the film the remote is or was on
+  const film = id => films[id] || { id, type: 'movie' };
+  const view = { el: h('div.page.stop.orderpage', null, [art, body]), first: () => row.parentNode._last, onShow: paint, onClose() { closed = true; clearTimeout(turn); } };
+  function backdrop() {
+    const m = film(at);
+    if (wideOf(m) !== drawn) { drawn = wideOf(m); turnArt(art, m); }
+  }
+  function words(id) {
+    const m = film(id);
+    return [m.name ? titleMark(m, 34, 218, 't-title.bold') : null, h('div.ln', null, [
+      h('span', { text: [String(m.releaseInfo || m.year || '').slice(0, 4), runtimeLabel(m.runtime)].filter(Boolean).join('  ·  ') }), m.imdbRating ? imdbBadge(m.imdbRating) : null])];
+  }
+  function tally() {
+    line.textContent = [tr(order.films.length + ' films'), totalRuntime(Object.keys(films).map(film)), order.more ? tr('more coming') : ''].filter(Boolean).join('  ·  ');
+  }
+  function paint() {
+    const on = document.activeElement, onChip = body.contains(on) && on.classList.contains('chip'), held = body.contains(on);
+    const ids = byStory ? order.story : order.films, seen = filmsSeen(), next = ids.filter(id => !seen(id))[0], done = ids.filter(seen).length;
+    at = at || next || ids[0];
+    row = feed(h('div.in'), ids, (id, i) => {
+      const was = seen(id);
+      const card = h('button.f.fx.ring.ocard.art', { bg: cardArt(wideOf(film(id))), onclick: () => openTitle(film(id)),
+        onfocus() { at = id; clearTimeout(turn); turn = setTimeout(backdrop, 160); } }, [
+        h('div.fade'), was ? h('div.dim') : null, h('div.no', { text: String(i + 1) }),
+        id === next ? h('div.arttag', { text: 'UP NEXT' }) : was ? h('div.arttag.done', { text: 'Watched' }) : null,
+        h('div.words', null, words(id)), h('div.go', null, icon('play', 17))]);
+      card._film = id;
+      return card;
+    }, ids.indexOf(at) + 1 + ROW_FIRST, ROW_AHEAD);
+    line = h('div.t-meta', { style: 'margin-top:6rem' });
+    tally();
+    const chips = order.story ? h('div.chiprow', { 'data-row': '1', style: 'margin-top:16rem' }, [false, true].map(story =>
+      chip(story ? 'Story order' : 'Release order', story === byStory, () => { if (story !== byStory) { byStory = story; paint(); } }))) : null;
+    if (chips) chips._last = chips.querySelector('.on');
+    swap(body, [h('div.ohead', null, [h('div.t-display.clamp2', { text: order.name }), line,
+      done ? [h('div', { style: 'margin-top:14rem;max-width:320rem' }, progressLine(done / ids.length)),
+        h('div.t-meta' + (next ? '.faint' : '.good'), { text: next ? done + ' of ' + ids.length + ' watched' : 'All watched', style: 'margin-top:6rem' })] : null, chips]),
+      h('div.track.tall', { 'data-row': '1' }, row),
+      // TMDB's terms ask for these words wherever its data shows.
+      order.fromTmdb ? h('div.t-meta.faint.credit', { text: 'Collection data from TMDB. This product uses the TMDB API but is not endorsed or certified by TMDB.' }) : null]);
+    rowAt(row, row.children[ids.indexOf(at)]);
+    if (held) TV.focus(onChip ? chips._last : row.parentNode._last);
+  }
+  paint();
+  backdrop();
+  // One at a time, left to right: a weak TV and a burst of parallel fetches do not mix.
+  order.films.reduce((p, id) => p.then(() => closed ? null : getMeta('movie', id).then(m => {
+    if (closed) return;
+    films[id] = m;
+    tally();
+    Array.prototype.forEach.call(row.children, c => { if (c._film === id) swap(c.querySelector('.words'), words(id)); });
+    if (at === id) backdrop();
+  }, () => {})), Promise.resolve());
+  return view;
+}
+
 /* ---------- A person (PersonScreen.kt): what they acted in, directed or created, best known first ---------- */
 function personPage(p) {
   const grid = h('div.grid', null, spinner(40));
@@ -933,7 +994,8 @@ function personPage(p) {
   const view = { el };
   let cards = null;
   const show = o => {
-    swap(top.lastChild, [h('div.t-display', { text: o.name }), o.knownFor ? h('div.t-meta.faint', { text: o.knownFor, style: 'margin-top:4rem' }) : null,
+    const line = [o.knownFor, o.credits.length ? o.credits.length + ' titles' : ''].filter(Boolean).map(tr).join('  ·  ');
+    swap(top.lastChild, [h('div.t-display', { text: o.name }), line ? h('div.t-meta.faint', { text: line, style: 'margin-top:4rem' }) : null,
       o.about ? h('div.t-body.muted.clamp4', { text: o.about, style: 'margin-top:10rem' }) : null]);
     if (o.photo) top.firstChild.style.backgroundImage = 'url(' + JSON.stringify(o.photo) + ')';
     // Shown again with what is new since the kept copy: the remote stays on its title, and nothing moves under a page over it.
@@ -1047,11 +1109,10 @@ function libraryPage() {
   }
   function paint() {
     const items = latestPerTitle(), built = body.querySelectorAll('.libcell').length; // as many again: the one in focus may be far down
-    const fromStremio = syncedPaused().filter(p => !items.some(e => e.id === p.id));
-    const listed = shownList();
-    const watched = items.filter(e => e.type === 'movie' && e.t / e.d >= WATCHED_AT);
+    const fromStremio = syncedNotHere(), paused = syncedPaused();
+    const listed = shownList(), watched = watchedShelf();
     const all = {};
-    items.concat(fromStremio).concat(listed).forEach(x => { all[x.id] = x.type === 'series'; });
+    items.concat(fromStremio, listed, watched).forEach(x => { all[x.id] = x.type === 'series'; });
     const films = Object.keys(all).filter(k => !all[k]).length, seriesN = Object.keys(all).length - films;
     const acct = stremioAccount();
     const kids = [h('div.head', null, [
@@ -1083,13 +1144,15 @@ function libraryPage() {
       return cell;
     }, built));
     const st = fromStremio.filter(p => keep(p.type === 'series'));
-    if (st.length) kids.push(h('div.t-title.bold', { text: 'From Stremio  ·  ' + st.length, style: 'margin:14rem 0 16rem' }), feedGrid(h('div.libgrid'), st, p => libCard(p, { progress: p.progress / 100, stamp: [p.ep ? epCode(p.ep.season, p.ep.episode) : null, Math.round(p.progress) + '% in', 'on Stremio'].filter(Boolean).join('  ·  ') }), built));
+    if (st.length) kids.push(h('div.t-title.bold', { text: 'From Stremio  ·  ' + st.length, style: 'margin:14rem 0 16rem' }), feedGrid(h('div.libgrid'), st, p => {
+      const left = paused.indexOf(p) >= 0, ep = left ? p.ep : p.last, code = ep && 'S' + pad2(ep.season) + 'E' + pad2(ep.episode);
+      const how = left ? [code, Math.floor(p.progress) + '% in'].filter(Boolean).join('  ·  ') : code ? 'Last watched ' + code : 'Watched';
+      return libCard(p, { progress: left ? p.progress / 100 : 0, stamp: tr(how) + '  ·  ' + tr('on Stremio') });
+    }, built));
     const l = listed.filter(x => keep(x.type === 'series'));
     if (l.length) kids.push(h('div.t-title.bold', { text: 'My List  ·  ' + l.length, style: 'margin:14rem 0 16rem' }), feedGrid(h('div.libgrid'), l, x => libCard(x, { stamp: [x.type === 'series' ? 'Series' : 'Film', x.year].filter(Boolean).join('  ·  ') }), built));
-    // With AniList: what it has as watched, not played here, after the films played here.
-    const w = watched.filter(x => keep(false)).map(x => [x, 'Watched']).concat(AniList.lib.seen.filter(x => keep(x.type === 'series') && !items.some(e => e.id === x.id))
-      .map(x => [x, ['AniList', x.season != null ? epCode(x.season, x.episode) : null].filter(Boolean).join('  ·  ')]));
-    if (w.length) kids.push(h('div.t-title.bold', { text: 'Watched  ·  ' + w.length, style: 'margin:14rem 0 16rem' }), feedGrid(h('div.libgrid'), w, x => libCard(x[0], { art: x[0].background, stamp: x[1], good: true }), built));
+    const w = watched.filter(x => keep(x.type === 'series'));
+    if (w.length) kids.push(h('div.t-title.bold', { text: 'Watched  ·  ' + w.length, style: 'margin:14rem 0 16rem' }), feedGrid(h('div.libgrid'), w, x => libCard(x, { stamp: 'Watched', good: true }), built));
     // Focus stays at its place, a card's or a button's, not on its words: a film played moves to the top with a new
     // stamp, and every card has a "Remove", hidden but on the one in focus.
     const at = (l, x) => Array.prototype.indexOf.call(l, x), near = (l, i) => l[Math.min(i, l.length - 1)];
@@ -1156,7 +1219,7 @@ function stremioCard(asCard, onChange) {
     if (acct) {
       buttons.appendChild(tvButton('Import addons', () => { note = 'Bringing your addons…'; paint(); stremioImportAddons().then(n => { note = n ? 'Added ' + plural(n, 'addon') + '.' : 'Every addon is here already.'; paint(); }, e => { note = e.message; paint(); }); }, { icon: 'puzzle' }));
       buttons.appendChild(tvButton('Send my addons to Stremio', () => { note = 'Sending your addons…'; paint(); stremioPushAddons().then(n => { note = 'Your Stremio account now has this TV’s ' + plural(n, 'addon') + '.'; paint(); }, e => { note = e.message; paint(); }); }, { icon: 'upload' }));
-      buttons.appendChild(tvButton('Sign out', () => { pstore.set('stremio', null); stremioLib.list = []; stremioLib.paused = []; stremioLib.films = {}; note = ''; paint(); TV.focus(box.querySelector('.tvbtn')); if (onChange) onChange(); }, { icon: 'link' }));
+      buttons.appendChild(tvButton('Sign out', () => { pstore.set('stremio', null); stremioLoad(); note = ''; paint(); TV.focus(box.querySelector('.tvbtn')); if (onChange) onChange(); }, { icon: 'link' }));
     } else if (polling) {
       buttons.appendChild(tvButton('Cancel', () => { stop(); paint(); TV.focus(box.querySelector('.tvbtn')); }, { icon: 'x' }));
     } else {
@@ -1748,20 +1811,47 @@ function settingsPage() {
     paintAddons();
     return box;
   }
+  // StatsPage.kt: this year's hours month by month, the titles and genres watched most, and the runs of days. What this TV
+  // timed, with what the accounts say was watched elsewhere; streaks and days stay this TV's own.
   function statsView() {
-    const all = entries();
-    let secs = 0, films = 0, eps = 0;
-    const genres = {}, days = {};
-    all.forEach(e => {
-      secs += Math.min(e.t, e.d);
-      if (e.t / e.d >= WATCHED_AT) { if (e.type === 'movie') films++; else eps++; }
-      days[new Date(e.at).toDateString()] = 1;
+    const known = {}, log = watchLog(), now = Date.now(), ORANGE = '#F59E0B', BLUE = '#3B82F6', GREEN = '#22C55E', PINK = '#EC4899';
+    entries().concat(shownList()).forEach(m => { known[m.id] = known[m.id] || m; });
+    const played = {};
+    entries().forEach(e => { played[e.id] = 1; });
+    const all = withAccounts(log, watchedEverywhere(), played), here = watchStats(log, now), s = watchStats(all.log, now);
+    const colours = ['var(--accent)', BLUE, GREEN, ORANGE, '#14B8A6', PINK], whole = Math.max(1, s.thisYear), most = Math.max.apply(null, s.byMonth.concat(1));
+    const percent = n => Math.max(1, Math.min(100, Math.floor(n * 100 / whole))) + '%';
+    const meter = (n, i) => h('div.meter', null, h('i', { style: 'width:' + Math.max(3, Math.min(100, n * 100 / whole)) + '%;background:' + colours[i % colours.length] }));
+    // Each card takes the remote, so it scrolls down through them.
+    const card = (title, ic, colour, kids) => [title ? h('div.sthead', { style: 'color:' + colour }, [icon(ic, 20), h('div.t-title.bold', { text: title })]) : null, h('button.f.fx.ring.stcard', null, kids)];
+    const tile = (ic, colour, value, label) => h('div.sttile', { style: 'background:' + hexA(colour, 0.14) }, [
+      h('div.ic', { style: 'color:' + colour + ';background:' + hexA(colour, 0.22) }, icon(ic, 18)), h('div.big.one', { text: value }), h('div.t-meta.one', { text: label })]);
+    const fact = (label, value) => h('div.stfact', null, [h('div.t-label.muted', { text: label }), h('div.t-label.bold', { text: value })]);
+    const month = new Date(now).getMonth(), genres = h('div');
+    genreStats(all.log, s.titles).then(list => {
+      if (list.length) add(genres, card('Favourite genres', 'clapperboard', 'var(--accent)', list.map((g, i) => h('div.stgenre', null, [
+        h('div.ln', null, [h('i', { style: 'background:' + colours[i % colours.length] }), h('div.t-label.grow', { text: g[0] }), h('div.t-meta', { text: percent(g[1]) + '  ·  ' + hoursOf(g[1]) })]), meter(g[1], i)]))));
     });
-    const streak = streakOf(days, new Date());
-    const titles = latestPerTitle().length;
-    const stat = (big, label) => h('button.f.fx.stat', { style: 'text-align:left' }, [h('div.big', { text: big }), h('div.t-meta', { text: label })]);
-    return h('div.stats', null, [stat(Math.round(secs / 3600) + ' h', 'Watched'), stat(String(titles), 'Titles played'), stat(String(films), 'Films finished'),
-      stat(String(eps), 'Episodes finished'), stat(plural(streak, 'day'), 'Streak'), stat(String(Object.keys(days).length), 'Days you watched')]);
+    return h('div.statpage', null, [
+      card(null, null, null, [h('div.stfirst', null, [
+        h('div.grow', null, [h('div.t-meta.bold.accentc', { text: String(new Date(now).getFullYear()), style: 'letter-spacing:1.2rem' }), h('div.t-hero', { text: hoursOf(s.thisYear), style: 'margin-top:4rem' }),
+          h('div.t-label.muted', { text: [tr('watched this year'), tr(s.shows + ' series'), tr(plural(s.films, 'film'))].join('  ·  ') })]),
+        h('div.months', null, s.byMonth.map((n, i) => h('div' + (i === month ? '.now' : ''), null, [h('div.barbox', null, h('i', { style: 'height:' + (4 + 66 * n / most) + 'rem' })), h('b', { text: 'JFMAMJJASOND'[i] })])))]),
+        s.allTime > 0 ? null : h('div.t-meta', { text: 'Watch something, and your stats start here.', style: 'margin-top:14rem' })]),
+      h('div.sttiles', null, [tile('flame', ORANGE, String(here.streak), here.streak === 1 ? 'day streak' : 'days streak'), tile('calendar-days', BLUE, String(here.activeDays), here.activeDays === 1 ? 'day watched' : 'days watched'),
+        tile('clock', GREEN, hoursOf(s.thisMonth), 'this month'), tile('crown', PINK, String(here.longest), 'longest streak')]),
+      s.top.length ? card('Most watched', 'trophy', ORANGE, s.top.map((x, i) => {
+        const t = all.log.titles[x[0]], type = t.k === 'tv' ? 'series' : 'movie', name = h('div.t-label.semi.one', { text: t.n });
+        // An account's title may come with no name: Cinemeta has it.
+        if (!t.n) getMeta(type, x[0]).then(m => { name.textContent = m.name; }, () => {});
+        return h('div.sttop', null, [h('div.t-title.bold.n', { text: String(i + 1), style: i ? null : 'color:' + ORANGE }), h('div.pic.art', { bg: posterOf(known[x[0]] || { id: x[0] }) }),
+          h('div.grow', null, [name, h('div.t-meta', { text: tr(type === 'series' ? 'Series' : 'Film') + '  ·  ' + hoursOf(x[1]) + '  ·  ' + tr(percent(x[1]) + ' of your year') }), meter(x[1], i)])]);
+      })) : null,
+      genres,
+      card('Habits', 'trending-up', BLUE, [here.busiest ? fact('You watch most on', here.busiest) : null, fact('All time', hoursOf(s.allTime)),
+        log.base > 0 ? h('div.t-meta.faint', { text: 'All time includes about ' + hoursOf(log.base) + ' from before this log began.', style: 'margin-top:8rem' }) : null,
+        all.estimated > 0 ? h('div.t-meta.faint', { text: 'Includes about ' + hoursOf(all.estimated) + ' watched on your Stremio, Nuvio and tracker accounts, estimated at a typical film and episode length. Streaks and days watched count what this TV played.', style: 'margin-top:8rem' }) : null])
+    ]);
   }
   paint();
   return view;
