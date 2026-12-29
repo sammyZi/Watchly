@@ -421,30 +421,38 @@ public partial class MainWindow : Window
             if (key == "addons") addonsTab = button;
         }
 
-        // Under the tabs, apart from them: an action, not a place. Joining by code, not three pages into Settings.
-        var joinGlyph = new Icon { Kind = "users", Size = 22, HorizontalAlignment = HorizontalAlignment.Center };
-        joinGlyph.SetResourceReference(Controls.Icon.ForegroundProperty, "Accent");
-        var joinText = new TextBlock { Text = "Join party", FontSize = 11, Margin = new Thickness(0, 3, 0, 0), HorizontalAlignment = HorizontalAlignment.Center, FontWeight = FontWeights.SemiBold };
-        joinText.SetResourceReference(TextBlock.ForegroundProperty, "Text");
-        var rule = new Border { Height = 1, Margin = new Thickness(18, 10, 18, 10) };
-        rule.SetResourceReference(Border.BackgroundProperty, "Stroke");
-        joinTab = new Button
+        // Under the tabs, apart from them: actions, not places.
+        actionRule = new Border { Height = 1, Margin = new Thickness(18, 10, 18, 10) };
+        actionRule.SetResourceReference(Border.BackgroundProperty, "Stroke");
+        TabButtons.Children.Add(actionRule);
+        randomTab = RailAction("Press me", "dices", "A random film, series or anime, by genre and rating.", OpenRandom);
+        // Joining by code, not three pages into Settings.
+        joinTab = RailAction("Join party", "users", "Join a watch party with its code", ShowJoinCode);
+    }
+
+    Button RailAction(string label, string icon, string tip, Action onClick)
+    {
+        var glyph = new Icon { Kind = icon, Size = 22, HorizontalAlignment = HorizontalAlignment.Center };
+        glyph.SetResourceReference(Controls.Icon.ForegroundProperty, "Accent");
+        var text = new TextBlock { Text = label, FontSize = 11, Margin = new Thickness(0, 3, 0, 0), HorizontalAlignment = HorizontalAlignment.Center, FontWeight = FontWeights.SemiBold };
+        text.SetResourceReference(TextBlock.ForegroundProperty, "Text");
+        var button = new Button
         {
             Style = (Style)FindResource("Row"),
             Height = 58,
             Margin = new Thickness(7, 1, 7, 1),
             Tag = 12,
-            Content = new StackPanel { Children = { joinGlyph, joinText }, VerticalAlignment = VerticalAlignment.Center },
-            ToolTip = "Join a watch party with its code",
+            Content = new StackPanel { Children = { glyph, text }, VerticalAlignment = VerticalAlignment.Center },
+            ToolTip = tip,
         };
-        joinTab.Click += (_, _) => ShowJoinCode();
-        joinRule = rule;
-        TabButtons.Children.Add(rule);
-        TabButtons.Children.Add(joinTab);
+        button.Click += (_, _) => onClick();
+        TabButtons.Children.Add(button);
+        return button;
     }
 
+    Button? randomTab;
     Button? joinTab;
-    Border? joinRule;
+    Border? actionRule;
     JoinCodeView? joinCode;
 
     /// <summary>The code dialog, over everything; once a code takes, the invite's own screen follows.</summary>
@@ -466,12 +474,13 @@ public partial class MainWindow : Window
         joinCode = null;
     }
 
-    /// <summary>Shown while a party can be joined from here: party on, not a kids profile.</summary>
-    void ShowJoinTab()
+    /// <summary>Neither for a kids profile: one picks from every film there is. Joining only while a party can be joined from here.</summary>
+    void ShowActions()
     {
-        var shown = Settings.PartyOn && !KidsMode.On ? Visibility.Visible : Visibility.Collapsed;
-        if (joinTab is not null) joinTab.Visibility = shown;
-        if (joinRule is not null) joinRule.Visibility = shown;
+        var shown = KidsMode.On ? Visibility.Collapsed : Visibility.Visible;
+        if (actionRule is not null) actionRule.Visibility = shown;
+        if (randomTab is not null) randomTab.Visibility = shown;
+        if (joinTab is not null) joinTab.Visibility = Settings.PartyOn ? shown : Visibility.Collapsed;
     }
 
     Button? addonsTab;
@@ -501,7 +510,7 @@ public partial class MainWindow : Window
         }
         // A kids profile has no say in where streams come from.
         if (addonsTab is not null) addonsTab.Visibility = KidsMode.On ? Visibility.Collapsed : Visibility.Visible;
-        ShowJoinTab();
+        ShowActions();
         foreach (var (k, v) in tabViews) v.Visibility = k == key ? Visibility.Visible : Visibility.Collapsed;
         if (arriving) Motion.Enter(view, 12, 0, 220);
         foreach (var (k, parts) in tabParts)
@@ -612,7 +621,8 @@ public partial class MainWindow : Window
     public void OpenTitle(Title title) => PushLayer(new DetailView(title));
     public void OpenOrders() => PushLayer(new WatchOrdersView());
     public void OpenTop(string kind) => PushLayer(new TopView(kind));
-    public void OpenRandom() => PushLayer(new PressMeView());
+    /// <summary>From the sidebar, which is there over that page too: one of it.</summary>
+    public void OpenRandom() { if (Layers.Children.OfType<UIElement>().LastOrDefault() is not PressMeView) PushLayer(new PressMeView()); }
     public void OpenOrder(WatchOrder order) => PushLayer(new WatchOrderView(order));
     public void OpenPerson(int id, string name) => PushLayer(new PersonView(id, name));
     /// <summary>Not for kids: a studio's list can't be held to the family one.</summary>
@@ -766,7 +776,7 @@ public partial class MainWindow : Window
         // Not made yet, it reads the saved limits when it is: nothing to start the network for now.
         if (limitsChanged && TorrentEngine.Started) _ = TorrentEngine.Instance.ApplyLimits(next);
         // Watch party turned on or off: the rail's Join with it.
-        ShowJoinTab();
+        ShowActions();
         SettingsChanged?.Invoke();
     }
 

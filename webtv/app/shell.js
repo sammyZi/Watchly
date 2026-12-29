@@ -68,12 +68,13 @@ function navRail() {
     b.dataset.tab = t[0];
     return b;
   });
-  // Under the pages, apart from them: an action, not a place.
-  const join = Party.enabled() && !Party.room ? [h('div.railsep'), h('button.f.tab.join', { onclick: () => { leaveRail(); joinPartyScreen(); } }, [h('div.ic', null, icon('users', 21)), h('div.lbl', { text: 'Join a party' })])] : [];
+  // Under the pages, apart from them: actions, not places. The first not for kids: it picks from every film there is.
+  const act = (name, label, go) => h('button.f.tab.join', { onclick: () => { leaveRail(); go(); } }, [h('div.ic', null, icon(name, 21)), h('div.lbl', { text: label })]);
+  const acts = [kidsOn() ? null : act('dices', "Can't decide?", () => openPage(pressPage())), Party.enabled() && !Party.room ? act('users', 'Join a party', joinPartyScreen) : null].filter(Boolean);
   const el = h('div.rail', null, [h('div.col', null, [
     h('button.f.fx.ring.who', { onclick: () => switchProfile() }, [avatar(who, 36), h('div.name', { text: who.name })]),
     h('div.grow')
-  ].concat(tabs).concat(join).concat([h('div.grow2')]))]);
+  ].concat(tabs, acts.length ? h('div.railsep') : [], acts).concat([h('div.grow2')]))]);
   el.addEventListener('focusin', () => el.classList.add('open'));
   el.addEventListener('focusout', e => { if (!el.contains(e.relatedTarget)) el.classList.remove('open'); });
   return el;

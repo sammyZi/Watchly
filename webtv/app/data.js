@@ -635,7 +635,7 @@ function shownList() {
   const seen = id => ticked[id] || syncedFilm(id) || (all[id] && all[id].t / all[id].d >= WATCHED_AT);
   return mine.concat(syncedList().filter(x => !mine.some(y => y.id === x.id))).filter(m => !(m.type === 'movie' && seen(m.id)));
 }
-/* ---------- Home's "Press me" (PressMe.kt): a title at random, of what is asked for ---------- */
+/* ---------- The rail's "Can't decide?" (PressMe.kt): a title at random, of what is asked for ---------- */
 // The genres the anime catalogue has too, by the same names.
 const PRESS_ANIME = ['Action', 'Adventure', 'Comedy', 'Crime', 'Drama', 'Family', 'Fantasy', 'Horror', 'Mystery', 'Romance', 'Sci-Fi', 'Thriller'];
 function pressGenres(kind) { return kind === 'anime' ? PRESS_ANIME : GENRES.filter(g => g !== ANIME_GENRE); }

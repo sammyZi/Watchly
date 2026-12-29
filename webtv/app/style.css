@@ -416,7 +416,7 @@ body.playing #app > .page:not(.player), body.playing .rail { visibility: hidden;
 .seekbar .rail2 { position: absolute; left: 0; right: 0; top: 50%; height: 4rem; transform: translateY(-50%); border-radius: 4rem; background: rgba(255,255,255,.28); transition: height 200ms; }
 .seekbar .fill { position: absolute; left: 0; top: 0; height: 100%; border-radius: 4rem; background: var(--accent); transition: width 420ms var(--ease); }
 .seekbar.scrub .fill { transition: width 120ms var(--ease); }
-.seekbar .knob { position: absolute; top: 50%; width: 20rem; height: 20rem; margin: -10rem 0 0 -10rem; border-radius: 50%; background: var(--accent); box-shadow: 0 0 0 9rem rgba(229,9,20,.28); transform: scale(0); transition: transform 200ms, left 420ms var(--ease); }
+.seekbar .knob { position: absolute; top: 50%; width: 20rem; height: 20rem; margin: -10rem 0 0 -10rem; border-radius: 50%; background: var(--accent); transform: scale(0); transition: transform 200ms, left 420ms var(--ease); }
 .seekbar.scrub .knob { transition: transform 200ms, left 120ms var(--ease); }
 .seekbar:focus .rail2, .seekbar.scrub .rail2 { height: 7rem; }
 .seekbar:focus .knob, .seekbar.scrub .knob { transform: scale(1); }
@@ -559,9 +559,9 @@ body.playing #app > .page:not(.player), body.playing .rail { visibility: hidden;
 .seekbar .tick { position: absolute; top: 0; width: 3rem; height: 100%; margin-left: -1.5rem; background: #000; }
 .seekbar.scrub .leap { display: block; }
 .seekbar.scrub .fill { background: #fff; }
-.seekbar.scrub .knob { background: #22C55E; box-shadow: 0 0 0 9rem rgba(34,197,94,.28); }
+.seekbar.scrub .knob { background: #22C55E; }
 .seekbar.scrub.back .leap { background: #FF4D4D; }
-.seekbar.scrub.back .knob { background: #FF4D4D; box-shadow: 0 0 0 9rem rgba(255,77,77,.28); }
+.seekbar.scrub.back .knob { background: #FF4D4D; }
 .seekbar .bubble { width: 220rem; margin-left: 0; }
 .seekbar .bubble .t-label { margin-bottom: 6rem; text-align: center; }
 .seekbar .bubble .d { color: #22C55E; }

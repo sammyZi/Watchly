@@ -86,7 +86,7 @@ public sealed class MainWindow : Window
     readonly Grid Layers = new();
     readonly Border TabDock = new() { Width = 76, Margin = new Thickness(8), HorizontalAlignment = HorizontalAlignment.Left, Background = Brushes.Transparent };
     readonly Button ProfileButton;
-    readonly StackPanel TabButtons = new() { VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(0, 0, 0, 40) };
+    readonly StackPanel TabButtons = new() { Width = 76 };
     ContentControl PlayerHost = NewPlayerHost();
     static ContentControl NewPlayerHost() => new() { Focusable = false, Background = Brushes.Black, ZIndex = 100, IsVisible = false };
     readonly Border BusyCard;
@@ -150,7 +150,8 @@ public sealed class MainWindow : Window
         ProfileButton.VerticalAlignment = VerticalAlignment.Top;
         ProfileButton.HorizontalAlignment = HorizontalAlignment.Center;
         ProfileButton.Margin = new Thickness(0, 14, 0, 0);
-        TabDock.Child = new Grid { Children = { ProfileButton, TabButtons } };
+        // Smaller in a window too short for all of it, clear of the face above.
+        TabDock.Child = new Grid { Children = { ProfileButton, new Viewbox { StretchDirection = StretchDirection.DownOnly, Margin = new Thickness(0, 66, 0, 20), Child = TabButtons } } };
 
         BusyText = Ui.Text("Reading torrent…", "Label");
         BusyText.Margin = new Thickness(12, 0, 16, 0);
@@ -429,7 +430,7 @@ public sealed class MainWindow : Window
     // ── Tabs ────────────────────────────────────────────────────────────────
 
     Button? joinTab;
-    Border? joinRule;
+    Border? actionRule;
     Button? addonsTab;
     JoinCodeView? joinCode;
     string? marked;
@@ -466,21 +467,30 @@ public sealed class MainWindow : Window
             if (key == "addons") addonsTab = button;
         }
 
-        var joinGlyph = new Glyph { Kind = "users", Size = 22, HorizontalAlignment = HorizontalAlignment.Center };
-        joinGlyph.SetResourceReference(Glyph.ForegroundProperty, "Accent");
-        var joinText = new TextBlock { Text = "Join party", FontSize = 11, Margin = new Thickness(0, 3, 0, 0), HorizontalAlignment = HorizontalAlignment.Center, FontWeight = FontWeight.SemiBold };
-        joinText.SetResourceReference(TextBlock.ForegroundProperty, "Text");
-        joinRule = new Border { Height = 1, Margin = new Thickness(18, 10, 18, 10) };
-        joinRule.SetResourceReference(Border.BackgroundProperty, "Stroke");
-        joinTab = Ui.Button(new StackPanel { Children = { joinGlyph, joinText }, VerticalAlignment = VerticalAlignment.Center }, ShowJoinCode, "Row", "Join a watch party with its code");
-        joinTab.Height = 58;
-        joinTab.HorizontalAlignment = HorizontalAlignment.Stretch;
-        joinTab.Margin = new Thickness(7, 1, 7, 1);
-        joinTab.CornerRadius = new CornerRadius(12);
-        TabButtons.Children.Add(joinRule);
-        TabButtons.Children.Add(joinTab);
+        // Under the tabs, apart from them: actions, not places.
+        actionRule = new Border { Height = 1, Margin = new Thickness(18, 10, 18, 10) };
+        actionRule.SetResourceReference(Border.BackgroundProperty, "Stroke");
+        TabButtons.Children.Add(actionRule);
+        randomTab = RailAction("Press me", "dices", "A random film, series or anime, by genre and rating.", OpenRandom);
+        joinTab = RailAction("Join party", "users", "Join a watch party with its code", ShowJoinCode);
     }
 
+    Button RailAction(string label, string icon, string tip, Action onClick)
+    {
+        var glyph = new Glyph { Kind = icon, Size = 22, HorizontalAlignment = HorizontalAlignment.Center };
+        glyph.SetResourceReference(Glyph.ForegroundProperty, "Accent");
+        var text = new TextBlock { Text = label, FontSize = 11, Margin = new Thickness(0, 3, 0, 0), HorizontalAlignment = HorizontalAlignment.Center, FontWeight = FontWeight.SemiBold };
+        text.SetResourceReference(TextBlock.ForegroundProperty, "Text");
+        var button = Ui.Button(new StackPanel { Children = { glyph, text }, VerticalAlignment = VerticalAlignment.Center }, onClick, "Row", tip);
+        button.Height = 58;
+        button.HorizontalAlignment = HorizontalAlignment.Stretch;
+        button.Margin = new Thickness(7, 1, 7, 1);
+        button.CornerRadius = new CornerRadius(12);
+        TabButtons.Children.Add(button);
+        return button;
+    }
+
+    Button? randomTab;
     public void ShowJoinCode()
     {
         if (Party.Room is { } now) { Toast(now.Leader ? "You're leading a party — end it from Watch party in the player." : "You're in a party — leave it from Watch party in the player."); return; }
@@ -497,11 +507,12 @@ public sealed class MainWindow : Window
         joinCode = null;
     }
 
-    void ShowJoinTab()
+    /// <summary>Neither for a kids profile: one picks from every film there is. Joining only while a party can be joined from here.</summary>
+    void ShowActions()
     {
-        var shown = Settings.PartyOn && !KidsMode.On && Party.Enabled;
-        if (joinTab is not null) joinTab.IsVisible = shown;
-        if (joinRule is not null) joinRule.IsVisible = shown;
+        if (actionRule is not null) actionRule.IsVisible = !KidsMode.On;
+        if (randomTab is not null) randomTab.IsVisible = !KidsMode.On;
+        if (joinTab is not null) joinTab.IsVisible = Settings.PartyOn && !KidsMode.On && Party.Enabled;
     }
 
     /// <summary>Room on a page's left for the floating rail (76 wide, 8 either side).</summary>
@@ -528,7 +539,7 @@ public sealed class MainWindow : Window
             Tabs.Children.Add(view);
         }
         if (addonsTab is not null) addonsTab.IsVisible = !KidsMode.On;
-        ShowJoinTab();
+        ShowActions();
         foreach (var (k, v) in tabViews) v.IsVisible = k == key;
         if (arriving) Motion.Enter(view, 12, 0, 220);
         foreach (var (k, parts) in tabParts)
@@ -619,7 +630,8 @@ public sealed class MainWindow : Window
     public void OpenTitle(Title title) => PushLayer(new DetailView(title));
     public void OpenOrders() => PushLayer(new WatchOrdersView());
     public void OpenTop(string kind) => PushLayer(new TopView(kind));
-    public void OpenRandom() => PushLayer(new PressMeView());
+    /// <summary>From the sidebar, which is there over that page too: one of it.</summary>
+    public void OpenRandom() { if (Layers.Children.OfType<Control>().LastOrDefault() is not PressMeView) PushLayer(new PressMeView()); }
     public void OpenOrder(WatchOrder order) => PushLayer(new WatchOrderView(order));
     public void OpenPerson(int id, string name) => PushLayer(new PersonView(id, name));
     /// <summary>Not for kids: a studio's list can't be held to the family one.</summary>
@@ -701,7 +713,7 @@ public sealed class MainWindow : Window
             Words.Again(this);
         }
         if (limitsChanged && TorrentEngine.Started) _ = TorrentEngine.Instance.ApplyLimits(next);
-        ShowJoinTab();
+        ShowActions();
         SettingsChanged?.Invoke();
     }
 

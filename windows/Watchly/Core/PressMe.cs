@@ -1,7 +1,7 @@
 namespace Watchly.Core;
 
 /// <summary>
-/// Home's "Press me" (core PressMe.kt): a film, series or anime at random, of the genre, rating and years asked for.
+/// The sidebar's "Press me" (core PressMe.kt): a film, series or anime at random, of the genre, rating and years asked for.
 /// Held here, not on its page: what was picked last time is still picked the next.
 /// </summary>
 public static class PressMe

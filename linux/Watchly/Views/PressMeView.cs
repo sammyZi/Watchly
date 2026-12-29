@@ -17,20 +17,6 @@ public sealed class PressMeView : UserControl
     Title? found;
     bool busy;
 
-    /// <summary>Home's row for it: Edit Home moves it or puts it away.</summary>
-    public static Control Card(Thickness margin)
-    {
-        var words = new StackPanel { VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(0, 0, 28, 0) };
-        words.Children.Add(Ui.Text("Can't decide?", "TitleText", "Text", 18, FontWeight.Bold));
-        words.Children.Add(Ui.Text("A random film, series or anime, by genre and rating.", "Meta", "Muted", 13));
-        return new Border
-        {
-            Margin = margin, CornerRadius = new CornerRadius(14), Padding = new Thickness(20, 14, 20, 14), HorizontalAlignment = HorizontalAlignment.Left,
-            Background = Watchly.Theme.Brush("Surface"),
-            Child = new StackPanel { Orientation = Orientation.Horizontal, Children = { words, Ui.Action("Press me", "dices", () => MainWindow.Shell.OpenRandom(), true) } },
-        };
-    }
-
     public PressMeView()
     {
         var (root, _, body) = Ui.Screen("Can't decide?", () => MainWindow.Shell.CloseLayer(this));
@@ -42,7 +28,7 @@ public sealed class PressMeView : UserControl
         Content = new Grid { Children = { art, root } };
         Filters();
         Buttons(null);
-        // Pressed on Home already: that press is answered.
+        // Pressed in the sidebar already: that press is answered.
         Press();
     }
 

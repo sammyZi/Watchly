@@ -535,7 +535,6 @@ public sealed class HomeView : UserControl, IDisposable
         if (resumable.Count > 0) made.Add(("resume", "Continue Watching", Section("Continue Watching", () => shell.ShowTab("history"), resumable, "ResumeCard")));
 
         // Right under what is being watched. Not for kids: it picks from every film there is.
-        if (!KidsMode.On) made.Add(("random", "Can't decide?", PressMeView.Card(new Thickness(Ui.Gutter, RowGap, Ui.Gutter, 0))));
         // Search's two rows, for who wants them here too: off until switched on in Edit Home, and their logos not asked for till then.
         if (!KidsMode.On && Tmdb.HasKey)
             foreach (var (key, name) in new[] { ("networks", "Networks"), ("studios", "Studios") })

@@ -34,7 +34,10 @@
         <!-- Who is watching, at the top of the rail as on the TV: click to switch. -->
         <Button x:Name="ProfileButton" Style="{StaticResource Lift}" VerticalAlignment="Top" HorizontalAlignment="Center"
                 Margin="0,14,0,0" Click="OnProfileButton" />
-        <StackPanel x:Name="TabButtons" VerticalAlignment="Center" Margin="0,0,0,40" />
+        <!-- Smaller in a window too short for all of it, clear of the face above. -->
+        <Viewbox StretchDirection="DownOnly" Margin="0,66,0,20">
+          <StackPanel x:Name="TabButtons" Width="76" />
+        </Viewbox>
       </Grid>
     </Border>
 

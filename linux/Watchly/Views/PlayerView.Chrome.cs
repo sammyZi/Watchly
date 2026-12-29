@@ -1485,10 +1485,6 @@ public sealed class SeekBar : Control, ICustomHitTest
             foreach (var (_, chapter) in Chapters)
                 if (chapter > 1) dc.DrawRectangle(Brushes.Black, null, new Rect(w * Math.Min(1, chapter * 1000 / Duration) - 1, y - thick / 2, 2, thick));
         var head = new Point(w * pct, y);
-        // A soft red halo as it rises — the TV's knob.
-        var glow = knob * 1.9 * (lift - Rest) / (1 - Rest);
-        if (glow > knob)
-            using (dc.PushOpacity(0.28)) dc.DrawEllipse(ink, null, head, glow, glow);
         dc.DrawEllipse(ink, null, head, knob, knob);
         if (at is double r && Duration > 0) DrawPeek(dc, r, w, y);
     }

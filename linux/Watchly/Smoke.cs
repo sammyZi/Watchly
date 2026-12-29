@@ -676,7 +676,6 @@ static class Smoke
 
         // Nothing on a padded page runs past its right edge: a ScrollViewer's Padding isn't taken off the width its page is given.
         typeof(MainWindow).GetProperty(nameof(MainWindow.Who))!.SetValue(window, new Profile { Name = "Test" });
-        Layout(PressMeView.Card(new Thickness(0)), "press me: Home's card");
         Layout(new PressMeView(), "press me: its page");
         Layout(PressMeView.Words(new Title { Imdb = "tt1", Name = "Found", Year = "2019", Rating = "7.4", Plot = "About it.", Genres = new() { "Drama" } }), "press me: what was found");
         foreach (var (name, view) in new (string, Control)[] { ("library", new LibraryView()), ("watch orders", new WatchOrdersView()) })
