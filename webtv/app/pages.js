@@ -930,7 +930,7 @@ function orderPage(order) {
   const films = {}, art = h('div.bbart.heroscrims'), body = h('div.col'); // films: each one's own details, once they are in
   let byStory = false, at = null, row = null, line = null, drawn = '', turn = 0, closed = false; // at: the film the remote is or was on
   const film = id => films[id] || { id, type: 'movie' };
-  const view = { el: h('div.page.stop.orderpage', null, [art, body]), first: () => row.parentNode._last, onShow: paint, onClose() { closed = true; clearTimeout(turn); } };
+  const view = { el: h('div.page.stop.orderpage', null, [art, body]), onShow: paint, onClose() { closed = true; clearTimeout(turn); } };
   function backdrop() {
     const m = film(at);
     if (wideOf(m) !== drawn) { drawn = wideOf(m); turnArt(art, m); }
@@ -949,7 +949,7 @@ function orderPage(order) {
     at = at || next || ids[0];
     row = feed(h('div.in'), ids, (id, i) => {
       const was = seen(id);
-      const card = h('button.f.fx.ring.ocard.art', { bg: cardArt(wideOf(film(id))), onclick: () => openTitle(film(id)),
+      const card = h('button.f.fx.ring.ocard.art', { 'data-first': id === at || null, bg: cardArt(wideOf(film(id))), onclick: () => openTitle(film(id)),
         onfocus() { at = id; clearTimeout(turn); turn = setTimeout(backdrop, 160); } }, [
         h('div.fade'), was ? h('div.dim') : null, h('div.no', { text: String(i + 1) }),
         id === next ? h('div.arttag', { text: 'UP NEXT' }) : was ? h('div.arttag.done', { text: 'Watched' }) : null,
