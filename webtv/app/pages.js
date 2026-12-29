@@ -1484,6 +1484,7 @@ function settingsPage() {
         kidsOn() ? null : entry('blocks', 'Plugins', pluginSaved.repos.map(r => r.name).join(' · ') || 'Find streams with Nuvio plugins', 'nuvio repository scrapers providers streams', () => open('Plugins'))].filter(Boolean),
       [entry('link', 'Integrations', 'Simkl, MDBList and AniList', 'tracking watched sync anime', () => open('Integrations')),
         kidsOn() ? null : entry('key', 'Services', 'SubDL and TorBox keys', 'debrid subtitles api key', () => open('Services')),
+        entry('gamepad-2', 'Phone remote', 'Control this TV and type on it from Watchly on your phone', 'remote control keyboard typing pair qr scan', () => open('Phone remote')),
         // It replaces the library and the addons: not a kids profile's to do.
         pstore.who.guest || kidsOn() ? null : entry('smartphone', 'Copy from phone', 'Settings, lists and history from Watchly on your phone', 'backup restore import transfer', () => open('Copy from phone'))].filter(Boolean),
       TV.platform === 'browser' ? null : [entry('refresh-cw', 'Check for updates', 'You have version ' + KEY.VERSION, 'new version upgrade', () => findUpdate().then(
@@ -1625,6 +1626,7 @@ function settingsPage() {
           'A TorBox account plays what it has cached straight from its servers — no peers to wait for. Releases it has show "Instant". The key is on torbox.app under Settings.',
           'Saved on this TV — cached releases play from TorBox. Enter another to replace it.', torboxAccount));
       }
+      if (page === 'Phone remote') kids.push(Remote.page());
       if (page === 'Watchly website') {
         const site = DOWNLOADS.replace('#download', '');
         kids.push(h('div.qrbox', { style: 'margin-top:16rem' }, [QR.canvas(site, 168), h('div', { style: 'max-width:520rem;margin-left:24rem' }, [

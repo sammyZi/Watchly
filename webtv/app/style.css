@@ -296,6 +296,9 @@ svg.i { display: block; flex: none; fill: none; stroke: currentColor; stroke-wid
 #toast { position: absolute; right: var(--sx); bottom: var(--sy); max-width: 520rem; display: flex; align-items: center; background: var(--surface2); border-radius: 10rem; padding: 14rem 18rem; z-index: 90; opacity: 0; transform: translateY(50%); transition: opacity 250ms, transform 250ms var(--ease); pointer-events: none; }
 #toast.on { opacity: 1; transform: none; }
 #toast svg { color: var(--accent); margin-right: 12rem; }
+.remotecode { position: absolute; left: 0; top: 40rem; width: 100%; display: flex; justify-content: center; z-index: 95; pointer-events: none; }
+.remotecode > div { background: rgba(20,20,22,.95); border-radius: 20rem; padding: 22rem 40rem; text-align: center; }
+.remotecode .digits { margin-top: 8rem; padding-left: 14rem; font-size: 52rem; line-height: 64rem; font-weight: 700 !important; letter-spacing: 14rem; color: #fff; }
 .opening { position: absolute; left: 0; top: 0; width: 100%; height: 100%; background: #000; z-index: 60; }
 .opening .blur { position: absolute; left: -40rem; top: -40rem; right: -40rem; bottom: -40rem; background: center / cover no-repeat; }
 .opening .dim { position: absolute; left: 0; top: 0; width: 100%; height: 100%; background: rgba(0,0,0,.7); }

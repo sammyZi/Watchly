@@ -12,6 +12,7 @@ var announce6 = require('./announce6');
 var dht6 = require('./dht6');
 var upnp = require('./upnp');
 var mse = require('./mse');
+var phone = require('./remote');
 var torrentStream = (function () {
   // Loaded from disk (a PC): its source is edited on the way in. In the TV bundle build.mjs has done it already.
   var Module = require('module'), load = Module._extensions['.js'], p = require('./patch');
@@ -654,6 +655,8 @@ var server = http.createServer(function (req, res) {
   }
   if (u.pathname === '/status') return json(res, 200, { ok: true, version: 1 });
   if (u.pathname === '/stats') return json(res, 200, stats());
+  if (parts[0] === 'remote') return phone.serve(req, res, parts[1], lanAddress()); // a phone as the TV's remote: remote.js
+  if (u.pathname === '/stop') phone.close();
   if (u.pathname === '/stop' && sound) sound.stop();
   if (u.pathname === '/stop') return stop(function () { json(res, 200, { ok: true }); }, true); // the app is closing
   // Sound a TV can't play (DTS, TrueHD, FLAC), as Dolby Digital: service/audio/, whose encoder runs in the app (sound.js).
@@ -779,7 +782,8 @@ function start(cb) {
   server.listen(PORT, process.env.WATCHLY_ANY_HOST ? '0.0.0.0' : '127.0.0.1', function () { if (cb) cb(null, PORT); });
 }
 
-module.exports = { start: start, stop: stop, rewindBytes: rewindBytes, port: PORT, tapSubtitles: tapSubtitles, subsOf: subsOf, chaptersIn: chaptersIn, lead: lead, unzipFirst: unzipFirst, subText: subText };
+// stop: the app has closed, and a phone is no remote for it any more.
+module.exports = { start: start, stop: function (done, keep) { phone.close(); stop(done, keep); }, rewindBytes: rewindBytes, port: PORT, tapSubtitles: tapSubtitles, subsOf: subsOf, chaptersIn: chaptersIn, lead: lead, unzipFirst: unzipFirst, subText: subText };
 
 if (require.main === module) {
   start(function (err) {

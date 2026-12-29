@@ -295,8 +295,10 @@ function field(placeholder, o) {
   if (o.value) input.value = o.value;
   const trail = h('div');
   const wrap = h('div.f.field', { style: o.width ? 'width:' + o.width + 'rem' : null, 'data-first': o.first }, [o.icon ? icon(o.icon, 22) : null, input, trail]);
-  wrap.onclick = () => { wrap.classList.add('editing'); input.focus(); };
+  // A phone in use as the remote types here itself (remote.js): the TV's keyboard would only cover the page.
+  wrap.onclick = () => { wrap.classList.add('editing'); if (!Remote.driving()) input.focus(); };
   input.addEventListener('blur', () => wrap.classList.remove('editing'));
+  wrap.addEventListener('blur', e => { if (e.relatedTarget !== input) wrap.classList.remove('editing'); });
   input.addEventListener('input', () => { if (o.onInput) o.onInput(input.value); });
   input._submit = () => { if (o.onSubmit) o.onSubmit(input.value); };
   input._wrap = wrap;

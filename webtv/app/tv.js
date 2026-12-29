@@ -23,6 +23,7 @@ var TV = (function () {
   }
 
   function exit() {
+    if (api.stays) return;
     try {
       if (isTizen) tizen.application.getCurrentApplication().exit();
       else if (isWebOS) window.PalmSystem.platformBack();
@@ -411,6 +412,41 @@ var TV = (function () {
     });
   }
 
+  // ---- For a phone used as the remote (remote.js) ----
+  /** What to call this TV on a phone: "LG 43UR75006LC". */
+  function model() {
+    return new Promise(function (ok) {
+      var say = function (m) { ok((isTizen ? 'Samsung' : isWebOS ? 'LG' : 'Watchly') + ' ' + (m || 'TV')); };
+      setTimeout(say, 2000);
+      try {
+        if (isWebOS) luna('luna://com.webos.service.tv.systemproperty/getSystemInfo', { keys: ['modelName'] }, function (r) { say(r && r.modelName); });
+        else if (isTizen) tizen.systeminfo.getPropertyValue('BUILD', function (b) { say(b && b.model); }, function () { say(); });
+        else say();
+      } catch (e) { say(); }
+    });
+  }
+  function hasVolume() { return isWebOS || !!(isTizen && tizen.tvaudiocontrol); }
+  var muted = false;
+  /** One step up (1) or down (-1); 0: the sound off, or on again. */
+  function volume(by) {
+    try {
+      if (isWebOS) {
+        // LG tells no app whether the sound is off: known only from what was asked for here, and a step up brings it back.
+        muted = !by && !muted;
+        luna('luna://com.webos.audio/' + (by > 0 ? 'volumeUp' : by < 0 ? 'volumeDown' : 'setMuted'), by ? {} : { muted: muted });
+      } else if (isTizen) {
+        var a = tizen.tvaudiocontrol;
+        if (by > 0) a.setVolumeUp(); else if (by < 0) a.setVolumeDown(); else a.setMute(!a.isMute());
+      }
+    } catch (e) { /* this set lets no app */ }
+  }
+  /** The screen saver kept away, on Samsung; LG has no way to ask. */
+  function awake(on) {
+    webapisLoaded.then(function () {
+      try { var c = window.webapis.appcommon, s = c.AppCommonScreenSaverState; c.setScreenSaver(on ? s.SCREEN_SAVER_OFF : s.SCREEN_SAVER_ON); } catch (e) { /* not a Samsung */ }
+    });
+  }
+
   // ---- Spatial navigation: arrows move to the nearest .f element that way ----
   function visible(el) { return el.getClientRects().length > 0; }
 
@@ -500,6 +536,11 @@ var TV = (function () {
     /** fn(avplay) once Samsung's player can take it; nothing on another TV. */
     avplay: function (fn) { if (player && player.whenFree) player.whenFree(fn); },
     sound: sound,
+    model: model,
+    hasVolume: hasVolume,
+    volume: volume,
+    awake: awake,
+    stays: false, // Back never leaves the app
     move: move,
     focus: focus,
     reveal: null

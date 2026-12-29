@@ -389,6 +389,14 @@ function playHit(ctx, hit, allHits) {
     if (playing && playing.layer === layer) playing = null;
   }
   playing.layer = layer;
+  // What is on, on the phone used as the remote (remote.js), with its own play, seek and next.
+  playing.film = {
+    title: m.name, sub: epLine, art: cardArt(posterOf(m)),
+    at: () => scrubAt != null ? scrubAt : p && started ? p.time() : 0, duration: () => p && started ? p.duration() : 0, paused: () => !p || p.paused(), next: () => series && !led() && !!nextEp(),
+    toggle: () => { ctx.untouched = 0; if (started) { toggle(); showBar(); } },
+    seek: s => { ctx.untouched = 0; if (!started) return; s = Math.max(0, Math.min(p.duration() - 1, s)); if (!drv.onSeek(s)) p.seek(s); update(); showBar(seek); },
+    goNext: () => { ctx.untouched = 0; goNext(); }
+  };
   playing.pause = () => { if (p) { p.pause(); showBar(); paintControls(); } };
   // Out of the film is out of the party — ended, for its leader. (Another film replacing this one goes by playing.close.)
   function close() { if (closed) return; save(); closeLayer(layer); if (Party.room) Party.leave(); }
