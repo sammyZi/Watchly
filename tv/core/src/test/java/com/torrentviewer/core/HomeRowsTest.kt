@@ -19,6 +19,11 @@ class HomeRowsTest {
         assertEquals(listOf("resume", "Drama", "list", "picks", "Action"), arrangeRows(home, listOf("Drama", "list", "picks", "Action")))
     }
 
+    @Test fun networksAndStudiosStartOffAndOneSwitchTurnsARowOver() {
+        assertEquals(listOf(true, true, false), listOf("networks", "studios", "resume").map { Settings().hides(it) })
+        assertEquals(listOf(false, true, true), listOf("networks", "studios", "resume").map { Settings(homeHidden = listOf("networks", "resume")).hides(it) })
+    }
+
     @Test fun aRowMovesOneStepAndStopsAtTheEnds() {
         assertEquals(listOf("list", "resume", "picks", "Action", "Drama"), movedRow(home, "list", -1))
         assertEquals(home, movedRow(home, "resume", -1))

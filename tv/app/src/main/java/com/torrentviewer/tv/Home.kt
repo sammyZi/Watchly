@@ -141,7 +141,7 @@ private fun resumeStamp(item: Item): String? {
 }
 
 @Composable
-fun HomeScreen(state: HomeState, watch: Watch, onOpen: (Title) -> Unit, onTop: (String) -> Unit, onRandom: () -> Unit) {
+fun HomeScreen(state: HomeState, watch: Watch, onOpen: (Title) -> Unit, onTop: (String) -> Unit, onRandom: () -> Unit, onStudio: (Studio) -> Unit) {
     val scope = rememberCoroutineScope()
     val history by History.items.collectAsState()
     val saved by SavedStore.items.collectAsState()
@@ -304,6 +304,20 @@ fun HomeScreen(state: HomeState, watch: Watch, onOpen: (Title) -> Unit, onTop: (
             LaunchedEffect(Unit) { state.restore = null }
         }
     }
+    // Search's two rows, for who wants them here too: off until switched on in Edit Home.
+    val studios = if (Tmdb.key.isEmpty()) emptyList() else listOf("networks" to "Networks", "studios" to "Studios").map { (key, name) ->
+        TvRow(key, name, "studios") { _, enter, _ ->
+            val aim = remember { state.restore?.takeIf { it.startsWith("$key/") }?.removePrefix("$key/") }
+            val target = remember { FocusRequester() }
+            Rail(name, enter) {
+                StudioRail(null, STUDIOS.filter { it.network == (key == "networks") }, { state.restore = "$key/${it.key}"; onStudio(it) }, left = GUTTER, aim = aim, target = target, state = state.row(key))
+            }
+            if (aim != null) {
+                target.claim()
+                LaunchedEffect(Unit) { state.restore = null }
+            }
+        }
+    }
     // Each title once, at its soonest date: "Thu 20 Nov · S2 E1".
     val coming = state.upcoming.distinctBy { it.title.imdb }
     if (coming.isNotEmpty()) homeRows += TvRow("upcoming", "Upcoming", "shelf") { _, enter, _ ->
@@ -339,10 +353,10 @@ fun HomeScreen(state: HomeState, watch: Watch, onOpen: (Title) -> Unit, onTop: (
         }
     }
     // Right under the row the remote starts on, Continue Watching mostly: a row over that one is scrolled off, unseen.
-    if (!Kids.on) homeRows.add(homeRows.indexOfFirst { it.key == "resume" || it.key == "list" || it.key.startsWith("shelf:") } + 1, random)
+    if (!Kids.on) homeRows.addAll(homeRows.indexOfFirst { it.key == "resume" || it.key == "list" || it.key.startsWith("shelf:") } + 1, listOf(random) + studios)
     val order = arrangeRows(homeRows.map { it.key }, settings.homeOrder)
     val byKey = homeRows.associateBy { it.key }
-    val shownRows = order.filter { it !in settings.homeHidden }
+    val shownRows = order.filter { !settings.hides(it) }
     // The first time in, focus lands on the top row that can take it: one of cards, not the orders or a chart.
     val firstRow = shownRows.firstOrNull { it == "resume" || it == "list" || it.startsWith("shelf:") }
     var editing by remember { mutableStateOf(false) }
@@ -398,7 +412,7 @@ fun HomeScreen(state: HomeState, watch: Watch, onOpen: (Title) -> Unit, onTop: (
             if (row == null) {
                 Sheet(
                     "Edit Home",
-                    order.map { Option(it, byKey.getValue(it).name, if (it in settings.homeHidden) "Off" else null) } + Option(RESET, "Reset Home to default"),
+                    order.map { Option(it, byKey.getValue(it).name, if (settings.hides(it)) "Off" else null) } + Option(RESET, "Reset Home to default"),
                     null,
                     { picked ->
                         if (picked == RESET) SettingsStore.save(settings.copy(homeOrder = emptyList(), homeHidden = emptyList())) else editRow = picked
@@ -408,7 +422,7 @@ fun HomeScreen(state: HomeState, watch: Watch, onOpen: (Title) -> Unit, onTop: (
             } else {
                 // Stays open on the row, so it moves a step with each press.
                 val i = order.indexOf(row)
-                val off = row in settings.homeHidden
+                val off = settings.hides(row)
                 Sheet(
                     byKey[row]?.name ?: "Row",
                     listOfNotNull(
@@ -421,7 +435,7 @@ fun HomeScreen(state: HomeState, watch: Watch, onOpen: (Title) -> Unit, onTop: (
                         when (picked) {
                             "up" -> SettingsStore.save(settings.copy(homeOrder = movedRow(order, row, -1)))
                             "down" -> SettingsStore.save(settings.copy(homeOrder = movedRow(order, row, 1)))
-                            else -> SettingsStore.save(settings.copy(homeHidden = if (off) settings.homeHidden - row else settings.homeHidden + row))
+                            else -> SettingsStore.save(settings.copy(homeHidden = if (row in settings.homeHidden) settings.homeHidden - row else settings.homeHidden + row))
                         }
                     },
                     { editRow = null },

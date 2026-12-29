@@ -470,7 +470,7 @@ private fun Shell(watch: Watch, incoming: MutableState<Uri?>) {
                     }
                 } else {
                     when (tab) {
-                        Tab.HOME -> androidx.compose.runtime.key(home) { HomeScreen(home, watch, onOpen = openTitle, onTop = { open(Stop.Top(it)) }, onRandom = { com.torrentviewer.core.PressMe.clear(); open(Stop.Random) }) }
+                        Tab.HOME -> androidx.compose.runtime.key(home) { HomeScreen(home, watch, onOpen = openTitle, onTop = { open(Stop.Top(it)) }, onRandom = { com.torrentviewer.core.PressMe.clear(); open(Stop.Random) }, onStudio = { open(Stop.Studio(it)) }) }
                         // Kept while a title found by it is open, and gone back to.
                         Tab.SEARCH -> pages.SaveableStateProvider("search:${who?.id}") { SearchScreen(watch, onOpen = openTitle, onStudio = { open(Stop.Studio(it)) }, onGenre = { open(Stop.Genre(it)) }) }
                         Tab.LIBRARY -> LibraryScreen(watch, who!!, onOpen = openTitle)

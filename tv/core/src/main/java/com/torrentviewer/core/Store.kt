@@ -251,7 +251,7 @@ data class Settings(
     val partyShowReactions: Boolean = true,
     /** Home's rows by key, in the order this profile put them; see [arrangeRows]. */
     val homeOrder: List<String> = emptyList(),
-    /** Home rows this profile turned off, by key. */
+    /** Home rows this profile switched over, by key: off, or on for one that starts off. Ask [hides]. */
     val homeHidden: List<String> = emptyList(),
     /** The phone streams torrents on Nuvio's engine instead of Watchly's, to compare them. */
     val nuvioEngine: Boolean = false,
@@ -295,6 +295,12 @@ fun arrangeRows(keys: List<String>, order: List<String>): List<String> {
     }
     return out
 }
+
+/** Home's rows that are off until switched on in Edit Home. */
+private val HOME_STARTS_OFF = setOf("networks", "studios")
+
+/** Whether Home's row by this key is switched off. */
+fun Settings.hides(row: String) = (row in homeHidden) != (row in HOME_STARTS_OFF)
 
 /** [key] one step up (-1) or down (+1) among [keys] as shown, saved as the full order. */
 fun movedRow(keys: List<String>, key: String, step: Int): List<String> {

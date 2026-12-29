@@ -25,6 +25,7 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyListScope
+import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.GridItemSpan
@@ -33,6 +34,7 @@ import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.items
 import androidx.compose.foundation.lazy.grid.rememberLazyGridState
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
@@ -193,12 +195,13 @@ fun Modifier.bleed(start: Dp, end: Dp) = layout { measurable, constraints ->
 
 /** One row of cards, [left] in from the screen's edge, that glides under the remote; Up or Down into it is where it was left. */
 @Composable
-fun CardRail(heading: String?, modifier: Modifier = Modifier, left: Dp = ORDER_LEFT, cards: LazyListScope.() -> Unit) {
+fun CardRail(heading: String?, modifier: Modifier = Modifier, left: Dp = ORDER_LEFT, state: LazyListState = rememberLazyListState(), cards: LazyListScope.() -> Unit) {
     Column(modifier.fillMaxWidth()) {
         heading?.let { Text(it, Modifier.padding(start = left, bottom = 12.dp), style = Type.title.copy(fontWeight = FontWeight.Bold)) }
         CompositionLocalProvider(LocalBringIntoViewSpec provides rememberEdgeScroll(ORDER_ROW_LEAD)) {
             LazyRow(
                 Modifier.padding(start = left - ORDER_ROW_LEAD).focusRestorer(),
+                state,
                 contentPadding = PaddingValues(start = ORDER_ROW_LEAD, end = Safe.x),
                 horizontalArrangement = Arrangement.spacedBy(16.dp),
                 content = cards,
@@ -212,8 +215,8 @@ val Studio.key get() = "$network:$id"
 
 /** Studios or networks by their logos, each opening what else is theirs. [aim]: the one [target] is to land on. */
 @Composable
-fun StudioRail(heading: String?, studios: List<Studio>, onStudio: (Studio) -> Unit, modifier: Modifier = Modifier, left: Dp = ORDER_LEFT, aim: String? = null, target: FocusRequester? = null) =
-    CardRail(heading, modifier, left) {
+fun StudioRail(heading: String?, studios: List<Studio>, onStudio: (Studio) -> Unit, modifier: Modifier = Modifier, left: Dp = ORDER_LEFT, aim: String? = null, target: FocusRequester? = null, state: LazyListState = rememberLazyListState()) =
+    CardRail(heading, modifier, left, state) {
         items(studios, key = { it.key }) { s ->
             Focusable({ onStudio(s) }, Modifier.width(176.dp).height(99.dp), RoundedCornerShape(10.dp), 1.08f, requester = target.takeIf { s.key == aim }) {
                 StudioPlate(s, Modifier.fillMaxSize(), Modifier.width(116.dp).height(50.dp))
@@ -337,7 +340,7 @@ private fun NarrowedGrid(grid: LazyGridState, filters: List<Narrow>, empty: Bool
         if (choosing != null) return@LaunchedEffect
         val to = chosen?.let { pills[it] } ?: if (empty) pills[0] else target
         repeat(5) {
-            if (runCatching { to.requestFocus() }.isSuccess) return@LaunchedEffect
+            if (to.take()) return@LaunchedEffect
             delay(32)
         }
     }

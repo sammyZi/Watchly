@@ -594,7 +594,7 @@ private fun Player(watch: Watch, sleepState: MutableState<Int>, sleepEndsState: 
         }
         repeat(10) {
             withFrameNanos { }
-            if (runCatching { target.requestFocus() }.isSuccess && (target == root || controlFocus[0])) return@LaunchedEffect
+            if (target.take() && (target == root || controlFocus[0])) return@LaunchedEffect
         }
     }
     // Restarted by every frame; only an absence of them fires it.

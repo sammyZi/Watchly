@@ -135,12 +135,15 @@ fun Modifier.onFocusEnter(enter: () -> Unit): Modifier = composed {
     }
 }
 
-/** Take focus once this is on screen. Throws if nothing is attached yet — so retried. */
+/** Whether it took the focus. With nothing attached yet Compose answers no, and doesn't throw: not throwing is not a yes. */
+fun FocusRequester.take(): Boolean = runCatching { requestFocus() }.getOrDefault(false)
+
+/** Take focus once this is on screen: a card in a list inside a list is a frame or two after its page — so retried. */
 @Composable
 fun FocusRequester.claim(key: Any? = Unit) {
     LaunchedEffect(key) {
-        repeat(5) {
-            if (runCatching { requestFocus() }.isSuccess) return@LaunchedEffect
+        repeat(10) {
+            if (take()) return@LaunchedEffect
             kotlinx.coroutines.delay(32)
         }
     }

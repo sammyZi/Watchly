@@ -230,7 +230,7 @@ fun DetailScreen(initial: Title, watch: Watch, onBack: () -> Unit, onOrder: (Wat
     // sources and up to Play with it.
     if (backTo == null) LaunchedEffect(title.imdb, upNext != null) {
         for (attempt in 1..5) {
-            if (runCatching { play.requestFocus() }.isSuccess) break
+            if (play.take()) break
             kotlinx.coroutines.delay(32)
         }
         // After the focus, whatever it scrolled.
@@ -353,7 +353,7 @@ fun DetailScreen(initial: Title, watch: Watch, onBack: () -> Unit, onOrder: (Wat
         LaunchedEffect(allSources) {
             if (!allSources) return@LaunchedEffect
             for (attempt in 1..10) {
-                if (runCatching { nextSource.requestFocus() }.isSuccess) break
+                if (nextSource.take()) break
                 kotlinx.coroutines.delay(50)
             }
         }
@@ -362,7 +362,7 @@ fun DetailScreen(initial: Title, watch: Watch, onBack: () -> Unit, onOrder: (Wat
             list.scrollToItem(sourcesAt, topPad)
             // The first source is composed a frame or two after the scroll.
             for (attempt in 1..10) {
-                if (runCatching { firstSource.requestFocus() }.isSuccess) break
+                if (firstSource.take()) break
                 kotlinx.coroutines.delay(50)
             }
             toSources = false
