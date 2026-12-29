@@ -292,7 +292,7 @@ asked.soon.then(r => {
   console.log('alerts ok');
 
   // A kids profile's My List and Upcoming: family titles only, from an account by the family list alone, which has no genres.
-  const soon = new Date(now() + 5 * 864e5).toISOString(), genres = { tt61: ['Family'], tt62: ['Horror'], tt63: ['Horror'], tt64: ['Drama'] };
+  const soon = new Date(now() + 5 * 864e5).toISOString(), genres = { tt61: ['Family'], tt62: ['Animation', 'Horror'], tt63: ['Horror'], tt64: ['Drama'] };
   ctx.TV.getJSON = u => { const id = /(tt\d+)\.json/.exec(u)[1]; return Promise.resolve({ meta: { id, type: 'movie', name: id, genres: genres[id], released: soon } }); };
   run('pstore.who = { id: "k1", kids: true }; familyIds = { tt64: 1 }; syncedFilm = () => false; syncedList = () => ["tt63", "tt64"].map(id => ({ id, type: "movie", name: id }))');
   run('pstore.set("list", ["tt61", "tt62"].map(id => ({ id, type: "movie", name: id })))');

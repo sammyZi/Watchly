@@ -227,7 +227,8 @@ let familyIds = null;
 function kidsOn() { return !!(pstore.who && pstore.who.kids); }
 function kidsOnly(list) {
   if (!kidsOn()) return list;
-  return list.filter(m => (m.genres || m.genre || []).some(g => g === 'Family' || g === 'Animation') || (familyIds && familyIds[m.id]));
+  // Not all that is animated (Kids.kt): much of it is for grown-ups.
+  return list.filter(m => (m.genres || m.genre || []).indexOf('Family') >= 0 || (familyIds && familyIds[m.id]));
 }
 function loadFamily() {
   if (familyIds) return Promise.resolve();
@@ -1079,7 +1080,7 @@ function upcoming() {
   });
   const now = Date.now();
   return Promise.all(shows.slice(0, 40).map(id => getMeta('series', id).catch(() => null)).concat(films.slice(0, 40).map(id => getMeta('movie', id).catch(() => null))))
-    .then(ms => upcomingOf(kidsOnly(ms.filter(Boolean)),dayOf(now), dayOf(now + UPCOMING_DAYS * 864e5)));
+    .then(ms => upcomingOf(kidsOnly(ms.filter(Boolean)), dayOf(now), dayOf(now + UPCOMING_DAYS * 864e5)));
 }
 
 /* ---------- TMDB for a title's page (TmdbTitle.kt): cast, who made it, recommendations, stills, people ---------- */
