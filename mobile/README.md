@@ -72,7 +72,7 @@ everything else needs no key.
 | `MediaCard.kt` | The playback card in the shade and on the lock screen, and a headset's buttons. |
 | `Downloads.kt`, `DownloadsPage.kt` | The download engine, its foreground service, and the Downloads tab. |
 | `Cast.kt` | Google Cast, and handing a stream to another app. |
-| `Remote.kt` | The phone as the remote for Watchly on an Android TV. |
+| `Remote.kt` | The phone as the remote for Watchly on a TV. |
 
 ## Features
 
@@ -135,7 +135,7 @@ or Cast TV: the engine serves it to the network as well as to itself, the
 default media receiver plays it, and the phone becomes the remote. Ending the
 session picks the film up on the phone where the TV left it.
 
-**TV remote.** Settings → TV remote makes the phone a remote for Watchly on an Android TV:
+**TV remote.** Settings → TV remote makes the phone a remote for Watchly on an Android, LG or Samsung TV:
 arrows, OK and Back, Home and Search, the film's own play and seek, the volume, and the
 phone's keyboard for whatever box the TV has open. It lists the TVs with Watchly open on the
 network: pick one and type the four digits it shows, or scan the code in the TV's Settings →

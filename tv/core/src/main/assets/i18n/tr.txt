@@ -1471,7 +1471,7 @@ Bir yapımın sayfası açıkken Oynat’ın açacağı video yüklenmeye başla
 Telefon kumandası
 TV kumandası
 Telefonundaki Watchly ile bu TV'yi yönet ve yazı yaz
-Android TV'ndeki Watchly'yi bu telefondan yönet
+TV'ndeki Watchly'yi bu telefondan yönet
 Telefonundaki Watchly'yi bu TV'nin kumandası, klavyesini de yazmak ve aramak için kullan. Watchly TV'de açıkken ve ikisi de aynı Wi-Fi'dayken çalışır.
 Telefon ekle
 Telefonunun kamerasıyla tara ve açılan sayfada "Open Watchly on this phone" düğmesine dokun. Telefonun TV ile aynı Wi-Fi'da olmalı.
@@ -1482,7 +1482,7 @@ TV'lerin
 Bu TV'yi kaldır
 Başka bir TV ekle
 Bu telefonu TV'nin kumandası olarak kullan
-Android TV'nde Watchly'yi aç ve Ayarlar → Telefon kumandası bölümüne git.
+TV'nde Watchly'yi aç ve Ayarlar → Telefon kumandası bölümüne git.
 Telefon ekle'yi seç. Bir kod çıkar.
 TV'nin kodunu tara
 Kamerayı TV'deki koda doğrult

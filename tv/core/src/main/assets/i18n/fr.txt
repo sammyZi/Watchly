@@ -1471,7 +1471,7 @@ Tant que la page d'un titre est ouverte, la vidéo que Lecture ouvrirait commenc
 Téléphone comme télécommande
 Télécommande TV
 Contrôlez cette TV et écrivez dessus depuis Watchly sur votre téléphone
-Contrôlez Watchly sur votre Android TV depuis ce téléphone
+Contrôlez Watchly sur votre TV depuis ce téléphone
 Utilisez Watchly sur votre téléphone comme télécommande de cette TV, et son clavier pour écrire et chercher. Fonctionne tant que Watchly est ouvert sur la TV, les deux sur le même Wi-Fi.
 Ajouter un téléphone
 Scannez avec l'appareil photo de votre téléphone et touchez "Open Watchly on this phone" sur la page qui s'ouvre. Votre téléphone doit être sur le même Wi-Fi que la TV.
@@ -1482,7 +1482,7 @@ Vos TV
 Retirer cette TV
 Ajouter une autre TV
 Utilisez ce téléphone comme télécommande de votre TV
-Ouvrez Watchly sur votre Android TV et allez dans Paramètres → Téléphone comme télécommande.
+Ouvrez Watchly sur votre TV et allez dans Paramètres → Téléphone comme télécommande.
 Choisissez Ajouter un téléphone. Un code s'affiche.
 Scanner le code de la TV
 Pointez l'appareil photo vers le code sur la TV

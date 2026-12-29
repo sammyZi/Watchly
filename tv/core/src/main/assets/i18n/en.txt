@@ -1471,7 +1471,7 @@ While a title's page is open, the video Play would open starts loading, so it be
 Phone remote
 TV remote
 Control this TV and type on it from Watchly on your phone
-Control Watchly on your Android TV from this phone
+Control Watchly on your TV from this phone
 Use Watchly on your phone as the remote for this TV, and its keyboard to type and search. Works while Watchly is open on the TV, with both on the same Wi-Fi.
 Add a phone
 Scan with your phone's camera and tap "Open Watchly on this phone" on the page that opens. Your phone needs to be on the same Wi-Fi as the TV.
@@ -1482,7 +1482,7 @@ Your TVs
 Remove this TV
 Add another TV
 Use this phone as your TV's remote
-Open Watchly on your Android TV and go to Settings → Phone remote.
+Open Watchly on your TV and go to Settings → Phone remote.
 Choose Add a phone. A code comes up.
 Scan the TV's code
 Point the camera at the code on the TV

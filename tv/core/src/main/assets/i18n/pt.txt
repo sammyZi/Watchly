@@ -1471,7 +1471,7 @@ Enquanto a página de um título está aberta, o vídeo que Reproduzir abriria c
 Celular como controle
 Controle da TV
 Controle esta TV e digite nela pelo Watchly no seu celular
-Controle o Watchly na sua Android TV por este celular
+Controle o Watchly na sua TV por este celular
 Use o Watchly no celular como controle remoto desta TV, e o teclado dele para digitar e buscar. Funciona enquanto o Watchly está aberto na TV, com os dois no mesmo Wi-Fi.
 Adicionar um celular
 Escaneie com a câmera do celular e toque em "Open Watchly on this phone" na página que abrir. Seu celular precisa estar no mesmo Wi-Fi da TV.
@@ -1482,7 +1482,7 @@ Suas TVs
 Remover esta TV
 Adicionar outra TV
 Use este celular como controle da sua TV
-Abra o Watchly na sua Android TV e vá em Configurações → Celular como controle.
+Abra o Watchly na sua TV e vá em Configurações → Celular como controle.
 Escolha Adicionar um celular. Um código aparece.
 Escanear o código da TV
 Aponte a câmera para o código na TV

@@ -1471,7 +1471,7 @@ Solange die Seite eines Titels offen ist, lädt das Video schon, das „Abspiele
 Handy als Fernbedienung
 TV-Fernbedienung
 Diesen Fernseher mit Watchly auf deinem Handy steuern und darauf tippen
-Watchly auf deinem Android TV mit diesem Handy steuern
+Watchly auf deinem Fernseher mit diesem Handy steuern
 Nutze Watchly auf deinem Handy als Fernbedienung für diesen Fernseher und seine Tastatur zum Tippen und Suchen. Funktioniert, solange Watchly auf dem Fernseher offen ist und beide im selben WLAN sind.
 Handy hinzufügen
 Scanne mit der Handykamera und tippe auf der geöffneten Seite auf "Open Watchly on this phone". Dein Handy muss im selben WLAN sein wie der Fernseher.
@@ -1482,7 +1482,7 @@ Deine Fernseher
 Diesen Fernseher entfernen
 Weiteren Fernseher hinzufügen
 Nutze dieses Handy als Fernbedienung für deinen Fernseher
-Öffne Watchly auf deinem Android TV und gehe zu Einstellungen → Handy als Fernbedienung.
+Öffne Watchly auf deinem Fernseher und gehe zu Einstellungen → Handy als Fernbedienung.
 Wähle „Handy hinzufügen“. Ein Code erscheint.
 Code des Fernsehers scannen
 Richte die Kamera auf den Code auf dem Fernseher

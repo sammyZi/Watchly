@@ -941,7 +941,7 @@ fun SettingsScreen(watch: Watch, who: Profile, onSwitchProfile: () -> Unit, onEd
                         Entry(L.drawable.lucide_ic_download, "Downloads", "Network, order and storage", "wi-fi sd card battery") { page = "Downloads" },
                     ),
                     listOfNotNull(
-                        Entry(L.drawable.lucide_ic_gamepad_2, "TV remote", "Control Watchly on your Android TV from this phone", "phone remote control keyboard android tv pair", onClick = onRemote),
+                        Entry(L.drawable.lucide_ic_gamepad_2, "TV remote", "Control Watchly on your TV from this phone", "phone remote control keyboard android tv lg samsung pair", onClick = onRemote),
                         if (com.torrentviewer.core.Party.available) Entry(L.drawable.lucide_ic_popcorn, "Watch party", "Your name, guests' requests and waiting", "together friends group sync invite") { page = "Watch party" } else null,
                     ),
                     listOf(

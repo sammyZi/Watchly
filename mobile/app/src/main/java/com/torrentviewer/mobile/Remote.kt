@@ -456,7 +456,7 @@ private fun AddTv(paired: List<RemoteTv>, onPaired: (RemoteTv) -> Unit) {
                 ScanOptions().setDesiredBarcodeFormats(ScanOptions.QR_CODE).setPrompt(tr("Point the camera at the code on the TV")).setBeepEnabled(false).setOrientationLocked(false),
             )
         }, Modifier.fillMaxWidth().padding(top = 32.dp), icon = L.drawable.lucide_ic_scan_line)
-        Text("Open Watchly on your Android TV and go to Settings → Phone remote.", Modifier.padding(top = 12.dp), style = Type.meta)
+        Text("Open Watchly on your TV and go to Settings → Phone remote.", Modifier.padding(top = 12.dp), style = Type.meta)
         Text("Choose Add a phone. A code comes up.", Modifier.padding(top = 2.dp), style = Type.meta)
     }
 }

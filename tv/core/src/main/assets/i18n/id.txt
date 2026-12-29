@@ -1471,7 +1471,7 @@ Selama halaman sebuah judul terbuka, video yang akan dibuka Putar mulai dimuat, 
 Ponsel sebagai remote
 Remote TV
 Kendalikan TV ini dan ketik di sini dari Watchly di ponselmu
-Kendalikan Watchly di Android TV dari ponsel ini
+Kendalikan Watchly di TV-mu dari ponsel ini
 Pakai Watchly di ponselmu sebagai remote TV ini, dan keyboardnya untuk mengetik dan mencari. Berfungsi selama Watchly terbuka di TV, dan keduanya di Wi-Fi yang sama.
 Tambah ponsel
 Pindai dengan kamera ponsel dan ketuk "Open Watchly on this phone" di halaman yang terbuka. Ponselmu harus di Wi-Fi yang sama dengan TV.
@@ -1482,7 +1482,7 @@ TV kamu
 Hapus TV ini
 Tambah TV lain
 Pakai ponsel ini sebagai remote TV-mu
-Buka Watchly di Android TV dan masuk ke Pengaturan → Ponsel sebagai remote.
+Buka Watchly di TV-mu dan masuk ke Pengaturan → Ponsel sebagai remote.
 Pilih Tambah ponsel. Sebuah kode akan muncul.
 Pindai kode TV
 Arahkan kamera ke kode di TV

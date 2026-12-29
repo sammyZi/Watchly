@@ -1471,7 +1471,7 @@ Mientras la página de un título está abierta, el vídeo que abriría Reproduc
 Teléfono como control remoto
 Control remoto de la TV
 Controla esta TV y escribe en ella desde Watchly en tu teléfono
-Controla Watchly en tu Android TV desde este teléfono
+Controla Watchly en tu TV desde este teléfono
 Usa Watchly en tu teléfono como control remoto de esta TV, y su teclado para escribir y buscar. Funciona mientras Watchly está abierto en la TV, con ambos en la misma Wi-Fi.
 Añadir un teléfono
 Escanea con la cámara de tu teléfono y toca "Open Watchly on this phone" en la página que se abre. Tu teléfono debe estar en la misma Wi-Fi que la TV.
@@ -1482,7 +1482,7 @@ Tus TV
 Quitar esta TV
 Añadir otra TV
 Usa este teléfono como control remoto de tu TV
-Abre Watchly en tu Android TV y ve a Ajustes → Teléfono como control remoto.
+Abre Watchly en tu TV y ve a Ajustes → Teléfono como control remoto.
 Elige Añadir un teléfono. Aparecerá un código.
 Escanear el código de la TV
 Apunta la cámara al código de la TV
