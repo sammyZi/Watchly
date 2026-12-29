@@ -170,7 +170,7 @@ const Remote = (() => {
     const el = section('Phone remote', 'Use Watchly on your phone as the remote for this TV, and its keyboard to type and search. Works while Watchly is open on the TV, with both on the same Wi-Fi.', [
       h('div.t-body', { text: 'In Watchly on your phone, go to Settings → TV remote and choose this TV. Or scan a code:', style: 'max-width:720rem;margin-bottom:14rem' }), pair, list]);
     el._back = () => { if (!asked) return false; close(); note = ''; paint(); return true; };
-    el._stop =() => { close(); onPhones = null; };
+    el._stop = () => { close(); onPhones = null; };
     return el;
   }
 
