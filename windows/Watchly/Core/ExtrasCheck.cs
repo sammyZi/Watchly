@@ -182,7 +182,61 @@ static class ExtrasCheck
 
         var today = DateTime.UtcNow;
         Eq(string.Join(" ", KeptAnswers.TooMuch(new[] { ("old", today.AddDays(-181), 1L), ("b", today.AddDays(-2), 60L), ("a", today.AddDays(-1), 60L), ("c", today.AddDays(-3), 60L) }, today, 150)), "c old", "kept: so much, and so long");
+
+        // ── A network that went and came back ──
+        try { Eq(Task.Run(AskedAgain).GetAwaiter().GetResult(), (1, 2, true), "network back: MonoTorrent's own ask is dropped, ours reaches the tracker and DHT"); }
+        catch (Exception e) { failed.Add($"network back: {e.GetBaseException().Message}"); }
         return failed;
+    }
+
+    /// <summary>A tracker of our own, on this machine: how often it was asked after MonoTorrent's ask, then after ours, and whether DHT was.</summary>
+    static async Task<(int Theirs, int Ours, bool Dht)> AskedAgain()
+    {
+        var asked = 0;
+        var port = Engine.TorrentEngine.FreePort();
+        using var tracker = new System.Net.HttpListener();
+        tracker.Prefixes.Add($"http://127.0.0.1:{port}/");
+        tracker.Start();
+        _ = Task.Run(async () =>
+        {
+            while (true)
+            {
+                var call = await tracker.GetContextAsync();
+                Interlocked.Increment(ref asked);
+                call.Response.Close("d8:intervali1800e5:peers0:e"u8.ToArray(), false);
+            }
+        });
+        async Task<int> Asks(int until)
+        {
+            for (var i = 0; i < 50 && Volatile.Read(ref asked) < until; i++) await Task.Delay(100);
+            return Volatile.Read(ref asked);
+        }
+        var dir = Path.Combine(Path.GetTempPath(), $"watchly-asks-{port}");
+        var here = new System.Net.IPEndPoint(System.Net.IPAddress.Loopback, 0);
+        using var engine = new MonoTorrent.Client.ClientEngine(new MonoTorrent.Client.EngineSettingsBuilder
+        {
+            CacheDirectory = dir, AllowPortForwarding = false, AllowLocalPeerDiscovery = false, DhtEndPoint = here, ListenEndPoints = new() { ["ipv4"] = here },
+        }.ToSettings());
+        try
+        {
+            var torrent = await engine.AddAsync(MonoTorrent.MagnetLink.Parse($"magnet:?xt=urn:btih:{new string('a', 40)}&tr=http%3A%2F%2F127.0.0.1%3A{port}%2Fannounce"), dir);
+            await torrent.StartAsync();
+            await Asks(1);
+            // Its answer is in by now, and DHT was asked as the torrent started.
+            await Task.Delay(1000);
+            await torrent.DhtAnnounceAsync();
+            var dht = torrent.LastDhtAnnounce;
+            await torrent.TrackerManager.AnnounceAsync(CancellationToken.None);
+            await Task.Delay(500);
+            var theirs = Volatile.Read(ref asked);
+            Engine.Inside.AskAgain(torrent);
+            var ours = await Asks(2);
+            for (var i = 0; i < 20 && torrent.LastDhtAnnounce == dht; i++) await Task.Delay(100);
+            var again = torrent.LastDhtAnnounce != dht;
+            await engine.StopAllAsync();
+            return (theirs, ours, again);
+        }
+        finally { try { Directory.Delete(dir, true); } catch { } }
     }
 
     sealed class FakeNet : HttpMessageHandler

@@ -1,10 +1,12 @@
 using System.Collections.Concurrent;
+using System.Reflection;
 using System.Runtime.CompilerServices;
 using System.Runtime.InteropServices;
 using MonoTorrent;
 using MonoTorrent.Client;
 using MonoTorrent.PiecePicking;
 using MonoTorrent.PieceWriter;
+using MonoTorrent.Trackers;
 using ReusableTasks;
 using Watchly.Core;
 
@@ -26,6 +28,49 @@ static class Inside
 
     [UnsafeAccessor(UnsafeAccessorKind.Field, Name = "PeerConnected")]
     public static extern ref EventHandler<PeerConnectedEventArgs>? PeerConnected(TorrentManager torrent);
+
+    [UnsafeAccessor(UnsafeAccessorKind.Method, Name = "AnnounceAsync")]
+    static extern ReusableTask Announce(TrackerTier tier, AnnounceRequest request, CancellationToken token);
+
+    const BindingFlags Hidden = BindingFlags.Instance | BindingFlags.NonPublic;
+
+    /// <summary>Not a download stopped or paused.</summary>
+    static bool WantsPeers(TorrentManager torrent) =>
+        torrent.State is not (TorrentState.Stopped or TorrentState.Stopping or TorrentState.Paused or TorrentState.Error);
+
+    /// <summary>
+    /// Asks every tracker and DHT for peers, now. MonoTorrent's own AnnounceAsync does nothing for a tracker asked
+    /// before its interval is over — one that failed for want of a network counts as asked — nor while another round
+    /// is still out, which dead trackers keep going for a minute; DHT, not within 3 minutes. The Wi-Fi dropped as a
+    /// file list was being fetched: back 10 s later, nobody was asked again, and "Reading torrent…" stayed up.
+    /// </summary>
+    public static void AskAgain(TorrentManager torrent)
+    {
+        if (!WantsPeers(torrent)) return;
+        try
+        {
+            var trackers = torrent.TrackerManager;
+            var factory = trackers.GetType().GetProperty("RequestFactory", Hidden)!.GetValue(trackers)!;
+            // "Started" is the one that is sent whenever it is asked for.
+            var request = (AnnounceRequest)factory.GetType().GetMethod("CreateAnnounce")!.Invoke(factory, new object[] { TorrentEvent.Started })!;
+            foreach (var tier in trackers.Tiers.ToList()) _ = Announce(tier, request, CancellationToken.None);
+        }
+        catch (Exception e) { Log.Warn("torrent", $"trackers not asked again: {e.GetBaseException().Message}"); }
+        AskDhtAgain(torrent);
+    }
+
+    /// <summary>DHT alone: a torrent added before DHT is up has asked it already, for nothing.</summary>
+    public static void AskDhtAgain(TorrentManager torrent)
+    {
+        if (!WantsPeers(torrent)) return;
+        try
+        {
+            // A null puts back the default: a timer never started.
+            typeof(TorrentManager).GetField("LastDhtAnnounceTimer", Hidden)!.SetValue(torrent, null);
+            _ = torrent.DhtAnnounceAsync();
+        }
+        catch (Exception e) { Log.Warn("torrent", $"DHT not asked again: {e.GetBaseException().Message}"); }
+    }
 }
 
 /// <summary>

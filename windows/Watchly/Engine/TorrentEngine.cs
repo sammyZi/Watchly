@@ -304,8 +304,7 @@ public sealed class TorrentEngine
                 // A private torrent takes peers from its tracker only: it throws.
                 try { if (peers.Count > 0) Log.Torrent($"'{manager.Name}': {await manager.AddPeersAsync(peers)} of {peers.Count} peers handed back"); } catch { }
             }
-            try { _ = manager.TrackerManager.AnnounceAsync(CancellationToken.None); } catch { }
-            try { _ = manager.DhtAnnounceAsync(); } catch { }
+            Inside.AskAgain(manager);
         }
     }
 
@@ -323,7 +322,7 @@ public sealed class TorrentEngine
             Log.Torrent($"DHT {dht.State} with {dht.NodeCount} nodes");
             if (dht.State != MonoTorrent.Dht.DhtState.Ready) return;
             foreach (var manager in engine.Torrents.ToList())
-                _ = manager.DhtAnnounceAsync();
+                Inside.AskDhtAgain(manager);
         };
     }
 
