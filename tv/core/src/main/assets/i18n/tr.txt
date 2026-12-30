@@ -1512,3 +1512,5 @@ Altyazılar daha erken
 Altyazılar daha geç
 Uygula
 Ses
+Henüz kaynak eklenmedi
+Watchly yalnızca bir oynatıcıdır ve hiçbir kaynakla gelmez. İnternette güvendiğin bir yayın eklentisi ara, sonra bağlantısını buraya ekle. Yalnızca izleme hakkın olanları izle.

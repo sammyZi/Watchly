@@ -1512,3 +1512,5 @@ Untertitel früher
 Untertitel später
 Übernehmen
 Ton
+Noch keine Quellen hinzugefügt
+Watchly ist nur ein Player und bringt keine Quellen mit. Suche im Internet nach einem Streaming-Add-on, dem du vertraust, und füge dann hier seinen Link ein. Sieh dir nur an, wozu du berechtigt bist.

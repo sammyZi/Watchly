@@ -1512,3 +1512,5 @@ Subtítulos antes
 Subtítulos después
 Aplicar
 Sonido
+Aún no has añadido fuentes
+Watchly es solo un reproductor y no incluye fuentes. Busca en internet un complemento de streaming en el que confíes y añade aquí su enlace. Mira solo lo que tengas derecho a ver.

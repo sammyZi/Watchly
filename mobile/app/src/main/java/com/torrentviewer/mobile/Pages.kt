@@ -1940,6 +1940,19 @@ fun NuvioSection(me: Profile) {
 
 /* --------------------------------------------------------------- addons */
 
+/** Settings → Addons as a page of its own, from a title with nothing to play it from: back is that title again. */
+@Composable
+fun AddonsScreen(watch: Watch, onBack: () -> Unit) {
+    BackHandler(onBack = onBack)
+    Column(Modifier.fillMaxSize().statusBarsPadding().imePadding().verticalScroll(rememberScrollState()).padding(horizontal = EDGE).padding(bottom = 32.dp + LocalTabBarInset.current)) {
+        Row(Modifier.padding(top = 8.dp, bottom = 16.dp), verticalAlignment = Alignment.CenterVertically) {
+            RoundIcon(L.drawable.lucide_ic_arrow_left, onBack)
+            Text("Addons", Modifier.padding(start = 12.dp), style = Type.title.copy(fontWeight = FontWeight.Bold))
+        }
+        AddonsPage(watch)
+    }
+}
+
 /**
  * Settings → Addons: where everything played comes from. Add one by its link (or an addon site's
  * Install button), then switch, order or remove each. Order is the order asked. Drawn inside the

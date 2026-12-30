@@ -1512,3 +1512,5 @@ Sous-titres plus tôt
 Sous-titres plus tard
 Appliquer
 Son
+Aucune source ajoutée pour l'instant
+Watchly n'est qu'un lecteur et n'inclut aucune source. Cherchez sur Internet une extension de streaming en qui vous avez confiance, puis ajoutez son lien ici. Ne regardez que ce que vous avez le droit de regarder.

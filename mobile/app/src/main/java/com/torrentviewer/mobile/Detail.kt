@@ -144,7 +144,7 @@ fun openUrl(context: Context, url: String) {
  */
 @OptIn(androidx.compose.foundation.layout.ExperimentalLayoutApi::class)
 @Composable
-fun DetailScreen(initial: Title, watch: Watch, onOrder: (com.torrentviewer.core.WatchOrder) -> Unit, onOpen: (Title) -> Unit, onPerson: (com.torrentviewer.core.CastMember) -> Unit, onStudio: (com.torrentviewer.core.Studio) -> Unit, onBack: () -> Unit, startSeason: Int? = null) {
+fun DetailScreen(initial: Title, watch: Watch, onOrder: (com.torrentviewer.core.WatchOrder) -> Unit, onOpen: (Title) -> Unit, onPerson: (com.torrentviewer.core.CastMember) -> Unit, onStudio: (com.torrentviewer.core.Studio) -> Unit, onAddons: () -> Unit, onBack: () -> Unit, startSeason: Int? = null) {
     val scope = rememberCoroutineScope()
     val context = LocalContext.current
     var title by remember(initial.imdb) { mutableStateOf(initial) }
@@ -217,6 +217,10 @@ fun DetailScreen(initial: Title, watch: Watch, onOrder: (com.torrentviewer.core.
     /** Which request the visible sources belong to; answers arrive out of order. */
     var ticket by remember { mutableIntStateOf(0) }
     val shown = hits.orEmpty().filter { (quality == null || it.quality == quality) && (addon == null || it.addon == addon) }
+    // Read as state: an account's addons can arrive while the page is open.
+    val addons by Addons.list.collectAsState()
+    /** Nothing on this phone to ask for sources: the page says how to add some. Not to a kids profile, which can't. */
+    val noSources = remember(addons, hits) { !Addons.hasStreams } && shown.isEmpty() && !com.torrentviewer.core.Kids.on
     var sheet by remember { mutableStateOf(false) }
     /** Download on a film or an episode: its releases, to pick one from. */
     var downloadSheet by remember { mutableStateOf(false) }
@@ -526,7 +530,7 @@ fun DetailScreen(initial: Title, watch: Watch, onOrder: (com.torrentviewer.core.
                         }
                         upNext != null -> WithTick { m ->
                             val picked = episode?.id == upNext.id
-                            val none = shown.isEmpty() && !(busy && picked) && (earlyNone == upNext.id || picked && hits != null)
+                            val none = shown.isEmpty() && !(busy && picked) && (noSources || earlyNone == upNext.id || picked && hits != null)
                             Button(
                                 label = if (busy && picked && shown.isEmpty()) "Finding sources…"
                                     else if (none) "No sources"
@@ -543,6 +547,7 @@ fun DetailScreen(initial: Title, watch: Watch, onOrder: (com.torrentviewer.core.
                             )
                         }
                     }
+                    if (noSources) NoSourcesCard(onAddons)
                     (plotHere ?: title.plot)?.let { plot ->
                         Tap({ expanded = !expanded }, Modifier.padding(top = 14.dp), RoundedCornerShape(0.dp)) {
                             Text(plot,style = Type.body.copy(color = Ink.text.copy(alpha = 0.85f)), maxLines = if (expanded) Int.MAX_VALUE else 4, overflow = TextOverflow.Ellipsis)
@@ -683,7 +688,7 @@ fun DetailScreen(initial: Title, watch: Watch, onOrder: (com.torrentviewer.core.
                         icon = L.drawable.lucide_ic_list_video,
                     )
                 }
-            } else {
+            } else if (!noSources) { // The card by Play has said so.
                 sources(title, episode, hits, shown, busy, quality, { quality = it }, addon, { addon = it }, order, { pickingOrder = true }, Modifier.widthIn(max = 720.dp), language = searchLang()?.name, onDownload = { keep(it, null) }) { hit -> watch.stream(hit, title) }
             }
         }
@@ -835,6 +840,20 @@ Modifier.padding(horizontal = 20.dp, vertical = 12.dp))
     if (reviews) ReviewsSheet(title, if (com.torrentviewer.core.Kids.on) emptyList() else tmdb?.reviews.orEmpty()) { reviews = false }
     }
     trailer?.let { TrailerDialog(it, title.title) { trailer = null } }
+}
+
+/** Under Play while there is nothing to play from: how to add sources, and the way there. */
+@Composable
+private fun NoSourcesCard(onAddons: () -> Unit) {
+    Column(Modifier.padding(top = 14.dp).fillMaxWidth().clip(RoundedCornerShape(10.dp)).background(Ink.text.copy(alpha = 0.08f)).padding(14.dp)) {
+        Text("No sources added yet", style = Type.label.copy(fontWeight = FontWeight.SemiBold))
+        Text(
+            // Names no addon, and points to none: which one is the viewer's own choice.
+            "Watchly is only a player and comes with no sources. Check the internet for a streaming addon you trust, then add its link here. Only watch what you have the right to watch.",
+            Modifier.padding(top = 4.dp, bottom = 12.dp), style = Type.meta.copy(color = Ink.muted),
+        )
+        Button("Add an addon", onAddons, Modifier.fillMaxWidth(), icon = L.drawable.lucide_ic_puzzle)
+    }
 }
 
 /** The releases: a heading, the quality pills, then one row each. */

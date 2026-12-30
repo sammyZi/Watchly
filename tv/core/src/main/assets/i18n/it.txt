@@ -1512,3 +1512,5 @@ Sottotitoli prima
 Sottotitoli dopo
 Applica
 Suono
+Nessuna fonte ancora aggiunta
+Watchly è solo un lettore e non include fonti. Cerca su internet un add-on di streaming di cui ti fidi, poi aggiungi qui il suo link. Guarda solo ciò che hai il diritto di guardare.

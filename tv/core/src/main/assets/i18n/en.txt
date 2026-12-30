@@ -1512,3 +1512,5 @@ Subtitles earlier
 Subtitles later
 Apply
 Sound
+No sources added yet
+Watchly is only a player and comes with no sources. Check the internet for a streaming addon you trust, then add its link here. Only watch what you have the right to watch.

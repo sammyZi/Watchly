@@ -159,6 +159,7 @@ sealed interface Page {
     data object Notifications : Page
     data object Calendar : Page
     data object Remote : Page
+    data object Addons : Page
 }
 
 /** Has the screen to itself, without the dock. */
@@ -177,6 +178,7 @@ private fun keyOf(index: Int, page: Page) = when (page) {
     Page.Notifications -> "notifications:$index"
     Page.Calendar -> "calendar:$index"
     Page.Remote -> "remote:$index"
+    Page.Addons -> "addons:$index"
 }
 
 /** The profile opened last on this phone, so a phone with one owner never asks. */
@@ -608,12 +610,13 @@ private fun Shell(watch: Watch, incoming: MutableState<Uri?>, barHaze: dev.chris
         if (top != null) {
             holder.SaveableStateProvider(keyOf(index, top)) {
                 when (top) {
-                    is Page.Detail -> DetailScreen(top.title, watch, onOrder = openOrder, onOpen = openTitle, onPerson = { pages.add(Page.Person(it.id, it.name)) }, onStudio = { pages.add(Page.Studio(it)) }, onBack = ::pop, startSeason = top.season)
+                    is Page.Detail -> DetailScreen(top.title, watch, onOrder = openOrder, onOpen = openTitle, onPerson = { pages.add(Page.Person(it.id, it.name)) }, onStudio = { pages.add(Page.Studio(it)) }, onAddons = { pages.add(Page.Addons) }, onBack = ::pop, startSeason = top.season)
                     is Page.Studio -> StudioScreen(top.studio, onOpen = openTitle, onBack = ::pop)
                     is Page.Person -> PersonScreen(top.id, top.name, onOpen = openTitle, onBack = ::pop)
                     is Page.Top -> TopScreen(top.kind, onOpen = openTitle, onBack = ::pop)
                     Page.Calendar -> CalendarScreen(home.upcoming, watch, onOpen = openTitle, onBack = ::pop)
                     Page.Remote -> RemoteScreen(onBack = ::pop)
+                    Page.Addons -> AddonsScreen(watch, onBack = ::pop)
                     Page.Random -> PressMeScreen(onOpen = openTitle, onBack = ::pop)
                     is Page.Catalog -> CatalogScreen(top.shelf, onOpen = openTitle, onBack = ::pop)
                     Page.Downloads -> DownloadsScreen(watch, onBack = ::pop)
