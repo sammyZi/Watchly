@@ -2882,7 +2882,7 @@ private fun TextAction(@DrawableRes icon: Int, label: String, onClick: () -> Uni
 
 @Composable
 private fun FootButton(label: String, fill: Color, ink: Color, onClick: () -> Unit) {
-    Tap(onClick, shape = RoundedCornerShape(4.dp)) { pressed ->
+    Tap(onClick, shape = CircleShape) { pressed ->
         Box(Modifier.background(fill.copy(alpha = if (pressed) 0.8f else 1f)).height(44.dp).widthIn(min = 92.dp).padding(horizontal = 18.dp), contentAlignment = Alignment.Center) {
             Text(label, style = Type.label.copy(color = ink, fontWeight = FontWeight.Bold), maxLines = 1, softWrap = false)
         }
