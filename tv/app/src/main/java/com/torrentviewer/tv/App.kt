@@ -102,6 +102,7 @@ private sealed interface Stop {
     data class Genre(val genre: String) : Stop { override val key get() = "genre:$genre" }
     data class Top(val kind: String) : Stop { override val key get() = "top" }
     data object Random : Stop { override val key get() = "random" }
+    data object Addons : Stop { override val key get() = "addons" }
 }
 
 /** A stremio:// link that wants to add an addon, until the viewer says yes or no. */
@@ -467,7 +468,8 @@ private fun Shell(watch: Watch, incoming: MutableState<Uri?>) {
                         }) {
                             pages.SaveableStateProvider(top.key) {
                                 when (top) {
-                                    is Stop.Film -> DetailScreen(top.title, watch, onBack = back, onOrder = openOrder, onOpen = openTitle, onPerson = { open(Stop.Person(it.id, it.name)) }, onStudio = { open(Stop.Studio(it)) })
+                                    is Stop.Film -> DetailScreen(top.title, watch, onBack = back, onOrder = openOrder, onOpen = openTitle, onPerson = { open(Stop.Person(it.id, it.name)) }, onStudio = { open(Stop.Studio(it)) }, onAddons = { open(Stop.Addons) })
+                                    Stop.Addons -> AddonsScreen()
                                     Stop.Orders -> WatchOrdersScreen(onOpen = openOrder)
                                     is Stop.Order -> WatchOrderScreen(top.order, onOpen = openTitle)
                                     is Stop.Person -> PersonScreen(top.id, top.name, onOpen = openTitle)

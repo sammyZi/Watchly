@@ -1380,6 +1380,7 @@ public sealed class SeekBar : FrameworkElement
     static Brush Ink(byte a, byte r, byte g, byte b) { var ink = new SolidColorBrush(Color.FromArgb(a, r, g, b)); ink.Freeze(); return ink; }
     static readonly Brush TrackInk = Ink(0x40, 255, 255, 255), HereInk = Ink(0x70, 255, 255, 255), AheadInk = Ink(0x60, 255, 255, 255), Red = Ink(255, 0xe5, 0x09, 0x14);
     static readonly Brush On = Named(PlayerExtras.SeekOn), Back = Named(PlayerExtras.SeekBack);
+    static readonly Dictionary<Core.Span, Brush> SkipInk = Enum.GetValues<Core.Span>().ToDictionary(s => s, s => Named(Intro.Tint(s)));
     static Brush Named(string color) { var ink = new SolidColorBrush((Color)ColorConverter.ConvertFromString(color)); ink.Freeze(); return ink; }
 
     /// <summary>A seek's colour: green going on, red going back.</summary>
@@ -1401,6 +1402,9 @@ public sealed class SeekBar : FrameworkElement
 
     /// <summary>The film's chapters, each at its second: a gap in the bar, and the name over the time.</summary>
     public IReadOnlyList<(string Name, double At)> Chapters { get; set; } = Array.Empty<(string, double)>();
+
+    /// <summary>The recap, intro and credits, each in its own colour.</summary>
+    public IReadOnlyList<Intro> Skips { get; set; } = Array.Empty<Intro>();
 
     public double Value
     {
@@ -1452,6 +1456,8 @@ public sealed class SeekBar : FrameworkElement
         var ink = dragging is null ? Red : Way(pct - start);
         Stretch(dragging is null ? Red : Brushes.White, 0, dragging is null ? pct : Math.Min(pct, start));
         if (dragging is not null) Stretch(ink, Math.Min(pct, start), Math.Max(pct, start));
+        // Over the played part too, so each stays where it is once passed; a few seconds of a long film is still a dot, not a hair.
+        if (w > thick) foreach (var (span, from, to) in Intro.OnBar(Skips, Duration / 1000.0)) Stretch(SkipInk[span], Math.Min(from, 1 - thick / w), Math.Max(to, Math.Min(from, 1 - thick / w) + thick / w));
         if (Duration > 0)
             foreach (var (_, chapter) in Chapters)
                 if (chapter > 1) dc.DrawRectangle(Brushes.Black, null, new Rect(w * Math.Min(1, chapter * 1000 / Duration) - 1, y - thick / 2, 2, thick));

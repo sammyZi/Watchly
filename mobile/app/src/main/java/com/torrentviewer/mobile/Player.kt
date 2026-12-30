@@ -139,6 +139,7 @@ import com.torrentviewer.core.IntroDb
 import com.torrentviewer.core.Intros
 import com.torrentviewer.core.Kv
 import com.torrentviewer.core.Span
+import com.torrentviewer.core.drawSkips
 import com.torrentviewer.core.skipAt
 import com.torrentviewer.core.Chapter
 import com.torrentviewer.core.chapterAt
@@ -270,14 +271,6 @@ private const val STALL_MS = 1200L
 private const val SEEK_HOLD_MS = 45_000L
 /** A seek with no new connection and the player still starved this long reopens the stream. */
 private const val SEEK_CHECK_MS = 2500L
-
-/** Its stretch of the bar. Apart from each other, and from the played part's red, to colour-blind eyes too. */
-private val Span.tint
-    get() = when (this) {
-        Span.RECAP -> Color(0xFF22B8CF)
-        Span.INTRO -> Color(0xFFFFC93C)
-        Span.CREDITS -> Color(0xFFA970FF)
-    }
 
 /** A seek that has not landed:the player goes on reporting the old time until it does. */
 private class Seeking(val target: Double, val from: Double, val since: Long, val connections: Long)
@@ -2526,14 +2519,7 @@ private fun SeekBar(at: () -> Double, playing: () -> Double, duration: Double, c
                     drawRoundRect(Color.White, Offset(0f, top), Size(size.width * minOf(was, shown), thick), r)
                     drawRect(jump, Offset(size.width * minOf(was, shown), top), Size(size.width * abs(shown - was), thick))
                 } else drawRoundRect(red, Offset(0f, top), Size(size.width * shown, thick), r)
-                // Over the played part too, so each stays where it is once passed. Credits in the first half are a mistake in the data, as in skipAt.
-                if (duration > 0) skips.forEach { s ->
-                    if (s.start >= duration || (s.span == Span.CREDITS && s.start < duration / 2)) return@forEach
-                    val from = (size.width * s.start / duration).toFloat()
-                    val to = (size.width * minOf(s.end, duration) / duration).toFloat()
-                    // A few seconds of a long film is still a dot, not a hair.
-                    drawRoundRect(s.span.tint, Offset(minOf(from, size.width - thick), top), Size(maxOf(to - from, thick), thick), r)
-                }
+                drawSkips(skips, duration, top, thick)
                 // A gap where each chapter begins.
                 if (duration > 0) chapters.forEach { c ->
                     if (c.at > 1 && c.at < duration) drawRect(Color.Black, Offset((size.width * c.at / duration).toFloat() - 1.dp.toPx(), top), Size(2.dp.toPx(), thick))

@@ -388,7 +388,7 @@ public sealed partial class PlayerView : UserControl, IDisposable, IPartyPlayer
             : request.Kind == "movie" ? await IntroDb.Find(imdb) : new();
         // An earlier ask, still out when this one answered, never clears what it found.
         if (found.Count == 0 || disposed) return;
-        skips = found;
+        seek.Skips = skips = found;
         Render();
     }
 

@@ -1014,6 +1014,7 @@ private fun Player(watch: Watch, sleepState: MutableState<Int>, sleepEndsState: 
                         playing = { at },
                         duration = duration,
                         chapters = chapters,
+                        skips = skips,
                         scrubbing = scrub != null,
                         modifier = Modifier
                             .focusRequester(slider)
@@ -1693,7 +1694,7 @@ private fun TopBar(title: Title?, episode: Episode?, file: TorrentFile?, progres
  * jumped is [seekTint]'s: red on red said nothing.
  */
 @Composable
-private fun SeekBar(at: () -> Double, playing: () -> Double, duration: Double, chapters: List<Chapter>, scrubbing: Boolean, focused: Boolean, modifier: Modifier) {
+private fun SeekBar(at: () -> Double, playing: () -> Double, duration: Double, chapters: List<Chapter>, skips: List<Intro>, scrubbing: Boolean, focused: Boolean, modifier: Modifier) {
     val fraction = if (duration > 0) (at() / duration).toFloat().coerceIn(0f, 1f) else 0f
     // Glides to a seek rather than jumping; follows a held key closely while scrubbing.
     val shown by animateFloatAsState(fraction, if (scrubbing) tween(120, easing = FastOutSlowInEasing) else tween(420, easing = FastOutSlowInEasing), label = "head")
@@ -1720,6 +1721,7 @@ private fun SeekBar(at: () -> Double, playing: () -> Double, duration: Double, c
                     drawRoundRect(Color.White, Offset(0f, top), Size(size.width * minOf(was, shown), thick), r)
                     drawRect(jump, Offset(size.width * minOf(was, shown), top), Size(size.width * abs(shown - was), thick))
                 } else drawRoundRect(red, Offset(0f, top), Size(size.width * shown, thick), r)
+                drawSkips(skips, duration, top, thick)
                 // A gap where each chapter begins.
                 if (duration > 0) chapters.forEach { c ->
                     if (c.at > 1 && c.at < duration) drawRect(Color.Black, Offset((size.width * c.at / duration).toFloat() - 1.5.dp.toPx(), top), Size(3.dp.toPx(), thick))

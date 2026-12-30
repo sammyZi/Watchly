@@ -586,8 +586,10 @@ function detailPage(preview) {
     const told = s => { if (s && s !== story) { story = s; paintHead(); } };
     tmdbPlot(m.id, m.type, told).then(told);
 
+    // Nothing on this TV to ask for sources: the page says how to add some. Not to a kids profile, which can't.
+    const noSources = () => !kidsOn() && !shownHits().length && !toAsk(m.type, forEp || (upNext() || m).id).length;
     function paintHead() {
-      const next = upNext(), vid = next ? next.id : m.id, at = resumeAt(next);
+      const next = upNext(), vid = next ? next.id : m.id, at = resumeAt(next), bare = noSources();
       const done = ratioOf(vid) >= WATCHED_AT, watched = !series && done;
       const seen = watched && spotOf(m.id), when = seen && seen.t / seen.d >= WATCHED_AT && new Date(seen.at);
       const day = when ? when.getDate() + ' ' + when.toLocaleDateString(languageTag(), { month: 'short' }) + ' ' + when.getFullYear() : '';
@@ -597,6 +599,7 @@ function detailPage(preview) {
       play = put('play', 'Play', () => playBest(next, at), { icon: 'play', first: true });
       paintPlay();
       if (at) put('over', 'Start over', () => playBest(next, 0), { icon: 'rotate-ccw' });
+      if (bare) put('addon', 'Add an addon', () => openPage(settingsPage('Addons')), { icon: 'puzzle', primary: true }).classList.add('whole');
       const listed = inList(m.id), trailer = trailerOf(m) || (tm && tm.trailer);
       put('list', listed ? 'In My List' : 'My List', () => { toggleList(m); paintHead(); }, { icon: listed ? 'check' : 'plus' });
       if (trailer) put('trailer', 'Trailer', () => openTrailer(trailer), { icon: 'film' });
@@ -617,12 +620,17 @@ function detailPage(preview) {
         mark,
         facts(m, '.gap14'),
         cert || watched ? h('div.row', { style: 'margin-top:12rem' }, [cert ? h('div.cert', { text: cert }) : null, watched ? h('div.watchedbadge', null, [h('div.dot', null, icon('check', 13)), 'Watched', day ? h('span.day', { text: '  ·  ' + day }) : null]) : null]) : null,
-        story || m.description ? h('div.t-body.plot.clamp4', { text: story || m.description }) : null,
+        story || m.description ? h('div.t-body.plot.' + (bare ? 'clamp2' : 'clamp4'), { text: story || m.description }) : null
+      ].concat(bare ? [
+        // In the place of the people, or the buttons under it were off the screen. Names no addon, and points to none: which
+        // one is the viewer's own choice.
+        h('div.t-label.semi', { text: 'No sources added yet', style: 'margin-top:16rem' }),
+        h('div.t-meta.muted.gap4', { text: 'Watchly is only a player and comes with no sources. Check the internet for a streaming addon you trust, then add its link here. Only watch what you have the right to watch.' })
+      ] : [
         m.cast && m.cast.length ? h('div.people.one', null, [h('b', { text: 'Starring: ' }), m.cast.slice(0, 4).join(', ')]) : null,
         crew,
-        m.awards ? h('div.people.one', null, [h('b', { text: 'Awards: ' }), m.awards]) : null,
-        buttons
-      ]);
+        m.awards ? h('div.people.one', null, [h('b', { text: 'Awards: ' }), m.awards]) : null
+      ], [buttons]));
       if (held) land(mark.contains(on) ? on : twin(row, on) || (crew && twin(crew, on)) || play);
     }
 
@@ -847,7 +855,7 @@ function detailPage(preview) {
     function listedHits() { return shownHits().filter(x => (!qual || x.quality === qual) && (!addonPick || x.addon === addonPick)); }
 
     function paintSources() {
-      if (section !== (series ? 'episodes' : 'sources')) return clear(srcBlock);
+      if (section !== (series ? 'episodes' : 'sources') || noSources()) return clear(srcBlock); // said by the buttons already
       if (series && !forEp) return swap(srcBlock, h('div.note', { text: 'Choose an episode to see what is available.', style: 'margin-top:22rem' }));
       // A source by its place among them: more come in, and rows of chips above them.
       const on = inFocus(), like = on && on.classList.contains('source') ? '.source' : '.f', focusedIdx = Array.prototype.indexOf.call(srcBlock.querySelectorAll(like), on);
@@ -911,6 +919,7 @@ function detailPage(preview) {
         picked = null;
         if (forEp !== n.id) { toGroup(n); loadSources(n); }
       }
+      if (page.addonsFound === 0 && !noSources()) loadSources(upNext()); // back from adding the first addon
       paintHead(); if (section === 'episodes' || section === 'collection') paintSection(); warm(); };
     // The title as it is now, on the page its kept copy opened: a new episode is in the row, a rating in the head. The
     // season stays the one on show, and Play goes on to a new episode only while the remote is not among them.
@@ -1572,8 +1581,9 @@ function trackerCard(t) {
   return box;
 }
 
-function settingsPage() {
-  let page = null, query = '', opened = null, shown;
+// [only]: one of its pages, opened over a title; Back returns to the title.
+function settingsPage(only) {
+  let page = only || null, query = '', opened = null, shown;
   const body = h('div');
   const el = h('div', null, vscroll(h('div.pagebody', null, body)));
   const view = { el, first: () => body.querySelector('[data-first]') || body.querySelector('.srow, .tvbtn') || body.querySelector('.f'), onBack: null, onClose: stopAll };
@@ -1606,7 +1616,7 @@ function settingsPage() {
     ].filter(Boolean));
   }
   function open(p) { opened = p; page = p; paint(); }
-  view.onBack = () => { if (page) { stopAll(); page = null; paint(); return true; } return false; };
+  view.onBack = () => { if (only) return closeQr(el); if (page) { stopAll(); page = null; paint(); return true; } return false; };
   function paint() {
     stopAll();
     const s = settings();
@@ -1635,7 +1645,7 @@ function settingsPage() {
       };
       paintList();
     } else {
-      kids.push(h('div.row', { style: 'margin-bottom:24rem;gap:18rem' }, [tvButton('Settings', () => view.onBack(), { icon: 'arrow-left', first: true }), h('div.t-display', { text: page })]));
+      kids.push(h('div.row', { style: 'margin-bottom:24rem;gap:18rem' }, [tvButton(only ? 'Back' : 'Settings', () => only ? closePage(view.layer) : view.onBack(), { icon: 'arrow-left', first: true }), h('div.t-display', { text: page })]));
       if (page === 'Account') {
         kids.push(stremioCard(false));
         kids.push(nuvioCard());

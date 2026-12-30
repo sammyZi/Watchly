@@ -826,10 +826,7 @@ fun SettingsScreen(who: Profile, onSwitchProfile: () -> Unit) {
 
         }
 
-        if (page == "Addons") Section(
-            "Your addons",
-            "Add an addon by its link — a public one, your debrid service's, or your own media server's. Watchly comes with none.",
-        ) { AddonsList() }
+        if (page == "Addons") AddonsSection()
         if (page == "Media servers") MediaServersPage()
         if (page == "Plugins") PluginsPage()
 
@@ -1284,6 +1281,28 @@ private fun TrackerSection(t: Tracker) {
         }
         note?.let { Text(it, Modifier.padding(top = 10.dp), style = Type.meta.copy(color = Ink.faint)) }
     }
+}
+
+@Composable
+private fun AddonsSection() = Section(
+    "Your addons",
+    "Add an addon by its link — a public one, your debrid service's, or your own media server's. Watchly comes with none.",
+) { AddonsList() }
+
+/** Settings → Addons opened from a title with nothing to ask: Back returns to the title, which then looks again. */
+@Composable
+fun AddonsScreen() {
+    val first = remember { FocusRequester() }
+    LaunchedEffect(Unit) {
+        for (attempt in 1..5) {
+            if (first.take()) break
+            kotlinx.coroutines.delay(32)
+        }
+    }
+    Column(
+        Modifier.fillMaxSize().focusRequester(first).focusGroup().verticalScroll(rememberScrollState())
+            .padding(start = ORDER_LEFT, end = Safe.x, top = Safe.y, bottom = 120.dp),
+    ) { AddonsSection() }
 }
 
 /**

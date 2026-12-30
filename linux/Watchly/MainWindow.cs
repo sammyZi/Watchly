@@ -630,6 +630,8 @@ public sealed class MainWindow : Window
     public void OpenTitle(Title title) => PushLayer(new DetailView(title));
     public void OpenOrders() => PushLayer(new WatchOrdersView());
     public void OpenTop(string kind) => PushLayer(new TopView(kind));
+    /// <summary>The Addons tab's page over a title with nothing to ask, so going back returns to it.</summary>
+    public void OpenAddons() => PushLayer(new AddonsView(over: true));
     /// <summary>From the sidebar, which is there over that page too: one of it.</summary>
     public void OpenRandom() { if (Layers.Children.OfType<Control>().LastOrDefault() is not PressMeView) PushLayer(new PressMeView()); }
     public void OpenOrder(WatchOrder order) => PushLayer(new WatchOrderView(order));

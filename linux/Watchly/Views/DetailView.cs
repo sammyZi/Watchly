@@ -105,6 +105,7 @@ public sealed partial class DetailView : UserControl, IDisposable
         searchDelay.Tick += (_, _) => { searchDelay.Stop(); FindReleases(); };
         shell.LibraryChanged += OnLibrary;
         shell.OpeningChanged += RenderSoon;
+        Addons.Changed += OnAddons;
         this.OnShown(() =>
         {
             if (IsEffectivelyVisible && dirty) RenderSoon();
@@ -174,6 +175,7 @@ public sealed partial class DetailView : UserControl, IDisposable
         closed = true;
         shell.LibraryChanged -= OnLibrary;
         shell.OpeningChanged -= RenderSoon;
+        Addons.Changed -= OnAddons;
         Watchly.Theme.Changed -= PaintTint;
         searching?.Cancel();
         searchDelay.Stop();
@@ -422,6 +424,28 @@ public sealed partial class DetailView : UserControl, IDisposable
     bool looking;
     /// <summary>Play was pressed with nothing found: they are asked once more, and this plays what comes.</summary>
     bool again;
+    /// <summary>Nothing here to ask for sources: the page says how to add some. Not to a kids profile, which can't.</summary>
+    bool bare;
+
+    /// <summary>The first addon that has sources was added, from this page or elsewhere: they are looked for now.</summary>
+    void OnAddons() => Dispatcher.UIThread.Post(() =>
+    {
+        if (!bare || !Addons.HasStreams) return;
+        bare = false;
+        FindReleases();
+        RenderSoon();
+    });
+
+    /// <summary>In the place of the sources. Names no addon, and points to none: which one is the viewer's own choice.</summary>
+    Control NoSourcesCard()
+    {
+        var body = Ui.Text("Watchly is only a player and comes with no sources. Check the internet for a streaming addon you trust, then add its link here. Only watch what you have the right to watch.", "Meta", "Muted", 13);
+        body.TextWrapping = TextWrapping.Wrap;
+        body.Margin = new Thickness(0, 4, 0, 12);
+        var card = Ui.Card(new StackPanel { Children = { Ui.Text("No sources added yet", "Label", "Text", 15, FontWeight.SemiBold), body, Ui.Action("Add an addon", "puzzle", shell.OpenAddons, primary: true) } }, "Tint", 10, new Thickness(14));
+        card.Margin = new Thickness(0, 14, 0, 0);
+        return card;
+    }
 
     /// <summary>Releases for the selected episode (or the film), debounced across season flips.</summary>
     void FindReleases(bool debounce = false)
@@ -538,7 +562,8 @@ public sealed partial class DetailView : UserControl, IDisposable
         var canResume = seen >= 1 && seen < EpisodeLinks.Watched;
         var wait = shell.IsOpening || saving;
         // Nothing to play: Play is grey. Never while the addons are being asked, nor with a copy here already.
-        var none = best is null && fresh && sources is not null && !looking;
+        bare = !Addons.HasStreams && !KidsMode.On && shown is not { Count: > 0 };
+        var none = best is null && (bare || (fresh && sources is not null && !looking));
         var own = none ? OwnCopy() : null;
         none &= own is null;
         var live = (best is not null || own is not null) && !wait;
@@ -588,6 +613,7 @@ public sealed partial class DetailView : UserControl, IDisposable
             DockPanel.SetDock(titleTick, Dock.Right);
             head.Children.Add(new DockPanel { LastChildFill = true, Children = { titleTick, play } });
         }
+        if (bare) head.Children.Add(NoSourcesCard());
         if (canResume)
         {
             var over = Ui.Action("Start over", "rotate-ccw", () => { if (best is not null) Start(best, true); });
@@ -1134,6 +1160,8 @@ public sealed partial class DetailView : UserControl, IDisposable
 
     void RenderSources(bool fresh, List<Hit>? shown, bool wait)
     {
+        sourcesAnchor = null;
+        if (bare) return; // the card under Play says it
         var block = new StackPanel { Margin = new Thickness(0, 26, 0, 0), Width = ListWidth, HorizontalAlignment = HorizontalAlignment.Left };
         sourcesAnchor = block;
         block.Children.Add(Heading(picked is null ? "Sources" : $"Sources  ·  {Short(picked)}"));

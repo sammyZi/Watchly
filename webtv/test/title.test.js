@@ -7,6 +7,8 @@ const read = f => fs.readFileSync(path.join(__dirname, '..', 'app', f), 'utf8');
 let on = true, tag = 'pt';
 const ctx = vm.createContext({ tmdbImage: (size, p) => p ? size + p : '', settings: () => ({ localDetails: on }), languageTag: () => tag });
 vm.runInContext(read('title.js'), ctx);
+// Every script of the app reads as one, the pages' too, which no test runs: a bracket missing there was a black screen.
+fs.readdirSync(path.join(__dirname, '..', 'app')).filter(f => /\.js$/.test(f)).forEach(f => new vm.Script(read(f), { filename: f }));
 
 const o = {
   networks: [{ id: 1, name: 'One', logo_path: '/a.png' }, { id: 1, name: 'One' }, { id: 2, name: 'Two', logo_path: null }], production_companies: [{ id: 9, name: 'Maker' }],

@@ -153,6 +153,7 @@ static class Smoke
         Eq(IntroDb.Parse("""{"intro":{"start_sec":70,"end_sec":12}}"""), null, "introdb: backwards window");
         Eq(IntroDb.Parse("""{"intro":null,"recap":{"start_sec":0,"end_sec":79}}""", Core.Span.Recap), new Intro(0, 79, Core.Span.Recap), "introdb: the recap");
         Ok(new Intro(30, 90).Covers(29) && !new Intro(30, 90).Covers(89.5), "intro: covers with a lead, not the last second");
+        Eq(string.Join(" ", Intro.OnBar(new Intro[] { new(0, 250), new(2400, 9000, Core.Span.Credits), new(100, 200, Core.Span.Credits), new(3000, 3100) }, 2500).Select(s => $"{s.Span} {s.From * 100:0}-{s.To * 100:0}")), "Intro 0-10 Credits 96-100", "intro: on the bar, none past the end nor credits in the first half");
 
         // LibTest.kt: addons
         Eq(Addons.Base("stremio://addon.example.org/abc/manifest.json"), "https://addon.example.org/abc", "addonBase stremio link");
@@ -641,7 +642,10 @@ static class Smoke
                 host.UpdateLayout();
             }
         }
-        Ok(Says("S1:E1") && !Says("S2:E1"), "title page: opens on the first episode");
+        // No addons here: the page says how to add one, and Play and the sources, which would name the episode, don't.
+        string At() => typeof(DetailView).GetField("picked", System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Instance)!.GetValue(left) is Episode e ? $"S{e.Season}:E{e.Number}" : "";
+        Ok(Says("No sources added yet") && Says("Add an addon") && Says("No sources") && !Says("Asking your addons"), "title page: how to add sources, as it opens");
+        Eq(At(), "S1:E1", "title page: opens on the first episode");
         var five = Enumerable.Range(0, 5).ToList();
         History.Put(new HistoryItem
         {
@@ -649,8 +653,8 @@ static class Smoke
             Files = five.Select(i => F(i, $"Some.Show.S01E{10 + i}.mkv", 1_000_000)).ToList(),
             Positions = five.ToDictionary(i => i, _ => 990.0), Durations = five.ToDictionary(i => i, _ => 1000.0), Played = five.ToDictionary(i => i, i => Store.Now + i),
         });
-        Wait(() => Says("S2:E1"));
-        Ok(Says("S2:E1"), "title page: goes on to where the player got to");
+        Wait(() => At() == "S2:E1");
+        Eq(At(), "S2:E1", "title page: goes on to where the player got to");
         left.Dispose();
         History.DropTitle(show.Imdb);
         Avalonia.Threading.Dispatcher.UIThread.RunJobs();

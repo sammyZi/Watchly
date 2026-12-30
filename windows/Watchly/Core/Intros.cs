@@ -18,7 +18,14 @@ public sealed record Intro(double Start, double End, Span Span = Span.Intro)
     /// <summary>Its button's words.</summary>
     public string Label => Span switch { Span.Recap => "Skip recap", Span.Credits => "Skip credits", _ => "Skip intro" };
 
-    /// <summary>What there is a button for at <paramref name="at"/>. Credits running to the end with nothing <paramref name="next"/> have none: they are the end.</summary>
+    /// <summary>Its stretch of the player's bar (PlayerParts.kt's tint): apart from each other, and from the played part's red, to colour-blind eyes too.</summary>
+    public static string Tint(Span span) => span switch { Span.Recap => "#22B8CF", Span.Credits => "#A970FF", _ => "#FFC93C" };
+
+    /// <summary>Where each is on the bar, as 0–1 ratios. Credits in the first half are a mistake in the data, as in <see cref="At"/>.</summary>
+    public static IEnumerable<(Span Span, double From, double To)> OnBar(IEnumerable<Intro> skips, double duration) => duration <= 0 ? [] :
+        skips.Where(i => i.Start < duration && (i.Span != Span.Credits || i.Start >= duration / 2)).Select(i => (i.Span, i.Start / duration, Math.Min(1, i.End / duration)));
+
+    /// <summary>What there is a button for at<paramref name="at"/>. Credits running to the end with nothing <paramref name="next"/> have none: they are the end.</summary>
     public static Intro? At(IEnumerable<Intro> skips, double at, double duration, bool next) =>
         skips.FirstOrDefault(i => i.Covers(at) && (i.Span != Span.Credits || (at > duration / 2 && (next || !i.ToTheEnd(duration)))));
 }

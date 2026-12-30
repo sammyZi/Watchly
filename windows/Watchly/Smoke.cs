@@ -106,6 +106,7 @@ static class Smoke
         Eq(IntroDb.Parse("""{"intro":{"start_ms":5000,"end_ms":65000}}"""), new Intro(5, 65), "introdb: milliseconds");
         Eq(IntroDb.Parse("""{"intro":{"start_sec":70,"end_sec":12}}"""), null, "introdb: backwards window");
         Ok(new Intro(30, 90).Covers(29) && !new Intro(30, 90).Covers(89.5), "intro: covers with a lead, not the last second");
+        Eq(string.Join(" ", Intro.OnBar(new Intro[] { new(0, 250), new(2400, 9000, Core.Span.Credits), new(100, 200, Core.Span.Credits), new(3000, 3100) }, 2500).Select(s => $"{s.Span} {s.From * 100:0}-{s.To * 100:0}")), "Intro 0-10 Credits 96-100", "intro: on the bar, none past the end nor credits in the first half");
 
         // LibTest.kt: addons
         Eq(Addons.Base("stremio://addon.example.org/abc/manifest.json"), "https://addon.example.org/abc", "addonBase stremio link");

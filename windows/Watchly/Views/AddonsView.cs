@@ -12,7 +12,7 @@ namespace Watchly.Views;
 /// laid out as Stremio lists them. Order is the order asked. The UI shows an addon's host only: the
 /// rest of its link can be the viewer's own key.
 /// </summary>
-public sealed class AddonsView : UserControl
+public sealed class AddonsView : UserControl, IDisposable
 {
     readonly MainWindow shell = MainWindow.Shell;
     readonly StackPanel page = new() { Margin = new Thickness(24, 8, 24, 32) };
@@ -24,9 +24,10 @@ public sealed class AddonsView : UserControl
     string? type;
     bool adding;
 
-    public AddonsView()
+    /// <param name="over">Opened over a page rather than as the tab: with a way back.</param>
+    public AddonsView(bool over = false)
     {
-        var (root, _, body) = Ui.Screen("Addons");
+        var (root, _, body) = Ui.Screen("Addons", over ? () => shell.CloseLayer(this) : null);
         body.Content = new ScrollViewer { VerticalScrollBarVisibility = ScrollBarVisibility.Auto, Content = page };
         Content = root;
 
@@ -57,9 +58,12 @@ public sealed class AddonsView : UserControl
         page.Children.Add(pills);
         page.Children.Add(cards);
 
-        Addons.Changed += () => Dispatcher.BeginInvoke(Render);
+        Addons.Changed += OnAddons;
         Render();
     }
+
+    void OnAddons() => Dispatcher.BeginInvoke(Render);
+    public void Dispose() => Addons.Changed -= OnAddons;
 
     static FrameworkElement Gap(double height) => new Border { Height = height };
 

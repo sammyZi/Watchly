@@ -192,9 +192,10 @@ function playHit(ctx, hit, allHits) {
   const title = h('div.t-display.one', { text: m.name, style: 'font-size:26rem;line-height:32rem' });
   const clockEl = h('div.t-title'), endsEl = h('div.t-meta'), pill = h('div.pill');
   const tmL = h('div.tm.l', { text: '0:00' }), tmR = h('div.tm.r', { text: '0:00' });
-  // leap: the stretch a jump on the bar covers; ticks: a gap where each chapter begins.
-  const fill = h('div.fill'), leap = h('div.leap'), ticks = h('div'), knob = h('div.knob'), bubble = h('div.bubble', null, [h('div.t-label.semi.clamp2'), h('div.b'), h('div.d')]);
-  const seek = h('div.f.seekbar', null, [tmL, h('div.trk', null, [h('div.rail2', null, [fill, leap, ticks]), knob, bubble]), tmR]);
+  // leap: the stretch a jump on the bar covers; spans: the recap, intro and credits, over the played part too, so each stays
+  // where it is once passed; ticks: a gap where each chapter begins.
+  const fill = h('div.fill'), leap = h('div.leap'), spans = h('div'), ticks = h('div'), knob = h('div.knob'), bubble = h('div.bubble', null, [h('div.t-label.semi.clamp2'), h('div.b'), h('div.d')]);
+  const seek = h('div.f.seekbar', null, [tmL, h('div.trk', null, [h('div.rail2', null, [fill, leap, spans, ticks]), knob, bubble]), tmR]);
   const controls = h('div.controls', { 'data-row': '1' });
   const flashBox = h('div');
   const pausedCard = h('div.paused');
@@ -374,7 +375,11 @@ function playHit(ctx, hit, allHits) {
       started = true;
       clear(cover); cover.style.display = 'none';
       pickAudio();
-      skipsOf(m.id, series ? ctx.season : null, series ? ctx.episode : null).then(x => { if (!closed) known = x; });
+      skipsOf(m.id, series ? ctx.season : null, series ? ctx.episode : null).then(x => {
+        if (closed) return;
+        known = x;
+        swap(spans, onBar(known, p.duration()).map(s => h('div.span', { style: 'left:' + s.left + '%;width:' + s.width + '%;background:' + s.colour })));
+      });
       // Samsung: the file's own subtitle tracks, from AVPlay itself.
       if (p.textTracks && !ownSubs.length) {
         ownSubs = p.textTracks().map(t => ({ id: 'own' + t.id, native: t.id, lang: t.lang, from: 'In the video' }));

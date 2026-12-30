@@ -24,8 +24,12 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.geometry.CornerRadius
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.TransformOrigin
+import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.text.SpanStyle
 import androidx.compose.ui.text.buildAnnotatedString
@@ -39,6 +43,26 @@ import kotlinx.coroutines.delay
 
 /** A seek's colour by which way it goes: green on, red back. */
 fun seekTint(by: Double) = if (by < 0) Color(0xFFFF4D4D) else Color(0xFF22C55E)
+
+/** Its stretch of the bar. Apart from each other, and from the played part's red, to colour-blind eyes too. */
+private val Span.tint
+    get() = when (this) {
+        Span.RECAP -> Color(0xFF22B8CF)
+        Span.INTRO -> Color(0xFFFFC93C)
+        Span.CREDITS -> Color(0xFFA970FF)
+    }
+
+/** The recap, intro and credits on the player's bar, [thick] from [top]: over the played part too, so each stays where it is once passed. */
+fun DrawScope.drawSkips(skips: List<Intro>, duration: Double, top: Float, thick: Float) {
+    if (duration > 0) skips.forEach { s ->
+        // Credits in the first half are a mistake in the data, as in skipAt.
+        if (s.start >= duration || (s.span == Span.CREDITS && s.start < duration / 2)) return@forEach
+        val from = (size.width * s.start / duration).toFloat()
+        val to = (size.width * minOf(s.end, duration) / duration).toFloat()
+        // A few seconds of a long film is still a dot, not a hair.
+        drawRoundRect(s.span.tint, Offset(minOf(from, size.width - thick), top), Size(maxOf(to - from, thick), thick), CornerRadius(thick / 2))
+    }
+}
 
 /** Episodes in a row with nobody touching the player, the one ending included, before it asks whether anyone is there. */
 const val STILL_AFTER = 3

@@ -74,7 +74,7 @@ private const val FIRST_SOURCES = 5
 
 @OptIn(androidx.compose.foundation.ExperimentalFoundationApi::class)
 @Composable
-fun DetailScreen(initial: Title, watch: Watch, onBack: () -> Unit, onOrder: (WatchOrder) -> Unit, onOpen: (Title) -> Unit, onPerson: (CastMember) -> Unit, onStudio: (Studio) -> Unit) {
+fun DetailScreen(initial: Title, watch: Watch, onBack: () -> Unit, onOrder: (WatchOrder) -> Unit, onOpen: (Title) -> Unit, onPerson: (CastMember) -> Unit, onStudio: (Studio) -> Unit, onAddons: () -> Unit) {
     val scope = rememberCoroutineScope()
     var title by remember(initial.imdb) { mutableStateOf(initial) }
     LaunchedEffect(initial.imdb) { Meta.title(initial.imdb, initial.kind) { title = it }?.let { title = it } }
@@ -147,6 +147,9 @@ fun DetailScreen(initial: Title, watch: Watch, onBack: () -> Unit, onOrder: (Wat
     var addon by remember(title.imdb) { mutableStateOf<String?>(null) }
     val addons = hits.orEmpty().map { it.addon }.filter { it.isNotEmpty() }.distinct()
     val shown = hits.orEmpty().filter { (quality == null || it.quality == quality) && (addon == null || it.addon == addon) }
+    val addonList by Addons.list.collectAsState()
+    /** Nothing on this TV to ask for sources: the page says how to add some. Not to a kids profile, which can't. */
+    val noSources = remember(addonList, hits) { !Addons.hasStreams } && shown.isEmpty() && !Kids.on
     /** The releases' language, by its code; empty is any language. */
     var lang by rememberSaveable(title.imdb) { mutableStateOf("") }
     fun searchLang() = LANGS.find { it.code == lang }
@@ -403,10 +406,20 @@ fun DetailScreen(initial: Title, watch: Watch, onBack: () -> Unit, onOrder: (Wat
                             certificate?.let { CertificateBadge(it) }
                             if (seen) WatchedBadge(finished)
                         }
-                        (plotHere ?: title.plot)?.let { Text(it, Modifier.padding(top = 12.dp), style = Type.body.copy(color = Ink.text.copy(alpha = 0.82f)), maxLines = 4, overflow = TextOverflow.Ellipsis) }
-                        if (title.cast.isNotEmpty()) People("Starring", title.cast.take(4).joinToString(", "))
-                        if (title.directors.isNotEmpty()) Crew(if (title.isSeries) "Creators" else "Director", title.directors.take(2), tmdb?.directors.orEmpty(), onPerson.takeUnless { Kids.on })
-                        title.awards?.let { People("Awards", it) }
+                        (plotHere ?: title.plot)?.let { Text(it, Modifier.padding(top = 12.dp), style = Type.body.copy(color = Ink.text.copy(alpha = 0.82f)), maxLines = if (noSources) 2 else 4, overflow = TextOverflow.Ellipsis) }
+                        if (noSources) {
+                            // In the place of the people, or the buttons under it were off the screen.
+                            Text("No sources added yet", Modifier.padding(top = 16.dp), style = Type.label.copy(fontWeight = FontWeight.SemiBold))
+                            Text(
+                                // Names no addon, and points to none: which one is the viewer's own choice.
+                                "Watchly is only a player and comes with no sources. Check the internet for a streaming addon you trust, then add its link here. Only watch what you have the right to watch.",
+                                Modifier.padding(top = 4.dp), style = Type.meta.copy(color = Ink.muted),
+                            )
+                        } else {
+                            if (title.cast.isNotEmpty()) People("Starring", title.cast.take(4).joinToString(", "))
+                            if (title.directors.isNotEmpty()) Crew(if (title.isSeries) "Creators" else "Director", title.directors.take(2), tmdb?.directors.orEmpty(), onPerson.takeUnless { Kids.on })
+                            title.awards?.let { People("Awards", it) }
+                        }
                     }
                     // Back up from the seasons or the cast: the button the remote left, or Play — not whichever sits above.
                     Row(
@@ -445,7 +458,7 @@ fun DetailScreen(initial: Title, watch: Watch, onBack: () -> Unit, onOrder: (Wat
                             )
                         } else if (upNext != null) {
                             val picked = episode?.id == upNext.id
-                            val none = shown.isEmpty() && !(busy && picked) && (earlyNone == upNext.id || picked && hits != null)
+                            val none = shown.isEmpty() && !(busy && picked) && (noSources || earlyNone == upNext.id || picked && hits != null)
                             TvButton(
                                 label = if (busy && picked && shown.isEmpty()) "Finding sources…"
                                     else if (none) "No sources"
@@ -467,6 +480,7 @@ fun DetailScreen(initial: Title, watch: Watch, onBack: () -> Unit, onOrder: (Wat
                                 small = true,
                             )
                         }
+                        if (noSources) TvButton("Add an addon", onAddons, icon = L.drawable.lucide_ic_puzzle, primary = true)
                         TvButton(
                             label = if (inList) "In My List" else "My List",
                             onClick = { SavedStore.toggle(title) },
@@ -587,7 +601,8 @@ fun DetailScreen(initial: Title, watch: Watch, onBack: () -> Unit, onOrder: (Wat
             // An episode's sources take the screen, as the episodes above them did. A film's are a list
             // straight under the tabs: the page moves a row at a time with the remote, no further.
             val pinSources = if (underEpisodes) Modifier.onFocusEnter { pin(sourcesAt) } else Modifier
-            if (playing) item(key = "sources-head") {
+            // Said by the buttons already when there is nothing to ask.
+            if (playing && !noSources) item(key = "sources-head") {
                 Column(pinSources.padding(start = Safe.x + 12.dp, end = Safe.x, top = if (underEpisodes) 26.dp else 14.dp)) {
                     if (title.isSeries) episode?.let {
                         Text("Sources for S${it.season}:E${it.episode}", Modifier.padding(bottom = 4.dp), style = Type.title.copy(fontWeight = FontWeight.Bold))

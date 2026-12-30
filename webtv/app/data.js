@@ -289,10 +289,13 @@ const PLAY_GRACE_MS = 1000;
 // What finds streams besides addons (servers.js): each takes (type, videoId) and gives functions, one to a source,
 // that answer a Promise of hits.
 const sourceFinders = [];
+function toAsk(type, videoId) {
+  return serving('stream', type, videoId).map(a => () => TV.getJSON(a.url + '/stream/' + type + '/' + enc(videoId) + '.json', 30000).then(r => toHits(r.streams, type, a)))
+    .concat([].concat.apply([], sourceFinders.map(f => f(type, videoId))));
+}
 // Its answer once every addon has; .soon is the same as soon as it is good enough to play from (Search.kt's quickest).
 function findSources(type, videoId, onSome) {
-  const from = serving('stream', type, videoId).map(a => () => TV.getJSON(a.url + '/stream/' + type + '/' + enc(videoId) + '.json', 30000).then(r => toHits(r.streams, type, a)))
-    .concat([].concat.apply([], sourceFinders.map(f => f(type, videoId))));
+  const from = toAsk(type, videoId);
   let all = [], enough, timer = 0;
   const answer = () => ({ hits: rankHits(all), addons: from.length });
   const soon = new Promise(r => { enough = r; });
@@ -1177,8 +1180,14 @@ function totalRuntime(films) {
 }
 
 /* ---------- Recaps, intros and credits (IntroDb): introdb.app, then TheIntroDB ---------- */
-// Each stretch worth skipping, by its button's words: what introdb.app and TheIntroDB call it.
-const SPANS = { 'Skip recap': ['recap', 'recap'], 'Skip intro': ['intro', 'intro'], 'Skip credits': ['outro', 'credits'] };
+// Each stretch worth skipping, by its button's words: what introdb.app and TheIntroDB call it, and its colour on the bar
+// (PlayerParts.kt's tint) — apart from each other, and from the played part's red, to colour-blind eyes too.
+const SPANS = { 'Skip recap': ['recap', 'recap', '#22B8CF'], 'Skip intro': ['intro', 'intro', '#FFC93C'], 'Skip credits': ['outro', 'credits', '#A970FF'] };
+// Where each is on the bar of a film [d] long, in percent. Credits in the first half are a mistake in the data, as in skipAt.
+function onBar(list, d) {
+  return d > 0 ? list.filter(x => x.start < d && (x.span !== 'Skip credits' || x.start >= d / 2))
+    .map(x => ({ left: x.start / d * 100, width: (Math.min(x.end, d) - x.start) / d * 100, colour: SPANS[x.span][2] })) : [];
+}
 const skips = {};
 // Nothing after it: credits with no scene behind them, whose skip is the next episode.
 function toTheEnd(x, d) { return d > 0 && x.end > d - 15; }

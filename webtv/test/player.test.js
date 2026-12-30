@@ -9,7 +9,7 @@ const vm = require('vm');
 const ctx = vm.createContext({ console, setTimeout, clearTimeout, navigator: { language: 'en' }, localStorage: { getItem: () => null, setItem() {}, removeItem() {} }, TV: {} });
 ctx.window = ctx;
 const read = f => fs.readFileSync(path.join(__dirname, '../app', f), 'utf8');
-vm.runInContext(read('core.js') + read('data.js') + '\nObject.assign(this, { skipsOf, skipAt, toTheEnd, parseContentGuide, withoutSounds });', ctx);
+vm.runInContext(read('core.js') + read('data.js') + '\nObject.assign(this, { skipsOf, skipAt, toTheEnd, onBar, parseContentGuide, withoutSounds });', ctx);
 const plain = x => JSON.parse(JSON.stringify(x)), yes = () => true, no = () => false;
 
 (async () => {
@@ -36,6 +36,9 @@ const plain = x => JSON.parse(JSON.stringify(x)), yes = () => true, no = () => f
   const intro = { start: 60, end: 90, span: 'Skip intro' };
   assert.strictEqual(ctx.skipAt([intro, before], 58.5, 2600, no), intro);
   assert.strictEqual(ctx.skipAt([intro], 70, 92, yes), null, 'to the video’s end: someone else’s cut');
+  // On the bar: to its end and no further, nothing past it, no credits in the first half, and none while the length isn't known.
+  assert.deepStrictEqual(plain(ctx.onBar([{ start: 0, end: 250, span: 'Skip intro' }, toEnd], 2500)), [{ left: 0, width: 10, colour: '#FFC93C' }, { left: 96, width: 4, colour: '#A970FF' }]);
+  assert.deepStrictEqual([ctx.onBar([before], 6000).length, ctx.onBar([before], 2000).length, ctx.onBar([before], 0).length, ctx.onBar([before], NaN).length], [0, 0, 0, 0]);
   console.log('ok: skips');
 
   const votes = o => Object.keys(o).map(k => ({ severityLevel: k, voteCount: o[k] }));
