@@ -1510,3 +1510,5 @@ Gece modu
 Biri konuştuğunda dokun
 Altyazılar daha erken
 Altyazılar daha geç
+Uygula
+Ses

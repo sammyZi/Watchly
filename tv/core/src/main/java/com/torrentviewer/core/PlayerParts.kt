@@ -60,33 +60,43 @@ fun soundOut(audio: AudioManager): String? {
 /** How long what a film holds stays up as it starts, once all of it is there. */
 private const val WARNINGS_MS = 5_000L
 
+/** How many lines' turns one line takes to settle, so each is still coming in as the next ones start. */
+private const val LINE_TURNS = 4f
+
 /**
- * What the film holds: the bar draws itself down, then the lines come one by one; they leave the same way backwards.
- * Gone at once when something else needs the corner ([clear] false), and back after unless it had all been shown.
- * [scale]: larger for across the room.
+ * What the film holds: the bar glides down, and just behind it each line fades in as it slides down to its place, the
+ * next one starting before it has settled; they leave the same way backwards. Gone at once when something else needs
+ * the corner ([clear] false), and back after unless it had all been shown. [scale]: larger for across the room.
  */
 @Composable
 fun Warnings(certificate: String?, list: List<ContentWarning>, clear: Boolean, onDone: () -> Unit, modifier: Modifier = Modifier, scale: Float = 1f) {
-    // Up to 1 is the bar; each whole number after it, one more line.
+    // Counted in lines' turns: a line starts at its own number.
     val shown = remember { Animatable(0f) }
-    val all = 1f + list.size + if (certificate != null) 1 else 0
+    val all = list.size + (if (certificate != null) 1 else 0) + LINE_TURNS
     var read by remember { mutableStateOf(false) }
     LaunchedEffect(clear) {
         if (clear && !read) {
-            shown.animateTo(all, tween((all * 300).toInt(), easing = LinearEasing))
+            shown.animateTo(all, tween((all * 170).toInt(), easing = LinearEasing))
             read = true
             delay(WARNINGS_MS)
-            shown.animateTo(0f, tween((all * 200).toInt(), easing = LinearEasing))
+            shown.animateTo(0f, tween((all * 100).toInt(), easing = LinearEasing))
         } else shown.animateTo(0f, tween(150))
         if (read) onDone()
     }
-    fun line(i: Int) = Modifier.graphicsLayer { alpha = (shown.value - 1 - i).coerceIn(0f, 1f) }
+    /** How far along a part is that starts at [from] and takes [turns]. */
+    fun part(from: Float, turns: Float) = FastOutSlowInEasing.transform(((shown.value - from) / turns).coerceIn(0f, 1f))
+    fun line(i: Int) = Modifier.graphicsLayer {
+        val p = part(i + 0.5f, LINE_TURNS - 0.5f)
+        alpha = p
+        translationY = (p - 1f) * 12.dp.toPx() * scale
+    }
     val small = Type.meta.copy(fontSize = 11.sp * scale, lineHeight = 17.sp * scale, color = Color.White.copy(alpha = 0.6f))
     val strong = SpanStyle(color = Color.White.copy(alpha = 0.9f), fontWeight = FontWeight.SemiBold)
     Row(modifier.height(IntrinsicSize.Min)) {
         Box(
             Modifier.width(2.dp * scale).fillMaxHeight().graphicsLayer {
-                scaleY = FastOutSlowInEasing.transform(shown.value.coerceIn(0f, 1f))
+                scaleY = part(0f, all - 1f)
+                alpha = part(0f, 2f)
                 transformOrigin = TransformOrigin(0.5f, 0f)
             }.background(Ink.accent, CircleShape),
         )

@@ -1510,3 +1510,5 @@ Modalità notte
 Tocca quando qualcuno parla
 Sottotitoli prima
 Sottotitoli dopo
+Applica
+Suono

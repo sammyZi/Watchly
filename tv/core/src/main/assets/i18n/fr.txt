@@ -1510,3 +1510,5 @@ Mode nuit
 Touchez quand quelqu'un parle
 Sous-titres plus tôt
 Sous-titres plus tard
+Appliquer
+Son

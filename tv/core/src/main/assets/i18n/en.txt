@@ -1510,3 +1510,5 @@ Night mode
 Tap when someone speaks
 Subtitles earlier
 Subtitles later
+Apply
+Sound

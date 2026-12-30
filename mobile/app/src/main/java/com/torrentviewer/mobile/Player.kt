@@ -55,7 +55,6 @@ import androidx.compose.foundation.layout.wrapContentHeight
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
@@ -2784,7 +2783,7 @@ private fun CastingCard(
     }
 }
 
-/** Subtitles and audio down the right of the picture, a tab each, as the episode list sits. */
+/** Audio and subtitles as Netflix's phone app has them: side by side over the dimmed film, Cancel and Apply at the foot. */
 @Composable
 private fun TracksPanel(
     tracks: Tracks?,
@@ -2810,83 +2809,136 @@ private fun TracksPanel(
     onSyncLine: () -> Unit,
     onDismiss: () -> Unit,
 ) {
-    var tab by remember { mutableStateOf("subtitles") }
-    // Timing and size leave the list for a bar at the top: they are judged by the words at the foot of the picture.
-    var adjusting by remember { mutableStateOf(false) }
-    if (adjusting && subtitle != null) {
-        SubtitleBar(delay, onDelay, subSize, onSubSize, canSync, syncNote, onSyncLine, onBack = { adjusting = false }, onDismiss)
+    // Timing, size and sound leave the lists for a bar at the top: they are judged by the film itself.
+    var adjusting by remember { mutableStateOf<String?>(null) }
+    if (adjusting == "subtitles" && subtitle != null) {
+        SubtitleBar(delay, onDelay, subSize, onSubSize, canSync, syncNote, onSyncLine, onBack = { adjusting = null }, onDismiss)
+        return
+    }
+    if (adjusting == "sound") {
+        SoundBar(nightMode, onNightMode, equalizer, onEqualizer, audioDelay, soundTo, onAudioDelay, onBack = { adjusting = null }, onDismiss)
         return
     }
     BackHandler(onBack = onDismiss)
-    val faint = Color.White.copy(alpha = 0.55f)
-    Box(Modifier.fillMaxSize()) {
-        // The picture stays in view beside the list; a tap on it closes the list.
-        Box(Modifier.fillMaxSize().background(Color.Black.copy(alpha = 0.35f)).pointerInput(Unit) { awaitEachGesture { awaitFirstDown().consume(); onDismiss() } })
-        Column(
-            Modifier.align(Alignment.CenterEnd).fillMaxHeight().widthIn(max = 420.dp).fillMaxWidth(0.9f)
-                .background(Color(0xF2101012)).pointerInput(Unit) { awaitEachGesture { awaitFirstDown().consume() } }
-                .windowInsetsPadding(WindowInsets.safeDrawing).padding(start = 16.dp, end = 12.dp, top = 12.dp),
-        ) {
-            Row(Modifier.fillMaxWidth().padding(bottom = 10.dp), verticalAlignment = Alignment.CenterVertically) {
-                Row(Modifier.weight(1f).clip(RoundedCornerShape(12.dp)).background(Color.White.copy(alpha = 0.07f)).padding(4.dp)) {
-                    listOf("subtitles" to "Subtitles", "audio" to "Audio").forEach { (key, label) ->
-                        val on = tab == key
-                        Tap({ tab = key }, Modifier.weight(1f).semantics { selected = on }, RoundedCornerShape(9.dp)) {
-                            Text(
-                                label,
-                                Modifier.fillMaxWidth().background(if (on) Color.White.copy(alpha = 0.16f) else Color.Transparent).padding(vertical = 9.dp),
-                                style = Type.label.copy(color = if (on) Color.White else faint, fontWeight = if (on) FontWeight.Bold else FontWeight.Medium),
-                                textAlign = TextAlign.Center,
-                                maxLines = 1,
-                            )
-                        }
-                    }
-                }
-                Spacer(Modifier.width(8.dp))
-                PanelIcon(L.drawable.lucide_ic_x, "Close", onDismiss)
+    // Picked here, played once applied. Another found or chosen meanwhile starts them over.
+    var pickedSub by remember(subtitle) { mutableStateOf(subtitle) }
+    var pickedAudio by remember(audio) { mutableStateOf(audio) }
+    fun apply() {
+        if (pickedSub != subtitle) onSubtitle(pickedSub)
+        pickedAudio?.let { if (it != audio) onAudio(it) }
+    }
+    Column(
+        Modifier.fillMaxSize().background(Color.Black.copy(alpha = 0.86f)).pointerInput(Unit) { awaitEachGesture { awaitFirstDown().consume() } }
+            .windowInsetsPadding(WindowInsets.safeDrawing).padding(start = 32.dp, end = 32.dp, top = 20.dp, bottom = 12.dp),
+    ) {
+        Row(Modifier.weight(1f), horizontalArrangement = Arrangement.spacedBy(40.dp)) {
+            val sounds = tracks?.audio.orEmpty()
+            Choices("Audio", sounds.indexOfFirst { it.id == audio } - 1, Modifier.weight(1f)) {
+                if (sounds.isEmpty()) item { Note("No audio tracks reported yet.") }
+                items(sounds) { t -> TrackRow(t.name, t.id == pickedAudio) { pickedAudio = t.id } }
             }
-            if (tab == "subtitles") {
-                val list = tracks?.subtitles.orEmpty()
-                // Opens on the one picked, with the one above it in sight: a file can hold dozens.
-                val state = rememberLazyListState(list.indexOfFirst { it.id == subtitle }.coerceAtLeast(0))
-                LazyColumn(Modifier.weight(1f), state = state, verticalArrangement = Arrangement.spacedBy(4.dp), contentPadding = PaddingValues(bottom = 8.dp)) {
-                    item { TrackRow("Off", subtitle == null) { onSubtitle(null) } }
-                    items(list) { t -> TrackRow(t.name, t.id == subtitle) { onSubtitle(t.id) } }
-                }
-                // Always in reach, however long the list is.
-                Row(Modifier.fillMaxWidth().padding(vertical = 10.dp), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                    PanelButton(L.drawable.lucide_ic_search, "Find online", Modifier.weight(1f), onClick = onFind)
-                    if (subtitle != null) PanelButton(L.drawable.lucide_ic_sliders_horizontal, "Timing and size", Modifier.weight(1f)) { adjusting = true }
-                }
-            } else LazyColumn(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp), contentPadding = PaddingValues(bottom = 12.dp)) {
-                val list = tracks?.audio.orEmpty()
-                if (list.isEmpty()) item { Note("No audio tracks reported yet.", Modifier.padding(start = 14.dp)) }
-                items(list) { t -> TrackRow(t.name, t.id == audio) { onAudio(t.id) } }
-                item { Box(Modifier.padding(horizontal = 14.dp, vertical = 10.dp).fillMaxWidth().height(1.dp).background(Color.White.copy(alpha = 0.1f))) }
-                item { TrackRow("Night mode", nightMode, icon = L.drawable.lucide_ic_moon, hint = "Voices and quiet sounds louder, loud scenes held back.", onClick = onNightMode) }
-                if (com.torrentviewer.core.equalizerWorks) item { TrackRow("Equalizer", equalizer, icon = L.drawable.lucide_ic_sliders_vertical, onClick = onEqualizer) }
-                // Sound against picture, as the subtitles' own timing: the value resets it.
-                item {
-                    Row(Modifier.fillMaxWidth().padding(start = 14.dp), verticalAlignment = Alignment.CenterVertically) {
-                        Lc(L.drawable.lucide_ic_timer, tint = Ink.muted, size = 20.dp)
-                        Column(Modifier.weight(1f).padding(start = 14.dp, end = 8.dp)) {
-                            Text("Timing", style = Type.label.copy(color = Color.White, fontWeight = FontWeight.Medium))
-                            soundTo?.let { Text("Kept for $it.", style = Type.meta.copy(color = faint), maxLines = 1, overflow = TextOverflow.Ellipsis) }
-                        }
-                        Stepper(
-                            null, "%+.2f s".format(audioDelay / 1000.0), audioDelay != 0L,
-                            L.drawable.lucide_ic_minus, "Sound earlier", { onAudioDelay(audioDelay - AUDIO_STEP) },
-                            L.drawable.lucide_ic_plus, "Sound later", { onAudioDelay(audioDelay + AUDIO_STEP) },
-                            onReset = { onAudioDelay(0) },
-                        )
-                    }
-                }
+            val words = tracks?.subtitles.orEmpty()
+            // "Off" comes first, so a track's own number is already the line above it.
+            Choices("Subtitles", words.indexOfFirst { it.id == subtitle }, Modifier.weight(1f)) {
+                item { TrackRow("Off", pickedSub == null) { pickedSub = null } }
+                items(words) { t -> TrackRow(t.name, t.id == pickedSub) { pickedSub = t.id } }
             }
+        }
+        Row(Modifier.fillMaxWidth().padding(top = 10.dp), verticalAlignment = Alignment.CenterVertically) {
+            // Each goes on with what is picked, as if it had been applied. They slide where a language's words are long.
+            Row(Modifier.weight(1f).horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                TextAction(L.drawable.lucide_ic_search, "Find online") { apply(); onFind() }
+                if (pickedSub != null) TextAction(L.drawable.lucide_ic_sliders_horizontal, "Timing and size") { apply(); adjusting = "subtitles" }
+                TextAction(L.drawable.lucide_ic_volume_2, "Sound") { apply(); adjusting = "sound" }
+            }
+            Spacer(Modifier.width(12.dp))
+            FootButton("Cancel", Color(0xFF333333), Color.White, onDismiss)
+            Spacer(Modifier.width(10.dp))
+            FootButton("Apply", Color.White, Color.Black) { apply(); onDismiss() }
         }
     }
 }
 
-/** The subtitles' timing and size on a bar at the top of the picture, the words themselves in the clear below it. */
+/** One list under its heading, opened on line [from], the one above the one picked: a file can hold dozens. */
+@Composable
+private fun Choices(heading: String, from: Int, modifier: Modifier, lines: androidx.compose.foundation.lazy.LazyListScope.() -> Unit) {
+    Column(modifier) {
+        Text(heading, Modifier.padding(bottom = 8.dp), style = Type.display.copy(fontSize = 20.sp), maxLines = 1)
+        LazyColumn(Modifier.weight(1f), state = rememberLazyListState(from.coerceAtLeast(0)), content = lines)
+    }
+}
+
+/** An icon and its word with nothing drawn round them, as the player's own buttons are. */
+@Composable
+private fun TextAction(@DrawableRes icon: Int, label: String, onClick: () -> Unit) {
+    Tap(onClick, shape = RoundedCornerShape(4.dp)) { pressed ->
+        Row(Modifier.heightIn(min = 44.dp).padding(end = 16.dp), verticalAlignment = Alignment.CenterVertically) {
+            val ink = Color.White.copy(alpha = if (pressed) 1f else 0.8f)
+            Lc(icon, tint = ink, size = 18.dp)
+            Text(label, Modifier.padding(start = 8.dp), style = Type.label.copy(fontSize = 14.sp, color = ink, fontWeight = FontWeight.Medium), maxLines = 1, softWrap = false)
+        }
+    }
+}
+
+@Composable
+private fun FootButton(label: String, fill: Color, ink: Color, onClick: () -> Unit) {
+    Tap(onClick, shape = RoundedCornerShape(4.dp)) { pressed ->
+        Box(Modifier.background(fill.copy(alpha = if (pressed) 0.8f else 1f)).height(44.dp).widthIn(min = 92.dp).padding(horizontal = 18.dp), contentAlignment = Alignment.Center) {
+            Text(label, style = Type.label.copy(color = ink, fontWeight = FontWeight.Bold), maxLines = 1, softWrap = false)
+        }
+    }
+}
+
+/** Controls on a bar at the top of the picture, the film in the clear below it: a tap there closes it. */
+@Composable
+private fun OverBar(onBack: () -> Unit, onDismiss: () -> Unit, steppers: @Composable () -> Unit, under: @Composable androidx.compose.foundation.layout.RowScope.() -> Unit) {
+    BackHandler(onBack = onBack)
+    Box(Modifier.fillMaxSize().pointerInput(Unit) { awaitEachGesture { awaitFirstDown().consume(); onDismiss() } }.windowInsetsPadding(WindowInsets.safeDrawing).padding(12.dp)) {
+        Column(
+            Modifier.align(Alignment.TopCenter).widthIn(max = 620.dp).fillMaxWidth().clip(RoundedCornerShape(8.dp)).background(Color.Black.copy(alpha = 0.86f))
+                .pointerInput(Unit) { awaitEachGesture { awaitFirstDown().consume() } }.padding(10.dp),
+            horizontalAlignment = Alignment.CenterHorizontally,
+        ) {
+            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                PanelIcon(L.drawable.lucide_ic_arrow_left, "Back", onBack)
+                Row(Modifier.weight(1f), horizontalArrangement = Arrangement.SpaceEvenly) { steppers() }
+                PanelIcon(L.drawable.lucide_ic_x, "Close", onDismiss)
+            }
+            Row(Modifier.padding(top = 8.dp), verticalAlignment = Alignment.CenterVertically, content = under)
+        }
+    }
+}
+
+/** Night mode, the equalizer and the sound's timing, heard on the film as they change. */
+@Composable
+private fun SoundBar(
+    nightMode: Boolean,
+    onNightMode: () -> Unit,
+    equalizer: Boolean,
+    onEqualizer: () -> Unit,
+    delay: Long,
+    soundTo: String?,
+    onDelay: (Long) -> Unit,
+    onBack: () -> Unit,
+    onDismiss: () -> Unit,
+) = OverBar(onBack, onDismiss, steppers = {
+    // Sound against picture, as the subtitles' own timing: the value resets it.
+    Stepper(
+        "Timing", "%+.2f s".format(delay / 1000.0), delay != 0L,
+        L.drawable.lucide_ic_minus, "Sound earlier", { onDelay(delay - AUDIO_STEP) },
+        L.drawable.lucide_ic_plus, "Sound later", { onDelay(delay + AUDIO_STEP) },
+        onReset = { onDelay(0) },
+    )
+}) {
+    PanelButton(L.drawable.lucide_ic_moon, "Night mode", on = nightMode, onClick = onNightMode)
+    if (com.torrentviewer.core.equalizerWorks) {
+        Spacer(Modifier.width(8.dp))
+        PanelButton(L.drawable.lucide_ic_sliders_vertical, "Equalizer", on = equalizer, onClick = onEqualizer)
+    }
+    soundTo?.let { Text("Kept for $it.", Modifier.weight(1f, fill = false).padding(horizontal = 12.dp), style = Type.meta.copy(color = Color.White.copy(alpha = 0.55f)), maxLines = 2, overflow = TextOverflow.Ellipsis) }
+}
+
+/** The subtitles' timing and size, the words themselves in the clear below them. */
 @Composable
 private fun SubtitleBar(
     delay: Long,
@@ -2898,49 +2950,33 @@ private fun SubtitleBar(
     onSyncLine: () -> Unit,
     onBack: () -> Unit,
     onDismiss: () -> Unit,
-) {
-    BackHandler(onBack = onBack)
-    Box(Modifier.fillMaxSize().pointerInput(Unit) { awaitEachGesture { awaitFirstDown().consume(); onDismiss() } }.windowInsetsPadding(WindowInsets.safeDrawing).padding(12.dp)) {
-        Column(
-            Modifier.align(Alignment.TopCenter).widthIn(max = 620.dp).fillMaxWidth().clip(RoundedCornerShape(18.dp)).background(Color(0xE6101012))
-                .pointerInput(Unit) { awaitEachGesture { awaitFirstDown().consume() } }.padding(10.dp),
-            horizontalAlignment = Alignment.CenterHorizontally,
-        ) {
-            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                PanelIcon(L.drawable.lucide_ic_arrow_left, "Back", onBack)
-                Row(Modifier.weight(1f), horizontalArrangement = Arrangement.SpaceEvenly) {
-                    // A tenth of a second a tap, the value resets it.
-                    Stepper(
-                        "Timing", "%+.1f s".format(delay / 1000.0), delay != 0L,
-                        L.drawable.lucide_ic_minus, "Subtitles earlier", { onDelay(delay - 100) },
-                        L.drawable.lucide_ic_plus, "Subtitles later", { onDelay(delay + 100) },
-                        onReset = { onDelay(0) },
-                    )
-                    Stepper(
-                        "Size", size.replaceFirstChar(Char::uppercase), false,
-                        L.drawable.lucide_ic_a_arrow_down, "Smaller subtitles", { onSize(-1) },
-                        L.drawable.lucide_ic_a_arrow_up, "Bigger subtitles", { onSize(1) },
-                    )
-                }
-                PanelIcon(L.drawable.lucide_ic_x, "Close", onDismiss)
-            }
-            // The by-ear way, and what the last tap of it did.
-            Row(Modifier.padding(top = 8.dp), verticalAlignment = Alignment.CenterVertically) {
-                if (canSync) PanelButton(L.drawable.lucide_ic_ear, "Tap when someone speaks", onClick = onSyncLine)
-                val line = if (canSync) note?.first else "Built into the video: use − and +."
-                line?.let {
-                    val ink = if (!canSync) Color.White.copy(alpha = 0.55f) else if (note?.second == true) Color(0xFF22C55E) else Color(0xFFF59E0B)
-                    Text(it, Modifier.weight(1f, fill = false).padding(horizontal = 12.dp), style = Type.meta.copy(color = ink), maxLines = 2, overflow = TextOverflow.Ellipsis)
-                }
-            }
-        }
+) = OverBar(onBack, onDismiss, steppers = {
+    // A tenth of a second a tap, the value resets it.
+    Stepper(
+        "Timing", "%+.1f s".format(delay / 1000.0), delay != 0L,
+        L.drawable.lucide_ic_minus, "Subtitles earlier", { onDelay(delay - 100) },
+        L.drawable.lucide_ic_plus, "Subtitles later", { onDelay(delay + 100) },
+        onReset = { onDelay(0) },
+    )
+    Stepper(
+        "Size", size.replaceFirstChar(Char::uppercase), false,
+        L.drawable.lucide_ic_a_arrow_down, "Smaller subtitles", { onSize(-1) },
+        L.drawable.lucide_ic_a_arrow_up, "Bigger subtitles", { onSize(1) },
+    )
+}) {
+    // The by-ear way, and what the last tap of it did.
+    if (canSync) PanelButton(L.drawable.lucide_ic_ear, "Tap when someone speaks", onClick = onSyncLine)
+    val line = if (canSync) note?.first else "Built into the video: use − and +."
+    line?.let {
+        val ink = if (!canSync) Color.White.copy(alpha = 0.55f) else if (note?.second == true) Color(0xFF22C55E) else Color(0xFFF59E0B)
+        Text(it, Modifier.weight(1f, fill = false).padding(horizontal = 12.dp), style = Type.meta.copy(color = ink), maxLines = 2, overflow = TextOverflow.Ellipsis)
     }
 }
 
 /** A value between its two buttons, under what it is ([label]). [onReset]: a tap on the value puts it back; [changed] lights it. */
 @Composable
 private fun Stepper(
-    label: String?, value: String, changed: Boolean,
+    label: String, value: String, changed: Boolean,
     @DrawableRes less: Int, lessLabel: String, onLess: () -> Unit,
     @DrawableRes more: Int, moreLabel: String, onMore: () -> Unit,
     onReset: (() -> Unit)? = null,
@@ -2953,7 +2989,7 @@ private fun Stepper(
         Step(less, lessLabel, onLess)
         @Composable
         fun Value() = Column(Modifier.widthIn(min = 84.dp).padding(horizontal = 8.dp, vertical = 4.dp), horizontalAlignment = Alignment.CenterHorizontally) {
-            label?.let { Text(it, style = Type.meta.copy(color = Color.White.copy(alpha = 0.55f)), maxLines = 1) }
+            Text(label, style = Type.meta.copy(color = Color.White.copy(alpha = 0.55f)), maxLines = 1)
             Text(value, style = Type.label.copy(fontWeight = FontWeight.Bold, color = if (changed) Ink.accent else Color.White), maxLines = 1)
         }
         if (onReset != null) Tap(onReset, shape = RoundedCornerShape(8.dp)) { Value() } else Value()
@@ -2961,35 +2997,34 @@ private fun Stepper(
     }
 }
 
+/** [on]: white, for what can be switched on and off. */
 @Composable
-private fun PanelButton(@DrawableRes icon: Int, label: String, modifier: Modifier = Modifier, onClick: () -> Unit) {
-    Tap(onClick, modifier, RoundedCornerShape(12.dp)) { pressed ->
+private fun PanelButton(@DrawableRes icon: Int, label: String, on: Boolean = false, onClick: () -> Unit) {
+    Tap(onClick, Modifier.semantics { selected = on }, RoundedCornerShape(4.dp)) { pressed ->
+        val ink = if (on) Color.Black else Color.White
         Row(
-            Modifier.background(Color.White.copy(alpha = if (pressed) 0.2f else 0.1f)).heightIn(min = 46.dp).padding(horizontal = 14.dp),
+            Modifier.background(Color.White.copy(alpha = if (on) 1f else if (pressed) 0.24f else 0.14f)).heightIn(min = 44.dp).padding(horizontal = 14.dp),
             horizontalArrangement = Arrangement.Center, verticalAlignment = Alignment.CenterVertically,
         ) {
-            Lc(icon, tint = Color.White, size = 18.dp)
-            Text(label, Modifier.padding(start = 10.dp), style = Type.label.copy(color = Color.White, fontWeight = FontWeight.SemiBold), maxLines = 1, overflow = TextOverflow.Ellipsis)
+            Lc(icon, tint = ink, size = 18.dp)
+            Text(label, Modifier.padding(start = 10.dp), style = Type.label.copy(color = ink, fontWeight = FontWeight.SemiBold), maxLines = 1, overflow = TextOverflow.Ellipsis)
         }
     }
 }
 
-/** A line to pick, ticked when [on]. What follows a track's name — "AC3 6 ch" — goes under it, as [hint] does. */
+/** A line to pick as Netflix lists them: plain words, a tick before the one that's [on]. What follows a track's name — "AC3 6 ch" — is said fainter beside it. */
 @Composable
-internal fun TrackRow(label: String, on: Boolean, @DrawableRes icon: Int? = null, hint: String? = null, onClick: () -> Unit) {
-    val under = hint ?: label.substringAfterLast(" · ", "").ifEmpty { null }
-    val name = if (hint == null && under != null) label.substringBeforeLast(" · ") else label
-    Tap(onClick, Modifier.fillMaxWidth().semantics { selected = on }, RoundedCornerShape(12.dp)) { pressed ->
-        Row(
-            Modifier.fillMaxWidth().background(Color.White.copy(alpha = if (pressed) 0.18f else if (on) 0.12f else 0f)).heightIn(min = 50.dp).padding(horizontal = 14.dp, vertical = 8.dp),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            icon?.let { Lc(it, Modifier.padding(end = 14.dp), tint = if (on) Color.White else Ink.muted, size = 20.dp) }
-            Column(Modifier.weight(1f)) {
-                Text(name, style = Type.label.copy(color = if (on) Color.White else Color.White.copy(alpha = 0.8f), fontWeight = if (on) FontWeight.Bold else FontWeight.Medium), maxLines = 2, overflow = TextOverflow.Ellipsis)
-                under?.let { Text(it, Modifier.padding(top = 1.dp), style = Type.meta.copy(color = Color.White.copy(alpha = 0.55f)), maxLines = 2, overflow = TextOverflow.Ellipsis) }
-            }
-            if (on) Lc(L.drawable.lucide_ic_check, Modifier.padding(start = 12.dp), tint = Ink.accent, size = 20.dp)
+internal fun TrackRow(label: String, on: Boolean, onClick: () -> Unit) {
+    val detail = label.substringAfterLast(" · ", "")
+    Tap(onClick, Modifier.fillMaxWidth().semantics { selected = on }, RoundedCornerShape(4.dp)) { pressed ->
+        Row(Modifier.fillMaxWidth().heightIn(min = 44.dp).padding(vertical = 6.dp), verticalAlignment = Alignment.CenterVertically) {
+            Box(Modifier.width(32.dp)) { if (on) Lc(L.drawable.lucide_ic_check, tint = Color.White, size = 20.dp) }
+            Text(
+                if (detail.isEmpty()) label else label.substringBeforeLast(" · "), Modifier.weight(1f, fill = false),
+                style = Type.label.copy(color = Color.White.copy(alpha = if (on || pressed) 1f else 0.6f), fontWeight = if (on) FontWeight.Bold else FontWeight.Medium),
+                maxLines = 2, overflow = TextOverflow.Ellipsis,
+            )
+            if (detail.isNotEmpty()) Text(detail, Modifier.padding(start = 10.dp).widthIn(max = 130.dp), style = Type.meta.copy(color = Color.White.copy(alpha = 0.45f)), maxLines = 1, overflow = TextOverflow.Ellipsis)
         }
     }
 }

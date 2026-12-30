@@ -1510,3 +1510,5 @@ Modo noturno
 Toque quando alguém falar
 Legendas mais cedo
 Legendas mais tarde
+Aplicar
+Som

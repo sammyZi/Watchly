@@ -1510,3 +1510,5 @@ Nachtmodus
 Tippen, wenn jemand spricht
 Untertitel früher
 Untertitel später
+Übernehmen
+Ton
