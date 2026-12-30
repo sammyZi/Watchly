@@ -380,9 +380,9 @@ public sealed partial class PlayerView
 }
 
 /// <summary>
-/// What a film holds, at the top left as it begins, drawn as the phone does: a bar comes down, its lines one after the
-/// other beside it, all stays for five seconds and goes the way it came. Only over a clear picture: it steps back for
-/// the controls, and is done if it had been read by then.
+/// What a film holds, at the top left as it begins, drawn as the phone does: a bar glides down, and just behind it each
+/// line fades in as it slides down to its place, the next one starting before it has settled. All stays for five seconds
+/// and goes the way it came. Only over a clear picture: it steps back for the controls, and is done if it had been read by then.
 /// </summary>
 public sealed class WarningsCard : Grid
 {
@@ -391,7 +391,8 @@ public sealed class WarningsCard : Grid
     readonly ScaleTransform down = new(1, 0);
     readonly StackPanel lines = new() { Margin = new Thickness(12, 0, 0, 0) };
     readonly DispatcherTimer hold = new() { Interval = TimeSpan.FromMilliseconds(PlayerExtras.WarningsMs) };
-    /// <summary>How much is drawn: 1 is the bar, and each line is one more.</summary>
+    readonly Border bar;
+    /// <summary>How much is drawn, in lines' turns: a line starts at its own number.</summary>
     double drawn;
     bool clear, read, over;
     int turn;
@@ -402,14 +403,14 @@ public sealed class WarningsCard : Grid
         HorizontalAlignment = HorizontalAlignment.Left;
         VerticalAlignment = VerticalAlignment.Top;
         Margin = new Thickness(24);
-        var bar = new Border { Width = 2, HorizontalAlignment = HorizontalAlignment.Left, RenderTransform = down, RenderTransformOrigin = RelativePoint.TopLeft };
+        bar = new Border { Width = 2, HorizontalAlignment = HorizontalAlignment.Left, RenderTransform = down, RenderTransformOrigin = RelativePoint.TopLeft };
         bar.SetResourceReference(Border.BackgroundProperty, "Accent");
         Children.Add(bar);
         Children.Add(lines);
-        hold.Tick += (_, _) => { hold.Stop(); over = true; To(0, All * 200); };
+        hold.Tick += (_, _) => { hold.Stop(); over = true; To(0, All * PlayerExtras.TurnOutMs); };
     }
 
-    double All => 1 + lines.Children.Count;
+    double All => lines.Children.Count - 1 + PlayerExtras.LineTurns;
 
     public void Fill(string? certificate, List<ContentWarning> held)
     {
@@ -420,7 +421,11 @@ public sealed class WarningsCard : Grid
         // In pieces, so each word is said in the viewer's language.
         foreach (var w in held)
             lines.Children.Add(new StackPanel { Orientation = Orientation.Horizontal, Children = { Text(w.What, 11, 0.9, FontWeight.SemiBold), Text("  ·  ", 11, 0.6, FontWeight.Medium), Text(w.Word, 11, 0.6, FontWeight.Medium) } });
-        foreach (var line in lines.Children) line.Margin = new Thickness(0, 2, 0, 2);
+        foreach (var line in lines.Children)
+        {
+            line.Margin = new Thickness(0, 2, 0, 2);
+            line.RenderTransform = new TranslateTransform();
+        }
         Paint();
         if (clear) Begin();
     }
@@ -444,7 +449,7 @@ public sealed class WarningsCard : Grid
         }
     }
 
-    void Begin() => To(All, All * 300, () => { read = true; hold.Start(); });
+    void Begin() => To(All, All * PlayerExtras.TurnInMs, () => { read = true; hold.Start(); });
 
     void To(double to, double ms, Action? then = null)
     {
@@ -460,7 +465,15 @@ public sealed class WarningsCard : Grid
 
     void Paint()
     {
-        down.ScaleY = Ease.GetSplineProgress(Math.Clamp(drawn, 0, 1));
-        for (var i = 0; i < lines.Children.Count; i++) lines.Children[i].Opacity = Math.Clamp(drawn - 1 - i, 0, 1);
+        // How far along a part is that starts at [from] and takes [turns].
+        double Part(double from, double turns) => Ease.GetSplineProgress(Math.Clamp((drawn - from) / turns, 0, 1));
+        down.ScaleY = Part(0, All);
+        bar.Opacity = Part(0, 2);
+        for (var i = 0; i < lines.Children.Count; i++)
+        {
+            var p = Part(i + 0.5, PlayerExtras.LineTurns - 0.5);
+            lines.Children[i].Opacity = p;
+            ((TranslateTransform)lines.Children[i].RenderTransform!).Y = (p - 1) * 12;
+        }
     }
 }

@@ -145,6 +145,9 @@ public static class PlayerExtras
     /// <summary>How long what a film holds stays up as it starts, once all of it is there.</summary>
     public const int WarningsMs = 5000;
 
+    /// <summary>How many lines' turns one line of it takes to settle, so each is still coming in as the next ones start; and a turn's ms, coming and going.</summary>
+    public const int LineTurns = 4, TurnInMs = 170, TurnOutMs = 100;
+
     /// <summary>
     /// What libVLC reads only as it starts, so another choice of these is another instance of it: the subtitles' look.
     /// And what night mode is, for when <see cref="SoundChain"/> turns it on.

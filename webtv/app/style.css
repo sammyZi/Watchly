@@ -636,8 +636,8 @@ body.playing #app > .page:not(.player), body.playing .rail { visibility: hidden;
 .warns { position: absolute; left: var(--sx); top: var(--sy); display: flex; font-size: 16.5rem; line-height: 25.5rem; font-weight: 500 !important; color: rgba(255,255,255,.6); pointer-events: none; z-index: 2; }
 .warns .wbar { width: 3rem; margin-right: 15rem; border-radius: 3rem; background: var(--accent); transform: scaleY(0); transform-origin: 50% 0; opacity: 0; }
 .warns.on .wbar { transform: none; opacity: 1; }
-.warns > div > div { opacity: 0; }
-.warns.on > div > div { opacity: 1; }
+.warns > div > div { opacity: 0; transform: translateY(-18rem); }
+.warns.on > div > div { opacity: 1; transform: none; }
 .warns b { color: rgba(255,255,255,.9); font-weight: 600 !important; }
 .warns .wcert { font-size: 18rem; color: #fff; font-weight: 700 !important; }
 .askstill { position: absolute; left: 0; top: 0; width: 100%; height: 100%; background: rgba(0,0,0,.88); display: flex; flex-direction: column; align-items: center; justify-content: center; text-align: center; z-index: 40; animation: fadein 200ms both; }

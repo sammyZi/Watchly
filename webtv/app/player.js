@@ -588,27 +588,31 @@ function playHit(ctx, hit, allHits) {
     swap(ticks, list.filter(c => c.at > 1 && c.at < d).map(c => h('div.tick', { style: 'left:' + c.at / d * 100 + '%' })));
   }
 
-  // What the film holds (PlayerParts.kt's Warnings): the bar draws itself down, then the lines come one by one; they leave
-  // the same way backwards. Gone at once when something else needs the corner, and back after unless it had all been shown.
+  // What the film holds (PlayerParts.kt's Warnings): the bar glides down, and just behind it each line fades in as it slides
+  // down to its place, the next one starting before it has settled; they leave the same way backwards. Gone at once when
+  // something else needs the corner, and back after unless it had all been shown.
   function warnings(cert, list) {
     if (!cert && !list.length) return;
     const lines = [cert ? h('div.wcert', { text: cert }) : null].concat(list.map(w => h('div', null, [h('b', { text: w.what }), '  ·  ', h('span', { text: w.word })]))).filter(Boolean);
-    warns = { el: h('div.warns', null, [h('div.wbar'), h('div', null, lines)]), parts: 1 + lines.length, since: 0 };
+    warns = { el: h('div.warns', null, [h('div.wbar'), h('div', null, lines)]), turns: lines.length + 3, since: 0 };
     el.appendChild(warns.el);
     warnMove(0);
   }
-  // Each part [ms] after the one before it, the last first when [back].
+  // A line starts [ms], its turn, after the one before it and takes three and a half of them; run in reverse when [back].
+  // All at once in none.
   function warnMove(ms, back) {
-    const all = [warns.el.firstChild].concat(Array.prototype.slice.call(warns.el.lastChild.children));
-    all.forEach((x, i) => { x.style.transition = ms ? 'opacity ' + ms + 'ms, transform ' + ms + 'ms' : 'opacity 150ms'; x.style.transitionDelay = (back ? all.length - 1 - i : i) * ms + 'ms'; });
+    const all = warns.turns, ease = back ? 'cubic-bezier(.8,0,.6,1)' : 'cubic-bezier(.4,0,.2,1)';
+    const part = (what, from, turns) => what + (ms ? ' ' + turns * ms + 'ms ' + ease + ' ' + (back ? all - from - turns : from) * ms + 'ms' : ' 150ms');
+    warns.el.firstChild.style.transition = part('opacity', 0, 2) + ', ' + part('transform', 0, all);
+    Array.prototype.forEach.call(warns.el.lastChild.children, (x, i) => { x.style.transition = part('opacity', i + 0.5, 3.5) + ', ' + part('transform', i + 0.5, 3.5); });
   }
   function warnTick() {
     const w = warns, clear = !bar && !showStats && !upNext && !askL && topLayer() === layer, passed = Date.now() - w.since;
     const gone = (ms, back) => { warnMove(ms, back); w.el.classList.remove('on'); };
     if (w.leaving) { if (Date.now() > w.leaving) { el.removeChild(w.el); warns = null; } return; }
-    if (clear && !w.since) { w.since = Date.now(); warnMove(300); w.el.classList.add('on'); }
-    else if (w.since && !clear) { gone(0); w.since = 0; if (passed >= w.parts * 300) w.leaving = Date.now() + 200; }
-    else if (w.since && passed >= w.parts * 300 + WARNINGS_MS) { gone(200, true); w.leaving = Date.now() + w.parts * 200 + 100; }
+    if (clear && !w.since) { w.since = Date.now(); warnMove(170); w.el.classList.add('on'); }
+    else if (w.since && !clear) { gone(0); w.since = 0; if (passed >= w.turns * 170) w.leaving = Date.now() + 200; }
+    else if (w.since && passed >= w.turns * 170 + WARNINGS_MS) { gone(100, true); w.leaving = Date.now() + w.turns * 100 + 100; }
   }
 
   /* ---- Seeking: the bar scrubs with growing steps; with the bar hidden, ±10 s and the flash ---- */
