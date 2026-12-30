@@ -134,6 +134,7 @@ import com.torrentviewer.core.ExoView
 import com.torrentviewer.core.Facts
 import com.torrentviewer.core.Secrets
 import com.torrentviewer.core.Ink
+import com.torrentviewer.core.Intro
 import com.torrentviewer.core.IntroDb
 import com.torrentviewer.core.Intros
 import com.torrentviewer.core.Kv
@@ -270,7 +271,15 @@ private const val SEEK_HOLD_MS = 45_000L
 /** A seek with no new connection and the player still starved this long reopens the stream. */
 private const val SEEK_CHECK_MS = 2500L
 
-/** A seek that has not landed: the player goes on reporting the old time until it does. */
+/** Its stretch of the bar. Apart from each other, and from the played part's red, to colour-blind eyes too. */
+private val Span.tint
+    get() = when (this) {
+        Span.RECAP -> Color(0xFF22B8CF)
+        Span.INTRO -> Color(0xFFFFC93C)
+        Span.CREDITS -> Color(0xFFA970FF)
+    }
+
+/** A seek that has not landed:the player goes on reporting the old time until it does. */
 private class Seeking(val target: Double, val from: Double, val since: Long, val connections: Long)
 
 private enum class Panel { CHAPTERS, TRACKS, SPEED, ASPECT, FIND, LANG, MORE, EPISODES, PARTY, SOURCES, EQUALIZER }
@@ -1433,6 +1442,7 @@ private fun Player(watch: Watch, sleepState: MutableState<Int>, sleepEndsState: 
                             playing = { at },
                             duration = duration,
                             chapters = chapters,
+                            skips = skips,
                             scrubbing = scrubbing,
                             onScrub = { scrub = it },
                             onCommit = {
@@ -1682,6 +1692,7 @@ private fun Player(watch: Watch, sleepState: MutableState<Int>, sleepEndsState: 
                 label = watch.item?.label.orEmpty(),
                 at = at,
                 duration = duration,
+                skips = skips,
                 paused = castPaused,
                 onToggle = { s.remoteMediaClient?.let { c -> if (c.isPaused) c.play() else c.pause() } },
                 onSeek = { to -> s.remoteMediaClient?.seek(MediaSeekOptions.Builder().setPosition((to.coerceAtLeast(0.0) * 1000).toLong()).build()) },
@@ -2474,9 +2485,10 @@ private fun BarButton(@DrawableRes icon: Int, label: String, on: Boolean = false
  * Dragged, the played part goes white and the stretch jumped is [seekTint]'s: red on red said nothing.
  * Nothing in it changes size under the finger: the times did with each digit, and the bar with them, and a chapter's
  * name went from one line to two and back.
+ * The recap, intro and credits are each a stretch of their own colour: [tint].
  */
 @Composable
-private fun SeekBar(at: () -> Double, playing: () -> Double, duration: Double, chapters: List<Chapter>, scrubbing: Boolean, onScrub: (Double) -> Unit, onCommit: () -> Unit) {
+private fun SeekBar(at: () -> Double, playing: () -> Double, duration: Double, chapters: List<Chapter>, skips: List<Intro>, scrubbing: Boolean, onScrub: (Double) -> Unit, onCommit: () -> Unit) {
     val fraction = if (duration > 0) (at() / duration).toFloat().coerceIn(0f, 1f) else 0f
     // Under a finger it is where the finger is: easing towards it, begun again at each step, trailed and shook.
     val shown by animateFloatAsState(fraction, if (scrubbing) snap() else tween(420, easing = FastOutSlowInEasing), label = "head")
@@ -2514,6 +2526,14 @@ private fun SeekBar(at: () -> Double, playing: () -> Double, duration: Double, c
                     drawRoundRect(Color.White, Offset(0f, top), Size(size.width * minOf(was, shown), thick), r)
                     drawRect(jump, Offset(size.width * minOf(was, shown), top), Size(size.width * abs(shown - was), thick))
                 } else drawRoundRect(red, Offset(0f, top), Size(size.width * shown, thick), r)
+                // Over the played part too, so each stays where it is once passed. Credits in the first half are a mistake in the data, as in skipAt.
+                if (duration > 0) skips.forEach { s ->
+                    if (s.start >= duration || (s.span == Span.CREDITS && s.start < duration / 2)) return@forEach
+                    val from = (size.width * s.start / duration).toFloat()
+                    val to = (size.width * minOf(s.end, duration) / duration).toFloat()
+                    // A few seconds of a long film is still a dot, not a hair.
+                    drawRoundRect(s.span.tint, Offset(minOf(from, size.width - thick), top), Size(maxOf(to - from, thick), thick), r)
+                }
                 // A gap where each chapter begins.
                 if (duration > 0) chapters.forEach { c ->
                     if (c.at > 1 && c.at < duration) drawRect(Color.Black, Offset((size.width * c.at / duration).toFloat() - 1.dp.toPx(), top), Size(2.dp.toPx(), thick))
@@ -2745,6 +2765,7 @@ private fun CastingCard(
     label: String,
     at: Double,
     duration: Double,
+    skips: List<Intro>,
     paused: Boolean,
     onToggle: () -> Unit,
     onSeek: (Double) -> Unit,
@@ -2771,7 +2792,7 @@ private fun CastingCard(
                 }
             }
             Column(Modifier.align(Alignment.BottomStart).fillMaxWidth()) {
-                SeekBar(at = { scrub ?: at }, playing = { at }, duration = duration, chapters = emptyList(), scrubbing = scrub != null, onScrub = { scrub = it }, onCommit = {
+                SeekBar(at = { scrub ?: at }, playing = { at }, duration = duration, chapters = emptyList(), skips = skips, scrubbing = scrub != null, onScrub = { scrub = it }, onCommit = {
                     scrub?.let(onSeek)
                     scrub = null
                 })
