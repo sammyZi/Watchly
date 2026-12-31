@@ -134,13 +134,13 @@ function interleave(lists) {
 function filmsAndSeries(films, shows) {
   const ids = {};
   shows.forEach(m => { ids[m.id] = 1; });
-  return interleave([shows, films.filter(m => !ids[m.id])]);
+  return unwatched(interleave([shows, films.filter(m => !ids[m.id])]));
 }
 function lookAround() {
   const popular = h('div'), WEEKS = [TRENDING, TRENDING_TV];
   const rail = (heading, row) => [h('div.t-title.bold', { text: heading }), h('div.track.tall', null, row)];
   const fill = lists => {
-    const l = interleave(lists.map(x => x || [])).slice(0, 20);
+    const l = unwatched(interleave(lists.map(x => x || []))).slice(0, 20);
     if (!l.length) return false;
     popular.className = 'brail';
     popular.setAttribute('data-row', '1');
@@ -228,6 +228,7 @@ function shelfPage(sh) {
     // Top rated is the genre's real best, not its fifty most popular in another order. An addon's list, or the week's trending, is only itself.
     (order === 'rated' && sh.type ? topRated(sh.type, sh.genre, true) : catalog(sh.url)).catch(() => []).then(l => {
       if (n !== asked) return;
+      l = unwatched(l);
       if (l.length) feedGrid(grid, orderTitles(l, order), m => posterCard(m, { sub: kindYear(m) }));
       else swap(grid, h('div.note', { text: 'Nothing on this shelf right now.' }));
     });

@@ -844,6 +844,19 @@ function watchedEverywhere(from) {
   AniList.lib.seen.concat(syncedList()).forEach(m => { if (m.name) out.names[m.id] = m.name; });
   return out;
 }
+// Films seen through and series with an episode seen through, here or on an account, by id.
+function watchedIds() {
+  const far = watchedEverywhere(), ids = {};
+  [far.films, far.episodes].forEach(l => Object.keys(l).forEach(id => { ids[id] = 1; }));
+  entries().forEach(e => { if (e.t / e.d >= WATCHED_AT) ids[e.id] = 1; });
+  return ids;
+}
+// [list] without them, with "Hide watched titles" on: for the pages one browses. Search and the Library never do.
+function unwatched(list) {
+  if (!settings().hideWatched) return list;
+  const seen = watchedIds();
+  return list.filter(m => !seen[m.id]);
+}
 // The Library's Watched (Store.kt's watchedShelf), newest first: films seen through and series with an episode seen
 // through, here or on an account. One only an account knows, and not by name, is its picture alone.
 function watchedShelf(from) {

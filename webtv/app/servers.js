@@ -43,6 +43,7 @@ function serverHit(s, link, name, size, q, type) {
   // The quality is in the stream's own name, so a film resumed from History has it too.
   const hit = toHits([{ url: link, name: q || '', title: name, behaviorHints: { filename: name, videoSize: size || 0 } }], type, s)[0];
   if (hit && q) hit.quality = q;
+  if (hit) hit.own = true;
   return hit;
 }
 function serverFile(path) { return String(path || '').split(/[\\/]/).pop(); }

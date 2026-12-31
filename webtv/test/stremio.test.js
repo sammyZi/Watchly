@@ -137,6 +137,26 @@ const written = () => run('stremioBox.flush(pstore.who)').catch(() => {});
   await run('addAddon("https://d.example")');
   await new Promise(r => setTimeout(r, 1800));
   deep(server.addons.slice(3).map(x => x.transportUrl), ['https://d.example/manifest.json']);
+  // One with a page of its own to be set up on: bare it is no use, and the link that comes back takes the old one's place.
+  const kept = run('addons.slice()'), hints = { configurable: true, configurationRequired: true };
+  ctx.TV.getJSON = () => Promise.resolve({ id: 'e', name: 'E', resources: ['stream'], types: ['movie'], behaviorHints: hints });
+  const bare = await run('addAddon("https://e.example")').then(() => null, e => e);
+  deep([bare.setup, run('addons.length')], ['https://e.example/configure', kept.length]);
+  await run('addAddon("https://e.example/one")');
+  assert.strictEqual(run('addons[addons.length - 1].setup'), 'https://e.example/one/configure');
+  run('settingUp = "https://e.example/one"');
+  await run('addAddon("https://e.example/two")');
+  deep(run('addons.slice(' + kept.length + ').map(a => a.url)'), ['https://e.example/two']);
+  await run('addAddon("https://e.example/three")');
+  assert.strictEqual(run('addons.length'), kept.length + 2, 'not set up again: one beside it');
+  // Hide watched titles: what was seen here or ticked, and only with it on.
+  run('pstore.set("marks", { tt71: 1, "tt72:1:1": 1 })');
+  const seenOff = 'unwatched([{ id: "tt71" }, { id: "tt72" }, { id: "tt73" }]).map(m => m.id)';
+  assert.strictEqual(run(seenOff).length, 3);
+  run('setSettings({ hideWatched: true })');
+  deep(run(seenOff), ['tt73']);
+  run('setSettings({ hideWatched: false }); pstore.set("marks", {}); addons.length = ' + kept.length + '; saveAddons();');
+  await new Promise(r => setTimeout(r, 1800));
   ctx.TV.getJSON = () => Promise.reject(new Error('offline'));
   server.addons = null;
   await assert.rejects(() => run('stremioPushAddons()'));

@@ -283,11 +283,23 @@ deep([ring(false, 0, 0), ring(false, 0.5, 0), ring(false, 3, 0), ring(true, 1, 0
 
 // The next episode: from the pack playing, else its quality, else the best that plays here.
 const nx = run('nextHit');
-const rel = (id, quality, external) => ({ id, quality, external: !!external });
+const rel = (id, quality, external) => ({ id, name: id, quality, external: !!external, seeders: 9 });
 assert.strictEqual(nx([rel('a', '4K'), rel('b', '1080p'), rel('me', '720p')], rel('me', '1080p')).id, 'me');
 assert.strictEqual(nx([rel('a', '4K'), rel('b', '1080p')], rel('me', '1080p')).id, 'b');
 assert.strictEqual(nx([rel('x', '1080p', true), rel('a', '4K')], rel('me', '1080p')).id, 'a');
 assert.strictEqual(nx([rel('x', '1080p', true)], rel('me', '1080p')), null);
+
+// The viewer's source filters, and the next episode like the last (SourceRulesTest.kt's own cases).
+const shot = (name, more) => Object.assign({ id: name, name, quality: run('quality')(name), seeders: 50, size: 0 }, more), GB = 1073741824;
+['Film.2024.1080p.HDCAM.x264', 'Film 2024 CAMRip', 'Film.2024.CAM', 'Film.2024.720p.HDTS', 'Film.2024.TELESYNC.1080p'].forEach(n => assert.strictEqual(run('gradeOf')(shot(n)), 'CAM', n));
+['Cam.2018.1080p.WEB', 'Camera.Obscura.2017.1080p', 'Cambridge.2020.1080p'].forEach(n => assert.strictEqual(run('gradeOf')(shot(n)), '1080p', n));
+assert.strictEqual(run('gradeOf')(shot('Film.2024.DVDRip')), 'Other');
+const may = run('allowed');
+deep([may(shot('F.2160p', { size: 60 * GB }), [], 0), may(shot('F.2160p'), ['4K'], 0), may(shot('F.1080p', { size: 11 * GB }), [], 10), may(shot('F.1080p', { size: 9 * GB }), [], 10),
+  may(shot('F.1080p'), [], 2), may(shot('F.2160p', { size: 60 * GB, own: true }), ['4K'], 10)], [true, false, false, true, true, true]);
+const eps = [shot('Show.S01E02.2160p', { seeders: 900 }), shot('Show.S01E02.1080p.Hindi'), shot('Show.S01E02.1080p'), shot('Show.S01E02.720p', { group: 'g' })], firstLike = (n, more) => run('likeLast')(eps, shot(n, more))[0].name;
+deep([firstLike('Show.S01E01.1080p'), firstLike('Show.S01E01.1080p.Hindi'), firstLike('Show.S01E01.2160p', { group: 'g' })], ['Show.S01E02.1080p', 'Show.S01E02.1080p.Hindi', 'Show.S01E02.720p']);
+assert.strictEqual(run('likeLast')([eps[0], shot('Show.S01E02.1080p', { seeders: 1 })], shot('Show.S01E01.1080p'))[0], eps[0]);
 
 // Play's answer a second after the first addon's, the slow one's still to come.
 const slowOne = { url: 'https://slow.example', name: 'Slow', on: true, resources: [{ name: 'stream', types: ['movie'] }], catalogs: [] };

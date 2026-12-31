@@ -110,20 +110,32 @@ function toAddon(url, m, on) {
     };
   });
   if (!resources.length && !catalogs.length) return null;
-  return { url, name: m.name, on: on !== false, manifest: m, resources, catalogs };
+  // setup: its own page to set it up on, as it is now. It can carry the viewer's key, as url can.
+  const hints = m.behaviorHints || {};
+  return { url, name: m.name, on: on !== false, manifest: m, resources, catalogs, setup: hints.configurable || hints.configurationRequired ? url + '/configure' : null };
 }
 let addons = store.get('addons', []).map(a => toAddon(a.url, a.manifest, a.on)).filter(Boolean);
 function saveAddons() { store.set('addons', addons.map(a => ({ url: a.url, on: a.on, manifest: a.manifest }))); }
 function serving(resource, type, id) {
   return addons.filter(a => a.on && a.resources.some(r => r.name === resource && r.types.indexOf(type) >= 0 && (!r.idPrefixes || r.idPrefixes.some(p => id.indexOf(p) === 0))));
 }
+let settingUp = null; // the addon whose setup page was shown last, by its link
 function addAddon(raw) {
   const base = addonBase(raw);
   if (!base) return Promise.reject(new Error('That isn’t an addon link'));
   return TV.getJSON(base + '/manifest.json', 15000).then(m => {
     const a = toAddon(base, m);
     if (!a) throw new Error('That link isn’t an addon');
-    const at = addons.findIndex(x => x.url === base);
+    // Bare (no settings in its path) and it says it can't work so: nothing it could do here yet.
+    if ((m.behaviorHints || {}).configurationRequired && new URL(base).pathname === '/') {
+      throw Object.assign(new Error(a.name + ' has to be set up on its own page first. Add the link it gives you there.'), { setup: a.setup });
+    }
+    let at = addons.findIndex(x => x.url === base);
+    // Back from its setup page with a new link: in the old one's place, not a second copy beside it.
+    if (at < 0) {
+      at = addons.findIndex(x => x.url === settingUp && host(x.url) === host(base) && x.manifest.id === m.id);
+      if (at >= 0) settingUp = null; // kept until then: the phone may send its whole list, others first
+    }
     if (at >= 0) { a.on = addons[at].on; addons[at] = a; } else addons.push(a);
     saveAddons();
     stremioAddonsLater();
@@ -278,7 +290,8 @@ function toHits(streams, type, addon) {
       size: hints.videoSize || (sm ? Math.round(parseFloat(sm[1]) * UNIT[sm[2].toLowerCase()]) : 0),
       seeders: seeds ? Number(seeds[1]) : 0,
       quality: quality(name) || quality(label + ' ' + text),
-      scope: scopeOf(release), direct: !hash && !!url, external: !hash && !url, text: label + ' ' + text
+      scope: scopeOf(release), direct: !hash && !!url, external: !hash && !url, text: label + ' ' + text,
+      group: hints.bingeGroup || null // the addon's mark for releases that follow on, episode to episode
     };
   }).filter(Boolean);
 }
@@ -302,6 +315,47 @@ function rankHits(hits, type, season) {
   // [i]: as they came, among equals. A sort before Chrome 70 doesn't keep that.
   return ids.map((id, i) => ({ x: best[id], i, at: place(best[id]) }))
     .sort((a, b) => (a.at - b.at) || (a.x.external - b.x.external) || (b.x.seeders - a.x.seeders) || (a.i - b.i)).map(o => o.x);
+}
+/* Which sources are offered, and which of them the next episode plays (SourceRules.kt), for every list and Play button alike. */
+// What Settings can switch off: CAM is one filmed in a cinema, however sharp it says it is; Other says nothing we know.
+const GRADES = ['4K', '1080p', '720p', 'Other', 'CAM'];
+const SIZE_CAPS = [0, 2, 5, 10, 20, 40]; // GB; 0 is any size
+const CAMERA = /(?:^|[^a-z0-9])(?:h[dq]-?cam(?:-?rip)?|cam-?rip|hd-?t[sc]|telesync|telecine)(?![a-z0-9])/i;
+// "Cam" is a film too: the bare word counts only after the year.
+function isCamera(name) { return CAMERA.test(name) || /(?:^|\D)(?:19|20)\d\d(?:\D|\D.*[^a-z0-9])cam(?![a-z0-9])/i.test(name); }
+function gradeOf(x) {
+  if (x.quality === 'CAM' || isCamera(x.name) || isCamera(x.release || '')) return 'CAM';
+  return GRADES.indexOf(x.quality) >= 0 ? x.quality : 'Other';
+}
+// The viewer's own files, on their media server, always show, and so does one whose size nobody gave.
+function allowed(x, hidden, maxGb) { return !!x.own || (hidden.indexOf(gradeOf(x)) < 0 && (!maxGb || !x.size || x.size <= maxGb * UNIT.gb)); }
+// The last search found sources, and the filters hid every one: "No sources" would send the viewer looking for a fault.
+let filtersHidAll = false;
+function noSourcesFor(what) {
+  return filtersHidAll ? 'Every source for ' + what + ' is hidden by your source filters. Change them in Settings → Streaming.' : 'No sources found for ' + what + '.';
+}
+const SPOKEN = LANGS.map(l => [l[0], new RegExp('\\b(' + l[1] + '|' + l[1].slice(0, 3) + ')\\b', 'i')]);
+function spokenIn(name) { return SPOKEN.filter(l => l[1].test(name)).map(l => l[0]).join(); }
+const ALIVE = 5; // fewer seeds than this may not keep up: a likeness is no reason to play one
+// [hits] with the one most like [last], what the series was last played from, put first: that torrent itself, the addon's
+// own next in line, else the same quality and language. The rest keep their order, and all do with nothing alike.
+function likeLast(hits, last) {
+  if (!last || hits.length < 2) return hits;
+  const spoken = spokenIn(last.name || '');
+  const likeness = x => x.id === last.id ? 100 : last.group && x.group === last.group ? 50 : (last.quality && x.quality === last.quality ? 4 : 0) + (spokenIn(x.name) === spoken ? 2 : 0);
+  let best = null, most = -1;
+  hits.forEach(x => {
+    if (x.external || !(x.direct || x.seeders >= ALIVE)) return;
+    const n = likeness(x);
+    if (n > most) { best = x; most = n; }
+  });
+  return !best || best === hits[0] ? hits : [best].concat(hits.filter(x => x !== best));
+}
+// Everything found for [videoId] as it is offered: ranked, by the viewer's filters, the one like the last episode's first.
+function offered(hits, type, videoId) {
+  const ep = /^tt\d+:(\d+):\d+$/.exec(videoId), s = settings();
+  const was = type === 'series' ? entries().filter(e => e.stream && videoId.indexOf(e.id + ':') === 0)[0] : null;
+  return likeLast(rankHits(hits, type, ep ? Number(ep[1]) : null).filter(x => allowed(x, s.hiddenGrades, s.maxSourceGb)), was && toHits([was.stream], type, { name: '' })[0]);
 }
 // [hits] with the seeders the trackers count right now, where more than the addon said: its count is from whenever it found
 // the release, and the public trackers miss a release's own. As they were with no answer, or extra trackers switched off.
@@ -339,9 +393,13 @@ function toAsk(type, videoId) {
 }
 // Its answer once every addon has; .soon is the same as soon as it is good enough to play from (Search.kt's quickest).
 function findSources(type, videoId, onSome) {
-  const from = toAsk(type, videoId), ep = /^tt\d+:(\d+):\d+$/.exec(videoId), ranked = () => rankHits(all, type, ep ? Number(ep[1]) : null);
+  const from = toAsk(type, videoId), ranked = () => offered(all, type, videoId);
   let all = [], enough, timer = 0;
-  const answer = () => ({ hits: ranked(), addons: from.length });
+  const answer = () => {
+    const hits = ranked();
+    filtersHidAll = !hits.length && all.length > 0;
+    return { hits, addons: from.length };
+  };
   const soon = new Promise(r => { enough = r; });
   const whole = Promise.all(from.map(ask => ask().then(hits => {
     all = all.concat(hits);
@@ -352,10 +410,10 @@ function findSources(type, videoId, onSome) {
   return whole;
 }
 // The next episode's release: from the torrent playing if it holds it (its peers are here already, as Android's
-// playSibling), else the same quality, else the best.
+// playSibling), else the one most like it, else the best.
 function nextHit(hits, now) {
   const can = hits.filter(x => !x.external);
-  return can.filter(x => x.id === now.id)[0] || (now.quality && can.filter(x => x.quality === now.quality)[0]) || can[0] || null;
+  return can.filter(x => x.id === now.id)[0] || likeLast(can, now)[0] || null;
 }
 function langMatch(hit, code) {
   if (!code) return true;
@@ -406,6 +464,7 @@ const DEFAULT_SETTINGS = {
   // font: '' or 'serif'; edge: a key of SUB_EDGES.
   genres: [], accent: '', audioLang: '', subLang: '', subLang2: '', subtitles: { size: 'normal', yellow: false, box: false, edge: 'outline', raise: 0, font: '' },
   hideSounds: false, stillWatching: false, contentWarnings: true, hideSpoilers: false, localDetails: true, tintPages: false,
+  hiddenGrades: [], maxSourceGb: 0, hideWatched: false,
   homeOrder: [], homeHidden: [], episodeAlerts: true, prepareMb: 1, addTrackers: true, cacheCapMb: 0,
   playerScale: 'fit', cinematic: true, artTint: true, autoSkipIntro: false, warmUp: true,
   partyOn: true, partyName: '', partyAsks: 'ask', partyWaitSec: 0, partyShowChat: true, partyShowReactions: true, partySmooth: true
@@ -1688,7 +1747,7 @@ function exportBackup(now) {
     subEdge: s.subtitles.edge, subRaise: Number(s.subtitles.raise), subFont: s.subtitles.font,
     addons: addons.map(a => ({ url: a.url, on: a.on, manifest: JSON.stringify(a.manifest) })) };
   ['prepareMb', 'addTrackers', 'cinematic', 'artTint', 'autoSkipIntro', 'warmUp', 'episodeAlerts', 'partyOn', 'partyName', 'partyAsks', 'partySmooth', 'partyShowChat', 'partyShowReactions',
-    'hideSounds', 'contentWarnings', 'hideSpoilers', 'localDetails', 'tintPages'].forEach(k => { st[k] = s[k]; });
+    'hideSounds', 'contentWarnings', 'hideSpoilers', 'localDetails', 'tintPages', 'hiddenGrades', 'maxSourceGb', 'hideWatched'].forEach(k => { st[k] = s[k]; });
   Object.keys(data).forEach(k => { data[k] = JSON.stringify(data[k]); });
   return JSON.stringify({ app: 'watchly', version: 1, at: now || Date.now(), data });
 }
@@ -1765,7 +1824,9 @@ function restoreBackup(text) {
   if (st) {
     const has = k => st[k] !== undefined && st[k] !== null;
     if (has('prepareMb')) patch.prepareMb = [1, 4, 8, 16].reduce((a, b) => Math.abs(b - st.prepareMb) < Math.abs(a - st.prepareMb) ? b : a, 4);
-    ['addTrackers', 'cinematic', 'artTint', 'autoSkipIntro', 'warmUp', 'episodeAlerts', 'partyOn', 'partySmooth', 'partyShowChat', 'partyShowReactions'].forEach(k => { if (typeof st[k] === 'boolean') patch[k] = st[k]; });
+    ['addTrackers', 'cinematic', 'artTint', 'autoSkipIntro', 'warmUp', 'episodeAlerts', 'partyOn', 'partySmooth', 'partyShowChat', 'partyShowReactions', 'hideWatched'].forEach(k => { if (typeof st[k] === 'boolean') patch[k] = st[k]; });
+    if (Array.isArray(st.hiddenGrades)) patch.hiddenGrades = GRADES.filter(g => st.hiddenGrades.indexOf(g) >= 0);
+    if (SIZE_CAPS.indexOf(st.maxSourceGb) >= 0) patch.maxSourceGb = st.maxSourceGb;
     if (has('subLang')) patch.subLang = phoneLang(st.subLang);
     if (has('audioLang')) patch.audioLang = phoneLang(st.audioLang);
     if (typeof st.partyName === 'string') patch.partyName = st.partyName.slice(0, 24);

@@ -784,7 +784,7 @@ function playHit(ctx, hit, allHits) {
       const best = nextHit(r.hits, hit);
       if (!best) {
         gone = false;
-        toast('No sources found for ' + epCode(v.season, v.episode) + '.');
+        toast(noSourcesFor(epCode(v.season, v.episode)));
         // Played to its end already: play() would start it over on some TVs.
         if (ended) return close();
         if (v.id === (nextEp() || {}).id) upCancelled = true; // not offered again, to be looked for again

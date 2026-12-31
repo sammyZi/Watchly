@@ -5,7 +5,7 @@ const fs = require('fs');
 const path = require('path');
 const vm = require('vm');
 
-const ctx = vm.createContext({ window: {}, ANIME_GENRE: 'Anime', tmdbImage: (size, p) => size + p });
+const ctx = vm.createContext({ window: {}, ANIME_GENRE: 'Anime', tmdbImage: (size, p) => size + p, unwatched: l => l });
 vm.runInContext(fs.readFileSync(path.join(__dirname, '..', 'app', 'browse.js'), 'utf8') + '\nthis.STUDIOS = STUDIOS;', ctx);
 
 const netflix = ctx.STUDIOS[0], a24 = ctx.STUDIOS.find(s => s.name === 'A24');

@@ -161,7 +161,8 @@ function homePage() {
       const heading = s.genres.length ? 'Top IMDb ' + word[type] + ' in your genres' : 'Top ' + word[type] + ' on IMDb';
       rail('chart:' + type, heading, heading, into => {
         const genres = s.genres.length ? s.genres : [''];
-        return Promise.all(genres.map(g => topRated(type, g || null))).then(lists => {
+        // The whole list where some may be left out, for fifteen all the same.
+        return Promise.all(genres.map(g => topRated(type, g || null, s.hideWatched).then(unwatched))).then(lists => {
           const seen = {};
           const out = [];
           for (let i = 0; i < 15; i++) lists.forEach(l => { const m = l[i]; if (m && !seen[m.id]) { seen[m.id] = 1; out.push(m); } });
@@ -392,7 +393,7 @@ function topPage(type, heading) {
     Promise.all((genre === '*' ? s.genres : [genre]).map(g => topRated(kind, g || null, true))).then(lists => {
       if (n !== asked) return;
       const seen = {};
-      const out = [].concat.apply([], lists).filter(m => !seen[m.id] && (seen[m.id] = 1) && Number(m.imdbRating) >= least).sort((a, b) => b.imdbRating - a.imdbRating);
+      const out = unwatched([].concat.apply([], lists)).filter(m => !seen[m.id] && (seen[m.id] = 1) && Number(m.imdbRating) >= least).sort((a, b) => b.imdbRating - a.imdbRating);
       if (out.length) feedGrid(grid, out, (m, i) => posterCard(m, { sub: '#' + (i + 1) + '  ·  ' + kindYear(m) }));
       else { grid._feed = null; swap(grid, h('div.note', { text: 'Nothing that high here.' })); }
       refocus(view);
@@ -574,7 +575,7 @@ function detailPage(preview) {
         const best = bestHit(), what = v ? epCode(v.season, v.episode) : m.name;
         if (best) return playHit(ctx, best, shownHits());
         toast(!hasStreams() ? NO_ADDONS
-          : lang ? 'No ' + what + ' in ' + langName(lang) + ' — change the language and try again.' : 'No sources found for ' + what + '.');
+          : lang && !filtersHidAll ? 'No ' + what + ' in ' + langName(lang) + ' — change the language and try again.' : noSourcesFor(what));
       });
     }
     // Watch.kt's warm: what Play or Resume would open, made ready while its page is on show. The first sources reorder
@@ -882,7 +883,7 @@ function detailPage(preview) {
         // elsewhere, or a press would land on another source than the one looked at.
         liveSeeds(r.hits).then(now => {
           if (found[vid] !== r.hits || now.every((x, i) => x === r.hits[i])) return;
-          const ranked = found[vid] = rankHits(now, m.type, v ? v.season : null);
+          const ranked = found[vid] = offered(now, m.type, vid);
           if (forEp !== vid) return;
           hits = srcBlock.contains(inFocus()) ? now : ranked;
           paintSources();
@@ -946,7 +947,7 @@ function detailPage(preview) {
       const box = h('div.sources', { style: 'margin-top:12rem' });
       if (busy && !all.length) box.appendChild(h('div.row', null, [spinner(22), h('div.t-body', { text: '   Asking your addons…' })]));
       else if (busy) box.appendChild(h('div.note', { text: fits.length + ' so far · finding more…', style: 'margin-bottom:10rem' }));
-      else if (!all.length) box.appendChild(h('div.note', { text: !hasStreams() ? NO_ADDONS : lang ? 'Nothing found in ' + langName(lang) + '. Change the language and try again.' : 'Nothing found. Try another episode, or add another addon under Settings → Addons.' }));
+      else if (!all.length) box.appendChild(h('div.note', { text: !hasStreams() ? NO_ADDONS : filtersHidAll ? noSourcesFor(m.name) : lang ? 'Nothing found in ' + langName(lang) + '. Change the language and try again.' : 'Nothing found. Try another episode, or add another addon under Settings → Addons.' }));
       shown.forEach(x => box.appendChild(sourceRow(x, () => {
         const ctx = ctxFor(v);
         ctx.start = resumeAt(v);
@@ -1703,9 +1704,9 @@ function settingsPage(only) {
     return (newVersion ? [[entry('download', 'Update available', 'Version ' + newVersion, 'new version upgrade', () => open('Update available'))]] : []).concat([
       [entry('user', 'Account','Profile, PIN, Stremio and Nuvio', 'lock sign in login', () => open('Account')),
         entry('users', 'Switch profile', 'Change to a different profile', '', () => switchProfile())],
-      [entry('palette', 'Appearance', 'Accent colour and home screen genres', 'theme language accent colour tint title page background cinematic artwork spoilers stories rows order rearrange continue watching', () => open('Appearance')),
+      [entry('palette', 'Appearance', 'Accent colour and home screen genres', 'theme language accent colour tint title page background cinematic artwork spoilers hide watched stories rows order rearrange continue watching', () => open('Appearance')),
         entry('chart-no-axes-column', 'Your stats', 'Hours watched, favourites and streaks', 'statistics hours', () => open('Your stats'))],
-      [entry('radio', 'Streaming', 'Buffer and trackers', 'cache magnet torrent engine', () => open('Streaming')),
+      [entry('radio', 'Streaming', 'Buffer and trackers', 'cache magnet torrent engine source quality largest size filter cam 4k 1080p', () => open('Streaming')),
         entry('play', 'Playback', 'Languages and subtitle style', 'subtitles audio font content warnings still watching skip intro', () => open('Playback')),
         Party.available() && !kidsOn() ? entry('popcorn', 'Watch party', 'Join one, and how yours runs', 'together friends group sync invite', () => open('Watch party')) : null,
         kidsOn() ? null : entry('puzzle', 'Addons', 'Where streams and subtitles come from', 'stremio debrid', () => open('Addons')),
@@ -1794,6 +1795,7 @@ function settingsPage(only) {
         }), about]));
         kids.push(section('Tint the pages', 'Backgrounds and cards take on a little of the accent colour too.', onOff('tintPages')));
         kids.push(section('Hide spoilers', 'Episodes you haven’t begun keep their picture blurred, and their name and story hidden.', onOff('hideSpoilers')));
+        kids.push(section('Hide watched titles', 'Films you\'ve seen and series you\'ve started are left out as you browse. Search and your Library still show them.', onOff('hideWatched')));
         kids.push(section('Stories in your language', 'What a film or episode is about, and episodes’ names, where TMDB has them translated.', onOff('localDetails')));
         kids.push(section('Home screen rows', 'Move rows up or down, or switch them off. Each profile keeps its own.',
           tvButton('Edit Home', () => { showTab('Home'); tabLayer.view.edit(); }, { icon: 'settings-2' })));
@@ -1810,6 +1812,12 @@ function settingsPage(only) {
         kids.push(aniListCard(paint));
       }
       if (page === 'Streaming') {
+        kids.push(section('Source quality', 'Switch off what you never want to be offered. CAM is a film recorded in a cinema; Other doesn\'t say what it is.', h('div.chiprow', { 'data-row': '1' }, GRADES.map(g => {
+          const off = s.hiddenGrades.indexOf(g) >= 0;
+          return chip(g, !off, () => { setSettings({ hiddenGrades: GRADES.filter(x => (x === g) !== (s.hiddenGrades.indexOf(x) >= 0)) }); paint(); }, { icon: off ? null : 'check' });
+        }))));
+        kids.push(section('Largest source', 'Bigger files are left out. One whose size isn\'t known still shows, and so do your own media server\'s files.',
+          options(SIZE_CAPS, s.maxSourceGb, v => v ? v + ' GB' : 'Any size', v => setSettings({ maxSourceGb: v }))));
         // Only what this TV has room for. Where that is no more than Auto takes, or can't be told, there is nothing to pick.
         const storage = h('div');
         kids.push(storage);
@@ -1970,15 +1978,20 @@ function settingsPage(only) {
   }
   function addonsList() {
     const box = h('div');
-    let note = '';
+    // setup: a setup page to open on a phone, as a TV has no browser for it.
+    let note = '', setup = null;
     function paintAddons() {
       const kids = addons.map((a, i) => h('div.addon', { 'data-row': '1' }, [
         h('div.info', null, [h('div.t-label.semi.one' + (a.on ? '' : '.faint'), { text: a.name }), h('div.t-meta.faint.one', { text: host(a.url) + '   ·   ' + addonOffers(a) })]),
+        a.setup ? tvButton('Set up', () => { setup = setup === a.setup ? null : a.setup; settingUp = a.url; paintAddons(); }, { icon: 'settings-2' }) : null,
         tvButton(a.on ? 'On' : 'Off', () => { a.on = !a.on; saveAddons(); paintAddons(); }, { icon: a.on ? 'circle-check' : 'circle' }),
         tvButton('Up', () => { if (i > 0) { addons.splice(i - 1, 0, addons.splice(i, 1)[0]); saveAddons(); paintAddons(); } }, { icon: 'chevron-up' }),
         tvButton('Down', () => { if (i < addons.length - 1) { addons.splice(i + 1, 0, addons.splice(i, 1)[0]); saveAddons(); paintAddons(); } }, { icon: 'chevron-down' }),
         tvButton('Remove', () => { addons.splice(i, 1); saveAddons(); paintAddons(); }, { icon: 'trash-2' })
       ]));
+      // Not its address in words: it can hold the viewer's key.
+      if (setup) kids.push(h('div.qrbox', { style: 'margin:10rem 0 16rem' }, [QR.canvas(setup, 168), h('div.t-meta', { style: 'max-width:520rem;margin-left:24rem',
+        text: 'Scan with your phone\'s camera to set the addon up there. Copy the link it gives you, then send it here with Copy addons from phone, below.' })]));
       const link = field('https://…/manifest.json', { width: 420, onSubmit: v => addIt(v) });
       kids.push(h('div.row', { style: 'margin-top:6rem;gap:14rem', 'data-row': '1' }, [link, tvButton('Add addon', () => addIt(link.input.value), { icon: 'plus' })]));
       if (note) kids.push(h('div.t-meta', { text: note, style: 'margin-top:10rem' }));
@@ -1989,7 +2002,7 @@ function settingsPage(only) {
     function addIt(v) {
       if (!v.trim()) return;
       note = 'Checking…'; paintAddons();
-      addAddon(v).then(a => { note = 'Added ' + a.name + '.'; paintAddons(); }, e => { note = e.message || 'Couldn’t add that addon.'; paintAddons(); });
+      addAddon(v).then(a => { note = 'Added ' + a.name + '.'; setup = null; paintAddons(); }, e => { note = e.message || 'Couldn’t add that addon.'; setup = e.setup || setup; paintAddons(); });
     }
     paintAddons();
     return box;
