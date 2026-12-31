@@ -25,6 +25,7 @@ import com.torrentviewer.core.History
 import com.torrentviewer.core.Kv
 import com.torrentviewer.core.SettingsStore
 import com.torrentviewer.core.TorrentFile
+import com.torrentviewer.core.VIDEO
 import com.torrentviewer.core.bytes
 import com.torrentviewer.core.objects
 import com.torrentviewer.core.parseEpisode
@@ -159,7 +160,6 @@ object Downloads {
     private const val FINISHED = "torrent-downloads"
     private const val METADATA_SECONDS = 120
     private const val BOOTSTRAP = "router.bittorrent.com:6881,router.utorrent.com:6881,dht.transmissionbt.com:6881,dht.libtorrent.org:25401"
-    private val VIDEO = setOf("mkv", "mp4", "avi", "mov", "m4v", "webm", "ts", "wmv", "flv", "mpg", "mpeg")
 
     private val _live = MutableStateFlow<List<LiveDownload>>(emptyList())
     val live: StateFlow<List<LiveDownload>> = _live
@@ -250,6 +250,9 @@ object Downloads {
         if (runCatching { pub.mkdirs(); pub.exists() && pub.canWrite() }.getOrDefault(false)) return pub
         return File(app.getExternalFilesDir(Environment.DIRECTORY_MOVIES) ?: app.filesDir, "Watchly").apply { mkdirs() }
     }
+
+    /** The torrent's pieces and Movies on one disk, so a finished file is there twice for a while. */
+    private fun sharesDisk() = pieceDir().totalSpace == keepDir().totalSpace
 
     private fun safe(name: String) = name.replace(Regex("[\\\\/:*?\"<>|]+"), "_").trim().ifBlank { "Download" }
 
@@ -365,7 +368,9 @@ object Downloads {
         val h = synchronized(lock) { handles[uri] }
         if (h != null) {
             startService()
-            runCatching { h.resume() }
+            // One it stopped on stays with the torrent, and it with that, until cleared.
+            runCatching { h.swig().clear_error() }
+            scope.launch { choose(uri, h) }
         } else _live.value.find { it.job.uri == uri }?.let { begin(it.job) }
     }
 
@@ -419,7 +424,8 @@ object Downloads {
             .setString(settings_pack.string_types.listen_interfaces.swigValue(), "0.0.0.0:0,[::]:0")
             .setString(settings_pack.string_types.dht_bootstrap_nodes.swigValue(), BOOTSTRAP)
             .setBoolean(settings_pack.bool_types.enable_dht.swigValue(), true)
-            .setBoolean(settings_pack.bool_types.enable_lsd.swigValue(), true)
+            // Off, as when streaming: it tells everyone on the same Wi-Fi which torrent this is.
+            .setBoolean(settings_pack.bool_types.enable_lsd.swigValue(), false)
             .setBoolean(settings_pack.bool_types.enable_upnp.swigValue(), true)
             .setBoolean(settings_pack.bool_types.enable_natpmp.swigValue(), true)
             .setBoolean(settings_pack.bool_types.announce_to_all_trackers.swigValue(), true)
@@ -431,7 +437,59 @@ object Downloads {
         s.start(params)
         s.startDht()
         session = s
+        watchNetwork()
         s
+    }
+
+    private fun connectivity() = app.getSystemService(Context.CONNECTIVITY_SERVICE) as? ConnectivityManager
+
+    private fun online() = runCatching { connectivity()?.activeNetwork != null }.getOrDefault(true)
+
+    /** The network the sockets are on, and the one the trackers were last asked on: see TorrentStream.watchNetwork. */
+    @Volatile private var onNetwork: android.net.Network? = null
+    @Volatile private var askedOn: android.net.Network? = null
+    private var watching = false
+
+    /** Another network, or this one back: libtorrent isn't told by Android, and a download sat at 0 kB/s until the app was opened again. */
+    private fun watchNetwork() {
+        val cm = connectivity() ?: return
+        if (watching) return
+        onNetwork = cm.activeNetwork
+        askedOn = onNetwork
+        watching = runCatching {
+            cm.registerDefaultNetworkCallback(object : ConnectivityManager.NetworkCallback() {
+                override fun onAvailable(network: android.net.Network) {
+                    if (network == onNetwork) return
+                    onNetwork = network
+                    runCatching { session?.reopenNetworkSockets() }
+                    // A network that never says it works is asked anyway, a little later.
+                    scope.launch { delay(5_000); askForPeers(network) }
+                }
+
+                override fun onCapabilitiesChanged(network: android.net.Network, caps: android.net.NetworkCapabilities) {
+                    if (caps.hasCapability(android.net.NetworkCapabilities.NET_CAPABILITY_VALIDATED)) askForPeers(network)
+                }
+            })
+        }.isSuccess
+    }
+
+    /** Trackers and DHT asked for peers on [network], once; then again shortly, for a tracker that still missed it. */
+    private fun askForPeers(network: android.net.Network) {
+        if (network != onNetwork || askedOn == network) return
+        askedOn = network
+        scope.launch {
+            repeat(2) {
+                val s = session?.takeIf { it.isRunning } ?: return@launch
+                runCatching { SessionHandle(s.swig()).torrents() }.getOrNull().orEmpty().filter { it.isValid }.forEach { h ->
+                    runCatching {
+                        h.forceReannounce(0, -1, TorrentHandle.IGNORE_MIN_INTERVAL)
+                        h.forceDHTAnnounce()
+                    }
+                }
+                delay(10_000)
+                if (network != onNetwork) return@launch
+            }
+        }
     }
 
     private fun hashOf(uri: String): Sha1Hash? = runCatching {
@@ -454,7 +512,10 @@ object Downloads {
                     // Left in, a torrent nobody is waiting on fetches every file it has once its list comes.
                     fun drop() { s.find(hash)?.let { runCatching { s.remove(it, SessionHandle.DELETE_FILES) } } }
                     var found: TorrentHandle? = null
-                    for (i in 0 until METADATA_SECONDS * 2) {
+                    var tries = 0
+                    while (tries < METADATA_SECONDS * 2) {
+                        // No network is not a dead torrent: that time isn't counted, and it goes on when there is one.
+                        if (online()) tries++
                         if (!isActive) return@launch
                         if (_live.value.none { it.job.uri == job.uri }) return@launch drop()
                         val h = s.find(hash)
@@ -580,6 +641,16 @@ object Downloads {
         }
         // The season and tags would bring back what was unticked; on a restart they did.
         val wanted = asked - job.skipped.toSet()
+        // Said before, not after hours of it. Twice over: each is copied to Movies before the torrent's own goes.
+        val fresh = wanted.filter { it !in job.saved && !File(pieceDir(), files[it].path).exists() }.sumOf { files[it].size }
+        val need = if (sharesDisk()) fresh * 2 else fresh
+        val free = pieceDir().usableSpace
+        if (!job.paused && need > free) {
+            // Kept, paused, with what it may already have: Resume comes back here and looks again.
+            runCatching { h.pause() }
+            update(uri) { it.copy(state = DlState.FAILED, error = "Not enough space — it needs ${bytes(need)} and ${bytes(free)} is free. Resume to try again.") }
+            return
+        }
         prioritize(h, job.copy(files = wanted), files)
         if (job.paused) runCatching { h.pause() } else runCatching { h.resume() }
         update(uri) { it.copy(job = it.job.copy(files = wanted), state = if (job.paused) DlState.PAUSED else DlState.DOWNLOADING) }
@@ -622,7 +693,8 @@ object Downloads {
             val fs = ti.files()
             val progress = runCatching { h.fileProgress(TorrentHandle.PIECE_GRANULARITY) }.getOrNull()
             var saved = job.saved
-            var failed: String? = null
+            // libtorrent stops a torrent it can't write, a full phone above all, and the row said "Downloading 0 kB/s" for ever.
+            var failed: String? = st.errorCode().takeIf { it.isError }?.let { "It stopped: ${it.message}. ${bytes(pieceDir().usableSpace)} is free. Resume to try again." }
             for (i in job.files) {
                 if (i in saved || progress == null || i !in progress.indices) continue
                 val size = fs.fileSize(i)
@@ -681,7 +753,11 @@ object Downloads {
         }
         notifyProgress()
         // The last one running finished or failed beside a paused one, whose torrent keeps this going.
-        if (!running && wake?.isHeld == true) stopService()
+        if (!running) {
+            if (DownloadService.instance != null || wake?.isHeld == true) stopService()
+        } else if (online() && _live.value.any { it.state == DlState.RESOLVING || it.state == DlState.DOWNLOADING }) holdAwake()
+        // Nothing can come now: the phone may sleep until there is a network again.
+        else letSleep()
     }
 
     val running get() = _live.value.any { it.state == DlState.RESOLVING || it.state == DlState.DOWNLOADING || it.state == DlState.WIFI }
@@ -709,6 +785,10 @@ object Downloads {
             val i = Intent(app, DownloadService::class.java)
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) app.startForegroundService(i) else app.startService(i)
         }
+        holdAwake()
+    }
+
+    private fun holdAwake() {
         if (wake?.isHeld != true) {
             wake = (app.getSystemService(Context.POWER_SERVICE) as PowerManager).newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "watchly:downloads").apply {
                 setReferenceCounted(false)
@@ -728,10 +808,14 @@ object Downloads {
         // Not stopService(): stopped before it reached startForeground, a foreground service
         // crashes the app. One still starting sees nothing running and stops itself.
         DownloadService.instance?.stopSelf()
-        runCatching { wake?.takeIf { it.isHeld }?.release() }
-        runCatching { wifiLock?.takeIf { it.isHeld }?.release() }
+        letSleep()
         (app.getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager).cancel(NOTE_ID)
         lastNote = ""
+    }
+
+    private fun letSleep() {
+        runCatching { wake?.takeIf { it.isHeld }?.release() }
+        runCatching { wifiLock?.takeIf { it.isHeld }?.release() }
     }
 
     fun notification(context: Context, title: String = "Downloading", text: String? = null, percent: Int = 0): Notification {

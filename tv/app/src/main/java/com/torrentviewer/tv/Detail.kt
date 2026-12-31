@@ -104,7 +104,7 @@ fun DetailScreen(initial: Title, watch: Watch, onBack: () -> Unit, onOrder: (Wat
     /** Where this series was left: the episode after the last one finished, or the one stopped part-way. */
     // What Stremio has seen counts too: after a reinstall, this TV's own history is empty.
     val stremio by WatchedEverywhere.collectAsState(Stremio.library.value)
-    val continueAt =remember(history, title.episodes, stremio) { continueEpisode(title, history, stremio) }
+    val continueAt = remember(history, title.episodes, stremio) { continueEpisode(title, history, stremio) }
     var season by rememberSaveable(title.imdb) { mutableStateOf<Int?>(null) }
     // Not while the episode list is still loading: that would throw away the season being come back to.
     LaunchedEffect(seasons) {
@@ -222,8 +222,10 @@ fun DetailScreen(initial: Title, watch: Watch, onBack: () -> Unit, onOrder: (Wat
         }
     }
 
+    /** Something to ask, or not yet: an addon added while the page is open has it look again. */
+    val canAsk = remember(addonList) { Addons.hasStreams }
     // A film has one thing to look for: look on arrival.
-    LaunchedEffect(title.imdb, title.kind, lang) { if (!title.isSeries) findSources(null) }
+    LaunchedEffect(title.imdb, title.kind, lang, canAsk) { if (!title.isSeries) findSources(null) }
 
     /** What the big button plays: the episode being looked at, where the series was left, or the first of the season. */
     val upNext = episode ?: continueAt ?: episodes.firstOrNull()
@@ -253,7 +255,7 @@ fun DetailScreen(initial: Title, watch: Watch, onBack: () -> Unit, onOrder: (Wat
     var earlyTicket by remember(title.imdb) { mutableIntStateOf(-1) }
     /** The episode that look found nothing for: Play is grey for it. */
     var earlyNone by remember(title.imdb) { mutableStateOf<String?>(null) }
-    LaunchedEffect(title.imdb, upNext?.id, lang) {
+    LaunchedEffect(title.imdb, upNext?.id, lang, canAsk) {
         early.value = null
         earlyNone = null
         if (upNext != null) {
@@ -550,6 +552,8 @@ fun DetailScreen(initial: Title, watch: Watch, onBack: () -> Unit, onOrder: (Wat
                                 busy = false
                                 hits = null
                                 episode = null
+                                // Else the next look at the list picked it again, over the season now on show.
+                                episodeId = null
                             }
                             if (through) items(blocks.indices.toList()) { b ->
                                 Chip("${numbered[blocks[b].first().id]}–${numbered[blocks[b].last().id]}", b == block, onClick = { block = b; leave() }, requester = seasonLead.takeIf { b == seasonAt })
@@ -567,8 +571,13 @@ fun DetailScreen(initial: Title, watch: Watch, onBack: () -> Unit, onOrder: (Wat
                         }
                         key(season, block) {
                             val fallback = remember { FocusRequester() }
+                            // Open, and landed on, at the episode Play is for: thirty in, the row still began at the first.
+                            val current = episodes.indexOfFirst { it.id == upNext?.id }.coerceAtLeast(0)
+                            val row = rememberLazyListState(current)
+                            LaunchedEffect(current) { if (row.layoutInfo.visibleItemsInfo.none { it.index == current }) row.scrollToItem(current) }
                             LazyRow(
                                 Modifier.padding(top = 18.dp).focusRestorer(fallback),
+                                state = row,
                                 contentPadding = PaddingValues(start = Safe.x + 12.dp, end = Safe.x),
                                 horizontalArrangement = Arrangement.spacedBy(16.dp),
                             ) {
@@ -582,7 +591,7 @@ fun DetailScreen(initial: Title, watch: Watch, onBack: () -> Unit, onOrder: (Wat
                                         seen = progress[Ep(ep.season, ep.episode)] ?: 0.0,
                                         words = words[ep.episode].takeIf { ep.season == season },
                                         hideUnseen = prefs.hideSpoilers,
-                                        requester = if (i == 0) fallback else null,
+                                        requester = if (i == current) fallback else null,
                                         // Focus goes on to the sources as they land.
                                         onClick = {
                                             findSources(ep)

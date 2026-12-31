@@ -103,6 +103,8 @@ class LocalFileServer(
     get() = if (!lan) null else runCatching {
       java.net.NetworkInterface.getNetworkInterfaces().toList()
         .filter { it.isUp && !it.isLoopback }
+        // Wi-Fi or a cable first: a VPN's address or mobile data's, listed before it, is one the TV can't reach.
+        .sortedBy { !Regex("(s?wlan|eth|ap).*").matches(it.name) }
         .flatMap { it.inetAddresses.toList() }
         .firstOrNull { !it.isLoopbackAddress && it is java.net.Inet4Address }
         ?.hostAddress

@@ -772,7 +772,7 @@ fun SettingsScreen(who: Profile, onSwitchProfile: () -> Unit) {
                 // asks for the PIN there is now.
                 val locked = me.pin != null
                 var current by remember { mutableStateOf("") }
-                var pinHint by remember(me.id) { mutableStateOf("") }
+                var pinHint by remember(me.id, me.hint) { mutableStateOf(me.hint.orEmpty()) }
                 var tries by remember { mutableStateOf(0) }
                 val wait = pinWaitSeconds(me.id, tries)
                 // One try per press, and each counts, as on the way in: or this box would be the one to guess at.
@@ -1446,7 +1446,7 @@ fun StremioSection(me: Profile, onLater: (() -> Unit)? = null, requester: FocusR
     fun importAddons() {
         note = "Bringing your addons…"
         scope.launch {
-            note = runCatching { Stremio.importAddons() }.fold(
+            note = runCatching { Stremio.importAddons(me.id) }.fold(
                 { if (it == 0) "Every addon is here already." else "Added $it addon${if (it == 1) "" else "s"}." },
                 { it.message ?: "Couldn't reach Stremio." },
             )
@@ -1503,7 +1503,7 @@ fun StremioSection(me: Profile, onLater: (() -> Unit)? = null, requester: FocusR
                     TvButton("Send my addons to Stremio", {
                         note = "Sending your addons…"
                         scope.launch {
-                            note = runCatching { Stremio.pushAddons() }.fold(
+                            note = runCatching { Stremio.pushAddons(me.id) }.fold(
                                 { "Your Stremio account now has this TV's $it addon${if (it == 1) "" else "s"}." },
                                 { it.message ?: "Couldn't reach Stremio." },
                             )
@@ -1608,7 +1608,7 @@ fun NuvioSection(me: Profile) {
                     TvButton("Import addons", {
                         note = "Bringing your addons…"
                         scope.launch {
-                            note = runCatching { com.torrentviewer.core.Nuvio.importAddons() }.fold(
+                            note = runCatching { com.torrentviewer.core.Nuvio.importAddons(me.id) }.fold(
                                 { if (it == 0) "Every addon is here already." else "Added $it addon${if (it == 1) "" else "s"}." },
                                 { it.message ?: "Couldn't reach Nuvio." },
                             )
@@ -1696,14 +1696,16 @@ private sealed interface ProfilesMode {
     data object Pick : ProfilesMode
     data object Manage : ProfilesMode
     data class Edit(val profile: Profile?) : ProfilesMode
-    /** [manage]: to change it, rather than to open it. */
-    data class Pin(val profile: Profile, val manage: Boolean = false) : ProfilesMode
+    /** [then] what the PIN of [profile] opens. */
+    class Pin(val profile: Profile, val then: () -> Unit) : ProfilesMode
 }
 
 /** Who's watching — every launch, since the TV is the one screen a household shares. */
 @Composable
 fun ProfilesScreen(profiles: List<Profile>, onPick: (Profile) -> Unit, onCancel: (() -> Unit)?, onRemoved: (Profile) -> Unit) {
     var mode by remember { mutableStateOf<ProfilesMode>(if (profiles.isEmpty()) ProfilesMode.Edit(null) else ProfilesMode.Pick) }
+    /** [then], once [by]'s PIN is right; at once without a [by]. */
+    fun locked(by: Profile?, then: () -> Unit) = if (by == null) then() else mode = ProfilesMode.Pin(by, then)
     androidx.activity.compose.BackHandler(mode != ProfilesMode.Pick || onCancel != null) {
         when {
             mode != ProfilesMode.Pick && profiles.isNotEmpty() -> mode = ProfilesMode.Pick
@@ -1717,15 +1719,12 @@ fun ProfilesScreen(profiles: List<Profile>, onPick: (Profile) -> Unit, onCancel:
         when (val m = mode) {
             ProfilesMode.Pick, ProfilesMode.Manage -> Picker(profiles, m == ProfilesMode.Manage, onCancel,
                 open = { p ->
-                    when {
-                        p.pin != null -> mode = ProfilesMode.Pin(p, m == ProfilesMode.Manage)
-                        m == ProfilesMode.Manage -> mode = ProfilesMode.Edit(p)
-                        else -> onPick(p)
-                    }
+                    if (m == ProfilesMode.Manage) locked(p.takeIf { it.pin != null } ?: Profiles.guard(profiles)) { mode = ProfilesMode.Edit(p) }
+                    else locked(p.takeIf { it.pin != null }) { onPick(p) }
                 },
-                onAdd = { mode = ProfilesMode.Edit(null) },
+                onAdd = { locked(Profiles.guard(profiles)) { mode = ProfilesMode.Edit(null) } },
                 onManage = { mode = if (m == ProfilesMode.Manage) ProfilesMode.Pick else ProfilesMode.Manage },
-                onGuest = { onPick(GUEST) },
+                onGuest = { locked(Profiles.guard(profiles)) { onPick(GUEST) } },
             )
             is ProfilesMode.Edit -> Editor(m.profile, canCancel = profiles.isNotEmpty(),
                 onSave = { name, icon, colour, kids ->
@@ -1738,7 +1737,7 @@ fun ProfilesScreen(profiles: List<Profile>, onPick: (Profile) -> Unit, onCancel:
                 onDelete = { deleting = m.profile },
                 onCancel = { mode = ProfilesMode.Pick },
             )
-            is ProfilesMode.Pin -> PinPad(m.profile, onOk = { if (m.manage) mode = ProfilesMode.Edit(m.profile) else onPick(m.profile) }, onBack = { mode = ProfilesMode.Pick })
+            is ProfilesMode.Pin -> PinPad(m.profile, onOk = m.then, onBack = { mode = ProfilesMode.Pick })
         }
         deleting?.let { p ->
             Sheet(

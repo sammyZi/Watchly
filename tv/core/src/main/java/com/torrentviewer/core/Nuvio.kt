@@ -353,6 +353,8 @@ object Nuvio {
                 Log.i("nuvio", "library: ${rows.size} rows for Nuvio profile ${profileName.value ?: "?"}; ${dropped.size} without an IMDb id ${dropped.take(10)}")
                 val there = parseNuvio(progress, watched, library)
                 _library.value = there
+                // Signed in to Nuvio alone, a film watched on elsewhere went back to where this device left it.
+                takeNewerSpots(there)
                 val (finished, left) = nuvioBacklog(History.items.value, there)
                 pushWatched(finished, owner)
                 left.chunked(PAGE).forEach { rpc("sync_push_watch_progress", JSONObject().put("p_entries", JSONArray(it)), owner) }
@@ -370,8 +372,8 @@ object Nuvio {
     }
 
     /** The chosen profile's addons, each fetched and added here; one here already is left be. How many came across. */
-    suspend fun importAddons(): Int {
-        val got = authed { h, s -> Net.get("$API/rest/v1/addons?select=url,enabled&profile_id=eq.${s.addons}&order=sort_order", 20_000, quiet = true, headers = h) }
+    suspend fun importAddons(owner: String = profile): Int {
+        val got = authed(owner) { h, s -> Net.get("$API/rest/v1/addons?select=url,enabled&profile_id=eq.${s.addons}&order=sort_order", 20_000, quiet = true, headers = h) }
             ?: throw IOException("Not signed in")
         var added = 0
         for (row in JSONArray(got).objects()) {

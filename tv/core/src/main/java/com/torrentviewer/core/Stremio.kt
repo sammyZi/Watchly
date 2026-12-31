@@ -87,6 +87,18 @@ fun newerElsewhere(library: StremioLibrary, items: List<Item>, slackMs: Long = S
         if (kotlin.math.abs(seconds - (item.positions[i] ?: 0.0)) < 1.0) null else Triple(item.uri, i, seconds)
     }
 
+/**
+ * Watched on further on another device: its spot here too, for Continue Watching and the next resume.
+ * The old byte spot was for the old time, so it goes.
+ */
+internal fun takeNewerSpots(library: StremioLibrary) {
+    for ((uri, index, seconds) in newerElsewhere(library, History.items.value)) {
+        History.setPosition(uri, index, seconds)
+        History.patch(uri) { it.copy(byteAts = it.byteAts - index) }
+        Log.i("stremio", "spot from another device: ${seconds.toInt()}s")
+    }
+}
+
 /** A title in the viewer's Stremio library: [last] is "S01E05" for a show, [at] an ISO time, newest sorting first. */
 data class Seen(val imdb: String, val title: String, val year: String?, val kind: String, val at: String, val last: String? = null)
 
@@ -412,13 +424,7 @@ object Stremio {
                 val merged = theirs + up
                 if (owner == profile) {
                     val library = parseLibrary(JSONObject().put("result", JSONArray(merged.values)).toString())
-                    // Watched on further on another device: its spot here too, for Continue Watching and the
-                    // next resume. The old byte spot was for the old time, so it goes.
-                    for ((uri, index, seconds) in newerElsewhere(library, History.items.value)) {
-                        History.setPosition(uri, index, seconds)
-                        History.patch(uri) { it.copy(byteAts = it.byteAts - index) }
-                        Log.i("stremio", "spot from another device: ${seconds.toInt()}s")
-                    }
+                    takeNewerSpots(library)
                     _library.value = library
                 }
             }.onFailure { Log.w("stremio", "pull: ${it.message}") }
@@ -460,10 +466,10 @@ object Stremio {
      * Adding them changes this list, so the account then gets this device's too ([addonsChanged]): signing
      * in leaves both sides with everything either had. How many came across.
      */
-    suspend fun importAddons(): Int = Addons.merge(collection().filterNot(::stremioKeeps).mapNotNull { a ->
+    suspend fun importAddons(owner: String = profile): Int = Addons.merge(collection(owner).filterNot(::stremioKeeps).mapNotNull { a ->
         val manifest = a.optJSONObject("manifest") ?: return@mapNotNull null
         // One removed here that the account hasn't been told of yet isn't brought back.
-        toAddon(addonBase(a.optString("transportUrl"))?.takeIf { it !in removedAddons(profile) } ?: return@mapNotNull null, manifest)
+        toAddon(addonBase(a.optString("transportUrl"))?.takeIf { it !in removedAddons(owner) } ?: return@mapNotNull null, manifest)
     })
 
     /**
@@ -515,8 +521,9 @@ object Stremio {
     fun disconnect(owner: String = profile) {
         val gone = if (owner == profile) key else stored(owner)
         save(null, null, owner)
-        // The next account signed in to was never this one's to take addons from.
+        // The next account signed in to was never this one's to take addons from, nor sent My List.
         Kv.setFor(owner, REMOVED, "[]")
+        Kv.setFor(owner, LIST_SENT, "[]")
         gone ?: return
         AppScope.launch { runCatching { Net.postJson("$API/logout", JSONObject().put("type", "Logout").put("authKey", gone).toString(), quiet = true) } }
     }
@@ -596,6 +603,8 @@ object Stremio {
         _library.value = _library.value.let { l ->
             l.copy(seen = if (on) listOf(Seen(title.imdb, title.title, title.year, title.kind, isoNow())) + l.seen.filterNot { it.imdb == title.imdb } else l.seen.filterNot { it.imdb == title.imdb })
         }
+        // Sent now, so taken out there later it stays out: the next pull put it back.
+        if (on) Kv.set(LIST_SENT, JSONArray(listSent() + title.imdb).toString())
         update(title.imdb, title.title, title.type, title.poster, inLibrary = on)
     }
 }

@@ -586,6 +586,12 @@ object Profiles {
         write(_list.value.map { if (it.id == id) it.copy(pin = clean, hint = hint.trim().ifEmpty { null }.takeIf { clean != null }) else it })
     }
 
+    /**
+     * Whose PIN Guest, a new profile and changing an unlocked one ask for: with a kids profile here, each was a way out
+     * of it. Null, and nothing asked, where there is no kids profile or no grown-up set a PIN.
+     */
+    fun guard(list: List<Profile>): Profile? = list.firstOrNull { !it.kids && it.pin != null }.takeIf { list.any(Profile::kids) }
+
     /** [id]'s wrong tries in a row, and when the next may be made. */
     private fun tries(id: String): Pair<Int, Long> {
         val kept = Kv.getFor(id, "pinTries").orEmpty().split(":")

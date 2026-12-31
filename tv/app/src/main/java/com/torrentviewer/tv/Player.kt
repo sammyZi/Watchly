@@ -178,6 +178,8 @@ private const val AIM_SECONDS = 30.0
 /** A stream that ends this far from its runtime gave up; reopen it, at most this many times. */
 private const val EARLY_END_SECONDS = 60.0
 private const val MAX_RECOVERIES = 3
+/** Played this far on from where it was reopened, a stream is well again. */
+private const val RECOVERED_SECONDS = 5
 
 /** Held ‹ › walks up these: ten seconds for a tap, two minutes once hunting for a scene. */
 private fun stepFor(repeat: Int) = when {
@@ -223,7 +225,15 @@ private fun Player(watch: Watch, sleepState: MutableState<Int>, sleepEndsState: 
     // Again once the show's episode list is in: opened before it, the file looked like no episode at all.
     val episode = remember(file, title) { watch.playingEpisode(file) }
     val next = watch.next
-    val nextEpisode = remember(next, title) { watch.episodeOf(next) }
+    /** No next file in this torrent: the show's next episode, found online when asked for, as on the phone. */
+    val onlineNext = remember(title, episode, next) {
+        if (next != null || title == null || episode == null) null
+        else title.episodes.indexOfFirst { it.id == episode.id }.takeIf { it >= 0 }?.let { title.episodes.getOrNull(it + 1) }
+            // One not out yet has nothing to find.
+            ?.takeIf { it.isOut() }
+    }
+    val hasNext = next != null || onlineNext != null
+    val nextEpisode = remember(next, title) { watch.episodeOf(next) } ?: onlineNext
     /** The next one's name and picture give something away, and the viewer asked for neither. */
     val hideNext = SettingsStore.value.collectAsState().value.hideSpoilers
     val startAt = remember { watch.startAt() }
@@ -253,9 +263,12 @@ private fun Player(watch: Watch, sleepState: MutableState<Int>, sleepEndsState: 
     val langDone = remember { booleanArrayOf(false, false) }
     /** What was on when the other player took over, until that one has listed as much: its [Tracks.spuId] and [Tracks.audioId]. */
     var kept by remember { mutableStateOf<Tracks?>(null) }
-    var rate by remember { mutableFloatStateOf(1f) }
-    var scale by remember { mutableIntStateOf(0) }
+    // Kept, as on the phone: each episode started again at normal speed and best fit.
+    var rate by remember { mutableFloatStateOf(SettingsStore.value.value.playbackRate) }
+    var scale by remember { mutableIntStateOf(SCALES.indexOfFirst { it.second == SettingsStore.value.value.playerScale }.coerceAtLeast(0)) }
     var noNext by remember { mutableStateOf(false) }
+    /** Played to its end, and waiting on the next one's sources: with none found it is over. */
+    var ended by remember { mutableStateOf(false) }
     var scrub by remember { mutableStateOf<Double?>(null) }
     var hudAt by remember { mutableLongStateOf(0L) }
     var hud by remember { mutableStateOf<String?>(null) }
@@ -409,20 +422,47 @@ private fun Player(watch: Watch, sleepState: MutableState<Int>, sleepEndsState: 
         watch.exit()
     }
 
+    /** An episode not in this torrent: its best stream, found online. */
+    fun findEpisode(ep: Episode, leftAt: Double = at, onNone: () -> Unit = {}) {
+        val t = title ?: return
+        advanced = true
+        if (leftAt > 0) watch.savePosition(leftAt)
+        val tag = episodeTag(ep.season, ep.episode)
+        say("Finding $tag…")
+        scope.launch {
+            val hit = runCatching { searchEpisode(t, ep.season, ep.episode) }.getOrNull()?.firstOrNull()
+            if (hit == null) {
+                watch.notes.tryEmit("No sources found for $tag.")
+                advanced = false
+                onNone()
+            } else {
+                watch.stream(hit, t, tag, ep)
+            }
+        }
+    }
+
     /** [done]: the rest of this one was skipped, so it counts as watched however long its credits are. */
     fun goNext(done: Boolean = false) {
         // A guest goes on when the leader does.
-        if (next == null || advanced || guest) return
+        if (!hasNext || advanced || guest) return
         // A new player, its guard down: a second press while the next episode was still opening went on again.
         if (!loaded && android.os.SystemClock.elapsedRealtime() - openedAt < NEXT_SETTLE_MS) return
-        advanced = true
         // Next late in an episode is done with it: an anime's ending and preview are skipped before the watched mark.
-        watch.playSibling(next, if (duration > 0 && (done || at / duration >= NEXT_FINISHES)) duration else at)
+        val left = if (duration > 0 && (done || at / duration >= NEXT_FINISHES)) duration else at
+        if (next != null) {
+            advanced = true
+            watch.playSibling(next, left)
+        } else onlineNext?.let {
+            findEpisode(it, left) {
+                noNext = true
+                if (ended) watch.exit()
+            }
+        }
     }
 
     /** On by itself as an episode ends — but not all night: see [STILL_AFTER]. */
     fun autoNext() {
-        if (next == null || advanced || askStill || guest) return
+        if (!hasNext || advanced || askStill || guest) return
         if (SettingsStore.value.value.stillWatching && untouched.value >= STILL_AFTER - 1 && Party.room == null) {
             askStill = true
             controls = false
@@ -440,21 +480,10 @@ private fun Player(watch: Watch, sleepState: MutableState<Int>, sleepEndsState: 
     fun playEpisode(ep: Episode) {
         closePanel()
         if (advanced || ep.id == episode?.id) return
-        val t = title ?: return
+        val sibling = watch.fileOf(ep) ?: return findEpisode(ep)
         advanced = true
         if (at > 0) watch.savePosition(at)
-        watch.fileOf(ep)?.let { return watch.playSibling(it) }
-        val tag = episodeTag(ep.season, ep.episode)
-        say("Finding $tag…")
-        scope.launch {
-            val hit = runCatching { searchEpisode(t, ep.season, ep.episode) }.getOrNull()?.firstOrNull()
-            if (hit == null) {
-                watch.notes.tryEmit("No sources found for $tag.")
-                advanced = false
-            } else {
-                watch.stream(hit, t, tag, ep)
-            }
-        }
+        watch.playSibling(sibling)
     }
 
     val seeking = remember { mutableStateOf<Seeking?>(null) }
@@ -466,6 +495,7 @@ private fun Player(watch: Watch, sleepState: MutableState<Int>, sleepEndsState: 
         val v = view.value ?: return
         val from = at
         at = target
+        ended = false
         val ms = (target * 1000).toLong()
         if (duration > 0 && abs(target - from) > AIM_SECONDS) {
             val ratio = target / duration
@@ -679,9 +709,9 @@ private fun Player(watch: Watch, sleepState: MutableState<Int>, sleepEndsState: 
     }
 
     // Derived, so the 4-a-second clock only recomposes what shows it.
-    // Well before the end — 70% through, or ten minutes left — the next episode's start is fetched behind this one.
+    // Well before the end — 70% through, or ten minutes left — the next episode is made ready.
     val nearEnd by remember { derivedStateOf { loaded && duration > 0 && (at / duration >= 0.7 || duration - at <= 600) } }
-    LaunchedEffect(nearEnd, next) { if (nearEnd && !noNext && next != null) watch.warmNext(next, null) }
+    LaunchedEffect(nearEnd, next, onlineNext) { if (nearEnd && !noNext && hasNext) watch.warmNext(next, onlineNext) }
     // A timed sleep: pause where we are and keep the place, as on the phone.
     LaunchedEffect(sleep, sleepEnds) {
         if (SLEEP[sleep] <= 0) return@LaunchedEffect
@@ -693,7 +723,8 @@ private fun Player(watch: Watch, sleepState: MutableState<Int>, sleepEndsState: 
         say("Sleep timer — paused")
     }
     // Not when the sleep timer says this episode is the last.
-    val offerNext by remember { derivedStateOf { next != null && !noNext && SLEEP[sleep] >= 0 && loaded && duration > 0 && duration - at <= UP_NEXT_SECONDS } }
+    // Nor to a guest, who goes on when the leader does.
+    val offerNext by remember(hasNext, guest) { derivedStateOf { hasNext && !guest && !noNext && SLEEP[sleep] >= 0 && loaded && duration > 0 && duration - at <= UP_NEXT_SECONDS } }
     LaunchedEffect(offerNext) {
         if (!offerNext) return@LaunchedEffect
         snapshotFlow { duration - at }.first { it <= 0.5 }
@@ -714,7 +745,7 @@ private fun Player(watch: Watch, sleepState: MutableState<Int>, sleepEndsState: 
         if (found.isNotEmpty()) skips = found + if (found.none { it.span == Span.INTRO }) skips.filter { it.span == Span.INTRO } else emptyList()
     }
     /** The recap, the intro or the credits, while they are on. */
-    val skip by remember(next, guest) { derivedStateOf { if (loaded) skipAt(skips, at, duration, next != null && !noNext && SLEEP[sleep] >= 0 && !guest) else null } }
+    val skip by remember(hasNext, guest) { derivedStateOf { if (loaded) skipAt(skips, at, duration, hasNext && !noNext && SLEEP[sleep] >= 0 && !guest) else null } }
     // What the film holds, as it starts from the top; not again on Resume.
     var warnings by remember { mutableStateOf<Pair<String?, List<ContentWarning>>?>(null) }
     LaunchedEffect(loaded, imdb) {
@@ -759,12 +790,12 @@ private fun Player(watch: Watch, sleepState: MutableState<Int>, sleepEndsState: 
     /* --------------------------------------------------------- phone remote */
 
     // What is on, on the phone used as the remote, with its own play, seek and next.
-    DisposableEffect(title, episode, next, guest) {
+    DisposableEffect(title, episode, next, onlineNext, guest) {
         val film = RemoteHost.Film(
             title = title?.title ?: searchableName(file?.name.orEmpty()).ifBlank { file?.name.orEmpty() },
             sub = episode?.let { "${episodeLabel(title, it.season, it.episode)}  ${it.name}" } ?: file?.let { fileEpisodeLabel(title, it.name) }.orEmpty(),
             art = title?.poster ?: watch.item?.poster,
-            next = next != null && !guest,
+            next = hasNext && !guest,
             at = { scrub ?: at }, duration = { duration }, paused = { paused },
             toggle = { untouched.value = 0; togglePause(); show() },
             seek = { untouched.value = 0; if (loaded) { seekTo(it); show(Band.SLIDER) } },
@@ -878,6 +909,7 @@ private fun Player(watch: Watch, sleepState: MutableState<Int>, sleepEndsState: 
                         vlc = true
                     }
                     var recoveries = 0
+                    var recoveredAt = 0.0
                     v.onLoaded = { ms ->
                         // Again after every reopen — only the first is the film starting. 0 is no length: live.
                         val first = duration <= 0 && ms > 0
@@ -955,10 +987,16 @@ private fun Player(watch: Watch, sleepState: MutableState<Int>, sleepEndsState: 
                     v.onEnded = {
                         // A stream that gave up mid-film looks like the end to libVLC: reopen
                         // where it stopped rather than leave the film or skip to the next one.
+                        // It played on since the last time: counted afresh, or the fourth drop of a long film ended it.
+                        if (abs(at - recoveredAt) > RECOVERED_SECONDS) recoveries = 0
                         if (duration > 0 && at < duration - EARLY_END_SECONDS && recoveries < MAX_RECOVERIES) {
                             recoveries++
+                            recoveredAt = at
                             v.reload((at * 1000).toLong())
-                        } else if (next != null && !noNext && SLEEP[sleep] >= 0) autoNext() else watch.exit()
+                        } else if (hasNext && !noNext && SLEEP[sleep] >= 0) {
+                            ended = true
+                            autoNext()
+                        } else watch.exit()
                     }
                     v.onFailed = { message ->
                         engine.note("player: failed — $message")
@@ -1041,7 +1079,7 @@ private fun Player(watch: Watch, sleepState: MutableState<Int>, sleepEndsState: 
                                 flashSeek(SKIP)
                             }
                             watch.prev?.takeIf { !guest }?.let { prev -> Control(L.drawable.lucide_ic_skip_back, "Previous episode", onFocus = toTransport) { watch.playSibling(prev, at) } }
-                            next?.let { Control(L.drawable.lucide_ic_skip_forward, "Next episode", onFocus = toTransport) { goNext() } }
+                            if (hasNext && !guest) Control(L.drawable.lucide_ic_skip_forward, "Next episode", onFocus = toTransport) { goNext() }
                             if (title?.episodes.orEmpty().isNotEmpty()) Control(L.drawable.lucide_ic_list, "Episodes", onFocus = toTransport) { panel = Panel.EPISODES }
                             Spacer(Modifier.weight(1f))
                             if (Party.enabled && !Kids.on) Control(
@@ -1127,9 +1165,9 @@ private fun Player(watch: Watch, sleepState: MutableState<Int>, sleepEndsState: 
             "I'm done", ::leave,
         )
 
-        if (offerNext && next != null && !askStill) {
+        if (offerNext && !askStill) {
             UpNext(
-                name = nextEpisode?.let { "E${it.episode}" + if (hideNext) "" else " · ${it.name}" } ?: searchableName(next.name).ifBlank { next.name },
+                name = nextEpisode?.let { "E${it.episode}" + if (hideNext) "" else " · ${it.name}" } ?: next?.let { searchableName(it.name).ifBlank { it.name } }.orEmpty(),
                 still = nextEpisode?.thumbnail?.takeUnless { hideNext } ?: title?.backdrop,
                 fallback = title?.backdrop,
                 seconds = { (duration - at).toInt().coerceAtLeast(0) },
@@ -1244,6 +1282,7 @@ private fun Player(watch: Watch, sleepState: MutableState<Int>, sleepEndsState: 
                     }
                     rate = it
                     view.value?.setRate(it)
+                    SettingsStore.save(SettingsStore.value.value.copy(playbackRate = it))
                 },
                 onDismiss = ::closePanel,
             )
@@ -1254,6 +1293,7 @@ private fun Player(watch: Watch, sleepState: MutableState<Int>, sleepEndsState: 
                 onPick = {
                     scale = it
                     view.value?.setScale(SCALES[it].first)
+                    SettingsStore.save(SettingsStore.value.value.copy(playerScale = SCALES[it].second))
                     panel = null
                 },
                 onDismiss = ::closePanel,

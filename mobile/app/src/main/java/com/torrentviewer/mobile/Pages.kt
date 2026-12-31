@@ -942,7 +942,7 @@ fun SettingsScreen(watch: Watch, who: Profile, onSwitchProfile: () -> Unit, onEd
                     ),
                     listOfNotNull(
                         Entry(L.drawable.lucide_ic_gamepad_2, "TV remote", "Control Watchly on your TV from this phone", "phone remote control keyboard android tv lg samsung pair", onClick = onRemote),
-                        if (com.torrentviewer.core.Party.available) Entry(L.drawable.lucide_ic_popcorn, "Watch party", "Your name, guests' requests and waiting", "together friends group sync invite") { page = "Watch party" } else null,
+                        if (com.torrentviewer.core.Party.available && !com.torrentviewer.core.Kids.on) Entry(L.drawable.lucide_ic_popcorn, "Watch party", "Your name, guests' requests and waiting", "together friends group sync invite") { page = "Watch party" } else null,
                     ),
                     listOf(
                         Entry(L.drawable.lucide_ic_link, "Integrations", "Simkl, MDBList and AniList", "tracking watched sync anime anilist") { page = "Integrations" },
@@ -1609,7 +1609,7 @@ fun StremioSection(me: Profile, onLater: (() -> Unit)? = null) {
                 Button("Import addons", {
                     note = "Bringing your addons…"
                     scope.launch {
-                        note = runCatching { Stremio.importAddons() }.fold(
+                        note = runCatching { Stremio.importAddons(me.id) }.fold(
                             { if (it == 0) "Every addon is here already" else "Added $it addon${if (it == 1) "" else "s"} — see Settings → Addons" },
                             { it.message ?: "Couldn't reach Stremio" },
                         )
@@ -1619,7 +1619,7 @@ fun StremioSection(me: Profile, onLater: (() -> Unit)? = null) {
                 Button("Send my addons to Stremio", {
                     note = "Sending your addons…"
                     scope.launch {
-                        note = runCatching { Stremio.pushAddons() }.fold(
+                        note = runCatching { Stremio.pushAddons(me.id) }.fold(
                             { "Your Stremio account now has this phone's $it addon${if (it == 1) "" else "s"}" },
                             { it.message ?: "Couldn't reach Stremio" },
                         )
@@ -1914,7 +1914,7 @@ fun NuvioSection(me: Profile) {
             Button("Import addons", {
                 note = "Bringing your addons…"
                 scope.launch {
-                    note = runCatching { com.torrentviewer.core.Nuvio.importAddons() }.fold(
+                    note = runCatching { com.torrentviewer.core.Nuvio.importAddons(me.id) }.fold(
                         { if (it == 0) "Every addon is here already" else "Added $it addon${if (it == 1) "" else "s"} — see Settings → Addons" },
                         { it.message ?: "Couldn't reach Nuvio" },
                     )
@@ -2738,8 +2738,8 @@ private sealed interface ProfilesMode {
     data object Pick : ProfilesMode
     data object Manage : ProfilesMode
     data class Edit(val profile: Profile?) : ProfilesMode
-    /** [manage]: to change it, rather than to open it. */
-    data class Pin(val profile: Profile, val manage: Boolean = false) : ProfilesMode
+    /** [then] what the PIN of [profile] opens. */
+    class Pin(val profile: Profile, val then: () -> Unit) : ProfilesMode
 }
 
 /**
@@ -2749,6 +2749,8 @@ private sealed interface ProfilesMode {
 @Composable
 fun ProfilesScreen(profiles: List<Profile>, onPick: (Profile) -> Unit, onCancel: (() -> Unit)?, onRemoved: (Profile) -> Unit, create: Boolean = false, note: String? = null) {
     var mode by remember(create) { mutableStateOf<ProfilesMode>(if (create) ProfilesMode.Edit(null) else ProfilesMode.Pick) }
+    /** [then], once [by]'s PIN is right; at once without a [by]. */
+    fun locked(by: Profile?, then: () -> Unit) = if (by == null) then() else mode = ProfilesMode.Pin(by, then)
     /** Asked for by a sign-in: back is the caller's, and the guest stays the guest. Otherwise back is the picker, Guest on it. */
     val forSignIn = note != null
     BackHandler(mode != ProfilesMode.Pick || onCancel != null) {
@@ -2768,15 +2770,12 @@ fun ProfilesScreen(profiles: List<Profile>, onPick: (Profile) -> Unit, onCancel:
             ProfilesMode.Pick, ProfilesMode.Manage -> Picker(
                 profiles, m == ProfilesMode.Manage, onCancel,
                 open = { p ->
-                    when {
-                        p.pin != null -> mode = ProfilesMode.Pin(p, m == ProfilesMode.Manage)
-                        m == ProfilesMode.Manage -> mode = ProfilesMode.Edit(p)
-                        else -> onPick(p)
-                    }
+                    if (m == ProfilesMode.Manage) locked(p.takeIf { it.pin != null } ?: Profiles.guard(profiles)) { mode = ProfilesMode.Edit(p) }
+                    else locked(p.takeIf { it.pin != null }) { onPick(p) }
                 },
-                onAdd = { mode = ProfilesMode.Edit(null) },
+                onAdd = { locked(Profiles.guard(profiles)) { mode = ProfilesMode.Edit(null) } },
                 onManage = { mode = if (m == ProfilesMode.Manage) ProfilesMode.Pick else ProfilesMode.Manage },
-                onGuest = { onPick(GUEST) },
+                onGuest = { locked(Profiles.guard(profiles)) { onPick(GUEST) } },
             )
             is ProfilesMode.Edit -> Editor(
                 m.profile,
@@ -2799,7 +2798,7 @@ fun ProfilesScreen(profiles: List<Profile>, onPick: (Profile) -> Unit, onCancel:
                 },
                 onCancel = { if (forSignIn) onCancel?.invoke() else mode = ProfilesMode.Pick },
             )
-            is ProfilesMode.Pin -> PinPad(m.profile, onOk = { if (m.manage) mode = ProfilesMode.Edit(m.profile) else onPick(m.profile) }, onBack = { mode = ProfilesMode.Pick })
+            is ProfilesMode.Pin -> PinPad(m.profile, onOk = m.then, onBack = { mode = ProfilesMode.Pick })
         }
     }
     }

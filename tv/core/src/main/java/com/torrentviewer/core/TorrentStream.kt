@@ -80,11 +80,6 @@ private val TRACKERS = listOf(
     "udp://explodie.org:6969/announce",
 )
 
-val VIDEO = setOf("mp4", "mkv", "avi", "mov", "m4v", "webm", "flv", "wmv", "mpg", "mpeg", "ts", "m2ts")
-
-/** Text subtitle files libVLC can load as slaves. */
-val SUBTITLE = setOf("srt", "ass", "ssa", "vtt")
-
 /** A dialogue track is well under 200KB; anything past these is a mistake or a zip bomb. */
 private const val MAX_SUBTITLE_BYTES = 2 * 1024 * 1024
 private const val MAX_SUBTITLE_DOWNLOAD = 8 * 1024 * 1024
@@ -1060,8 +1055,6 @@ class TorrentStream(
      */
     fun warmUp() = runCatching { ensureSession() }
 
-    // Synchronized: a warm-up and a first play may both arrive here at once.
-    @Synchronized
     private fun memory(): ActivityManager.MemoryInfo? = runCatching {
         ActivityManager.MemoryInfo().also { (context.getSystemService(Context.ACTIVITY_SERVICE) as ActivityManager).getMemoryInfo(it) }
     }.getOrNull()
@@ -1069,6 +1062,8 @@ class TorrentStream(
     /** On a device short of memory: the peers it may have now, [FEW_PEERS] once it ran low. 0 elsewhere. */
     private var tightPeers = 0
 
+    // Synchronized: a warm-up and a first play may both arrive here at once.
+    @Synchronized
     private fun ensureSession() {
         if (session.isRunning) return
 
@@ -1137,7 +1132,8 @@ class TorrentStream(
             .setString(settings_pack.string_types.listen_interfaces.swigValue(), "0.0.0.0:$port,[::]:$port")
             .setString(settings_pack.string_types.dht_bootstrap_nodes.swigValue(), BOOTSTRAP)
             .setBoolean(settings_pack.bool_types.enable_dht.swigValue(), true)
-            .setBoolean(settings_pack.bool_types.enable_lsd.swigValue(), true)
+            // Off, as on the desktop: it tells everyone on the same Wi-Fi which torrent this is.
+            .setBoolean(settings_pack.bool_types.enable_lsd.swigValue(), false)
             .setBoolean(settings_pack.bool_types.enable_upnp.swigValue(), true)
             .setBoolean(settings_pack.bool_types.enable_natpmp.swigValue(), true)
 
@@ -1173,12 +1169,14 @@ class TorrentStream(
     private fun watchNetwork() {
         if (netWatch != null) return
         val cm = context.getSystemService(android.net.ConnectivityManager::class.java) ?: return
+        // Started with no network, the first to come is a change like any other: nothing was reached before it.
+        onNetwork = cm.activeNetwork
+        askedOn = onNetwork
         val cb = object : android.net.ConnectivityManager.NetworkCallback() {
             override fun onAvailable(network: android.net.Network) {
                 val was = onNetwork
                 onNetwork = network
-                if (was == null) askedOn = network
-                if (was == null || was == network || !session.isRunning) return
+                if (was == network || !session.isRunning) return
                 log("network changed — reopening sockets, redialling known peers at once")
                 redialFreely()
                 runCatching { session.reopenNetworkSockets() }
@@ -1223,8 +1221,9 @@ class TorrentStream(
         }, REDIAL_TOKEN, android.os.SystemClock.uptimeMillis() + REDIAL_FREE_MS)
     }
 
+    /** Every torrent here, not only the one playing: one still "Reading the torrent" sat there after a dropped Wi-Fi. */
     private fun reannounce() {
-        handle?.takeIf { it.isValid }?.let { h ->
+        runCatching { SessionHandle(session.swig()).torrents() }.getOrNull().orEmpty().filter { it.isValid }.forEach { h ->
             runCatching {
                 h.forceReannounce(0, -1, TorrentHandle.IGNORE_MIN_INTERVAL)
                 h.forceDHTAnnounce()
@@ -1548,14 +1547,7 @@ class TorrentStream(
         narrowWidth = 0
 
         // Sidecar subs for this file only — a pack can hold hundreds.
-        val dir = files.filePath(index).replace("\\", "/").substringBeforeLast("/", "")
-        val stem = files.fileName(index).substringBeforeLast('.').lowercase()
-        val subHits = (0 until files.numFiles()).filter { i ->
-            if (i == index || files.filePath(i).substringAfterLast('.', "").lowercase() !in SUBTITLE) return@filter false
-            val subDir = files.filePath(i).replace("\\", "/").substringBeforeLast("/", "")
-            val name = files.fileName(i).substringBeforeLast('.').lowercase()
-            (subDir == dir || (dir.isNotEmpty() && subDir.startsWith("$dir/"))) && (name == stem || name.startsWith("$stem."))
-        }
+        val subHits = subtitlesFor((0 until files.numFiles()).map(files::filePath), index)
         subtitleFiles = subHits.map { File(saveDir, files.filePath(it)).absolutePath }
         // Their pieces, fetched whatever the zone: a release's .srt shares its first with the end of the film,
         // which an MP4 with its index up front never reads, and that piece went unasked for.

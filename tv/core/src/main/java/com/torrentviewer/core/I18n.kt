@@ -42,7 +42,8 @@ object I18n {
 
     /** The language to show: the picked one, else the phone's if there is a translation, else English. */
     fun resolve(context: Context): String = picked(context).ifEmpty {
-        Locale.getDefault().language.takeIf { it in LANGUAGES } ?: "en"
+        // Older Androids still call Indonesian by its old code.
+        Locale.getDefault().language.let { if (it == "in") "id" else it }.takeIf { it in LANGUAGES } ?: "en"
     }
 
     /** Loads the words once per language; cheap to call again. */

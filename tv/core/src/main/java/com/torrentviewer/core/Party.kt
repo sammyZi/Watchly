@@ -102,8 +102,8 @@ object Party {
 
     /** This build has a relay: Settings offers the feature. */
     val available get() = server.isNotBlank()
-    /** …and the viewer hasn't turned it off. */
-    val enabled get() = available && SettingsStore.value.value.partyOn
+    /** …and the viewer hasn't turned it off. Never for a kids profile: a party plays whatever its leader picks. */
+    val enabled get() = available && SettingsStore.value.value.partyOn && !Kids.on
 
     /** A new room, by a new code: the code is what's shared, and it alone makes the room's id and key. */
     fun host(film: PartyMedia? = null): Room {

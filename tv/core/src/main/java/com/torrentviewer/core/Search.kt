@@ -454,18 +454,19 @@ class Source(val name: String, val ms: Long = SOURCE_MS, val find: suspend () ->
 internal fun videoId(id: String): Pair<String, Ep?>? =
     rx("""^(tt\d+)(?::(\d+):(\d+))?$""").find(id)?.groupValues?.let { (_, imdb, s, e) -> imdb to (if (s.isEmpty()) null else Ep(s.toInt(), e.toInt())) }
 
-private suspend fun source(name: String, ms: Long, job: suspend () -> List<Hit>): List<Hit> {
+/** Null when it failed or ran out of time, which is not the same as having nothing. */
+private suspend fun source(name: String, ms: Long, job: suspend () -> List<Hit>): List<Hit>? {
     val t = System.currentTimeMillis()
     val out = withTimeoutOrNull(ms) { runCatching { withContext(Dispatchers.IO) { job() } }.getOrNull() }
     Log.i("releases", "$name ${System.currentTimeMillis() - t}ms n=${out?.size ?: "FAIL"}")
-    return out.orEmpty()
+    return out
 }
 
 /**
  * Every enabled addon that streams [type] for [id], and unless [addonsOnly] the viewer's media servers and plugins, at once; [onHits] hears the merged, ranked list
- * each time one answers, so the page fills as they land. One addon being unreachable is the normal case.
+ * each time one answers, so the page fills as they land. One addon being unreachable is the normal case; [onFailed] is told of each.
  */
-private suspend fun fromAddons(type: String, id: String, lang: Lang?, onHits: OnHits?, addonsOnly: Boolean = false, order: (List<Hit>) -> List<Hit>): List<Hit> {
+private suspend fun fromAddons(type: String, id: String, lang: Lang?, onHits: OnHits?, addonsOnly: Boolean = false, onFailed: () -> Unit = {}, order: (List<Hit>) -> List<Hit>): List<Hit> {
     val kind = kindOfType(type)
     val bags = mutableListOf<List<Hit>>()
     // A language is picked by name ("Hindi"), and only streams that say it count.
@@ -476,7 +477,7 @@ private suspend fun fromAddons(type: String, id: String, lang: Lang?, onHits: On
     // Off the main thread: ranking reruns on every addon that lands, and on a TV that froze the remote.
     withContext(Dispatchers.Default) {
         for (a in asked) launch {
-            val hits = source(a.name, a.ms, a.find)
+            val hits = source(a.name, a.ms, a.find) ?: return@launch onFailed()
             if (hits.isEmpty()) return@launch
             synchronized(bags) { bags.add(hits) }
             onHits?.invoke(now())
@@ -503,7 +504,9 @@ suspend fun searchStreams(title: String, imdb: String? = null, year: String? = n
     return fromAddons(type, id, lang, onHits) { rank(it, title) }
 }
 
-private val episodeMemo = java.util.concurrent.ConcurrentHashMap<String, List<Hit>>()
+/** Each episode's answer and when it came: kept for [MEMO_MS], as releases are added and an addon's links run out. */
+private val episodeMemo = java.util.concurrent.ConcurrentHashMap<String, Pair<Long, List<Hit>>>()
+private const val MEMO_MS = 30 * 60_000L
 
 /**
  * Does release [name] say it is this episode? Null when it names none (a season pack): a batch
@@ -531,23 +534,28 @@ fun sameEpisode(own: List<Hit>, near: List<Hit>, season: Int, episode: Int, abso
 suspend fun searchEpisode(title: Title, season: Int, episode: Int, onHits: OnHits? = null, lang: Lang? = null): List<Hit> {
     val own = title.episodes.find { it.season == season && it.episode == episode }
     val id = own?.id ?: "${title.imdb}:$season:$episode"
-    val key = "$id:${lang?.code}"
-    episodeMemo[key]?.let { return it }
+    // With where it was asked: one added or turned off since is another answer.
+    val key = "$id:${lang?.code}:${listOf(Addons.list.value, MediaServers.list.value, Plugins.list.value).hashCode()}"
+    val asked = System.currentTimeMillis()
+    episodeMemo[key]?.let { (at, hits) -> if (asked - at < MEMO_MS) return hits }
+    // One that didn't answer may the next time: such a list isn't kept.
+    val whole = java.util.concurrent.atomic.AtomicBoolean(true)
+    val failed = { whole.set(false) }
     val order: (List<Hit>) -> List<Hit> = { rankEpisode(it, title.title, season) }
     val numbers = if (own != null && title.numberedThrough) absoluteNumbers(title.episodes) else emptyMap()
     val absolute = own?.let { numbers[it] }
-    val hits = if (absolute == null) fromAddons(title.type, id, lang, onHits, order = order) else {
+    val hits = if (absolute == null) fromAddons(title.type, id, lang, onHits, onFailed = failed, order = order) else {
         val near = numbers.filterValues { it == absolute - 1 || it == absolute + 1 }.keys.map { it.id }.filter { it != id }.distinct()
         val bags = java.util.concurrent.ConcurrentHashMap<String, List<Hit>>()
         fun now() = order(sameEpisode(bags[id].orEmpty(), near.flatMap { bags[it].orEmpty() }, season, episode, absolute))
         coroutineScope {
             for (each in listOf(id) + near) launch {
-                bags[each] = fromAddons(title.type, each, lang, { bags[each] = it; onHits?.invoke(now()) }, addonsOnly = each != id) { it }
+                bags[each] = fromAddons(title.type, each, lang, { bags[each] = it; onHits?.invoke(now()) }, addonsOnly = each != id, onFailed = failed) { it }
             }
         }
         withContext(Dispatchers.Default) { now() }
     }
-    return hits.also { if (it.isNotEmpty()) episodeMemo[key] = it }
+    return hits.also { if (it.isNotEmpty() && whole.get()) episodeMemo[key] = asked to it }
 }
 
 /**
@@ -576,6 +584,12 @@ fun CoroutineScope.quickest(run: suspend (OnHits) -> List<Hit>, onHits: OnHits):
 }
 
 /* ------------------------------------------------------------------ pick */
+
+/** Here, not by the engine: anything in its file loads the native library, which a test on this PC has none of. */
+val VIDEO = setOf("mp4", "mkv", "avi", "mov", "m4v", "webm", "flv", "wmv", "mpg", "mpeg", "ts", "m2ts")
+
+/** Text subtitle files libVLC can load as slaves. */
+val SUBTITLE = setOf("srt", "ass", "ssa", "vtt")
 
 /** Sample, trailer and extras folders sit beside the feature in a lot of releases. */
 private val JUNK = Regex("""\b(sample|trailer|extras?|featurette|behind[. _-]?the[. _-]?scenes)\b""", RegexOption.IGNORE_CASE)
@@ -620,6 +634,30 @@ fun pickEpisodeFile(files: List<TorrentFile>, tag: String?, ep: Ep?, fileIdx: In
     if (byAddon == null) return byName
     if (byName != null && ep != null && files.find { it.index == byName }?.name?.let(::parseEpisode) == ep) return byName
     return byAddon
+}
+
+/**
+ * The subtitle files that go with the video at [index] of [paths], as on the desktop: beside it or under it, named
+ * after it ("Show.S02E04.en.srt"); in a folder named after it ("Subs/Show.S02E04/2_English.srt"); or of the same
+ * episode. All of them where there is one video: they can only be that one's. Never a whole pack's for each episode.
+ */
+fun subtitlesFor(paths: List<String>, index: Int): List<Int> {
+    val slashed = paths.map { it.replace('\\', '/') }
+    fun ext(p: String) = p.substringAfterLast('.', "").lowercase()
+    fun dir(p: String) = p.substringBeforeLast('/', "")
+    fun name(p: String) = p.substringAfterLast('/')
+    fun stem(p: String) = name(p).substringBeforeLast('.').lowercase()
+    val subs = slashed.indices.filter { it != index && ext(slashed[it]) in SUBTITLE }
+    if (slashed.count { ext(it) in VIDEO && !JUNK.containsMatchIn(name(it)) } <= 1) return subs
+    val video = slashed[index]
+    val ep = parseEpisode(name(video))
+    return subs.filter { i ->
+        val path = slashed[i]
+        val near = dir(path) == dir(video) || (dir(video).isNotEmpty() && path.startsWith(dir(video) + "/"))
+        near && (stem(path) == stem(video) || stem(path).startsWith(stem(video) + ".")) ||
+            name(dir(path)).lowercase() == stem(video) ||
+            ep != null && (parseEpisode(name(path)) ?: parseEpisode(name(dir(path)))) == ep
+    }
 }
 
 /** Where a file sits in the show: SxxEyy, else its running number (in its folder's season, if labelled). */

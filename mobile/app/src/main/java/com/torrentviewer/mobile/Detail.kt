@@ -335,8 +335,10 @@ fun DetailScreen(initial: Title, watch: Watch, onOrder: (com.torrentviewer.core.
     // Opening a series' page is seeing what is out: its new-episode count starts again from here.
     LaunchedEffect(title.imdb, title.episodes.size) { NewEpisodes.markSeen(title) }
 
+    /** Something to ask, or not yet: an addon added while the page is open has it look again. */
+    val canAsk = remember(addons) { Addons.hasStreams }
     // A film has one thing to look for: look on arrival.
-    LaunchedEffect(title.imdb, title.kind, lang) { if (!title.isSeries) findSources(null) }
+    LaunchedEffect(title.imdb, title.kind, lang, canAsk) { if (!title.isSeries) findSources(null) }
 
     /** What the big button plays: the episode last looked at, where the series was left, or the first of the season. */
     val upNext = episode ?: continueAt ?: if (through) numbered.firstOrNull()?.first else episodes.firstOrNull()
@@ -366,7 +368,7 @@ fun DetailScreen(initial: Title, watch: Watch, onOrder: (com.torrentviewer.core.
     var earlyTicket by remember(title.imdb) { mutableIntStateOf(-1) }
     /** The episode that look found nothing for: Play is grey for it. */
     var earlyNone by remember(title.imdb) { mutableStateOf<String?>(null) }
-    LaunchedEffect(title.imdb, upNext?.id, lang) {
+    LaunchedEffect(title.imdb, upNext?.id, lang, canAsk) {
         early.value = null
         earlyNone = null
         if (upNext != null) {
@@ -632,6 +634,8 @@ fun DetailScreen(initial: Title, watch: Watch, onOrder: (com.torrentviewer.core.
                                     busy = false
                                     hits = null
                                     episode = null
+                                    // Else the next look at the list picked it again, over the season now on show.
+                                    episodeId = null
                                 })
                             }
                         }

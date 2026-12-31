@@ -4,6 +4,14 @@ import org.junit.Assert.assertEquals
 import org.junit.Test
 
 class RankSearchTest {
+    /** In a "Subs" folder they were never found, on the phone and the TV. */
+    @Test fun aVideosSubtitlesAreFoundInTheirFolderToo() {
+        assertEquals(listOf(1, 2), subtitlesFor(listOf("Film/Film.mkv", "Film/Subs/2_English.srt", "Film/Subs/3_French.srt", "Film/sample.mkv"), 0))
+        val pack = listOf("Show/Show.S01E01.mkv", "Show/Show.S01E02.mkv", "Show/Subs/Show.S01E01/2_English.srt", "Show/Subs/Show.S01E02/2_English.srt", "Show/Show.S01E01.en.srt")
+        assertEquals(listOf(2, 4), subtitlesFor(pack, 0))
+        assertEquals(listOf(3), subtitlesFor(pack, 1))
+    }
+
     private fun film(id: String, name: String) = Title(id, "movie", name)
     private fun show(id: String, name: String) = Title(id, "tv", name)
 

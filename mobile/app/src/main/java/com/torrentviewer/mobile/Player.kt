@@ -265,6 +265,8 @@ private const val AIM_SECONDS = 30.0
 /** A stream that ends this far from its runtime gave up; reopen it, at most this many times. */
 private const val EARLY_END_SECONDS = 60.0
 private const val MAX_RECOVERIES = 3
+/** Played this far on from where it was reopened, a stream is well again. */
+private const val RECOVERED_SECONDS = 5
 /** No new time this long means stalled: the stream blocks below anything the player reports. */
 private const val STALL_MS = 1200L
 /** The bar stops holding a seek target this long after it, landed or not. */
@@ -1062,6 +1064,8 @@ private fun Player(watch: Watch, sleepState: MutableState<Int>, sleepEndsState: 
     LaunchedEffect(sleep, sleepEnds) {
         if (SLEEP[sleep] <= 0) return@LaunchedEffect
         delay((sleepEnds - System.currentTimeMillis()).coerceAtLeast(0))
+        // On the TV by Cast, that is what plays: the player here was paused all along.
+        castSession?.remoteMediaClient?.pause()
         view.value?.setPaused(true)
         paused = true
         if (at > 0) watch.savePosition(at)
@@ -1071,8 +1075,9 @@ private fun Player(watch: Watch, sleepState: MutableState<Int>, sleepEndsState: 
 
     val stopAfter = SLEEP[sleep] < 0
     // Derived, so the clock only recomposes what shows it.
-    val offerNext by remember(next, onlineNext, stopAfter) {
-        derivedStateOf { (next != null || onlineNext != null) && !noNext && !stopAfter && loaded && duration > 0 && duration - at <= UP_NEXT_SECONDS }
+    // Nor offered to a guest, who goes on when the leader does.
+    val offerNext by remember(next, onlineNext, stopAfter, guest) {
+        derivedStateOf { (next != null || onlineNext != null) && !guest && !noNext && !stopAfter && loaded && duration > 0 && duration - at <= UP_NEXT_SECONDS }
     }
     // Well before the end — 70% through, or ten minutes left — the next episode is made ready.
     val nearEnd by remember { derivedStateOf { loaded && duration > 0 && (at / duration >= 0.7 || duration - at <= 600) } }
@@ -1096,7 +1101,8 @@ private fun Player(watch: Watch, sleepState: MutableState<Int>, sleepEndsState: 
         // A guest's would only ask the leader, whose own skip brings everyone along.
         if (i.span != Span.INTRO || autoSkipped || guest || !SettingsStore.value.value.autoSkipIntro) return@LaunchedEffect
         autoSkipped = true
-        seekTo(i.end)
+        val tv = castSession?.remoteMediaClient
+        if (tv != null) tv.seek(MediaSeekOptions.Builder().setPosition((i.end * 1000).toLong()).build()) else seekTo(i.end)
         say("Skipped intro", L.drawable.lucide_ic_chevrons_right)
     }
 
@@ -1284,6 +1290,7 @@ private fun Player(watch: Watch, sleepState: MutableState<Int>, sleepEndsState: 
                             vlc = true
                         }
                         var recoveries = 0
+                        var recoveredAt = 0.0
                         v.onLoaded = { ms ->
                             // Again after every reopen — only the first is the film starting. 0 is no length: live.
                             val first = duration <= 0 && ms > 0
@@ -1355,9 +1362,12 @@ private fun Player(watch: Watch, sleepState: MutableState<Int>, sleepEndsState: 
                         }
                         v.onEnded = {
                             // A stream that gave up mid-film looks like the end: reopen where it stopped.
+                            // It played on since the last time: counted afresh, or the fourth drop of a long film ended it.
+                            if (abs(at - recoveredAt) > RECOVERED_SECONDS) recoveries = 0
                             when {
                                 duration > 0 && at < duration - EARLY_END_SECONDS && recoveries < MAX_RECOVERIES -> {
                                     recoveries++
+                                    recoveredAt = at
                                     v.reload((at * 1000).toLong())
                                 }
                                 // The sleep timer said this episode was the last.
@@ -1456,7 +1466,7 @@ private fun Player(watch: Watch, sleepState: MutableState<Int>, sleepEndsState: 
                             }
                             BarButton(L.drawable.lucide_ic_ellipsis, "More", on = scale != 0 || SLEEP[sleep] != 0 || wholeFile) { panel = Panel.MORE }
                             if (title?.episodes.orEmpty().isNotEmpty()) BarButton(L.drawable.lucide_ic_list, "Episodes") { panel = Panel.EPISODES }
-                            if (next != null || onlineNext != null) BarButton(L.drawable.lucide_ic_skip_forward, "Next episode", onClick = ::goNext)
+                            if ((next != null || onlineNext != null) && !guest) BarButton(L.drawable.lucide_ic_skip_forward, "Next episode", onClick = ::goNext)
                         }
                     }
                 }
