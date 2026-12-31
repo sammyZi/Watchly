@@ -98,8 +98,11 @@ fun DetailScreen(initial: Title, watch: Watch, onBack: () -> Unit, onOrder: (Wat
     // On this TV's list or in the Stremio or Nuvio library: ticked, and the tick takes it off everywhere.
     val accounts by com.torrentviewer.core.Synced.collectAsState(com.torrentviewer.core.syncedNow())
     val inList = com.torrentviewer.core.inMyList(title.imdb, saved, accounts)
+    val liked = saved.any { it.imdb == title.imdb && it.list == "favorite" }
+    // Its new episodes are news no more: Home's row counts from here.
+    LaunchedEffect(title.imdb, title.episodes.size) { NewEpisodes.markSeen(title) }
 
-    val seasons = remember(title.episodes) { title.episodes.map { it.season }.filter { it > 0 }.distinct().sorted() }
+    val seasons = remember(title.episodes) { title.seasons() }
     val history by History.items.collectAsState()
     /** Where this series was left: the episode after the last one finished, or the one stopped part-way. */
     // What Stremio has seen counts too: after a reinstall, this TV's own history is empty.
@@ -122,6 +125,10 @@ fun DetailScreen(initial: Title, watch: Watch, onBack: () -> Unit, onOrder: (Wat
         if (block == 0) continueAt?.let { c -> blocks.indexOfFirst { b -> b.any { it.id == c.id } }.takeIf { it > 0 }?.let { block = it } }
     }
     val episodes = if (through) blocks.getOrNull(block).orEmpty() else title.episodes.filter { it.season == season }
+    // TMDB's stills for the season, where Cinemeta's (metahub's) are missing: a card tries its own first.
+    val stills by produceState(emptyMap<Int, String>(), title.imdb, season) {
+        value = season?.takeIf { title.isSeries }?.let { Tmdb.stills(title.imdb, it) { kept -> value = kept } }.orEmpty()
+    }
     val progress = remember(history, title.imdb, stremio, title.episodes) { episodeProgress(history, title.imdb, stremio, title.episodes) }
     val prefs by SettingsStore.value.collectAsState()
     // The story and the episodes in the app's language, where TMDB has them; until then, and without, as they came.
@@ -146,6 +153,9 @@ fun DetailScreen(initial: Title, watch: Watch, onBack: () -> Unit, onOrder: (Wat
     /** The addon picked to list sources from; null is every addon. */
     var addon by remember(title.imdb) { mutableStateOf<String?>(null) }
     val addons = hits.orEmpty().map { it.addon }.filter { it.isNotEmpty() }.distinct()
+    /** How the sources are listed; Play stays with the best match. */
+    var sorted by rememberSaveable { mutableStateOf(HitOrder.BEST) }
+    var pickingOrder by remember { mutableStateOf(false) }
     val shown = hits.orEmpty().filter { (quality == null || it.quality == quality) && (addon == null || it.addon == addon) }
     val addonList by Addons.list.collectAsState()
     /** Nothing on this TV to ask for sources: the page says how to add some. Not to a kids profile, which can't. */
@@ -154,14 +164,14 @@ fun DetailScreen(initial: Title, watch: Watch, onBack: () -> Unit, onOrder: (Wat
     var lang by rememberSaveable(title.imdb) { mutableStateOf("") }
     fun searchLang() = LANGS.find { it.code == lang }
     var pickingLang by remember { mutableStateOf(false) }
-    /** A whole season, waiting on a yes: what the sheet asks, which episodes, and on or off. */
+    /** A season or the whole series, waiting on a yes: what the sheet asks, which episodes, and on or off. */
     var bulk by remember { mutableStateOf<Triple<String, List<Ep>, Boolean>?>(null) }
 
     val list = rememberLazyListState()
     val play = remember { FocusRequester() }
     val firstSource = remember { FocusRequester() }
     /** Every source, not only the first few; again for each episode and quality. */
-    var allSources by remember(title.imdb, episode?.id, quality, addon) { mutableStateOf(false) }
+    var allSources by remember(title.imdb, episode?.id, quality, addon, sorted) { mutableStateOf(false) }
     /** The first source past the few: where "Show all" leaves the remote. */
     val nextSource = remember { FocusRequester() }
     /** The tab on show, by its name; kept over a page a card on it opened. */
@@ -310,8 +320,21 @@ fun DetailScreen(initial: Title, watch: Watch, onBack: () -> Unit, onOrder: (Wat
     // seamlessly) and deepening below it.
     val settingsNow by SettingsStore.value.collectAsState()
     val context = androidx.compose.ui.platform.LocalContext.current
-    val tone by produceState<Int?>(null, title.wide, title.poster, settingsNow.artTint) {
-        value = if (settingsNow.artTint) (title.wide ?: title.poster)?.let { artTone(context, it) } else null
+    val art = title.wide ?: title.poster
+    // Cinematic: a blurred copy of the picture behind the whole page, as on the phone.
+    val cinematic = settingsNow.cinematic && art != null
+    val artTint = settingsNow.artTint && !cinematic
+    val backdrop by produceState<androidx.compose.ui.graphics.ImageBitmap?>(null, art, cinematic) {
+        value = if (cinematic && art != null) blurredBackdrop(context, art) else null
+    }
+    val backdropIn = remember { mutableStateOf(false) }
+    LaunchedEffect(backdrop) {
+        backdropIn.value = false
+        kotlinx.coroutines.delay(400) // CinematicBackdrop's fade, and a little
+        backdropIn.value = true
+    }
+    val tone by produceState<Int?>(null, art, artTint) {
+        value = if (artTint && art != null) artTone(context, art) else null
     }
     val tones = tone?.let { pageTones(it, Ink.isDark, Ink.pureBlack) }
     // Read only as they are drawn. Read here, the whole page was rebuilt for every frame of the change, just as it opened.
@@ -319,9 +342,12 @@ fun DetailScreen(initial: Title, watch: Watch, onBack: () -> Unit, onOrder: (Wat
     val pageFoot = androidx.compose.animation.animateColorAsState(tones?.second ?: Ink.bg, androidx.compose.animation.core.tween(600), label = "pageFoot")
     Box(Modifier.fillMaxSize()) {
         // Only while the panel is up: a haze source draws the page into a layer every frame, which lagged this TV.
-        Box(Modifier.fillMaxSize().then(if (pickingLang) Modifier.hazeSource(pageHaze) else Modifier)) {
+        Box(Modifier.fillMaxSize().then(if (pickingLang || pickingOrder || bulk != null) Modifier.hazeSource(pageHaze) else Modifier)) {
         // The page's colour and the picture over it: one finished picture, once the colour has settled.
-        if (settingsNow.artTint) Box(
+        if (cinematic) Box(Modifier.fillMaxSize().baked { backdropIn.value }) {
+            CinematicBackdrop(backdrop)
+            Artwork(title.wide, title.title, Modifier.align(Alignment.TopEnd).fillMaxWidth(0.8f).fillMaxHeight(0.82f).featherWide(), fill = false)
+        } else if (artTint) Box(
             Modifier.fillMaxSize().baked { pageTop.value == (tones?.first ?: Ink.bg) && pageFoot.value == (tones?.second ?: Ink.bg) }
                 .drawBehind { drawRect(androidx.compose.ui.graphics.Brush.verticalGradient(0f to pageTop.value, 0.82f to pageTop.value, 1f to pageFoot.value)) },
         ) {
@@ -349,7 +375,7 @@ fun DetailScreen(initial: Title, watch: Watch, onBack: () -> Unit, onOrder: (Wat
         )
         val current = tabs.firstOrNull { it.name == section } ?: tabs.first()
         val playing = current == Section.EPISODES || current == Section.SOURCES
-        val listed = if (playing) shown.take(if (allSources) MAX_SOURCES else FIRST_SOURCES) else emptyList()
+        val listed = if (playing) shown.ordered(sorted).take(if (allSources) MAX_SOURCES else FIRST_SOURCES) else emptyList()
         val hidden = if (playing) minOf(shown.size, MAX_SOURCES) - listed.size else 0
         val tabsAt = 1
         val sourcesAt = tabsAt + 1 + (if (hasEpisodes && current == Section.EPISODES) 1 else 0)
@@ -401,14 +427,23 @@ fun DetailScreen(initial: Title, watch: Watch, onBack: () -> Unit, onOrder: (Wat
                                 StudioPlate(s, Modifier.fillMaxHeight().padding(horizontal = 12.dp), Modifier.height(38.dp), bare = true)
                             }
                         }
-                        Facts(title, Modifier.padding(top = 16.dp))
+                        // With MDBList connected, every site's score on a line of its own, as on the phone.
+                        val (mdblist, sites) = rememberSiteRatings(title)
+                        if (mdblist && (title.rating != null || sites.isNotEmpty())) androidx.compose.foundation.layout.FlowRow(
+                            Modifier.padding(top = 16.dp), horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp),
+                        ) {
+                            title.rating?.let { ScoreChip { ImdbBadge(it) } }
+                            sites.forEach { ScoreChip { SiteScore(it) } }
+                        }
+                        Facts(title.copy(rating = title.rating.takeUnless { mdblist }), Modifier.padding(top = if (mdblist) 10.dp else 16.dp))
+                        if (title.isAnime) AniListLine(title.imdb, if (title.isSeries) season else null)
                         val finished = history.filter { it.imdb == title.imdb && it.ratio >= WATCHED_AT }.maxOfOrNull { it.at }
                         val seen = !title.isSeries && (finished != null || title.imdb in stremio.films)
                         if (seen || certificate != null) Row(Modifier.padding(top = 12.dp), horizontalArrangement = Arrangement.spacedBy(10.dp), verticalAlignment = Alignment.CenterVertically) {
                             certificate?.let { CertificateBadge(it) }
                             if (seen) WatchedBadge(finished)
                         }
-                        (plotHere ?: title.plot)?.let { Text(it, Modifier.padding(top = 12.dp), style = Type.body.copy(color = Ink.text.copy(alpha = 0.82f)), maxLines = if (noSources) 2 else 4, overflow = TextOverflow.Ellipsis) }
+                        (plotHere ?: title.plot)?.let { Text(it, Modifier.padding(top = 12.dp), style = Type.body.copy(color = Ink.text.copy(alpha = 0.82f)), maxLines = if (noSources) 2 else if (mdblist || title.isAnime) 3 else 4, overflow = TextOverflow.Ellipsis) }
                         if (noSources) {
                             // In the place of the people, or the buttons under it were off the screen.
                             Text("No sources added yet", Modifier.padding(top = 16.dp), style = Type.label.copy(fontWeight = FontWeight.SemiBold))
@@ -490,6 +525,7 @@ fun DetailScreen(initial: Title, watch: Watch, onBack: () -> Unit, onOrder: (Wat
                             requester = if (title.isSeries && upNext == null) play else null,
                             small = true,
                         )
+                        TvButton(if (liked) "Liked" else "Like", { SavedStore.toggle(title, "favorite") }, icon = L.drawable.lucide_ic_heart, small = true, lit = liked)
                         (title.trailer ?: tmdb?.trailer)?.let { id -> TvButton("Trailer", { trailer = id }, icon = L.drawable.lucide_ic_film, small = true) }
                         // Ticked: watched here and on every account; unticked: off them all. A series' is the episode Play is on.
                         val markEp = if (title.isSeries) upNext?.let { Ep(it.season, it.episode) } else null
@@ -558,7 +594,7 @@ fun DetailScreen(initial: Title, watch: Watch, onBack: () -> Unit, onOrder: (Wat
                             if (through) items(blocks.indices.toList()) { b ->
                                 Chip("${numbered[blocks[b].first().id]}–${numbered[blocks[b].last().id]}", b == block, onClick = { block = b; leave() }, requester = seasonLead.takeIf { b == seasonAt })
                             } else itemsIndexed(seasons) { i, s ->
-                                Chip("Season $s", s == season, onClick = { season = s; leave() }, requester = seasonLead.takeIf { i == seasonAt })
+                                Chip(seasonName(s), s == season, onClick = { season = s; leave() }, requester = seasonLead.takeIf { i == seasonAt })
                             }
                             // The season on show, out episodes as one: ticked, they are watched everywhere; unticked, off everywhere.
                             if (!through) season?.let { s ->
@@ -567,6 +603,11 @@ fun DetailScreen(initial: Title, watch: Watch, onBack: () -> Unit, onOrder: (Wat
                                     val done = out.isNotEmpty() && out.all { com.torrentviewer.core.isWatched(progress[it] ?: 0.0) }
                                     if (out.isNotEmpty()) Chip(if (done) "Season $s watched" else "Mark season $s watched", done, onClick = { bulk = Triple(if (done) "Unmark season $s?" else "Mark season $s watched?", out, !done) })
                                 }
+                            }
+                            item(key = "series-watched") {
+                                val out = remember(title.episodes) { com.torrentviewer.core.Marks.outIn(title, null) }
+                                val done = out.isNotEmpty() && out.all { com.torrentviewer.core.isWatched(progress[it] ?: 0.0) }
+                                if (out.isNotEmpty()) Chip(if (done) "Series watched" else "Mark series watched", done, onClick = { bulk = Triple(if (done) "Unmark all of ${title.title}?" else "Mark all of ${title.title} watched?", out, !done) })
                             }
                         }
                         key(season, block) {
@@ -585,7 +626,7 @@ fun DetailScreen(initial: Title, watch: Watch, onBack: () -> Unit, onOrder: (Wat
                                     EpisodeCard(
                                         ep,
                                         number = numbered[ep.id] ?: ep.episode,
-                                        fallback = title.wide,
+                                        fallback = stills[ep.episode].takeIf { ep.season == season } ?: title.wide,
                                         selected = episode?.id == ep.id,
                                         busy = busy && episode?.id == ep.id,
                                         seen = progress[Ep(ep.season, ep.episode)] ?: 0.0,
@@ -630,6 +671,7 @@ fun DetailScreen(initial: Title, watch: Watch, onBack: () -> Unit, onOrder: (Wat
                         // Which addon a source came from, to list one addon's alone.
                         Options(listOf<String?>(null) + addons, addon, { it ?: "All addons" }, Modifier.padding(bottom = 14.dp)) { addon = it }
                     }
+                    if (shown.size > 1) Chip(sorted.label, sorted != HitOrder.BEST, { pickingOrder = true }, Modifier.padding(bottom = 14.dp), icon = L.drawable.lucide_ic_arrow_up_down)
                     when {
                         busy && shown.isEmpty() -> Row(verticalAlignment = Alignment.CenterVertically) {
                             Spinner(size = 28.dp)
@@ -719,6 +761,8 @@ fun DetailScreen(initial: Title, watch: Watch, onBack: () -> Unit, onOrder: (Wat
             )
         }
 
+        if (pickingOrder) Sheet("Sort sources", HitOrder.entries.map { Option(it, it.label) }, sorted, { sorted = it; pickingOrder = false }, { pickingOrder = false }, haze = pageHaze)
+
         if (pickingLang) {
             Sheet(
                 haze = pageHaze,
@@ -755,6 +799,21 @@ private fun SectionTab(label: String, on: Boolean, requester: FocusRequester?, o
             )
             Box(Modifier.padding(top = 5.dp).width(26.dp).height(3.dp).background(if (on && !focused) Ink.accent else Color.Transparent, RoundedCornerShape(2.dp)))
         }
+    }
+}
+
+/** An anime's AniList line: its score, studio, when the next episode airs, and how far along the viewer's list is. Nothing while it loads or isn't known there. */
+@Composable
+private fun AniListLine(imdb: String, season: Int?) {
+    val info by produceState<AniList.Info?>(null, imdb, season) { value = runCatching { AniList.info(imdb, season) }.getOrNull() }
+    val connected by AniList.connected.collectAsState()
+    val i = info ?: return
+    Row(Modifier.padding(top = 10.dp), verticalAlignment = Alignment.CenterVertically) {
+        Artwork(
+            "https://www.google.com/s2/favicons?sz=64&domain=${AniList.SITE}", AniList.NAME,
+            Modifier.width(18.dp).height(18.dp), scale = androidx.compose.ui.layout.ContentScale.Fit, fill = false,
+        )
+        Text("  " + listOfNotNull(i.facts(), if (connected) i.onList() else null).joinToString("  ·  "), style = Type.meta.copy(color = Ink.text.copy(alpha = 0.82f)), maxLines = 1, overflow = TextOverflow.Ellipsis)
     }
 }
 

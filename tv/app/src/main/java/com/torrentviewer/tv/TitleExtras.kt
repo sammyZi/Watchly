@@ -71,9 +71,15 @@ import androidx.compose.ui.viewinterop.AndroidView
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import com.composables.icons.lucide.R as L
+import com.torrentviewer.core.ADDON_SHELF
 import com.torrentviewer.core.DECADES
 import com.torrentviewer.core.Ink
+import com.torrentviewer.core.Kids
 import com.torrentviewer.core.Lc
+import com.torrentviewer.core.Sort
+import com.torrentviewer.core.TOP_SHELF
+import com.torrentviewer.core.TRENDING_SHELF
+import com.torrentviewer.core.sortTitles
 import com.torrentviewer.core.Meta
 import com.torrentviewer.core.Note
 import com.torrentviewer.core.Review
@@ -283,18 +289,51 @@ private fun ReviewDialog(r: Review, onDismiss: () -> Unit) {
 /* ----------------------------------------------------- studios and genres */
 
 /** One thing a page of posters is narrowed by. [none]: what it says with nothing picked; null where one always is. */
-private class Narrow(val title: String, val none: String?, val choices: List<Pair<Any, String>>, val now: Any?, val pick: (Any?) -> Unit) {
+class Narrow(val title: String, val none: String?, val choices: List<Pair<Any, String>>, val now: Any?, val pick: (Any?) -> Unit) {
     val label get() = choices.find { it.first == now }?.second ?: none.orEmpty()
 }
 
-private val KINDS = listOf<Pair<Any, String>>("movie" to "Films", "tv" to "Series")
+val KINDS = listOf<Pair<Any, String>>("movie" to "Films", "tv" to "Series")
+
+/** A line of filters: each one's button, whose list is open, and the last that was, which the remote goes back to. */
+class Narrowing {
+    val pills = List(6) { FocusRequester() }
+    var choosing by mutableStateOf<Int?>(null)
+    var chosen by mutableStateOf<Int?>(null)
+}
+
+/** The filters' buttons, and Clear once any narrows anything. */
+@Composable
+fun NarrowRow(filters: List<Narrow>, state: Narrowing, modifier: Modifier = Modifier) {
+    Row(modifier.focusRow(state.pills[0]), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+        filters.forEachIndexed { i, f ->
+            Chip(f.label, f.none != null && f.now != null, { state.choosing = i; state.chosen = i }, requester = state.pills[i], trailing = L.drawable.lucide_ic_chevron_down)
+        }
+        if (filters.any { it.none != null && it.now != null }) Chip("Clear", false, onClick = {
+            state.chosen = 0
+            state.pills[0].requestFocus()
+            filters.forEach { if (it.none != null) it.pick(null) }
+        }, icon = L.drawable.lucide_ic_x)
+    }
+}
+
+/** The open filter's list, over the page. */
+@Composable
+fun NarrowSheet(filters: List<Narrow>, state: Narrowing) {
+    val f = filters.getOrNull(state.choosing ?: return) ?: return
+    Sheet(
+        title = f.title,
+        options = listOfNotNull(f.none?.let { Option<Any?>(null, it) }) + f.choices.map { (v, label) -> Option<Any?>(v, label) },
+        selected = f.now,
+        onPick = { state.choosing = null; f.pick(it) },
+        onDismiss = { state.choosing = null },
+    )
+}
 
 /** Posters under a line of filters, each with its list. [cards]: its items, given the requester for the card to land on. */
 @Composable
 private fun NarrowedGrid(grid: LazyGridState, filters: List<Narrow>, empty: Boolean, head: @Composable () -> Unit, cards: androidx.compose.foundation.lazy.grid.LazyGridScope.(FocusRequester) -> Unit) {
-    val pills = remember(filters.size) { List(filters.size) { FocusRequester() } }
-    var choosing by remember { mutableStateOf<Int?>(null) }
-    var chosen by remember { mutableStateOf<Int?>(null) }
+    val narrowing = remember { Narrowing() }
     val target = remember { FocusRequester() }
     Box(Modifier.fillMaxSize()) {
         CompositionLocalProvider(LocalBringIntoViewSpec provides rememberMinimalScroll(60.dp)) {
@@ -309,36 +348,18 @@ private fun NarrowedGrid(grid: LazyGridState, filters: List<Narrow>, empty: Bool
                 item(span = { GridItemSpan(maxLineSpan) }, key = "head") {
                     Column {
                         head()
-                        Row(Modifier.padding(top = 18.dp).focusRow(pills[0]), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                            filters.forEachIndexed { i, f ->
-                                Chip(f.label, f.none != null && f.now != null, { choosing = i; chosen = i }, requester = pills[i], trailing = L.drawable.lucide_ic_chevron_down)
-                            }
-                            if (filters.any { it.none != null && it.now != null }) Chip("Clear", false, onClick = {
-                                chosen = 0
-                                pills[0].requestFocus()
-                                filters.forEach { if (it.none != null) it.pick(null) }
-                            }, icon = L.drawable.lucide_ic_x)
-                        }
+                        NarrowRow(filters, narrowing, Modifier.padding(top = 18.dp))
                     }
                 }
                 cards(target)
             }
         }
-        choosing?.let { i ->
-            val f = filters[i]
-            Sheet(
-                title = f.title,
-                options = listOfNotNull(f.none?.let { Option<Any?>(null, it) }) + f.choices.map { (v, label) -> Option<Any?>(v, label) },
-                selected = f.now,
-                onPick = { choosing = null; f.pick(it) },
-                onDismiss = { choosing = null },
-            )
-        }
+        NarrowSheet(filters, narrowing)
     }
     // Opened: the first poster once there is one, the filters until then. A list closed: back on its button.
-    LaunchedEffect(empty, choosing) {
-        if (choosing != null) return@LaunchedEffect
-        val to = chosen?.let { pills[it] } ?: if (empty) pills[0] else target
+    LaunchedEffect(empty, narrowing.choosing) {
+        if (narrowing.choosing != null) return@LaunchedEffect
+        val to = narrowing.chosen?.let { narrowing.pills[it] } ?: if (empty) narrowing.pills[0] else target
         repeat(5) {
             if (to.take()) return@LaunchedEffect
             delay(32)
@@ -417,6 +438,32 @@ fun StudioScreen(studio: Studio, onOpen: (Title) -> Unit) {
                 cards.isEmpty() -> Note("Nothing here.")
             }
         }
+    }
+}
+
+/** One of Home's rows whole, in the phone's four orders. */
+@Composable
+fun ShelfScreen(shelf: Shelf, onOpen: (Title) -> Unit) {
+    var sort by rememberSaveable { mutableStateOf(Sort.POPULAR) }
+    var last by rememberSaveable { mutableStateOf<String?>(null) }
+    val aim = remember { last }
+    // Top rated is the genre's real best, not just its fifty most popular reordered. An addon's list, or the week's trending, is only itself.
+    val source = if (sort == Sort.RATING && shelf.genre?.startsWith(ADDON_SHELF) != true && shelf.genre != TRENDING_SHELF) TOP_SHELF + shelf.genre.orEmpty() else shelf.genre
+    var titles by remember(source) { mutableStateOf(Meta.peekCatalog(shelf.kind, source)) }
+    LaunchedEffect(source) { if (titles.isNullOrEmpty()) titles = Meta.catalog(shelf.kind, source) }
+    val shown = remember(titles, sort) { sortTitles(Kids.only(titles.orEmpty()), sort) }
+    NarrowedGrid(
+        rememberLazyGridState(),
+        listOf(Narrow("Sort", null, Sort.entries.map { it to it.label }, sort) { sort = it as Sort }),
+        shown.isEmpty(),
+        head = { Text(shelf.title, style = Type.display) },
+    ) { target ->
+        val lead = aim?.takeIf { id -> shown.any { it.imdb == id } } ?: shown.firstOrNull()?.imdb
+        items(shown, key = { it.imdb }) { t ->
+            PosterCard(t, { last = t.imdb; onOpen(t) }, sub = t.year?.take(4), requester = target.takeIf { t.imdb == lead })
+        }
+        if (titles == null) line("wait") { Spinner(size = 36.dp) }
+        else if (shown.isEmpty()) line("none") { Note("Nothing on this shelf right now.") }
     }
 }
 

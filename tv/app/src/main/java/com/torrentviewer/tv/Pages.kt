@@ -183,7 +183,14 @@ fun SearchScreen(watch: Watch, onOpen: (Title) -> Unit, onStudio: (Studio) -> Un
     var query by rememberSaveable { mutableStateOf("") }
     // Off again whenever kids mode changes, so a kids profile never lands on the torrent list.
     var torrents by rememberSaveable(Kids.on) { mutableStateOf(false) }
-    val searchKey = listOf<Any?>(query.trim(), torrents, Kids.on)
+    var filter by rememberSaveable { mutableStateOf(TitleFilter()) }
+    var quality by rememberSaveable { mutableStateOf<String?>(null) }
+    var order by rememberSaveable { mutableStateOf(HitOrder.BEST) }
+    val narrowing = remember { Narrowing() }
+    val browsing = query.trim().length < 2
+    /** With nothing typed, the shelf the filters ask for; a search only narrows what it found by them. */
+    val shelf = if (browsing && !torrents) Triple(filter.genre, filter.kind, filter.byRating) else null
+    val searchKey = listOf<Any?>(query.trim(), torrents, Kids.on, shelf)
     var results by remember { mutableStateOf(LastSearch.results.takeIf { LastSearch.key == searchKey }) }
     var hits by remember { mutableStateOf(LastSearch.hits.takeIf { LastSearch.key == searchKey }) }
     /** Back from this one, which is among what was found: the remote goes to its card, not to the search box. */
@@ -192,7 +199,7 @@ fun SearchScreen(watch: Watch, onOpen: (Title) -> Unit, onStudio: (Studio) -> Un
     var recents by remember { mutableStateOf(Searches.load()) }
     val field = remember { FocusRequester() }
     /** With nothing asked yet the page is somewhere to look around: this week's titles, studios, genres. */
-    val blank = !torrents && query.trim().length < 2
+    val blank = !torrents && browsing && filter.genre == null && !filter.byRating
     var popular by remember { mutableStateOf(popularNow()) }
     LaunchedEffect(Unit) {
         if (popular.isNotEmpty()) return@LaunchedEffect
@@ -228,7 +235,7 @@ fun SearchScreen(watch: Watch, onOpen: (Title) -> Unit, onStudio: (Studio) -> Un
     var resultsFor by remember { mutableStateOf((query.trim() to torrents).takeIf { results != null || hits != null }) }
     LaunchedEffect(toResults, resultsFor, busy) {
         if (!toResults || busy) return@LaunchedEffect
-        if (query.trim().length < 2) return@LaunchedEffect run { toResults = false }
+        if (browsing && results.isNullOrEmpty()) return@LaunchedEffect run { toResults = false }
         // Not the last query's cards, about to be swapped out from under the focus.
         if (resultsFor != query.trim() to torrents) return@LaunchedEffect
         val any = (if (torrents) hits else results) ?: return@LaunchedEffect
@@ -241,16 +248,24 @@ fun SearchScreen(watch: Watch, onOpen: (Title) -> Unit, onStudio: (Studio) -> Un
         toResults = false
     }
 
-    LaunchedEffect(query, torrents) {
+    LaunchedEffect(query, torrents, shelf) {
         val q = query.trim()
         if (LastSearch.key == searchKey && (results != null || hits != null)) {
             busy = false
             return@LaunchedEffect
         }
+        fun keep() {
+            LastSearch.key = searchKey
+            LastSearch.results = results
+            LastSearch.hits = hits
+        }
         if (q.length < 2) {
-            results = null
             hits = null
+            busy = !torrents
+            results = if (torrents) null else filter.browse()
+            resultsFor = (q to torrents).takeIf { results != null }
             busy = false
+            keep()
             return@LaunchedEffect
         }
         delay(450)
@@ -264,9 +279,42 @@ fun SearchScreen(watch: Watch, onOpen: (Title) -> Unit, onStudio: (Studio) -> Un
         }
         resultsFor = q to torrents
         busy = false
-        LastSearch.key = searchKey
-        LastSearch.results = results
-        LastSearch.hits = hits
+        keep()
+    }
+    // A rating asked for of a search's answers, which carry none: looked up.
+    var rating by remember { mutableStateOf(false) }
+    LaunchedEffect(results, filter.atLeast) {
+        val list = results ?: return@LaunchedEffect
+        if (filter.atLeast == null || list.none { it.rating == null && it.imdb.startsWith("tt") }) return@LaunchedEffect
+        rating = true
+        // Cleared however it ends: the filter taken off mid-lookup cancels this.
+        val scored = try { rated(list) } finally { rating = false }
+        // Unchanged when none had a score to find: no new list, so this doesn't run again for it.
+        if (scored != list) {
+            results = scored
+            if (LastSearch.key == searchKey) LastSearch.results = scored
+        }
+    }
+    val titles = remember(results, filter, browsing) { results?.let { filter.of(it, browsing) } }
+    val releases = remember(hits, quality, order) { hits?.filter { quality == null || it.quality == quality }?.ordered(order) }
+    val filters = if (torrents) listOf(
+        Narrow("Quality", "Any quality", listOf("4K", "1080p", "720p").map { it to it }, quality) { quality = it as String? },
+        Narrow("Order", HitOrder.BEST.label, HitOrder.entries.drop(1).map { it to it.label }, order.takeIf { it != HitOrder.BEST }) { order = it as HitOrder? ?: HitOrder.BEST },
+    ) else listOf(
+        Narrow("Films & series", "Films & series", KINDS, filter.kind) { filter = filter.copy(kind = it as String?) },
+        Narrow("Genre", "Any genre", (if (Kids.on) KIDS_GENRES else GENRES).map { it to it }, filter.genre) { filter = filter.copy(genre = it as String?) },
+        Narrow("Year", "Any year", DECADES, filter.decade) { filter = filter.copy(decade = it as Int?) },
+        Narrow("Top rated", "Any rating", listOf(6, 7, 8, 9).map { it to "IMDb $it+" }, filter.atLeast) { filter = filter.copy(atLeast = it as Int?) },
+        Narrow("Sort", "Best match", Sort.entries.drop(1).map { it to it.label }, filter.sort.takeIf { it != Sort.POPULAR }) { filter = filter.copy(sort = it as Sort? ?: Sort.POPULAR) },
+    )
+    // A filter's list closed: back on its button.
+    LaunchedEffect(narrowing.choosing) {
+        if (narrowing.choosing == null) narrowing.chosen?.let { i ->
+            repeat(5) {
+                if (narrowing.pills[i].take()) return@LaunchedEffect
+                delay(32)
+            }
+        }
     }
 
     // The page holds still while focus moves between cards already on screen, and scrolls
@@ -283,10 +331,10 @@ fun SearchScreen(watch: Watch, onOpen: (Title) -> Unit, onStudio: (Studio) -> Un
         item(span = { GridItemSpan(maxLineSpan) }) {
             Column {
                 Text("Search", Modifier.padding(bottom = 18.dp), style = Type.display)
-                // Down from the search box is the first result: the box is wide, and the focus search
-                // took the poster under its middle.
-                val anyResult = if (torrents) !hits.isNullOrEmpty() else !results.isNullOrEmpty()
-                Row(Modifier.focusProperties { down = if (anyResult) firstResult else FocusRequester.Default }, verticalAlignment = Alignment.CenterVertically) {
+                // Down is the first filter, and from the filters the first result: the box is wide, and the focus
+                // search took what was under its middle.
+                val anyResult = if (torrents) !releases.isNullOrEmpty() else !titles.isNullOrEmpty()
+                Row(Modifier.focusProperties { down = narrowing.pills[0] }, verticalAlignment = Alignment.CenterVertically) {
                     Field(
                         query,
                         { query = it },
@@ -304,7 +352,7 @@ fun SearchScreen(watch: Watch, onOpen: (Title) -> Unit, onStudio: (Studio) -> Un
                             toResults = true
                         },
                         imeAction = ImeAction.Search,
-                        trailing = { if (busy) Spinner(size = 22.dp) },
+                        trailing = { if (busy || rating) Spinner(size = 22.dp) },
                     )
                     if (canListen) {
                         Spacer(Modifier.width(14.dp))
@@ -312,9 +360,10 @@ fun SearchScreen(watch: Watch, onOpen: (Title) -> Unit, onStudio: (Studio) -> Un
                     }
                     if (!Kids.on) {
                         Spacer(Modifier.width(14.dp))
-                        Chip("Streams", torrents, onClick = { torrents = !torrents; results = null; hits = null }, icon = L.drawable.lucide_ic_layers)
+                        Chip("Streams", torrents, onClick = { torrents = !torrents; results = null; hits = null; narrowing.chosen = null }, icon = L.drawable.lucide_ic_layers)
                     }
                 }
+                NarrowRow(filters, narrowing, Modifier.padding(top = 18.dp).focusProperties { down = if (anyResult) firstResult else FocusRequester.Default })
                 if (recents.isNotEmpty() && (toResults || results == null && hits == null)) {
                     Text("Recent searches", Modifier.padding(top = 30.dp, bottom = 12.dp), style = Type.title.copy(fontWeight = FontWeight.Bold))
                     val recentLead = remember { FocusRequester() }
@@ -325,8 +374,13 @@ fun SearchScreen(watch: Watch, onOpen: (Title) -> Unit, onStudio: (Studio) -> Un
                     }
                 }
                 val heading = when {
-                    torrents && hits != null -> if (hits!!.isEmpty()) if (busy) "Searching…" else "No releases for “${query.trim()}”" else "${hits!!.size} releases for “${query.trim()}”" + if (busy) "  ·  finding more…" else ""
-                    !torrents && results != null -> if (results!!.isEmpty()) "Nothing found for “${query.trim()}”" else "Top results"
+                    torrents && releases != null -> if (releases.isEmpty()) if (busy) "Searching…" else if (hits!!.isNotEmpty()) "No releases match the filters" else "No releases for “${query.trim()}”" else "${releases.size} releases for “${query.trim()}”" + if (busy) "  ·  finding more…" else ""
+                    !torrents && titles != null -> when {
+                        titles.isNotEmpty() -> if (browsing) filter.genre ?: "Top results" else "Top results"
+                        results!!.isNotEmpty() -> "Nothing matches the filters"
+                        browsing -> "Nothing here."
+                        else -> "Nothing found for “${query.trim()}”"
+                    }
                     else -> null
                 }
                 heading?.let { Text(it, Modifier.padding(top = 30.dp), style = Type.title.copy(fontWeight = FontWeight.Bold)) }
@@ -359,15 +413,15 @@ fun SearchScreen(watch: Watch, onOpen: (Title) -> Unit, onStudio: (Studio) -> Un
                 }
             }
         } else if (torrents) {
-            items(hits.orEmpty(), key = { it.id }, span = { GridItemSpan(maxLineSpan) }) { hit ->
-                Source(hit, requester = firstResult.takeIf { hit.id == hits?.firstOrNull()?.id }) {
+            items(releases.orEmpty(), key = { it.id }, span = { GridItemSpan(maxLineSpan) }) { hit ->
+                Source(hit, requester = firstResult.takeIf { hit.id == releases?.firstOrNull()?.id }) {
                     recents = Searches.remember(query)
                     watch.stream(hit, null)
                 }
             }
         } else {
-            val lead = opened?.takeIf { id -> results?.any { it.imdb == id } == true } ?: results?.firstOrNull()?.imdb
-            items(results.orEmpty(), key = { it.imdb }) { t ->
+            val lead = opened?.takeIf { id -> titles?.any { it.imdb == id } == true } ?: titles?.firstOrNull()?.imdb
+            items(titles.orEmpty(), key = { it.imdb }) { t ->
                 PosterCard(t, onClick = {
                     recents = Searches.remember(query)
                     LastSearch.opened = t.imdb
@@ -377,6 +431,7 @@ fun SearchScreen(watch: Watch, onOpen: (Title) -> Unit, onStudio: (Studio) -> Un
         }
     }
     }
+    NarrowSheet(filters, narrowing)
 }
 
 /* -------------------------------------------------------------- library */
@@ -404,29 +459,45 @@ fun releasesOf(history: List<Item>, item: Item) = com.torrentviewer.core.release
 
 /** Everything opened before, newest first — the only way back to a magnet watched once. */
 @Composable
-fun LibraryScreen(watch: Watch, me: Profile, onOpen: (Title) -> Unit) {
+fun LibraryScreen(watch: Watch, me: Profile, onOpen: (Title) -> Unit, onCalendar: () -> Unit) {
     val history by History.items.collectAsState()
+    // Each signed-in account and tracker, with what it has as watched.
+    val accounts = rememberAccounts()
+    /** Whose: null is everything, [THIS_DEVICE] what was played and saved on this TV, else an account's name. */
+    var from by rememberSaveable(me.id) { mutableStateOf<String?>(null) }
+    if (from != null && from != THIS_DEVICE && accounts.none { it.first == from }) from = null
+    var pickingFrom by remember { mutableStateOf(false) }
+    val fromButton = remember { FocusRequester() }
+    val here = from == null || from == THIS_DEVICE
     // One card per title, however many releases it was played from.
-    val allItems = latestPerTitle(history)
-    // After a reinstall this TV's history is empty; what Stremio has still belongs here.
-    val stremioLibrary by com.torrentviewer.core.Synced.collectAsState(com.torrentviewer.core.syncedNow())
-    val allFromStremio = remember(stremioLibrary, history, Kids.on, Kids.allowed) { Kids.only(stremioLibrary.notIn(history)) { Title(it.imdb, it.kind, it.title) } }
-    // My List, as the phone's: this TV's list with the Stremio and Nuvio libraries, each title once.
+    val allItems = if (here) latestPerTitle(history) else emptyList()
+    // After a reinstall this TV's history is empty; what the accounts have still belongs here.
+    val allFromAccounts = remember(accounts, history, from, Kids.on, Kids.allowed) { watchedOnAccounts(accounts, history, from) }
+    val allPaused = accounts.flatMap { it.second.paused }
+    val synced by com.torrentviewer.core.Synced.collectAsState(com.torrentviewer.core.syncedNow())
     val saved by SavedStore.items.collectAsState()
-    // Films seen through, here or on an account: off My List, in Watched.
-    val allListed = remember(saved, stremioLibrary, history, Kids.on, Kids.allowed) { myList(saved, stremioLibrary.seen, watchedFilms(history, stremioLibrary)) }
-    val allWatched = remember(stremioLibrary, history, Kids.on, Kids.allowed) { watchedShelf(history, stremioLibrary) }
+    // My List, as the phone's: this TV's list with the Stremio and Nuvio libraries, each title once (the trackers' are what was
+    // watched). Films seen through, here or on an account: off My List, in Watched.
+    val allListed = remember(accounts, saved, synced, history, from, Kids.on, Kids.allowed) {
+        val lists = accounts.filter { (it.first == "Stremio" || it.first == "Nuvio") && (from == null || it.first == from) }
+        myList(if (here) saved else emptyList(), lists.flatMap { it.second.seen }, watchedFilms(history, synced))
+    }
+    val allLiked = if (here) likedTitles(saved) else emptyList()
+    val allWatched = remember(accounts, synced, history, from, Kids.on, Kids.allowed) {
+        watchedShelf(if (here) history else emptyList(), if (from == null) synced else accounts.find { it.first == from }?.second ?: StremioLibrary())
+    }
     /** Movies or Series alone (null: both): a long library is a long way down to the other half otherwise. */
     var kind by remember { mutableStateOf<Boolean?>(null) }
     fun keep(series: Boolean) = kind == null || kind == series
     val items = allItems.filter { keep(it.kind == "tv") }
-    val fromStremio = allFromStremio.filter { keep(it.kind == "tv") }
+    val fromAccounts = allFromAccounts.filter { keep(it.first.kind == "tv") }
     val listed = allListed.filter { keep(it.isSeries) }
+    val liked = allLiked.filter { keep(it.isSeries) }
     val watchedList = allWatched.filter { keep(it.isSeries) }
     /** Every title in the library once, wherever it shows: films, then series. */
-    val (films, series) = remember(allItems, allFromStremio, allListed, allWatched) {
-        val all = allItems.map { (it.imdb ?: it.titleKey) to (it.kind == "tv") } + allFromStremio.map { it.imdb to (it.kind == "tv") } +
-            (allListed + allWatched).map { it.imdb to it.isSeries }
+    val (films, series) = remember(allItems, allFromAccounts, allListed, allLiked, allWatched) {
+        val all = allItems.map { (it.imdb ?: it.titleKey) to (it.kind == "tv") } + allFromAccounts.map { it.first.imdb to (it.first.kind == "tv") } +
+            (allListed + allLiked + allWatched).map { it.imdb to it.isSeries }
         all.toMap().values.let { v -> v.count { !it } to v.count { it } }
     }
     var focusedUri by remember { mutableStateOf<String?>(null) }
@@ -451,12 +522,17 @@ fun LibraryScreen(watch: Watch, me: Profile, onOpen: (Title) -> Unit) {
                     Text("Library", style = Type.display)
                     Text("Everything you have played, with where you stopped.", style = Type.meta)
                 }
-                if (allItems.isNotEmpty()) TvButton("Clear all", { clearing = true }, icon = L.drawable.lucide_ic_trash_2)
+                TvButton("Calendar", onCalendar, icon = L.drawable.lucide_ic_calendar)
+                if (allItems.isNotEmpty()) TvButton("Clear all", { clearing = true }, Modifier.padding(start = 12.dp), icon = L.drawable.lucide_ic_trash_2)
             }
         }
-        // How many of each, and either alone at a press.
-        if (films + series > 0) item(span = { GridItemSpan(maxLineSpan) }) {
+        // Whose, with an account signed in; how many of each, and either alone at a press.
+        if (films + series > 0 || accounts.isNotEmpty()) item(span = { GridItemSpan(maxLineSpan) }) {
             Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                if (accounts.isNotEmpty()) Chip(
+                    when (from) { null -> "Everywhere"; THIS_DEVICE -> "This TV"; else -> from!! }, from != null, { pickingFrom = true },
+                    requester = fromButton, trailing = L.drawable.lucide_ic_chevron_down,
+                )
                 Chip("All ${films + series}", kind == null, onClick = { kind = null })
                 Chip("Movies $films", kind == false, onClick = { kind = false })
                 Chip("Series $series", kind == true, onClick = { kind = true })            }
@@ -468,11 +544,8 @@ fun LibraryScreen(watch: Watch, me: Profile, onOpen: (Title) -> Unit) {
                 stremioLater = true
             })
         }
-        if (stremio) item(span = { GridItemSpan(maxLineSpan) }) {
-            Text("✓ Signed in to Stremio — your library and where you stopped are below", style = Type.meta.copy(color = Ink.faint))
-        }
-        if (items.isEmpty() && fromStremio.isEmpty()) item(span = { GridItemSpan(maxLineSpan) }) {
-            Note("Nothing here yet. Anything you play turns up in this list.", Modifier.padding(top = 20.dp))
+        if (items.isEmpty() && fromAccounts.isEmpty()) item(span = { GridItemSpan(maxLineSpan) }) {
+            Note(if (here) "Nothing here yet. Anything you play turns up in this list." else "Nothing watched on $from yet.", Modifier.padding(top = 20.dp))
         }
         items(items, key = { it.uri }) { item ->
             Column {
@@ -506,47 +579,43 @@ fun LibraryScreen(watch: Watch, me: Profile, onOpen: (Title) -> Unit) {
                 }
             }
         }
-        if (fromStremio.isNotEmpty()) item(span = { GridItemSpan(maxLineSpan) }) {
-            Text("From Stremio  ·  ${fromStremio.size}", Modifier.padding(top = 14.dp), style = Type.title.copy(fontWeight = FontWeight.Bold))
+        if (from == null && fromAccounts.isNotEmpty()) item(span = { GridItemSpan(maxLineSpan) }) {
+            Text("From your accounts  ·  ${fromAccounts.size}", Modifier.padding(top = 14.dp), style = Type.title.copy(fontWeight = FontWeight.Bold))
         }
-        // Never played on this TV: no release to resume, so the title opens; one picked there starts at Stremio's spot.
-        items(fromStremio, key = { "stremio:${it.imdb}" }) { s ->
-            val paused = stremioLibrary.paused.find { it.imdb == s.imdb }
+        // Never played on this TV: no release to resume, so the title opens; one picked there starts at the account's spot.
+        items(fromAccounts, key = { "account:${it.first.imdb}" }) { (s, source) ->
+            val paused = allPaused.find { it.imdb == s.imdb }
             Focusable(
                 onClick = { onOpen(Title(s.imdb, s.kind, s.title, year = s.year)) },
                 modifier = Modifier.fillMaxWidth().aspectRatio(16f / 9f),
                 shape = RoundedCornerShape(8.dp),
                 scale = 1.08f,
-                requester = if (items.isEmpty() && s == fromStremio.first()) first else null,
+                requester = if (items.isEmpty() && s == fromAccounts.first().first) first else null,
             ) {
                 CardArt("https://images.metahub.space/background/medium/${s.imdb}/img", s.title)
                 Box(Modifier.fillMaxSize().background(androidx.compose.ui.graphics.Brush.verticalGradient(0.4f to Color.Transparent, 1f to Color.Black.copy(alpha = 0.85f))))
                 Column(Modifier.align(Alignment.BottomStart).padding(10.dp)) {
                     Text(s.title, style = Type.label.copy(fontWeight = FontWeight.Bold), maxLines = 1, overflow = TextOverflow.Ellipsis)
-                    val state = when {
-                        paused != null -> listOfNotNull(s.last, "${paused.progress.toInt()}% in").joinToString("  ·  ")
-                        s.kind == "movie" -> "Watched"
-                        else -> s.last?.let { "Last watched $it" } ?: "Watched"
-                    }
-                    Text("$state  ·  on Stremio", style = Type.meta.copy(fontSize = 11.sp), maxLines = 1)
-                    paused?.let {
+                    Text("${s.standing(paused)}  ·  on $source", style = Type.meta.copy(fontSize = 11.sp), maxLines = 1)
+                    paused?.takeIf { it.progress > 0 }?.let {
                         Spacer(Modifier.height(5.dp))
                         ProgressLine((it.progress / 100).toFloat())
                     }
                 }
             }
         }
-        if (listed.isNotEmpty()) item(span = { GridItemSpan(maxLineSpan) }) {
-            Text("My List  ·  ${listed.size}", Modifier.padding(top = 14.dp), style = Type.title.copy(fontWeight = FontWeight.Bold))
+        // Saved here, on the phone, or in the Stremio or Nuvio app, and what was liked: the title's page opens.
+        listOf("My List" to listed, "Liked" to liked).forEach { (name, titles) ->
+        if (titles.isNotEmpty()) item(span = { GridItemSpan(maxLineSpan) }) {
+            Text("$name  ·  ${titles.size}", Modifier.padding(top = 14.dp), style = Type.title.copy(fontWeight = FontWeight.Bold))
         }
-        // Saved here, on the phone, or in the Stremio or Nuvio app: the title's page opens.
-        items(listed, key = { "list:${it.imdb}" }) { t ->
+        items(titles, key = { "$name:${it.imdb}" }) { t ->
             Focusable(
                 onClick = { onOpen(t) },
                 modifier = Modifier.fillMaxWidth().aspectRatio(16f / 9f),
                 shape = RoundedCornerShape(8.dp),
                 scale = 1.08f,
-                requester = if (items.isEmpty() && fromStremio.isEmpty() && t == listed.first()) first else null,
+                requester = if (items.isEmpty() && fromAccounts.isEmpty() && titles === (if (listed.isEmpty()) liked else listed) && t == titles.first()) first else null,
             ) {
                 CardArt("https://images.metahub.space/background/medium/${t.imdb}/img", t.title, t.poster)
                 Box(Modifier.fillMaxSize().background(androidx.compose.ui.graphics.Brush.verticalGradient(0.4f to Color.Transparent, 1f to Color.Black.copy(alpha = 0.85f))))
@@ -555,6 +624,7 @@ fun LibraryScreen(watch: Watch, me: Profile, onOpen: (Title) -> Unit) {
                     Text(listOfNotNull(if (t.isSeries) "Series" else "Film", t.year).joinToString("  ·  "), style = Type.meta.copy(fontSize = 11.sp), maxLines = 1)
                 }
             }
+        }
         }
         if (watchedList.isNotEmpty()) item(span = { GridItemSpan(maxLineSpan) }) {
             Text("Watched  ·  ${watchedList.size}", Modifier.padding(top = 14.dp), style = Type.title.copy(fontWeight = FontWeight.Bold))
@@ -572,8 +642,21 @@ fun LibraryScreen(watch: Watch, me: Profile, onOpen: (Title) -> Unit) {
         }
     }
     }
-    if (items.isNotEmpty() || fromStremio.isNotEmpty() || listed.isNotEmpty()) first.claim()
+    if (items.isNotEmpty() || fromAccounts.isNotEmpty() || listed.isNotEmpty() || liked.isNotEmpty()) first.claim(Unit)
     releases?.let { all -> ReleasesSheet(all, watch) { releases = null } }
+    if (pickingFrom) Sheet(
+        title = "Showing",
+        options = listOf(Option<String?>(null, "Everywhere"), Option<String?>(THIS_DEVICE, "This TV")) + accounts.map { Option<String?>(it.first, it.first) },
+        selected = from,
+        onPick = { pickingFrom = false; from = it },
+        onDismiss = { pickingFrom = false },
+    )
+    // The list closed: back on its button.
+    var pickedFrom by remember { mutableStateOf(false) }
+    LaunchedEffect(pickingFrom) {
+        if (pickingFrom) pickedFrom = true
+        else if (pickedFrom) repeat(5) { if (fromButton.take()) return@LaunchedEffect else delay(32) }
+    }
     if (clearing) Sheet(
         title = "Clear everything you have played?",
         options = listOf(Option(false, "Cancel"), Option(true, "Clear all", "Resume points and downloaded subtitles go too")),
@@ -590,7 +673,7 @@ fun LibraryScreen(watch: Watch, me: Profile, onOpen: (Title) -> Unit) {
 
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
-fun SettingsScreen(who: Profile, onSwitchProfile: () -> Unit) {
+fun SettingsScreen(who: Profile, onSwitchProfile: () -> Unit, onEditHome: () -> Unit) {
     val settings by SettingsStore.value.collectAsState()
     val profiles by Profiles.list.collectAsState()
     val me = profiles.find { it.id == who.id } ?: who
@@ -1069,6 +1152,7 @@ fun SettingsScreen(who: Profile, onSwitchProfile: () -> Unit) {
         ) {
             var note by remember { mutableStateOf<String?>(null) }
             Column {
+                Text("The same page saves a backup of this TV to your phone, and puts one back.", Modifier.padding(bottom = 12.dp).widthIn(max = 760.dp), style = Type.meta.copy(color = Ink.faint))
                 PhoneKey("backup", label = "Show QR code", fromApp = "Copy everything from Watchly on this phone", everything = true) { text ->
                     runCatching { Backup.restore(text) }
                         .fold({ "Copied from your phone ($it kinds of data). You can close this page." }, { it.message ?: "That didn't read." })
@@ -1087,8 +1171,13 @@ fun SettingsScreen(who: Profile, onSwitchProfile: () -> Unit) {
         if (page == "Appearance") Section("Accent colour", "The colour of buttons, highlights and progress bars, in place of the red.") {
             AccentRow(settings.accent) { set(settings.copy(accent = it)) }
         }
-        if (page == "Appearance") Section("Colours from artwork", "A title's page takes on the colours of its picture.") {
-            Options(listOf(true, false), settings.artTint, { if (it) "On" else "Off" }) { set(settings.copy(artTint = it)) }
+        if (page == "Appearance") Section(
+            "Title page",
+            when { settings.cinematic -> "A soft, blurred copy of the title's picture behind the page."; settings.artTint -> "The page takes on the colours of its picture."; else -> "The theme's own background." },
+        ) {
+            Options(listOf("Cinematic", "Colours from artwork", "Plain"), when { settings.cinematic -> "Cinematic"; settings.artTint -> "Colours from artwork"; else -> "Plain" }, { it }) {
+                set(settings.copy(cinematic = it == "Cinematic", artTint = if (it == "Cinematic") settings.artTint else it != "Plain"))
+            }
         }
         if (page == "Appearance") Section("Tint the pages", "Backgrounds and cards take on a little of the accent colour too.") {
             Options(listOf(true, false), settings.tintPages, { if (it) "On" else "Off" }) { set(settings.copy(tintPages = it)) }
@@ -1099,7 +1188,10 @@ fun SettingsScreen(who: Profile, onSwitchProfile: () -> Unit) {
         if (page == "Appearance") Section("Stories in your language", "What a film or episode is about, and episodes' names, where TMDB has them translated.") {
             Options(listOf(true, false), settings.localDetails, { if (it) "On" else "Off" }) { set(settings.copy(localDetails = it)) }
         }
-        if (page == "Appearance") Section("Genres on the home screen", "Leave all off to build the home screen from what you have watched.") {
+        if (page == "Appearance") Section("Home screen rows", "Move rows up or down, or switch them off. Each profile keeps its own.") {
+            TvButton("Edit Home", onEditHome, icon = L.drawable.lucide_ic_rows_3)
+        }
+        if (page == "Appearance") Section("Genres on the home screen", "Only the genres picked here get rows on the home screen. Leave all off to build it from what you have watched.") {
             FlowRow(horizontalArrangement = Arrangement.spacedBy(10.dp), verticalArrangement = Arrangement.spacedBy(10.dp), modifier = Modifier.widthIn(max = 900.dp)) {
                 GENRES.forEach { g ->
                     val on = g in settings.genres

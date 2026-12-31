@@ -119,11 +119,14 @@ class HomeState {
     var restore: String? = null
     var picks by mutableStateOf<List<Shelf>>(emptyList())
     var forYou by mutableStateOf(ForYou())
+    var fresh by mutableStateOf<List<NewEpisodes.Fresh>>(emptyList())
     var upcoming by mutableStateOf<List<Coming>>(emptyList())
+    /** Edit Home is open: from its button at the foot of the page, or from Settings → Appearance. */
+    var editing by mutableStateOf(false)
 
-    /** The same along a row: two cards past each edge are ready before the remote reaches them. */
+    /** The same along a row: two cards past each edge are ready before the remote reaches them. [at]: the card it starts from. */
     @OptIn(androidx.compose.foundation.ExperimentalFoundationApi::class)
-    fun row(key: String) = rows.getOrPut(key) { LazyListState(cacheWindow = LazyLayoutCacheWindow(ahead = CARD_W * 2, behind = CARD_W * 2)) }
+    fun row(key: String, at: Int = 0) = rows.getOrPut(key) { LazyListState(LazyLayoutCacheWindow(ahead = CARD_W * 2, behind = CARD_W * 2), at) }
 }
 
 private fun inProgress(item: Item): Boolean {
@@ -141,7 +144,7 @@ private fun resumeStamp(item: Item): String? {
 }
 
 @Composable
-fun HomeScreen(state: HomeState, watch: Watch, onOpen: (Title) -> Unit, onTop: (String) -> Unit, onStudio: (Studio) -> Unit) {
+fun HomeScreen(state: HomeState, watch: Watch, onOpen: (Title) -> Unit, onTop: (String) -> Unit, onStudio: (Studio) -> Unit, onShelf: (Shelf) -> Unit, onCalendar: () -> Unit) {
     val scope = rememberCoroutineScope()
     val history by History.items.collectAsState()
     val saved by SavedStore.items.collectAsState()
@@ -166,11 +169,12 @@ fun HomeScreen(state: HomeState, watch: Watch, onOpen: (Title) -> Unit, onTop: (
         if (seeds.isEmpty() || Kids.on) state.forYou = ForYou()
         else Meta.forYou(seeds).takeIf { it.picks.isNotEmpty() }?.let { state.forYou = it }
     }
-    // What's coming: followed series' next episodes, and saved films not out yet.
+    // Followed series — watched or saved — with episodes out since their page was last opened; then what's coming: the
+    // same series' next episodes, and saved films not out yet.
     LaunchedEffect(history.size, saved.size, online) {
-        val shows = history.filter { it.kind == "tv" }.sortedByDescending { it.at }.mapNotNull { it.imdb } + saved.filter { it.kind == "tv" }.map { it.imdb }
-        val films = saved.filter { it.kind == "movie" }.map { it.imdb }
-        state.upcoming = runCatching { Upcoming.load(shows.filter { it.startsWith("tt") }, films.filter { it.startsWith("tt") }) }.getOrDefault(state.upcoming)
+        val (shows, films) = withDates(history, saved)
+        state.fresh = runCatching { NewEpisodes.fresh(shows) }.getOrDefault(state.fresh)
+        state.upcoming = runCatching { Upcoming.load(shows, films) }.getOrDefault(state.upcoming)
     }
     val chosen = settings.genres.map { Shelf(if (it == ANIME_GENRE) "Anime" else it, kindOfGenre(it), it) }
     val addons by Addons.list.collectAsState()
@@ -181,9 +185,12 @@ fun HomeScreen(state: HomeState, watch: Watch, onOpen: (Title) -> Unit, onTop: (
         // The viewer's media servers' libraries and addons' own lists lead, as on Stremio's board.
         val mine = (MediaServers.shelves() + Addons.shelves()).map { (title, kind, key) -> Shelf(title, kind, key) }
         val taken = chosen.map { it.key }.toMutableSet()
+        // Genres picked: theirs are the only genre rows — not the watched-genre ones, nor the standard list's.
+        // Trending and the addons' lists aren't genres, and stay. None picked: every genre.
+        val picked = chosen.isNotEmpty()
         // A genre's popular list is no suggestion: it's what TMDB's rows replace, with no key or nothing played.
-        val rest = if (personal) emptyList() else state.picks.filter { taken.add(it.key) }
-        chosen + mine + rest + SHELVES.filter { it.key !in taken }
+        val rest = if (personal || picked) emptyList() else state.picks.filter { taken.add(it.key) }
+        chosen + mine + rest + SHELVES.filter { it.key !in taken && (!picked || it.genre == null || it.genre == TRENDING_SHELF) }
     }
     // The charts draw on every genre the viewer chose, or on all of them with none chosen.
     val tops = if (Kids.on) emptyList() else listOf("movie", "tv").flatMap { kind ->
@@ -204,7 +211,7 @@ fun HomeScreen(state: HomeState, watch: Watch, onOpen: (Title) -> Unit, onTop: (
             if (before.isNotEmpty() && here != titles.any { it.imdb == on }) return
             state.loaded[shelf.key] = titles
             // A row holds on to the card at its edge: what is new came in before it, out of sight.
-            if (!here) state.row(shelf.key).let { if (it.firstVisibleItemIndex == 0) it.requestScrollToItem(0) }
+            if (!here) state.row(shelf.key, 1).let { if (it.firstVisibleItemIndex == 1) it.requestScrollToItem(1) }
         }
         val first = maxOf(1, chosen.size)
         for (shelf in shelves.take(first) + tops + shelves.drop(first)) {
@@ -254,7 +261,7 @@ fun HomeScreen(state: HomeState, watch: Watch, onOpen: (Title) -> Unit, onTop: (
     val watchlist = com.torrentviewer.core.myList(saved, stremio.seen, com.torrentviewer.core.watchedFilms(history, stremio))
     // Nothing already played, seen elsewhere or saved is a suggestion.
     val everywhere by WatchedEverywhere.collectAsState(stremio)
-    val watched = remember(history, everywhere) { watchedFilms(history, everywhere) }
+    val watched = remember(history, everywhere) { watchedFilms(history, everywhere) + everywhere.episodes.filterValues { it.isNotEmpty() }.keys }
     val known = remember(watched, history, saved) { watched + history.mapNotNull { it.imdb } + saved.map { it.imdb } }
     val picks = state.forYou.picks.filter { it.title.imdb !in known }.take(FOR_YOU_PICKS)
     val why = picks.associate { it.title.imdb to "Because you watched ${it.because}" }
@@ -304,14 +311,22 @@ fun HomeScreen(state: HomeState, watch: Watch, onOpen: (Title) -> Unit, onTop: (
             }
         }
     }
+    if (state.fresh.isNotEmpty()) homeRows += TvRow("fresh", "New Episodes", "shelf") { _, enter, _ ->
+        val out = state.fresh.associate { it.title.imdb to if (it.count == 1) "1 new episode" else "${it.count} new episodes" }
+        Rail("New Episodes", enter) { TitleRow(state, "fresh", state.fresh.map { it.title }, false, onFocus = aim, onOpen = onOpen, stamp = { out[it.imdb] }) }
+    }
     // Each title once, at its soonest date: "Thu 20 Nov · S2 E1".
     val coming = state.upcoming.distinctBy { it.title.imdb }
     if (coming.isNotEmpty()) homeRows += TvRow("upcoming", "Upcoming", "shelf") { _, enter, _ ->
         val when_ = coming.associate { it.title.imdb to "${Upcoming.label(it.date)}  ·  ${it.what}" }
-        Rail("Upcoming", enter) { TitleRow(state, "upcoming", coming.map { it.title }, false, onFocus = aim, onOpen = onOpen, stamp = { when_[it.imdb] }) }
+        Rail("Upcoming", enter) { TitleRow(state, "upcoming", coming.map { it.title }, false, onFocus = aim, onOpen = onOpen, all = "Calendar" to onCalendar, stamp = { when_[it.imdb] }) }
     }
     if (watchlist.isNotEmpty()) homeRows += TvRow("list", "My List", "shelf") { _, enter, first ->
         Rail("My List", enter) { TitleRow(state, "list", watchlist, first, onFocus = aim, onOpen = onOpen) }
+    }
+    val liked = likedTitles(saved)
+    if (liked.isNotEmpty()) homeRows += TvRow("liked", "Liked", "shelf") { _, enter, first ->
+        Rail("Liked", enter) { TitleRow(state, "liked", liked, first, onFocus = aim, onOpen = onOpen) }
     }
     if (picks.isNotEmpty()) homeRows += TvRow("picks", "Picked for you", "shelf") { _, enter, _ ->
         Rail("Picked for you", enter) { TitleRow(state, "picks", picks.map { it.title }, false, onFocus = aim, onOpen = onOpen, stamp = { why[it.imdb] }) }
@@ -334,19 +349,22 @@ fun HomeScreen(state: HomeState, watch: Watch, onOpen: (Title) -> Unit, onTop: (
             val titles = rows[shelf.key].orEmpty()
             Rail(shelf.title, enter) {
                 if (titles.isEmpty()) Box(Modifier.height(CARD_H).fillMaxWidth()) { Placeholders() }
-                else TitleRow(state, shelf.key, titles, first, onFocus = aim, onOpen = onOpen)
+                else TitleRow(state, shelf.key, titles, first, onFocus = aim, onOpen = onOpen, all = "See all" to { onShelf(shelf) })
             }
         }
     }
+    /** A row of cards that is there from the start, which the remote can begin on: not the orders, a chart or one still being looked up. */
+    fun leads(key: String) = key == "resume" || key == "list" || key == "liked" || key.startsWith("shelf:")
     // Right under the row the remote starts on, Continue Watching mostly: a row over that one is scrolled off, unseen.
-    if (!Kids.on) homeRows.addAll(homeRows.indexOfFirst { it.key == "resume" || it.key == "list" || it.key.startsWith("shelf:") } + 1, studios)
+    if (!Kids.on) homeRows.addAll(homeRows.indexOfFirst { leads(it.key) } + 1, studios)
     val order = arrangeRows(homeRows.map { it.key }, settings.homeOrder)
     val byKey = homeRows.associateBy { it.key }
     val shownRows = order.filter { !settings.hides(it) }
-    // The first time in, focus lands on the top row that can take it: one of cards, not the orders or a chart.
-    val firstRow = shownRows.firstOrNull { it == "resume" || it == "list" || it.startsWith("shelf:") }
-    var editing by remember { mutableStateOf(false) }
+    // The first time in, focus lands on the top row that can take it.
+    val firstRow = shownRows.firstOrNull(::leads)
     var editRow by remember { mutableStateOf<String?>(null) }
+    val editAt = shownRows.sumOf { byKey[it]?.parts ?: 0 }
+    val editButton = remember { FocusRequester() }
 
     Box(Modifier.fillMaxSize()) {
         Billboard(state, fallback, Modifier.fillMaxWidth().fillMaxHeight(0.62f))
@@ -379,9 +397,8 @@ fun HomeScreen(state: HomeState, watch: Watch, onOpen: (Title) -> Unit, onTop: (
                     item(key = row.itemKey(part), contentType = row.type) { row.content(part, pin(here), firstKey != null && part == 0 && key == firstRow) }
                 }
             }
-            val editAt = at
             item(key = "edit", contentType = "edit") {
-                Box(Modifier.padding(start = GUTTER, top = 6.dp)) { TvButton("Edit Home", { editing = true }, icon = L.drawable.lucide_ic_settings_2, onFocus = pin(editAt)) }
+                Box(Modifier.padding(start = GUTTER, top = 6.dp)) { TvButton("Edit Home", { state.editing = true }, icon = L.drawable.lucide_ic_settings_2, requester = editButton, onFocus = pin(editAt)) }
             }
         }
         }
@@ -393,7 +410,7 @@ fun HomeScreen(state: HomeState, watch: Watch, onOpen: (Title) -> Unit, onTop: (
             )
         }
         releases?.let { all -> ReleasesSheet(all, watch) { releases = null } }
-        if (editing) {
+        if (state.editing) {
             val row = editRow
             if (row == null) {
                 Sheet(
@@ -403,7 +420,17 @@ fun HomeScreen(state: HomeState, watch: Watch, onOpen: (Title) -> Unit, onTop: (
                     { picked ->
                         if (picked == RESET) SettingsStore.save(settings.copy(homeOrder = emptyList(), homeHidden = emptyList())) else editRow = picked
                     },
-                    { editing = false },
+                    {
+                        state.editing = false
+                        // On to its button at the foot of the page, wherever it was opened from: nothing else has the remote.
+                        scope.launch {
+                            state.list.scrollToItem(editAt)
+                            repeat(10) {
+                                if (editButton.take()) return@launch
+                                delay(32)
+                            }
+                        }
+                    },
                 )
             } else {
                 // Stays open on the row, so it moves a step with each press.
@@ -574,18 +601,20 @@ internal fun BillboardArt(title: Title?, modifier: Modifier) {
     }
 }
 
+/** [all]: the way to the row's own page, one Left of its first title; the row comes up past it, on that title. */
 @Composable
-private fun TitleRow(state: HomeState, row: String, titles: List<Title>, claimFirst: Boolean, onFocus: (Title) -> Unit, onOpen: (Title) -> Unit, stamp: (Title) -> String? = { null }) {
+private fun TitleRow(state: HomeState, row: String, titles: List<Title>, claimFirst: Boolean, onFocus: (Title) -> Unit, onOpen: (Title) -> Unit, all: Pair<String, () -> Unit>? = null, stamp: (Title) -> String? = { null }) {
     val fallback = remember { FocusRequester() }
     CompositionLocalProvider(LocalBringIntoViewSpec provides rowScroll()) {
     LazyRow(
-        state = state.row(row),
+        state = state.row(row, if (all == null) 0 else 1),
         // The row starts one gap short of the page edge and clips there: cards that have
         // scrolled past slide out of sight instead of peeking out under the side bar.
         modifier = Modifier.padding(start = GUTTER - ROW_LEAD).focusRestorer(fallback),
         contentPadding = PaddingValues(start = ROW_LEAD, end = Safe.x),
         horizontalArrangement = Arrangement.spacedBy(ROW_GAP),
     ) {
+        all?.let { (label, open) -> item(key = "all", contentType = "all") { SeeAll(label, state, "$row/all", remember { FocusRequester() }, open) } }
         itemsIndexed(titles, key = { _, t -> t.imdb }, contentType = { _, _ -> "card" }) { i, t ->
             val here = "$row/${t.imdb}"
             val requester = remember { FocusRequester() }

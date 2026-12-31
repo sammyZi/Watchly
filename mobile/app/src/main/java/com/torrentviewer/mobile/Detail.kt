@@ -107,10 +107,6 @@ import androidx.compose.ui.layout.layout
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.draw.blur
-import androidx.compose.ui.draw.drawWithContent
-import androidx.compose.ui.graphics.BlendMode
-import androidx.compose.ui.graphics.Brush
-import androidx.compose.ui.graphics.CompositingStrategy
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.lifecycle.repeatOnLifecycle
 import com.torrentviewer.core.CinematicBackdrop
@@ -119,6 +115,7 @@ import com.torrentviewer.core.ScoreChip
 import com.torrentviewer.core.SiteScore
 import com.torrentviewer.core.blurredBackdrop
 import com.torrentviewer.core.facts
+import com.torrentviewer.core.featherWide
 import com.torrentviewer.core.onList
 import com.torrentviewer.core.ordered
 import com.torrentviewer.core.seasons
@@ -1165,13 +1162,6 @@ private fun SourceTag(text: String) {
         style = Type.meta.copy(fontSize = 11.sp, color = Ink.text, fontWeight = FontWeight.SemiBold),
         maxLines = 1,
     )
-}
-
-/** The turned hero melting into the backdrop at its left and foot: the art fades out, rather than a colour painted over it. */
-private fun Modifier.featherWide(): Modifier = graphicsLayer { compositingStrategy = CompositingStrategy.Offscreen }.drawWithContent {
-    drawContent()
-    drawRect(Brush.horizontalGradient(0f to Color.Transparent, 0.25f to Color.Black.copy(alpha = 0.15f), 1f to Color.Black, endX = size.width * 0.55f), blendMode = BlendMode.DstIn)
-    drawRect(Brush.verticalGradient(0f to Color.Black, 1f to Color.Transparent, startY = size.height * 0.45f, endY = size.height), blendMode = BlendMode.DstIn)
 }
 
 /** The page's picture: its small copy at once, the full one over it as it lands. */

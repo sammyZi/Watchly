@@ -136,7 +136,7 @@ private val SCALES = listOf(
 )
 
 /** The Up Next card appears this many seconds before the end and counts down. */
-private const val UP_NEXT_SECONDS = 10
+private const val UP_NEXT_SECONDS = 30
 /** Next pressed this far in counts the episode watched: see goNext. */
 private const val NEXT_FINISHES = 0.7
 /** How long an episode that hasn't shown a picture yet ignores Next. */
@@ -253,6 +253,8 @@ private fun Player(watch: Watch, sleepState: MutableState<Int>, sleepEndsState: 
     var band by remember { mutableStateOf(Band.TRANSPORT) }
     var panel by remember { mutableStateOf<Panel?>(null) }
     var info by remember { mutableStateOf(false) }
+    /** Fetch all of the film ahead, not the next five minutes: kept for the next one. */
+    var wholeFile by remember { mutableStateOf(SettingsStore.value.value.wholeFile.also { engine.wholeFile = it }) }
     var stats by remember { mutableStateOf<Stats?>(null) }
     /** Bytes downloaded straight on from the playhead; -1 when it isn't a torrent. */
     var ahead by remember { mutableStateOf(-1L) }
@@ -1108,7 +1110,7 @@ private fun Player(watch: Watch, sleepState: MutableState<Int>, sleepEndsState: 
                             // Another release of what is playing, from where it is — as the phone's; not a guest's, who follows the leader.
                             if (title != null && !guest) Control(L.drawable.lucide_ic_layers, "Change stream", onFocus = toTransport) { panel = Panel.SOURCES }
                             // Picture and the stats, under More as on the phone.
-                            Control(L.drawable.lucide_ic_ellipsis, "More", on = scale != 0 || info, onFocus = toTransport) { panel = Panel.MORE }
+                            Control(L.drawable.lucide_ic_ellipsis, "More", on = scale != 0 || info || SLEEP[sleep] != 0 || wholeFile, onFocus = toTransport) { panel = Panel.MORE }
                         }
                     }
                 }
@@ -1342,7 +1344,8 @@ private fun Player(watch: Watch, sleepState: MutableState<Int>, sleepEndsState: 
                     Option("chapters", "Chapters", chapterAt(chapters, at)?.name).takeIf { chapters.isNotEmpty() },
                     Option("equalizer", "Equalizer", if (eqGains == null) "Off" else SettingsStore.value.value.eqPreset.label).takeIf { equalizerWorks },
                     Option("picture", "Picture", SCALES[scale].second),
-                    Option("stats", "Stats for nerds", if (info) "On" else "Off"),
+                    Option("download", "Download ahead", if (wholeFile) "Whole file" else "Next 5 minutes"),
+                    Option("stats", "Stats", if (info) "On" else "Off"),
                     Option("sleep", "Sleep timer", sleepLabel(sleep, sleepEnds)),
                 ),
                 selected = null,
@@ -1352,6 +1355,12 @@ private fun Player(watch: Watch, sleepState: MutableState<Int>, sleepEndsState: 
                         "equalizer" -> panel = Panel.EQUALIZER
                         "picture" -> panel = Panel.ASPECT
                         "sleep" -> cycleSleep()
+                        "download" -> {
+                            wholeFile = !wholeFile
+                            engine.wholeFile = wholeFile
+                            SettingsStore.save(SettingsStore.value.value.copy(wholeFile = wholeFile))
+                            say(if (wholeFile) "Downloading the whole file" else "Downloading the next 5 minutes")
+                        }
                         // Shut, so the numbers it turns on are in sight over the film.
                         "stats" -> {
                             info = !info

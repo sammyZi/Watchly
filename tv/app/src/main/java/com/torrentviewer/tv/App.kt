@@ -103,6 +103,8 @@ private sealed interface Stop {
     data class Top(val kind: String) : Stop { override val key get() = "top" }
     data object Random : Stop { override val key get() = "random" }
     data object Addons : Stop { override val key get() = "addons" }
+    data object Calendar : Stop { override val key get() = "calendar" }
+    data class Shelf(val shelf: com.torrentviewer.tv.Shelf) : Stop { override val key get() = "shelf:${shelf.key}" }
 }
 
 /** A stremio:// link that wants to add an addon, until the viewer says yes or no. */
@@ -477,18 +479,20 @@ private fun Shell(watch: Watch, incoming: MutableState<Uri?>) {
                                     is Stop.Genre -> GenreScreen(top.genre, onOpen = openTitle)
                                     is Stop.Top -> TopScreen(top.kind, onOpen = openTitle)
                                     Stop.Random -> PressMeScreen(onOpen = openTitle)
+                                    Stop.Calendar -> CalendarScreen(home.upcoming, onOpen = openTitle)
+                                    is Stop.Shelf -> ShelfScreen(top.shelf, onOpen = openTitle)
                                 }
                             }
                         }
                     }
                 } else {
                     when (tab) {
-                        Tab.HOME -> androidx.compose.runtime.key(home) { HomeScreen(home, watch, onOpen = openTitle, onTop = { open(Stop.Top(it)) }, onStudio = { open(Stop.Studio(it)) }) }
+                        Tab.HOME -> androidx.compose.runtime.key(home) { HomeScreen(home, watch, onOpen = openTitle, onTop = { open(Stop.Top(it)) }, onStudio = { open(Stop.Studio(it)) }, onShelf = { open(Stop.Shelf(it)) }, onCalendar = { open(Stop.Calendar) }) }
                         // Kept while a title found by it is open, and gone back to.
                         Tab.SEARCH -> pages.SaveableStateProvider("search:${who?.id}") { SearchScreen(watch, onOpen = openTitle, onStudio = { open(Stop.Studio(it)) }, onGenre = { open(Stop.Genre(it)) }) }
-                        Tab.LIBRARY -> LibraryScreen(watch, who!!, onOpen = openTitle)
+                        Tab.LIBRARY -> LibraryScreen(watch, who!!, onOpen = openTitle, onCalendar = { open(Stop.Calendar) })
                         Tab.NOTIFICATIONS -> NotificationsScreen(onOpen = openTitle)
-                        Tab.SETTINGS -> SettingsScreen(who!!, onSwitchProfile = { switching = true })
+                        Tab.SETTINGS -> SettingsScreen(who!!, onSwitchProfile = { switching = true }, onEditHome = { home.editing = true; tab = Tab.HOME })
                     }
                 }
             }

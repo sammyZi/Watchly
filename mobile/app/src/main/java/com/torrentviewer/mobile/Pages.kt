@@ -14,7 +14,9 @@ import com.torrentviewer.core.savedPicture
 import androidx.lifecycle.compose.LifecycleResumeEffect
 import com.torrentviewer.core.Backup
 import com.torrentviewer.core.DECADES
-import com.torrentviewer.core.decadeOf
+import com.torrentviewer.core.TitleFilter
+import com.torrentviewer.core.rated
+import com.torrentviewer.core.standing
 import androidx.compose.ui.unit.sp
 import com.torrentviewer.core.Artwork
 import com.torrentviewer.core.ProgressLine
@@ -143,7 +145,6 @@ import com.torrentviewer.core.searchStreams
 import com.torrentviewer.core.sortTitles
 import com.torrentviewer.core.ADDON_SHELF
 import com.torrentviewer.core.TOP_SHELF
-import com.torrentviewer.core.imdbScore
 import com.torrentviewer.core.GenreFace
 import com.torrentviewer.core.KIDS_GENRES
 import com.torrentviewer.core.appName
@@ -154,7 +155,6 @@ import com.torrentviewer.core.tooManyTries
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.coroutineScope
-import kotlinx.coroutines.sync.withPermit
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import com.composables.icons.lucide.R as L
@@ -234,21 +234,17 @@ fun SearchScreen(watch: Watch, onOpen: (Title) -> Unit, onStudio: (com.torrentvi
     /** Ratings being looked up for a filtered search: apart from [busy], so neither ends the other's spinner. */
     var rating by remember { mutableStateOf(false) }
     var recents by remember { mutableStateOf(Searches.load()) }
-    // Filters: null is "any".
-    var kind by rememberSaveable { mutableStateOf<String?>(null) }
-    var genre by rememberSaveable { mutableStateOf<String?>(null) }
-    var decade by rememberSaveable { mutableStateOf<Int?>(null) }
-    var atLeast by rememberSaveable { mutableStateOf<Int?>(null) }
-    var sort by rememberSaveable { mutableStateOf(Sort.POPULAR) }
+    var filter by rememberSaveable { mutableStateOf(TitleFilter()) }
     var quality by rememberSaveable { mutableStateOf<String?>(null) }
     var order by rememberSaveable { mutableStateOf(HitOrder.BEST) }
     var picking by remember { mutableStateOf<Picking?>(null) }
-    val filtered = !torrents && (kind != null || genre != null || decade != null || atLeast != null || sort != Sort.POPULAR) || torrents && (quality != null || order != HitOrder.BEST)
-    /** Going by rating: browse the best of the genre, or of everything, not only what's popular this week. */
-    val byRating = sort == Sort.RATING || atLeast != null
+    val filtered = if (torrents) quality != null || order != HitOrder.BEST else filter.on
+    val browsing = query.trim().length < 2
+    /** With nothing typed, the shelf the filters ask for; a search only narrows what it found by them. */
+    val shelf = if (browsing && !torrents) Triple(filter.genre, filter.kind, filter.byRating) else null
     // Back from a title, the same search: what it found is there at once, so the grid goes back to its place
     // rather than to an empty page that fills in from the top.
-    val searchKey = listOf<Any?>(query.trim(), torrents, genre, kind, byRating, Kids.on)
+    val searchKey = listOf<Any?>(query.trim(), torrents, shelf, Kids.on)
     var results by remember { mutableStateOf(LastSearch.results.takeIf { LastSearch.key == searchKey }) }
     var hits by remember { mutableStateOf(LastSearch.hits.takeIf { LastSearch.key == searchKey }) }
     fun keep() {
@@ -257,7 +253,7 @@ fun SearchScreen(watch: Watch, onOpen: (Title) -> Unit, onStudio: (com.torrentvi
         LastSearch.hits = hits
     }
 
-    LaunchedEffect(query, torrents, genre, kind, byRating) {
+    LaunchedEffect(query, torrents, shelf) {
         if (LastSearch.key == searchKey && (results != null || hits != null)) {
             // The search this one cut short had turned it on.
             busy = false
@@ -266,16 +262,8 @@ fun SearchScreen(watch: Watch, onOpen: (Title) -> Unit, onStudio: (com.torrentvi
         val q = query.trim()
         if (q.length < 2) {
             hits = null
-            // Nothing typed, a genre picked: that genre's shelf, films and series together unless one is chosen.
-            val g = if (byRating) TOP_SHELF + genre.orEmpty() else genre
-            results = if (!torrents && g != null) {
-                busy = true
-                coroutineScope {
-                    val films = async { if (kind == null || kind == "movie") Meta.catalog("movie", g) else emptyList() }
-                    val series = async { if (kind == null || kind == "tv") Meta.catalog("tv", g) else emptyList() }
-                    com.torrentviewer.core.filmsAndSeries(films.await(), series.await())
-                }
-            } else null
+            busy = !torrents
+            results = if (torrents) null else filter.browse()
             busy = false
             keep()
             return@LaunchedEffect
@@ -292,41 +280,17 @@ fun SearchScreen(watch: Watch, onOpen: (Title) -> Unit, onStudio: (com.torrentvi
         busy = false
         keep()
     }
-    // A search's answers carry no IMDb score (a catalogue's do): with a rating asked for, each one's is looked up —
-    // kept once known, four at a time — or "IMDb 7+" found nothing at all.
-    LaunchedEffect(results, atLeast) {
+    // A rating asked for of a search's answers, which carry none: looked up.
+    LaunchedEffect(results, filter.atLeast) {
         val list = results ?: return@LaunchedEffect
-        if (atLeast == null || list.none { it.rating == null && it.imdb.startsWith("tt") }) return@LaunchedEffect
+        if (filter.atLeast == null || list.none { it.rating == null && it.imdb.startsWith("tt") }) return@LaunchedEffect
         rating = true
-        val gate = kotlinx.coroutines.sync.Semaphore(4)
         // Cleared however it ends: the filter taken off mid-lookup cancels this, and the spinner turned on for good.
-        val rated = try {
-            coroutineScope {
-                list.map { t ->
-                    async {
-                        if (t.rating != null || !t.imdb.startsWith("tt")) t
-                        else gate.withPermit { Meta.ratingOf(t.imdb, t.kind)?.let { t.copy(rating = it) } ?: t }
-                    }
-                }.awaitAll()
-            }
-        } finally {
-            rating = false
-        }
+        val scored = try { rated(list) } finally { rating = false }
         // Unchanged when none had a score to find: no new list, so this doesn't run again for it.
-        if (rated != list) { results = rated; keep() }
+        if (scored != list) { results = scored; keep() }
     }
-    val browsing = query.trim().length < 2
-    val titles = results?.let { list ->
-        sortTitles(
-            list.filter { t ->
-                (kind == null || t.kind == kind) && (decade == null || decadeOf(t) == decade) &&
-                    atLeast.let { it == null || (t.imdbScore ?: 0.0) >= it } &&
-                    // A genre's own shelf is that genre already; a search result says so in its genres.
-                    (genre == null || browsing || genre in t.genres)
-            },
-            sort,
-        )
-    }
+    val titles = remember(results, filter, browsing) { results?.let { filter.of(it, browsing) } }
     val releases = hits?.let { list ->
         list.filter { quality == null || it.quality == quality }.ordered(order)
     }
@@ -334,7 +298,7 @@ fun SearchScreen(watch: Watch, onOpen: (Title) -> Unit, onStudio: (com.torrentvi
     val grid = rememberLazyGridState()
     val scope = rememberCoroutineScope()
     /** Nothing asked yet: the page is somewhere to look around. */
-    val blank = !torrents && browsing && genre == null && !byRating
+    val blank = !torrents && browsing && filter.genre == null && !filter.byRating
     val wide = isWide()
     var popular by remember { mutableStateOf(popularNow()) }
     LaunchedEffect(Unit) {
@@ -343,9 +307,9 @@ fun SearchScreen(watch: Watch, onOpen: (Title) -> Unit, onStudio: (com.torrentvi
         popular = popularNow()
     }
     // Back from what was found is that page again, and only then Home.
-    BackHandler(query.isNotEmpty() || genre != null || byRating) {
-        query = ""; genre = null; atLeast = null
-        if (sort == Sort.RATING) sort = Sort.POPULAR
+    BackHandler(query.isNotEmpty() || filter.genre != null || filter.byRating) {
+        query = ""
+        filter = filter.copy(genre = null, atLeast = null, sort = if (filter.sort == Sort.RATING) Sort.POPULAR else filter.sort)
         scope.launch { grid.scrollToItem(0) }
     }
     val haze = dev.chrisbanes.haze.rememberHazeState()
@@ -364,7 +328,7 @@ fun SearchScreen(watch: Watch, onOpen: (Title) -> Unit, onStudio: (com.torrentvi
         item(span = { GridItemSpan(maxLineSpan) }) {
             Column {
                 // One line for it all: what to search, then a chip per filter, red while it narrows anything.
-                val clear = { kind = null; genre = null; decade = null; atLeast = null; sort = Sort.POPULAR; quality = null; order = HitOrder.BEST }
+                val clear = { filter = TitleFilter(); quality = null; order = HitOrder.BEST }
                 FilterRow(clear.takeIf { filtered }, Modifier.padding(top = 2.dp)) {
                     // A kids profile searches titles only.
                     if (!Kids.on) {
@@ -373,11 +337,11 @@ fun SearchScreen(watch: Watch, onOpen: (Title) -> Unit, onStudio: (com.torrentvi
                         Box(Modifier.padding(horizontal = 2.dp).width(1.dp).height(20.dp).background(Ink.stroke))
                     }
                     if (!torrents) {
-                        Chip(when (kind) { "movie" -> "Films"; "tv" -> "Series"; else -> "Films & series" }, kind != null, onClick = { picking = Picking.KIND })
-                        Chip(genre ?: "Any genre", genre != null, onClick = { picking = Picking.GENRE })
-                        Chip(DECADES.find { it.first == decade }?.second ?: "Any year", decade != null, onClick = { picking = Picking.DECADE })
-                        Chip(atLeast?.let { "IMDb $it+" } ?: "Any rating", atLeast != null, onClick = { picking = Picking.RATING })
-                        Chip(if (sort == Sort.POPULAR) "Best match" else sort.label, sort != Sort.POPULAR, onClick = { picking = Picking.SORT })
+                        Chip(when (filter.kind) { "movie" -> "Films"; "tv" -> "Series"; else -> "Films & series" }, filter.kind != null, onClick = { picking = Picking.KIND })
+                        Chip(filter.genre ?: "Any genre", filter.genre != null, onClick = { picking = Picking.GENRE })
+                        Chip(DECADES.find { it.first == filter.decade }?.second ?: "Any year", filter.decade != null, onClick = { picking = Picking.DECADE })
+                        Chip(filter.atLeast?.let { "IMDb $it+" } ?: "Any rating", filter.atLeast != null, onClick = { picking = Picking.RATING })
+                        Chip(if (filter.sort == Sort.POPULAR) "Best match" else filter.sort.label, filter.sort != Sort.POPULAR, onClick = { picking = Picking.SORT })
                     } else {
                         Chip(quality ?: "Any quality", quality != null, onClick = { picking = Picking.QUALITY })
                         Chip(order.label, order != HitOrder.BEST, onClick = { picking = Picking.ORDER })
@@ -412,7 +376,7 @@ fun SearchScreen(watch: Watch, onOpen: (Title) -> Unit, onStudio: (com.torrentvi
                 val heading = when {
                     torrents && releases != null -> if (releases.isEmpty()) if (busy) "Searching…" else if (hits!!.isNotEmpty()) "No releases match the filters" else "No releases for “$q”" else "${releases.size} releases" + if (busy) "  ·  finding more…" else ""
                     !torrents && titles != null -> when {
-                        titles.isNotEmpty() -> if (browsing) genre ?: "Top results" else "Top results"
+                        titles.isNotEmpty() -> if (browsing) filter.genre ?: "Top results" else "Top results"
                         results!!.isNotEmpty() -> "Nothing matches the filters"
                         browsing -> "Nothing here."
                         else -> "Nothing found for “$q”"
@@ -428,7 +392,7 @@ fun SearchScreen(watch: Watch, onOpen: (Title) -> Unit, onStudio: (com.torrentvi
                 Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                     row.forEach { g ->
                         GenreTile(g, {
-                            genre = g
+                            filter = filter.copy(genre = g)
                             scope.launch { grid.scrollToItem(0) }
                         }, Modifier.weight(1f))
                     }
@@ -481,11 +445,11 @@ fun SearchScreen(watch: Watch, onOpen: (Title) -> Unit, onStudio: (com.torrentvi
     picking?.let { which -> androidx.compose.runtime.CompositionLocalProvider(LocalPageHaze provides haze) {
         val close = { picking = null }
         when (which) {
-            Picking.KIND -> Sheet("Show", listOf(Option<String?>(null, "Films & series"), Option("movie", "Films only"), Option("tv", "Series only")), kind, { kind = it; close() }, close)
-            Picking.GENRE -> Sheet("Genre", listOf(Option<String?>(null, "Any genre")) + GENRES.map { Option<String?>(it, it) }, genre, { genre = it; close() }, close)
-            Picking.DECADE -> Sheet("Year", listOf(Option<Int?>(null, "Any year")) + DECADES.map { (y, label) -> Option<Int?>(y, label) }, decade, { decade = it; close() }, close)
-            Picking.RATING -> Sheet("IMDb rating", listOf(Option<Int?>(null, "Any rating")) + listOf(6, 7, 8, 9).map { Option<Int?>(it, "IMDb $it+") }, atLeast, { atLeast = it; close() }, close)
-            Picking.SORT -> Sheet("Order", Sort.entries.map { Option(it, if (it == Sort.POPULAR) "Best match" else it.label) }, sort, { sort = it; close() }, close)
+            Picking.KIND -> Sheet("Show", listOf(Option<String?>(null, "Films & series"), Option("movie", "Films only"), Option("tv", "Series only")), filter.kind, { filter = filter.copy(kind = it); close() }, close)
+            Picking.GENRE -> Sheet("Genre", listOf(Option<String?>(null, "Any genre")) + (if (Kids.on) KIDS_GENRES else GENRES).map { Option<String?>(it, it) }, filter.genre, { filter = filter.copy(genre = it); close() }, close)
+            Picking.DECADE -> Sheet("Year", listOf(Option<Int?>(null, "Any year")) + DECADES.map { (y, label) -> Option<Int?>(y, label) }, filter.decade, { filter = filter.copy(decade = it); close() }, close)
+            Picking.RATING -> Sheet("IMDb rating", listOf(Option<Int?>(null, "Any rating")) + listOf(6, 7, 8, 9).map { Option<Int?>(it, "IMDb $it+") }, filter.atLeast, { filter = filter.copy(atLeast = it); close() }, close)
+            Picking.SORT -> Sheet("Order", Sort.entries.map { Option(it, if (it == Sort.POPULAR) "Best match" else it.label) }, filter.sort, { filter = filter.copy(sort = it); close() }, close)
             Picking.QUALITY -> Sheet("Quality", listOf(Option<String?>(null, "Any quality")) + listOf("4K", "1080p", "720p").map { Option<String?>(it, it) }, quality, { quality = it; close() }, close)
             Picking.ORDER -> Sheet("Order", HitOrder.entries.map { Option(it, it.label) }, order, { order = it; close() }, close)
         }
@@ -494,7 +458,7 @@ fun SearchScreen(watch: Watch, onOpen: (Title) -> Unit, onStudio: (com.torrentvi
 
 /* -------------------------------------------------------------- library */
 
-private enum class Shelfs(val label: String) { HISTORY("History"), LATER("My List"), WATCHED("Watched"), FAVORITE("Favourites") }
+private enum class Shelfs(val label: String) { HISTORY("History"), LATER("My List"), WATCHED("Watched"), FAVORITE("Liked") }
 
 /**
  * [all] in two sections, Movies then Series, each under its heading — a section with nothing in it is left out.
@@ -513,7 +477,7 @@ private fun <T> androidx.compose.foundation.lazy.grid.LazyGridScope.inSections(
 }
 
 /** The History's "This phone" chip: what was played here, none of the accounts'. */
-private const val PHONE = "phone"
+private const val PHONE = com.torrentviewer.core.THIS_DEVICE
 
 /** Everything played (the only way back to a magnet watched once), and the two saved lists. */
 @Composable
@@ -534,27 +498,13 @@ fun LibraryScreen(watch: Watch, me: Profile, onOpen: (Title) -> Unit, onCalendar
     val items = latestPerTitle(history)
 
     // Each signed-in account and tracker, with what it has as watched: the History's own chips pick one.
-    val accounts = listOf(
-        "Stremio" to (stremio to Stremio.library.collectAsState().value),
-        "Nuvio" to (com.torrentviewer.core.Nuvio.connected.collectAsState().value to com.torrentviewer.core.Nuvio.library.collectAsState().value),
-        com.torrentviewer.core.Simkl.name to (com.torrentviewer.core.Simkl.connected.collectAsState().value to com.torrentviewer.core.Simkl.library.collectAsState().value),
-        com.torrentviewer.core.Mdblist.name to (com.torrentviewer.core.Mdblist.connected.collectAsState().value to com.torrentviewer.core.Mdblist.library.collectAsState().value),
-        com.torrentviewer.core.AniList.NAME to (com.torrentviewer.core.AniList.connected.collectAsState().value to com.torrentviewer.core.AniList.library.collectAsState().value),
-    ).filter { (_, s) -> s.first }.map { (name, s) -> name to s.second }
+    val accounts = com.torrentviewer.core.rememberAccounts()
     /** null is everything; [PHONE] what was played here; else an account's name. */
     var from by rememberSaveable(me.id) { mutableStateOf<String?>(null) }
     if (from != null && from != PHONE && accounts.none { it.first == from }) from = null
     val allPaused = accounts.flatMap { it.second.paused }
-    // After a reinstall this phone's history is empty; what the accounts have still belongs here. Each title once, the first account that has it.
-    val fromAccounts = remember(accounts, history, from, Kids.on, Kids.allowed) {
-        val picked = when (from) {
-            null -> accounts.flatMap { (name, lib) -> lib.notIn(history).map { it to name } }.distinctBy { it.first.imdb }
-            PHONE -> emptyList()
-            else -> accounts.find { it.first == from }?.let { (name, lib) -> lib.notIn(emptyList()).map { it to name } }.orEmpty()
-        }
-        Kids.only(picked) { Title(it.first.imdb, it.first.kind, it.first.title) }
-    }
-    val fromStremio = fromAccounts.map { it.first }
+    // After a reinstall this phone's history is empty; what the accounts have still belongs here.
+    val fromAccounts = remember(accounts, history, from, Kids.on, Kids.allowed) { com.torrentviewer.core.watchedOnAccounts(accounts, history, from) }
     val sources = history.groupingBy { it.titleKey }.eachCount()
     // My List's own chips: Stremio's and Nuvio's libraries are saved lists like this one (the trackers' are what was watched).
     val lists = accounts.filter { it.first == "Stremio" || it.first == "Nuvio" }
@@ -606,7 +556,7 @@ fun LibraryScreen(watch: Watch, me: Profile, onOpen: (Title) -> Unit, onCalendar
         }
         if (shelf == Shelfs.HISTORY) {
             val local = if (from == null || from == PHONE) items else emptyList()
-            if (local.isEmpty() && fromStremio.isEmpty()) item(span = { GridItemSpan(maxLineSpan) }) {
+            if (local.isEmpty() && fromAccounts.isEmpty()) item(span = { GridItemSpan(maxLineSpan) }) {
                 Note(if (from == null || from == PHONE) "Nothing here yet. Anything you play turns up in this list." else "Nothing watched on $from yet.", Modifier.padding(top = 16.dp))
             }
             // Movies, then Series: what was played here, and after it what the accounts have, each split the same way.
@@ -695,9 +645,9 @@ fun LibraryScreen(watch: Watch, me: Profile, onOpen: (Title) -> Unit, onCalendar
                 (local.count { it.kind != "tv" } + fromAccounts.count { it.first.kind != "tv" }) to (local.count { it.kind == "tv" } + fromAccounts.count { it.first.kind == "tv" })
             } else listed.count { !it.isSeries } to listed.count { it.isSeries }
             if (films + series > 0) Row(Modifier.padding(top = 12.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                Chip("All  ${films + series}", kind == null, { kind = null }, compact = true)
-                Chip("Movies  $films", kind == false, { kind = false }, compact = true)
-                Chip("Series  $series", kind == true, { kind = true }, compact = true)
+                Chip("All ${films + series}", kind == null, { kind = null }, compact = true)
+                Chip("Movies $films", kind == false, { kind = false }, compact = true)
+                Chip("Series $series", kind == true, { kind = true }, compact = true)
             }
         }
     }
@@ -766,14 +716,7 @@ private fun StremioRow(s: com.torrentviewer.core.Seen, source: String, paused: c
             }
             Column(Modifier.weight(1f).padding(horizontal = 12.dp)) {
                 Text(s.title, style = Type.label.copy(fontWeight = FontWeight.SemiBold), maxLines = 2, overflow = TextOverflow.Ellipsis)
-                val state = when {
-                    // No progress: the next episode up, from AniList.
-                    paused != null && paused.progress <= 0 -> listOfNotNull("Up next", paused.ep?.let { "S${it.season}:E${it.episode}" }).joinToString("  ·  ")
-                    paused != null -> listOfNotNull(s.last, "${paused.progress.toInt()}% in").joinToString("  ·  ")
-                    s.kind == "movie" -> "Watched"
-                    else -> s.last?.let { "Last watched $it" } ?: "Watched"
-                }
-                Text(state, Modifier.padding(top = 3.dp), style = Type.meta.copy(color = if (paused == null) Ink.good else Ink.text.copy(alpha = 0.8f)), maxLines = 1)
+                Text(s.standing(paused),Modifier.padding(top = 3.dp), style = Type.meta.copy(color = if (paused == null) Ink.good else Ink.text.copy(alpha = 0.8f)), maxLines = 1)
                 Text(
                     listOfNotNull(s.year?.take(4), com.torrentviewer.core.isoMs(s.at)?.let { ago(it) }, "on $source").joinToString("  ·  "),
                     Modifier.padding(top = 2.dp), style = Type.meta.copy(fontSize = 12.sp, color = Ink.faint), maxLines = 1,

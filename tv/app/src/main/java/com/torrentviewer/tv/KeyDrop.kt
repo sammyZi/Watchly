@@ -77,6 +77,13 @@ class KeyDrop(
             out.write(body)
             out.flush()
         }
+        // This TV's own backup, to keep on the phone: the file its Settings and the other apps' put back.
+        if (everything && method == "GET" && path == "/$token/backup") {
+            val body = runBlocking(Dispatchers.Main) { com.torrentviewer.core.Backup.export() }.toByteArray()
+            out.write("HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Disposition: attachment; filename=\"watchly-tv-backup.json\"\r\nContent-Length: ${body.size}\r\nCache-Control: no-store\r\nConnection: close\r\n\r\n".toByteArray())
+            out.write(body)
+            return out.flush()
+        }
         if (path.substringBefore('?') != "/$token") return reply("404 Not Found", page("Nothing here", "<p>This link isn't open on the TV any more. Scan the code on the TV again.</p>"))
         when (method) {
             "GET" -> reply("200 OK", form(null))
@@ -125,7 +132,10 @@ class KeyDrop(
                     "<p><small>Opens Watchly on this phone, which asks before it sends anything.</small></p>"
             } ?: "") +
             """<form method=post action="/$token"><label for=k>${if (fromApp != null) "Or paste" else "Paste"} your $what, then Save. It goes straight to the TV.</label>""" +
-            """<input id=k name=key autocomplete=off autocapitalize=off spellcheck=false autofocus><button>Save</button></form>""",
+            """<input id=k name=key autocomplete=off autocapitalize=off spellcheck=false autofocus><button>Save</button></form>""" +
+            if (!everything) "" else
+                """<label for=f>Or put back a backup file. It replaces what this profile has on the TV.</label><input id=f type=file onchange="this.files[0].text().then(function(t){k.value=t;k.form.submit()})">""" +
+                    """<a class=app href="/$token/backup">Save a backup of this TV to this phone</a>""",
     )
 
     private fun page(title: String, body: String) = """<!doctype html><html><head><meta charset=utf-8>

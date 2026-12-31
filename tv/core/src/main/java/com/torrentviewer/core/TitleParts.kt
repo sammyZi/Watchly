@@ -24,10 +24,14 @@ import androidx.compose.runtime.produceState
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawWithContent
+import androidx.compose.ui.graphics.BlendMode
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.CompositingStrategy
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
@@ -142,6 +146,13 @@ fun CinematicBackdrop(image: ImageBitmap?, modifier: Modifier = Modifier) {
         }
         Box(Modifier.fillMaxSize().background(Brush.verticalGradient(0f to page.copy(alpha = top), 0.55f to page.copy(alpha = mid), 1f to page.copy(alpha = foot))))
     }
+}
+
+/** A wide picture melting into the backdrop at its left and foot: the art fades out, rather than a colour painted over it. */
+fun Modifier.featherWide(): Modifier = graphicsLayer { compositingStrategy = CompositingStrategy.Offscreen }.drawWithContent {
+    drawContent()
+    drawRect(Brush.horizontalGradient(0f to Color.Transparent, 0.25f to Color.Black.copy(alpha = 0.15f), 1f to Color.Black, endX = size.width * 0.55f), blendMode = BlendMode.DstIn)
+    drawRect(Brush.verticalGradient(0f to Color.Black, 1f to Color.Transparent, startY = size.height * 0.45f, endY = size.height), blendMode = BlendMode.DstIn)
 }
 
 /** A tiny copy of the picture, box-blurred: stretched to the screen it is a soft wash. */
