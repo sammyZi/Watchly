@@ -1514,3 +1514,44 @@ Aplicar
 Sonido
 Aún no has añadido fuentes
 Watchly es solo un reproductor y no incluye fuentes. Busca en internet un complemento de streaming en el que confíes y añade aquí su enlace. Mira solo lo que tengas derecho a ver.
+Serie vista
+Marcar la serie como vista
+¿Desmarcar todo {1}?
+¿Marcar todo {1} como visto?
+Ordenar fuentes
+Ordenar
+En todas partes
+Esta TV
+Mostrando
+en {1}
+La misma página guarda una copia de seguridad de esta TV en tu teléfono, y también la restaura.
+Página del título
+Lo que hay detrás de la página de una película o serie.
+Una copia suave y desenfocada de la imagen del título detrás de la página.
+La página toma los colores de su imagen.
+El fondo propio del tema.
+Cinematográfico
+Colores de la imagen
+Sencillo
+Color de acento
+El color de botones, resaltados y barras de progreso, en lugar del rojo.
+Idioma, color de acento y géneros de la pantalla de inicio
+Avisos de episodios nuevos: Sí
+Avisos de episodios nuevos: No
+Más semillas
+{1} % visto
+Episodio {1} en {2} min
+Episodio {1} en {2} h
+Episodio {1} en {2} d
+En tu lista · {1} vistos
+En tu lista · {1} de {2} vistos
+No hay espacio suficiente — necesita {1} y hay {2} libres. Reanuda para intentarlo de nuevo.
+Se detuvo: {1}. Hay {2} libres. Reanuda para intentarlo de nuevo.
+Descargado, pero no se pudo guardar en Películas — necesita {1} libres. Reanuda para intentarlo de nuevo.
+Las películas que ves hasta el final y las series de las que has visto episodios se reúnen aquí.
+Invitado no guarda nada — el historial, Mi lista y los inicios de sesión se borran al cerrar la app.
+Cuánto de una película puede guardarse en este teléfono a la vez. Cuando se llena, lo que ya viste se libera para hacer espacio, salvo los últimos dos minutos. Auto usa el espacio libre y deja 1,5 GB de margen.
+Cuánto de una película puede guardarse en esta TV a la vez. Cuando se llena, lo que ya viste se libera para hacer espacio, salvo los últimos dos minutos. Auto usa el espacio libre y deja 1,5 GB de margen.
+En este teléfono
+Conservarlos
+Borrando…

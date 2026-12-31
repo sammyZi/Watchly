@@ -1514,3 +1514,44 @@ Aplicar
 Som
 Nenhuma fonte adicionada ainda
 O Watchly é só um player e não vem com fontes. Procure na internet um complemento de streaming em que você confie e adicione o link dele aqui. Assista apenas ao que você tem o direito de assistir.
+Série assistida
+Marcar série como assistida
+Desmarcar tudo de {1}?
+Marcar tudo de {1} como assistido?
+Ordenar fontes
+Ordenar
+Em todo lugar
+Esta TV
+Mostrando
+no {1}
+A mesma página salva um backup desta TV no seu celular e também restaura um.
+Página do título
+O que fica atrás da página de um filme ou série.
+Uma cópia suave e desfocada da imagem do título atrás da página.
+A página assume as cores da sua imagem.
+O fundo do próprio tema.
+Cinematográfico
+Cores da imagem
+Simples
+Cor de destaque
+A cor dos botões, destaques e barras de progresso, no lugar do vermelho.
+Idioma, cor de destaque e gêneros da tela inicial
+Avisos de novos episódios: Ligados
+Avisos de novos episódios: Desligados
+Mais seeders
+{1}% assistido
+Episódio {1} em {2} min
+Episódio {1} em {2} h
+Episódio {1} em {2} d
+Na sua lista · {1} assistidos
+Na sua lista · {1} de {2} assistidos
+Espaço insuficiente — precisa de {1} e há {2} livres. Retome para tentar de novo.
+Parou: {1}. Há {2} livres. Retome para tentar de novo.
+Baixado, mas não foi possível salvar em Filmes — precisa de {1} livres. Retome para tentar de novo.
+Os filmes que você assiste até o fim e as séries de que já viu episódios ficam reunidos aqui.
+Convidado não guarda nada — histórico, Minha lista e logins somem quando o app fecha.
+Quanto de um filme pode ficar neste celular de uma vez. Quando enche, o que você já assistiu é liberado para abrir espaço, menos os últimos dois minutos. Auto usa o espaço livre, deixando 1,5 GB de folga.
+Quanto de um filme pode ficar nesta TV de uma vez. Quando enche, o que você já assistiu é liberado para abrir espaço, menos os últimos dois minutos. Auto usa o espaço livre, deixando 1,5 GB de folga.
+Neste celular
+Manter
+Limpando…

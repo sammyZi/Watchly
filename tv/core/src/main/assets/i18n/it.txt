@@ -1514,3 +1514,44 @@ Applica
 Suono
 Nessuna fonte ancora aggiunta
 Watchly è solo un lettore e non include fonti. Cerca su internet un add-on di streaming di cui ti fidi, poi aggiungi qui il suo link. Guarda solo ciò che hai il diritto di guardare.
+Serie vista
+Segna la serie come vista
+Togliere il segno a tutto {1}?
+Segnare tutto {1} come visto?
+Ordina le fonti
+Ordina
+Ovunque
+Questa TV
+Mostra
+su {1}
+La stessa pagina salva un backup di questa TV sul telefono, e può ripristinarne uno.
+Pagina del titolo
+Cosa sta dietro la pagina di un film o di una serie.
+Una copia morbida e sfocata dell'immagine del titolo dietro la pagina.
+La pagina prende i colori della sua immagine.
+Lo sfondo proprio del tema.
+Cinematografico
+Colori dall'immagine
+Semplice
+Colore d'accento
+Il colore di pulsanti, evidenziazioni e barre di avanzamento, al posto del rosso.
+Lingua, colore d'accento e generi della schermata iniziale
+Avvisi per i nuovi episodi: attivi
+Avvisi per i nuovi episodi: disattivati
+Più seeder
+{1}% visto
+Episodio {1} tra {2} min
+Episodio {1} tra {2} h
+Episodio {1} tra {2} g
+Nella tua lista · {1} visti
+Nella tua lista · {1} di {2} visti
+Spazio insufficiente — servono {1} e ne sono liberi {2}. Riprendi per riprovare.
+Si è fermato: {1}. Liberi {2}. Riprendi per riprovare.
+Scaricato, ma non è stato possibile salvarlo in Film — servono {1} liberi. Riprendi per riprovare.
+I film che guardi fino alla fine e le serie di cui hai visto episodi si raccolgono qui.
+Ospite non tiene nulla — cronologia, La mia lista e accessi spariscono alla chiusura dell'app.
+Quanto di un film può stare su questo telefono alla volta. Quando è pieno, ciò che hai visto viene liberato per fare spazio, tranne gli ultimi due minuti. Auto usa lo spazio libero lasciando 1,5 GB di margine.
+Quanto di un film può stare su questa TV alla volta. Quando è pieno, ciò che hai visto viene liberato per fare spazio, tranne gli ultimi due minuti. Auto usa lo spazio libero lasciando 1,5 GB di margine.
+Su questo telefono
+Tienili
+Cancellazione…

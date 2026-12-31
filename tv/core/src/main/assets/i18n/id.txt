@@ -1514,3 +1514,44 @@ Terapkan
 Suara
 Belum ada sumber yang ditambahkan
 Watchly hanyalah pemutar dan tidak menyertakan sumber apa pun. Cari di internet add-on streaming yang kamu percaya, lalu tambahkan tautannya di sini. Tonton hanya yang berhak kamu tonton.
+Serial sudah ditonton
+Tandai serial sudah ditonton
+Hapus tanda semua {1}?
+Tandai semua {1} sudah ditonton?
+Urutkan sumber
+Urutkan
+Di mana saja
+TV ini
+Menampilkan
+di {1}
+Halaman yang sama menyimpan cadangan TV ini ke ponselmu, dan bisa memulihkannya.
+Halaman judul
+Apa yang ada di balik halaman film atau serial.
+Salinan gambar judul yang lembut dan buram di balik halaman.
+Halaman mengikuti warna gambarnya.
+Latar bawaan tema.
+Sinematik
+Warna dari gambar
+Polos
+Warna aksen
+Warna tombol, sorotan, dan bilah kemajuan, sebagai pengganti merah.
+Bahasa, warna aksen, dan genre layar beranda
+Pemberitahuan episode baru: Aktif
+Pemberitahuan episode baru: Mati
+Seeder terbanyak
+{1}% ditonton
+Episode {1} dalam {2} mnt
+Episode {1} dalam {2} jam
+Episode {1} dalam {2} hari
+Di daftarmu · {1} ditonton
+Di daftarmu · {1} dari {2} ditonton
+Ruang tidak cukup — perlu {1} dan tersisa {2}. Lanjutkan untuk mencoba lagi.
+Terhenti: {1}. Tersisa {2}. Lanjutkan untuk mencoba lagi.
+Sudah diunduh, tetapi tidak bisa disimpan ke Film — perlu {1} ruang kosong. Lanjutkan untuk mencoba lagi.
+Film yang kamu tonton sampai selesai, dan serial yang episodenya sudah kamu tonton, terkumpul di sini.
+Tamu tidak menyimpan apa pun — riwayat, Daftarku, dan login hilang saat aplikasi ditutup.
+Seberapa banyak film boleh ada di ponsel ini sekaligus. Saat penuh, yang sudah ditonton dilepas untuk memberi ruang, kecuali beberapa menit terakhir. Otomatis memakai ruang kosong, menyisakan 1,5 GB.
+Seberapa banyak film boleh ada di TV ini sekaligus. Saat penuh, yang sudah ditonton dilepas untuk memberi ruang, kecuali beberapa menit terakhir. Otomatis memakai ruang kosong, menyisakan 1,5 GB.
+Di ponsel ini
+Simpan
+Menghapus…

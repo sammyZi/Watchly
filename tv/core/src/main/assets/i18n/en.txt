@@ -1514,3 +1514,44 @@ Apply
 Sound
 No sources added yet
 Watchly is only a player and comes with no sources. Check the internet for a streaming addon you trust, then add its link here. Only watch what you have the right to watch.
+Series watched
+Mark series watched
+Unmark all of {}?
+Mark all of {} watched?
+Sort sources
+Sort
+Everywhere
+This TV
+Showing
+on {}
+The same page saves a backup of this TV to your phone, and puts one back.
+Title page
+What sits behind a film or series' page.
+A soft, blurred copy of the title's picture behind the page.
+The page takes on the colours of its picture.
+The theme's own background.
+Cinematic
+Colours from artwork
+Plain
+Accent colour
+The colour of buttons, highlights and progress bars, in place of the red.
+Language, accent colour and home screen genres
+New-episode alerts: On
+New-episode alerts: Off
+Most seeders
+{}% in
+Episode {} in {}m
+Episode {} in {}h
+Episode {} in {}d
+On your list · {} watched
+On your list · {} of {} watched
+Not enough space — it needs {} and {} is free. Resume to try again.
+It stopped: {}. {} is free. Resume to try again.
+Downloaded, but couldn't be saved to Movies — it needs {} free. Resume to try again.
+Films you watch to the end, and series you have watched episodes of, collect here.
+Guest keeps nothing — history, My List and sign-ins go when the app closes.
+How much of a film may sit on this phone at once. When it fills, what you've watched is let go to make room, all but the last couple of minutes. Auto uses the free space, keeping 1.5 GB spare.
+How much of a film may sit on this TV at once. When it fills, what you've watched is let go to make room, all but the last couple of minutes. Auto uses the free space, keeping 1.5 GB spare.
+On this phone
+Keep them
+Clearing…

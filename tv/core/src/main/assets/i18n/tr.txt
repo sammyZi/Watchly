@@ -1514,3 +1514,44 @@ Uygula
 Ses
 Henüz kaynak eklenmedi
 Watchly yalnızca bir oynatıcıdır ve hiçbir kaynakla gelmez. İnternette güvendiğin bir yayın eklentisi ara, sonra bağlantısını buraya ekle. Yalnızca izleme hakkın olanları izle.
+Dizi izlendi
+Diziyi izlendi olarak işaretle
+{1} için tüm işaretler kaldırılsın mı?
+{1} tamamen izlendi olarak işaretlensin mi?
+Kaynakları sırala
+Sırala
+Her yerde
+Bu TV
+Gösterilen
+{1} üzerinde
+Aynı sayfa bu TV'nin yedeğini telefonuna kaydeder ve bir yedeği geri yükler.
+Yapım sayfası
+Bir film veya dizi sayfasının arkasında ne olduğu.
+Sayfanın arkasında yapımın görselinin yumuşak, bulanık bir kopyası.
+Sayfa, görselinin renklerini alır.
+Temanın kendi arka planı.
+Sinematik
+Görselin renkleri
+Sade
+Vurgu rengi
+Düğmelerin, vurguların ve ilerleme çubuklarının kırmızı yerine rengi.
+Dil, vurgu rengi ve ana ekran türleri
+Yeni bölüm bildirimleri: Açık
+Yeni bölüm bildirimleri: Kapalı
+En çok seeder
+%{1} izlendi
+{1}. bölüm {2} dk sonra
+{1}. bölüm {2} sa sonra
+{1}. bölüm {2} gün sonra
+Listende · {1} izlendi
+Listende · {1}/{2} izlendi
+Yeterli yer yok — {1} gerekiyor, {2} boş. Yeniden denemek için sürdür.
+Durdu: {1}. {2} boş. Yeniden denemek için sürdür.
+İndirildi ama Filmler'e kaydedilemedi — {1} boş yer gerekiyor. Yeniden denemek için sürdür.
+Sonuna kadar izlediğin filmler ve bölümlerini izlediğin diziler burada toplanır.
+Misafir hiçbir şey tutmaz — geçmiş, Listem ve oturumlar uygulama kapanınca gider.
+Bir filmin ne kadarının aynı anda bu telefonda durabileceği. Dolunca, son birkaç dakika dışında izlediğin kısım yer açmak için silinir. Otomatik boş alanı kullanır, 1,5 GB yedek bırakır.
+Bir filmin ne kadarının aynı anda bu TV'de durabileceği. Dolunca, son birkaç dakika dışında izlediğin kısım yer açmak için silinir. Otomatik boş alanı kullanır, 1,5 GB yedek bırakır.
+Bu telefonda
+Kalsınlar
+Temizleniyor…

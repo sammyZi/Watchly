@@ -1514,3 +1514,44 @@ Untertitel später
 Ton
 Noch keine Quellen hinzugefügt
 Watchly ist nur ein Player und bringt keine Quellen mit. Suche im Internet nach einem Streaming-Add-on, dem du vertraust, und füge dann hier seinen Link ein. Sieh dir nur an, wozu du berechtigt bist.
+Serie gesehen
+Serie als gesehen markieren
+Markierung für alles von {1} entfernen?
+Alles von {1} als gesehen markieren?
+Quellen sortieren
+Sortieren
+Überall
+Dieser Fernseher
+Angezeigt
+auf {1}
+Dieselbe Seite speichert ein Backup dieses Fernsehers auf deinem Handy und spielt eins zurück.
+Titelseite
+Was hinter der Seite eines Films oder einer Serie liegt.
+Eine weiche, unscharfe Kopie des Titelbilds hinter der Seite.
+Die Seite übernimmt die Farben ihres Bildes.
+Der eigene Hintergrund des Designs.
+Kino
+Farben aus dem Bild
+Schlicht
+Akzentfarbe
+Die Farbe von Tasten, Hervorhebungen und Fortschrittsbalken, anstelle des Rots.
+Sprache, Akzentfarbe und Genres auf der Startseite
+Hinweise auf neue Folgen: An
+Hinweise auf neue Folgen: Aus
+Meiste Seeder
+{1} % gesehen
+Folge {1} in {2} Min.
+Folge {1} in {2} Std.
+Folge {1} in {2} T.
+In deiner Liste · {1} gesehen
+In deiner Liste · {1} von {2} gesehen
+Nicht genug Platz — nötig sind {1}, frei sind {2}. Zum erneuten Versuch fortsetzen.
+Angehalten: {1}. {2} frei. Zum erneuten Versuch fortsetzen.
+Heruntergeladen, konnte aber nicht unter Filme gespeichert werden — {1} müssen frei sein. Zum erneuten Versuch fortsetzen.
+Filme, die du zu Ende siehst, und Serien, von denen du Folgen gesehen hast, sammeln sich hier.
+Gast behält nichts — Verlauf, Meine Liste und Anmeldungen verschwinden, wenn die App schließt.
+Wie viel eines Films auf einmal auf diesem Handy liegen darf. Ist es voll, wird Gesehenes bis auf die letzten paar Minuten freigegeben. Auto nutzt den freien Speicher und lässt 1,5 GB Reserve.
+Wie viel eines Films auf einmal auf diesem Fernseher liegen darf. Ist es voll, wird Gesehenes bis auf die letzten paar Minuten freigegeben. Auto nutzt den freien Speicher und lässt 1,5 GB Reserve.
+Auf diesem Handy
+Behalten
+Wird geleert…
