@@ -31,6 +31,13 @@ private class Feature(@DrawableRes val icon: Int, val title: String, val text: S
 
 /** What each version brings, as the phone's WhatsNew.kt. A version with nothing here shows nothing: add its notes when it ships. */
 private val NOTES = mapOf(
+    "2.6.0" to listOf(
+        Feature(L.drawable.lucide_ic_smartphone, "Your phone is a remote", "Steer this TV from Watchly 2.6.0 on your phone, typing included."),
+        Feature(L.drawable.lucide_ic_server, "Your own media server", "Sign in to Jellyfin, Emby or Plex in Settings and play what's on it."),
+        Feature(L.drawable.lucide_ic_search, "Search to look around in", "Popular titles, networks, studios and genres, and search by voice."),
+        Feature(L.drawable.lucide_ic_sliders_horizontal, "Your kind of sources", "Leave out qualities or files too big for you, in Settings → Streaming."),
+        Feature(L.drawable.lucide_ic_skip_forward, "The next episode matches", "It plays in the same quality and language as the one before."),
+    ),
     "2.5.1" to listOf(
         Feature(L.drawable.lucide_ic_play, "Steadier playback", "Fewer freezes and sudden stops, live channels open, and each episode remembers where you left it."),
         Feature(L.drawable.lucide_ic_search, "Search stays put", "Back from a title returns to your search, on the same title."),

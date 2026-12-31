@@ -23,8 +23,8 @@ android {
         applicationId = "com.torrentviewer.tv"
         minSdk = 24
         targetSdk = 36
-        versionCode = 8
-        versionName = "2.5.1"
+        versionCode = 9
+        versionName = "2.6.0"
         buildConfigField("String", "SUBDL_KEY", "\"$subdlKey\"")
         buildConfigField("String", "SIMKL_CLIENT_ID", "\"${env("SIMKL_CLIENT_ID")}\"")
         buildConfigField("String", "MDBLIST_CLIENT_ID", "\"${env("MDBLIST_CLIENT_ID")}\"")

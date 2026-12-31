@@ -50,6 +50,16 @@ private class Feature(@DrawableRes val icon: Int, val title: String, val text: S
  * add its notes when it ships.
  */
 private val NOTES = mapOf(
+    "2.6.0" to listOf(
+        Feature(L.drawable.lucide_ic_smartphone, "Your phone is a TV remote", "Steer Watchly on your Android TV from here, typing included. The TV needs version 2.6.0 too."),
+        Feature(L.drawable.lucide_ic_server, "Your own media server", "Sign in to Jellyfin, Emby or Plex in Settings and play what's on it."),
+        Feature(L.drawable.lucide_ic_search, "Search to look around in", "What's popular now, networks, studios and genres, before you type anything."),
+        Feature(L.drawable.lucide_ic_sliders_horizontal, "Your kind of sources", "Leave out qualities you never want, or files that are too big, in Settings → Streaming."),
+        Feature(L.drawable.lucide_ic_skip_forward, "The next episode matches", "It plays in the same quality and language as the one before."),
+        Feature(L.drawable.lucide_ic_captions, "Audio and subtitles", "A new screen with both lists side by side, and timing and size close at hand."),
+        Feature(L.drawable.lucide_ic_calendar_days, "Calendar", "What comes out this month, and its dates in your own calendar."),
+        Feature(L.drawable.lucide_ic_audio_lines, "Sound your way", "Night mode for quiet evenings, and an equalizer under Settings → Experimental."),
+    ),
     "2.5.1" to listOf(
         Feature(L.drawable.lucide_ic_move_horizontal, "Swipe to seek", "Swipe sideways over the picture to move through the film."),
         Feature(L.drawable.lucide_ic_play, "Steadier playback", "Fewer freezes and sudden stops, live channels open, and each episode remembers where you left it."),
