@@ -14,6 +14,10 @@
 </p>
 
 <p align="center">
+  <a href="https://rookieenough.github.io/Orion-Data/app/?id=watchly"><img src="https://raw.githubusercontent.com/RookieEnough/Orion-Store/main/assets/orion-badge.png" alt="Get it on Orion Store" height="54"></a>
+</p>
+
+<p align="center">
   <a href="https://sammyzi.github.io/Watchly/#download"><img src="https://raw.githubusercontent.com/sammyZi/Watchly/badges/downloads.svg" alt="Total downloads" height="35"></a>
 </p>
 
@@ -86,6 +90,10 @@ or TV. Watchly needs Android 7 or newer.
   <a href="https://github.com/sammyZi/Watchly/releases/download/v2.5.1/Watchly-tv-v2.5.1-universal.apk"><picture><source media="(max-width: 600px)" srcset="https://raw.githubusercontent.com/sammyZi/Watchly/main/docs/readme/m-d-any-tv.webp 3x"><source srcset="https://raw.githubusercontent.com/sammyZi/Watchly/main/docs/readme/d-any-tv.webp 2x"><img src="docs/readme/d-any-tv.webp" alt="Any Android TV: universal APK"></picture></a>
   <a href="https://github.com/sammyZi/Watchly/releases/download/v2.5.1/Watchly-tv-v2.5.1-arm64-v8a.apk"><picture><source media="(max-width: 600px)" srcset="https://raw.githubusercontent.com/sammyZi/Watchly/main/docs/readme/m-d-tv-box.webp 3x"><source srcset="https://raw.githubusercontent.com/sammyZi/Watchly/main/docs/readme/d-tv-box.webp 2x"><img src="docs/readme/d-tv-box.webp" alt="64-bit TV box, such as NVIDIA Shield"></picture></a>
 </p>
+
+**Use [Orion Store](https://github.com/RookieEnough/Orion-Store)?** Watchly is in it, for the
+[phone](https://rookieenough.github.io/Orion-Data/app/?id=watchly) and for
+[Android TV](https://rookieenough.github.io/Orion-Data/app/?id=watchly-tv).
 
 **Use [Obtainium](https://github.com/ImranR98/Obtainium)?** It installs apps straight from their developers and keeps them up to date.
 Open this page on the device with Obtainium and choose one.
