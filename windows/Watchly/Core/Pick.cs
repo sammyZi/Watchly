@@ -138,8 +138,8 @@ public static class Pick
         return Search.ParseAbsolute(f.Name) is int n ? (Search.SeasonsIn(f.Path).FirstOrDefault(), n) : null;
     }
 
-    /// <summary>The episode that follows the one playing, inside the same torrent.</summary>
-    public static TorrentFileInfo? NextEpisode(IEnumerable<TorrentFileInfo> files, int index)
+    /// <summary>The episode that follows the one playing, inside the same torrent; the one before it, with <paramref name="step"/> -1.</summary>
+    public static TorrentFileInfo? NextEpisode(IEnumerable<TorrentFileInfo> files, int index, int step = 1)
     {
         var list = files.ToList();
         var playing = list.FirstOrDefault(f => f.Index == index);
@@ -154,7 +154,7 @@ public static class Pick
             .OrderBy(e => e.At!.Value.Season).ThenBy(e => e.At!.Value.Episode)
             .ToList();
         var at = ordered.FindIndex(e => e.At == here);
-        return at < 0 || at + 1 >= ordered.Count ? null : ordered[at + 1].File;
+        return at < 0 ? null : ordered.ElementAtOrDefault(at + step).File;
     }
 
     public static string ParentDir(string? path, string? name)

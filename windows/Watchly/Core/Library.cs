@@ -195,6 +195,55 @@ public static class History
             .Select(g => g.FirstOrDefault(x => x.LastFileIndex is int i && x.PositionOf(i) is > 0) ?? g.First())
             .OrderByDescending(x => x.At).ToList();
 
+    /// <summary>
+    /// Where the file <paramref name="item"/> calls <paramref name="index"/> is in <paramref name="files"/>, by its name: an
+    /// entry out of another device's backup can number them another way (TorBox's, or with the padding files counted).
+    /// </summary>
+    public static int IndexNow(HistoryItem item, List<TorrentFileInfo> files, int index) =>
+        item.Files?.FirstOrDefault(f => f.Index == index)?.Name is { } name && files.FirstOrDefault(f => f.Index == index)?.Name != name
+            ? files.FirstOrDefault(f => f.Name == name)?.Index ?? index : index;
+
+    /// <summary><paramref name="item"/> with the torrent's own list of files, and its spots under those numbers.</summary>
+    public static HistoryItem WithFiles(HistoryItem item, TorrentMeta meta)
+    {
+        Dictionary<int, T>? Moved<T>(Dictionary<int, T>? all) => all?.GroupBy(p => IndexNow(item, meta.Files, p.Key)).ToDictionary(g => g.Key, g => g.First().Value);
+        return item with
+        {
+            TorrentName = meta.Name, Files = meta.Files,
+            LastFileIndex = item.LastFileIndex is int i ? IndexNow(item, meta.Files, i) : null,
+            Positions = Moved(item.Positions), Durations = Moved(item.Durations), ByteAts = Moved(item.ByteAts),
+            Subtitles = Moved(item.Subtitles), Played = Moved(item.Played),
+        };
+    }
+
+    /// <summary>The episode <paramref name="item"/> was left on, by its last file's name; null for a film, or when the name doesn't say.</summary>
+    static (int Season, int Episode)? LeftOn(HistoryItem item) =>
+        item.LastFileIndex is int i ? Search.ParseEpisode(item.Files?.FirstOrDefault(f => f.Index == i)?.Name ?? item.Title) : null;
+
+    /// <summary>core resumeStamp: which episode it was left on and what is left of it, "S2:E4  ·  18m left"; anime files named by a running number say "Ep 723". Null when neither is known.</summary>
+    public static string? Stamp(HistoryItem item)
+    {
+        if (item.LastFileIndex is not int i) return null;
+        var name = item.Files?.FirstOrDefault(f => f.Index == i)?.Name ?? item.Title;
+        var ep = LeftOn(item) is { } at ? $"S{at.Season}:E{at.Episode}" : Search.ParseAbsolute(name) is int n ? $"Ep {n}" : null;
+        var left = item.DurationOf(i) is > 0 and var of && item.PositionOf(i) is double p ? Format.Left(of - p) : null;
+        var stamp = string.Join("  ·  ", new[] { ep, left }.OfType<string>());
+        return stamp.Length > 0 ? stamp : null;
+    }
+
+    /// <summary>
+    /// core releaseChoices: what a Continue watching card asks between, newest first — the releases its title was played
+    /// from, the same release once, and for a series only those of the episode <paramref name="item"/> was left on.
+    /// </summary>
+    public static List<HistoryItem> ReleaseChoices(IEnumerable<HistoryItem> items, HistoryItem item)
+    {
+        var ep = LeftOn(item);
+        // Only what has a file to go on with: one opened and never played has nothing to resume.
+        var all = items.Where(x => x.TitleKey == item.TitleKey && x.LastFileIndex is not null && (ep is null || LeftOn(x) == ep))
+            .OrderByDescending(x => x.LastPlayed).DistinctBy(x => x.TorrentName ?? x.Title).ToList();
+        return all.Count > 0 ? all : new() { item };
+    }
+
     /// <summary>Which of <paramref name="episodes"/> a file of <paramref name="item"/> is by its name; -1 when it doesn't say.</summary>
     static int IndexIn(List<Episode> episodes, HistoryItem item, int index) =>
         item.Files?.FirstOrDefault(f => f.Index == index) is { } file ? Meta.IndexOfEpisode(episodes, file.Name, file.Path) : -1;
@@ -462,13 +511,34 @@ public static class Upcoming
                     ? new[] { new Coming(t, d, null) } : Array.Empty<Coming>())
         .OrderBy(c => c.Date, StringComparer.Ordinal).ThenBy(c => c.Title.Name).ThenBy(c => c.Episode?.Season).ThenBy(c => c.Episode?.Number).ToList();
 
-    public static async Task<List<Coming>> Load(IEnumerable<string> shows, IEnumerable<string> films)
+    /// <summary>The profile's dates between the two days: series watched, latest first, or saved, and saved films. core withDates.</summary>
+    public static async Task<List<Coming>> Load(IEnumerable<HistoryItem> history, IReadOnlyCollection<SavedTitle> saved, string from, string until)
     {
-        var lookups = shows.Distinct().Take(MaxTitles).Select(id => Meta.LoadTitle(id, "tv"))
-            .Concat(films.Distinct().Take(MaxTitles).Select(id => Meta.LoadTitle(id, "movie")));
-        var titles = (await Task.WhenAll(lookups)).OfType<Title>();
-        return Ahead(titles, Today, DateTime.UtcNow.AddDays(Days).ToString("yyyy-MM-dd", Inv));
+        var shows = history.Where(h => h.Kind == "tv").OrderByDescending(h => h.LastPlayed).Select(h => h.Imdb).OfType<string>()
+            .Concat(saved.Where(s => s.Kind == "tv").Select(s => s.Imdb));
+        var films = saved.Where(s => s.Kind == "movie").Select(s => s.Imdb);
+        static IEnumerable<string> Ids(IEnumerable<string> all) => all.Where(i => i.StartsWith("tt")).Distinct().Take(MaxTitles);
+        var titles = await Task.WhenAll(Ids(shows).Select(id => Meta.LoadTitle(id, "tv")).Concat(Ids(films).Select(id => Meta.LoadTitle(id, "movie"))));
+        return Ahead(titles.OfType<Title>(), from, until);
     }
+
+    /// <summary>Home's row: the next <see cref="Days"/>.</summary>
+    public static Task<List<Coming>> Load(IEnumerable<HistoryItem> history, IReadOnlyCollection<SavedTitle> saved) =>
+        Load(history, saved, Today, DateTime.UtcNow.AddDays(Days).ToString("yyyy-MM-dd", Inv));
+
+    /// <summary>The yyyy-MM month <paramref name="n"/> after <paramref name="month"/>.</summary>
+    public static string MonthAfter(string month, int n) => DateTime.ParseExact(month, "yyyy-MM", Inv).AddMonths(n).ToString("yyyy-MM", Inv);
+
+    /// <summary>A month's page of a calendar: six weeks of days, the first the <paramref name="first"/> on or before the 1st.</summary>
+    public static List<string> Page(string month, DayOfWeek first)
+    {
+        var at = DateTime.ParseExact(month, "yyyy-MM", Inv);
+        at = at.AddDays(-(((int)at.DayOfWeek - (int)first + 7) % 7));
+        return Enumerable.Range(0, 42).Select(i => at.AddDays(i).ToString("yyyy-MM-dd", Inv)).ToList();
+    }
+
+    /// <summary>A yyyy-MM-dd day in <paramref name="pattern"/>, in the PC's language.</summary>
+    public static string Written(string date, string pattern) => DateTime.ParseExact(date, "yyyy-MM-dd", Inv).ToString(pattern);
 
     /// <summary>"Thu 20 Nov"; today and tomorrow by name.</summary>
     public static string Label(string date)
@@ -531,13 +601,21 @@ public sealed record AppSettings
     public int Volume { get; init; } = 100;
     /// <summary>While streaming, fetch the whole file instead of only the next five minutes.</summary>
     public bool StreamWholeFile { get; init; }
-    /// <summary>The player's picture mode ("Best fit", "Stretch", "Crop", …) and speed, kept for the next video.</summary>
-    public string PlayerScale { get; init; } = "Best fit";
+    /// <summary>The player's picture mode ("Best fit", "Stretch", "Zoom to fill", …) and speed, kept for the next video.</summary>
+    // "Crop" is what this app called Zoom to fill, and what a PC may have saved.
+    public string PlayerScale { get => scale; init => scale = value == "Crop" ? "Zoom to fill" : value; }
+    readonly string scale = "Best fit";
     public double PlaybackRate { get; init; } = 1;
     /// <summary>Jump past an episode's intro by itself, rather than offer the button.</summary>
     public bool AutoSkipIntro { get; init; }
     /// <summary>Subtitle text: one of <see cref="SubSizes"/>' keys, as on the phone and TV.</summary>
     public string SubSize { get; init; } = "normal";
+    public bool SubYellow { get; init; }
+    /// <summary>A dark box behind the words, in place of <see cref="SubEdge"/>.</summary>
+    public bool SubBox { get; init; }
+    /// <summary>How much of a torrent is in hand before it plays, in MB: one of <see cref="Buffers"/>; 1 is as soon as it can.</summary>
+    public int BufferMb { get; init; } = 1;
+    public static readonly int[] Buffers = { 1, 4, 8, 16 };
     /// <summary>The language Find subtitles looks in: a <see cref="Lang"/> code.</summary>
     public string SubLang { get; init; } = "EN";
     /// <summary>The audio track each video starts on, where it has one in this <see cref="Lang"/> code; "" is the file's own.</summary>

@@ -196,7 +196,7 @@ public static class Store
     static readonly string[] OwnKeys =
     {
         "torrent-history", "saved", "searches", "episodes", "genres", "marked-watched", "watch-log",
-        "homeOrder", "homeHidden", "home-taste", "inbox", "inbox-read", "alerted-counts",
+        "homeOrder", "homeHidden", "home-taste", "inbox", "inbox-read", "alerted-counts", "aired-counts",
         "stremio-list-sent", "stremio-addon-changes", "stremio-later", "stremio-queue", "nuvio-queue",
         "simkl-queue", "simkl-library", "simkl-activities", "mdblist-queue", "mdblist-library", "mdblist-activities",
         "anilist-queue", "anilist-library", "anilist-caught-up", "pin-tries",

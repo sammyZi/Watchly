@@ -66,6 +66,8 @@ public sealed record PlaybackRequest
     /// <summary>What <see cref="Link"/>'s server wants with every request.</summary>
     public Dictionary<string, string>? Headers { get; init; }
     public (string Name, Func<Task> Go)? Next { get; init; }
+    /// <summary>Plays the episode before this one, where the same torrent holds it.</summary>
+    public Func<Task>? Previous { get; init; }
     /// <summary>Plays another episode of the show, picked from the player's list.</summary>
     public Func<Title, Episode, Task>? GoEpisode { get; init; }
     /// <summary>Change stream: the title's releases, found as its page finds them (this episode's, for a series).</summary>
@@ -615,7 +617,21 @@ public partial class MainWindow : Window
     void OnPlayResume(object sender, ExecutedRoutedEventArgs e)
     {
         // A Stremio card has no release yet: the title opens, and the one picked starts at Stremio's spot.
-        if (e.Parameter is ResumeTile tile) { if (tile.Item.Uri.StartsWith("stremio:")) OpenTitle(tile.Title); else PlayFile(tile.Item, tile.Index); }
+        if (e.Parameter is not ResumeTile tile) return;
+        if (tile.Item.Uri.StartsWith("stremio:")) { OpenTitle(tile.Title); return; }
+        // Played from more than one release: ask which, each going on where it was left.
+        var releases = History.ReleaseChoices(HistoryList, tile.Item);
+        if (releases.Count > 1) PushLayer(new ReleasesView(tile.Title.Name, releases));
+        else PlayFile(tile.Item, tile.Index);
+    }
+
+    public void OpenCalendar() => PushLayer(new CalendarView());
+
+    /// <summary>Home with its rows open for moving, from Settings.</summary>
+    public void EditHome()
+    {
+        ShowTab("home");
+        ((HomeView)tabViews["home"]).Edit(true);
     }
 
     public void OpenTitle(Title title) => PushLayer(new DetailView(title));
@@ -1234,11 +1250,11 @@ public partial class MainWindow : Window
         if (cts.IsCancellationRequested) return false;
 
         // Remember the whole torrent, not just the file that got opened.
-        HistoryList = History.Patch(fresh.Uri, x => x with { TorrentName = meta.Name, Files = meta.Files });
+        HistoryList = History.Patch(fresh.Uri, x => History.WithFiles(x, meta));
 
         if (fileIndex is int index)
         {
-            await Play(fresh.Uri, torrent, meta, index, opts.KeepProgress);
+            await Play(fresh.Uri, torrent, meta, History.IndexNow(fresh, meta.Files, index), opts.KeepProgress);
             return true;
         }
 
@@ -1375,6 +1391,7 @@ public partial class MainWindow : Window
             HistoryUri = uri,
             SavedSubs = stored.Subtitles?.GetValueOrDefault(index) ?? new(),
             Next = UpNext(stored, torrent, meta, index, detail),
+            Previous = Pick.NextEpisode(meta.Files, index, -1) is { } before ? () => PlaySibling(uri, torrent, meta, before.Index) : null,
             GoEpisode = (show, ep) => GoTo(show, ep, stored, torrent, meta),
             Streams = hooks.Streams,
             ChangeStream = hooks.Change,
@@ -1482,10 +1499,12 @@ public partial class MainWindow : Window
     {
         if (imdb is null || !EpisodeOf(detail, fileName, out var ep)) return 0;
         if (Trackers.Synced.PausedSeconds(imdb, ep) is double seconds) return seconds;
-        var minutes = System.Text.RegularExpressions.Regex.Match(detail?.Runtime ?? "", @"(\d+)\s*min", System.Text.RegularExpressions.RegexOptions.IgnoreCase);
-        if (!minutes.Success || Trackers.Synced.PausedAt(imdb, ep) is not double percent) return 0;
-        return int.Parse(minutes.Groups[1].Value) * 60 * percent / 100;
+        return Trackers.Synced.PausedAt(imdb, ep) is double percent ? (detail?.RuntimeMinutes ?? 0) * 60 * percent / 100 : 0;
     }
+
+    /// <summary>Another episode of the torrent playing: from where it was left, or from the top once watched through (mobile playSibling).</summary>
+    Task PlaySibling(string uri, Torrent torrent, TorrentMeta meta, int index) =>
+        Play(uri, torrent, meta, index, HistoryList.FirstOrDefault(h => h.Uri == uri)?.ResumeRatio(index) * 100 >= EpisodeLinks.Watched);
 
     /// <summary>
     /// The episode after this one: inside this torrent first (instant), else the
@@ -1494,7 +1513,7 @@ public partial class MainWindow : Window
     (string Name, Func<Task> Go)? UpNext(HistoryItem stored, Torrent? torrent, TorrentMeta meta, int index, Title? detail)
     {
         if (torrent is not null && Pick.NextEpisode(meta.Files, index) is { } following)
-            return (following.Name, () => Play(stored.Uri, torrent, meta, following.Index, true));
+            return (following.Name, () => PlaySibling(stored.Uri, torrent, meta, following.Index));
 
         if (detail is not { Kind: "tv" }) return null;
         var list = detail.Episodes;

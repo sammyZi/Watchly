@@ -225,6 +225,52 @@ static class ExtrasCheck
         Store.Remove("smoke-broken");
         Eq(File.Exists(half + ".bad"), false, "store: removed with its copy");
 
+        // ── The calendar, and what is new ──
+        var october = Upcoming.Page("2026-10", DayOfWeek.Monday);
+        Eq((october.Count, october[0], october[3], Upcoming.Page("2026-10", DayOfWeek.Sunday)[0], Upcoming.Page("2026-06", DayOfWeek.Monday)[0]), (42, "2026-09-28", "2026-10-01", "2026-09-27", "2026-06-01"), "calendar: a month's page starts on the week's first day, on or before the 1st");
+        Eq((Upcoming.MonthAfter("2026-12", 1), Upcoming.MonthAfter("2026-01", 11)), ("2027-01", "2026-12"), "calendar: months run over the year's end");
+        Title Airing(string id, int episodes) => new() { Imdb = id, Kind = "tv", Name = id, Episodes = Enumerable.Range(1, episodes).Select(n => new Episode { Id = $"{id}:1:{n}", Season = 1, Number = n, Released = n == episodes ? "2999-01-01" : "2001-01-01" }).ToList() };
+        var (news, counts) = NewEpisodes.Compare(new[] { Airing("tt1", 6), Airing("tt2", 4), Airing("tt3", 3) }, new Dictionary<string, int> { ["tt1"] = 3, ["tt2"] = 3 });
+        Eq((string.Join(",", news.Select(n => $"{n.Title.Imdb}+{n.Count}")), counts["tt1"], counts["tt3"]), ("tt1+2", 3, 2), "new episodes: those out since the last look, a show met for the first time is only counted");
+
+        // ── Releases ──
+        Hit Release(string id, long size, int seeders, string scope = "episode") => new() { Id = id, Name = id, Uri = "magnet:" + id, Size = size, Seeders = seeders, Scope = scope };
+        var ranked = new[] { Release("a", 5, 9), Release("b", 9, 2), Release("c", 1, 30) };
+        Eq(string.Join(" ", Hit.Orders.Select(o => string.Concat(Hit.Ordered(ranked, o).Select(h => h.Id)))), "abc bac cab cab", "sources: best, biggest, smallest, most seeders");
+        Eq((Release("a", 45_000_000_000, 1).Needs(7200), Release("a", 90_000_000_000, 1).Needs(7200), Release("a", 30_000_000_000, 1).Needs(7200), Release("a", 90_000_000_000, 1, "season").Needs(7200), Release("a", 1, 1).Needs(0)),
+            (("Needs 50 Mb/s", false), ("Needs 100 Mb/s", true), null, null, null), "sources: heavier than most connections, never a pack");
+
+        TorrentFileInfo Video(int index, string name) => new() { Index = index, Name = name, Path = name, Size = 1000, IsVideo = true };
+        var pack = new List<TorrentFileInfo> { Video(0, "Show S01E01.mkv"), Video(1, "Show S01E02.mkv"), Video(2, "Show S01E03.mkv") };
+        Eq((Pick.NextEpisode(pack, 1, -1)?.Index, Pick.NextEpisode(pack, 0, -1)?.Index, Pick.NextEpisode(pack, 1)?.Index), (0, null, 2), "previous: the one before, none before the first");
+
+        HistoryItem Played(string uri, string release, int file, long at) => new() { Uri = uri, Title = release, TorrentName = release, Imdb = "tt1", Kind = "tv", At = at, Files = pack, LastFileIndex = file, Positions = new() { [file] = 600 }, Durations = new() { [file] = 1680 } };
+        var latest = Played("m:1", "One", 1, 30);
+        var choices = History.ReleaseChoices(new[] { Played("m:2", "Two", 1, 20), latest, Played("m:3", "Three", 2, 10), Played("m:4", "One", 1, 5) }, latest);
+        Eq(string.Join(",", choices.Select(c => c.Uri)), "m:1,m:2", "releases: the same episode's, newest first, one of each");
+        Eq(History.Stamp(latest), "S1:E2  ·  18m left", "continue watching: the episode, and what is left");
+        // The same torrent with a padding file counted before the second episode.
+        var renumbered = new TorrentMeta("One", new() { Video(0, "Show S01E01.mkv"), Video(2, "Show S01E02.mkv"), Video(4, "Show S01E03.mkv") });
+        var moved = History.WithFiles(latest, renumbered);
+        Eq((History.IndexNow(latest, renumbered.Files, 1), moved.LastFileIndex, moved.PositionOf(2), moved.PositionOf(1)), (2, 2, 600, null), "history: another device's numbering is put right by the files' names");
+
+        // ── What other sites say ──
+        Eq(string.Join(",", SiteRatings.Parse("""{"ratings":[{"source":"imdb","value":8.1},{"source":"letterboxd","value":4.2},{"source":"tomatoes","value":93},{"source":"metacritic","value":null}]}""").Select(r => $"{r.Site} {r.Score}")), "Rotten Tomatoes 93%,Letterboxd 4.2", "scores: each site's own way, those with one");
+        var airing = AniList.InfoOf(J("""{"siteUrl":"https://anilist.co/anime/1","averageScore":86,"status":"RELEASING","episodes":12,"studios":{"nodes":[{"name":"Studio"}]},"nextAiringEpisode":{"episode":5,"airingAt":1000000},"mediaListEntry":{"progress":4,"status":"CURRENT"}}"""), 1);
+        Eq((airing.Facts(1_000_000_000 - 3 * 86_400_000L), airing.OnList), ("86%  ·  Studio  ·  Episode 5 in 3d", "On your list · 4 of 12 watched"), "anilist: the score, studio, next episode and the viewer's list");
+        Eq((AniList.InfoOf(J("""{"averageScore":null,"studios":null,"nextAiringEpisode":null,"mediaListEntry":null,"status":"FINISHED","episodes":12}"""), 7) is var over ? (over.Url, over.Facts(0), over.OnList) : default), ("https://anilist.co/anime/7", "12 episodes", null), "anilist: with most of it missing");
+
+        // ── Settings, here and on the phone ──
+        Eq(System.Text.Json.JsonSerializer.Deserialize<AppSettings>("""{"playerScale":"Crop"}""", Store.Json)!.PlayerScale, "Zoom to fill", "picture mode: Crop, as it was saved before");
+        var look = PlayerExtras.VlcArgs(new AppSettings { SubYellow = true, SubBox = true, SubEdge = "outline" }, 1080);
+        Eq((look.Contains("--freetype-color=16776960"), look.Contains("--freetype-background-opacity=160"), look.Contains("--freetype-outline-opacity=0")), (true, true, true), "subtitles: yellow, on a box that takes the outline's place");
+        var mine = new AppSettings { BufferMb = 8, SubYellow = true, SubBox = true, DefaultSubLang = "FR", NightMode = true, ExternalPlayer = "C:\\player.exe", EqOwn = new() { 1, 2, 3, 4, 5, 6, 7, 8, 9, 10 } };
+        var sent = Backup.ToPhone(mine);
+        Eq((sent["prepareMb"]?.ToString(), sent["subColor"]?.ToString(), sent["subBackground"]?.ToString(), sent["subLang"]?.ToString(), sent.ContainsKey("externalPlayer")), ("8", "yellow", "true", "FR", false), "backup: settings under the phone's names, and no program of this PC");
+        var got = Backup.FromPhone(sent, new AppSettings { ExternalPlayer = "mine" });
+        Eq((got.BufferMb, got.SubYellow, got.SubBox, got.DefaultSubLang, got.NightMode, got.ExternalPlayer, string.Join(",", got.EqOwn)), (8, true, true, "FR", true, "mine", "1,2,3,4,5,6,7,8,9,10"), "backup: the phone's settings, over this PC's");
+        Eq(Backup.FromPhone(J("""{"prepareMb":"lots","nightMode":true,"unheardOf":1}""").AsObject(), mine) is var kept2 && kept2.BufferMb == 8 && kept2.NightMode, true, "backup: a setting that can't be read is left as it is");
+
         // ── A network that went and came back ──
         try { Eq(Task.Run(AskedAgain).GetAwaiter().GetResult(), (1, 2, true), "network back: MonoTorrent's own ask is dropped, ours reaches the tracker and DHT"); }
         catch (Exception e) { failed.Add($"network back: {e.GetBaseException().Message}"); }

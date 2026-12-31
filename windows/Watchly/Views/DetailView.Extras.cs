@@ -33,6 +33,74 @@ public sealed partial class DetailView
         RenderSoon();
     }
 
+    // ── What other sites say ──
+
+    /// <summary>Every other site's score, through the viewer's MDBList account; none without one.</summary>
+    List<SiteRating> scores = new();
+    AniList.Info? ani;
+    int? aniSeason;
+    /// <summary>To be asked again: the page is new, or the viewer's own list may have moved on.</summary>
+    bool aniOld = true;
+
+    async void LoadScores()
+    {
+        scores = await SiteRatings.Of(title.Imdb, title.Kind);
+        if (scores.Count > 0) RenderSoon();
+    }
+
+    /// <summary>The AniList entry of an anime film, or of the season on show.</summary>
+    async void LoadAniList()
+    {
+        var want = title.Kind == "tv" ? season : null;
+        if (!title.IsAnime || (!aniOld && want == aniSeason)) return;
+        if (want != aniSeason) ani = null;
+        (aniSeason, aniOld) = (want, false);
+        var found = await AniList.Of(title.Imdb, want);
+        if (closed || want != aniSeason || found is null || found == ani) return;
+        ani = found;
+        RenderSoon();
+    }
+
+    static Border SiteMark(string domain, double size) => new()
+    {
+        Width = size, Height = size, VerticalAlignment = VerticalAlignment.Center,
+        Background = ImageUrl.Load($"https://www.google.com/s2/favicons?sz=64&domain={domain}", 64) is { } icon ? new ImageBrush(icon) { Stretch = Stretch.Uniform } : null,
+    };
+
+    FrameworkElement ScoreRow()
+    {
+        var row = new WrapPanel { Margin = new Thickness(0, 0, 0, 8) };
+        foreach (var s in scores)
+        {
+            var words = Ui.Text(s.Score, "Meta", "Text", 13, FontWeights.SemiBold);
+            words.VerticalAlignment = VerticalAlignment.Center;
+            words.Margin = new Thickness(6, 0, 0, 0);
+            var line = new StackPanel { Orientation = Orientation.Horizontal, Children = { SiteMark(s.Domain, 16) } };
+            // The second score of a site that has two: its audience's.
+            if (s.Audience) line.Children.Add(Ui.Glyph("users", 12, "Muted"));
+            line.Children.Add(words);
+            var pill = Ui.Brushed(new Border { Height = 30, CornerRadius = new CornerRadius(15), Padding = new Thickness(10, 0, 12, 0), Margin = new Thickness(0, 0, 8, 8), ToolTip = s.Site, Child = line }, "Tint");
+            AutomationProperties.SetName(pill, $"{s.Site} {s.Score}");
+            row.Children.Add(pill);
+        }
+        return row;
+    }
+
+    /// <summary>mobile AniListRow: the score, studio and next episode, and how far along the viewer's own list is. Opens it on AniList.</summary>
+    static FrameworkElement AniListRow(AniList.Info info)
+    {
+        var lines = new StackPanel { VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(10, 0, 10, 0), Children = { Ui.Text(info.Facts(DateTimeOffset.UtcNow.ToUnixTimeMilliseconds()), "Meta", "Text", 13, FontWeights.SemiBold) } };
+        if (AniList.Connected && info.OnList is { } mine) lines.Children.Add(Ui.Text(mine, "Meta", info.ListStatus == "COMPLETED" ? "Good" : "Faint", 12));
+        var mark = SiteMark(AniList.Site, 22);
+        var open = Ui.Glyph("external-link", 14, "Muted");
+        DockPanel.SetDock(mark, Dock.Left);
+        DockPanel.SetDock(open, Dock.Right);
+        var row = Ui.Button(Ui.Card(new DockPanel { Children = { mark, open, lines } }, "TintLo", 10, new Thickness(12, 9, 12, 9)), () => Ui.Open(info.Url), "Row");
+        row.Tag = 10;
+        row.Margin = new Thickness(0, 0, 0, 14);
+        return row;
+    }
+
     // ── Spoilers ──
 
     /// <summary>core STARTED, in percent: below this an episode hasn't been begun.</summary>

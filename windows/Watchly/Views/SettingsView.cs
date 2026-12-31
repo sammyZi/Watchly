@@ -79,13 +79,13 @@ public sealed partial class SettingsView : UserControl
         });
         groups.Add(new()
         {
-            new("palette", "Appearance", "Language, theme, accent colour and home screen genres", "light dark language accent colour amoled stories in your language hide spoilers tint the pages", () => Go("Appearance")),
+            new("palette", "Appearance", "Language, theme, accent colour and home screen genres", "light dark language accent colour amoled stories in your language hide spoilers tint the pages edit home screen rows", () => Go("Appearance")),
             new("award", "Your stats", "Hours watched, favourites and streaks", "statistics year recap hours", () => Go("Your stats")),
         });
         groups.Add(new()
         {
-            new("radio", "Streaming", "Trackers and how the cache works", "magnet storage", () => Go("Streaming")),
-            new("play", "Playback", "Skip intros, default audio and subtitles", "player audio subtitles language track play in another app vlc mpv are you still watching? content warnings age rating night mode loud quiet second subtitle language style outline shadow position subtitle font hide sound descriptions", () => Go("Playback")),
+            new("radio", "Streaming", "Trackers and how the cache works", "magnet storage buffer before playing", () => Go("Streaming")),
+            new("play", "Playback", "Skip intros, default audio and subtitles", "player audio subtitles language track play in another app vlc mpv are you still watching? content warnings age rating night mode loud quiet second subtitle language size yellow box style outline shadow position subtitle font hide sound descriptions", () => Go("Playback")),
             // ponytail: shown whether or not this build has the relay; the page says when it hasn't.
             new("users", "Watch party", "Join one, and how yours runs", "together friends group sync invite", () => Go("Watch party")),
             new("download", "Downloads", "Folder, speed limits and seeding", "upload", () => Go("Downloads")),
@@ -188,9 +188,16 @@ public sealed partial class SettingsView : UserControl
                 page.Children.Add(Note("How storage works here",
                     "A stream keeps the pieces you watch in a cache and clears it when you stop, unless you turn that off under Storage. " +
                     "Downloads go to your downloads folder, resume where they left off after a restart, and play in VLC's engine — every format and audio track is supported."));
-                page.Children.Add(Group("Startup speed",
-                    Row("Add public trackers", "Bare magnet links resolve much faster than over DHT alone",
-                        Toggle(S.AddTrackers, v => Set(S with { AddTrackers = v })))));
+                page.Children.Add(Group("Startup speed", new StackPanel
+                {
+                    Children =
+                    {
+                        Row("Add public trackers", "Bare magnet links resolve much faster than over DHT alone",
+                            Toggle(S.AddTrackers, v => Set(S with { AddTrackers = v }))),
+                        ChoiceRow("Buffer before playing", "Larger starts slower but is steadier on a weak swarm.",
+                            AppSettings.Buffers.Select(mb => ($"{mb}", $"{mb} MB")).ToArray(), $"{S.BufferMb}", v => Set(S with { BufferMb = int.Parse(v) })),
+                    },
+                }));
                 break;
             case "Playback": PlaybackPage(); break;
             case "Watch party": PartyPage(); break;
@@ -263,7 +270,10 @@ public sealed partial class SettingsView : UserControl
         {
             Children =
             {
-                ChoiceRow("Subtitle style", null, AppSettings.SubEdges, S.SubEdge, v => Set(S with { SubEdge = v })),
+                ChoiceRow("Size", null, AppSettings.SubSizes.Select(z => (z.Key, PlayerView.SizeName(z.Key))).ToArray(), S.SubSize, v => Set(S with { SubSize = v })),
+                Row("Yellow", null, Toggle(S.SubYellow, v => Set(S with { SubYellow = v }))),
+                Row("Box behind", null, Toggle(S.SubBox, v => Set(S with { SubBox = v }))),
+                ChoiceRow("Subtitle style", null, AppSettings.SubEdges, S.SubEdge, v => Set(S with { SubEdge = v, SubBox = false })),
                 ChoiceRow("Subtitle position", "How far up the picture the words sit.",
                     AppSettings.SubRaises.Select(r => (r.Key.ToString(), r.Label)).ToArray(), S.SubRaise.ToString(), v => Set(S with { SubRaise = int.Parse(v) })),
                 ChoiceRow("Subtitle font", null, new[] { ("", "Standard"), ("serif", "Serif"), ownFont ? (S.SubFont, S.SubFont) : (Own, "Your own font") }, S.SubFont, v =>
@@ -495,6 +505,8 @@ public sealed partial class SettingsView : UserControl
                 Divider(),
                 AccentPicker(),
                 Row("Tint the pages", "Backgrounds and cards take on a little of the accent colour too.", Toggle(S.TintPages, v => Set(S with { TintPages = v }))),
+                Divider(),
+                Row("Home screen rows", "Move rows up or down, or hide them. Each profile keeps its own.", Ui.Button("Edit Home", shell.EditHome, "Pill")),
             },
         }));
 
@@ -577,7 +589,7 @@ public sealed partial class SettingsView : UserControl
         });
         restore.Margin = new Thickness(16, 0, 0, 0);
         return Group("Backup", Row("Your library",
-            "History, resume points, lists, searches, stats and settings as one file. Downloads are not in it — they are files on this PC.",
+            "History, resume points, lists, searches, stats, settings and addons as one file. It holds your addon links: keep it to yourself. Downloads are not in it — they are files on this PC.",
             new StackPanel { Orientation = Orientation.Horizontal, Children = { save, restore } }));
     }
 

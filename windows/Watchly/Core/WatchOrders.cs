@@ -108,6 +108,11 @@ public static class WatchOrders
         return seen;
     }
 
+    /// <summary>What suggestions leave out: the films seen, everything played here, and a series watched on an account, which is only ever its episodes there.</summary>
+    public static HashSet<string?> Known(IReadOnlyCollection<HistoryItem> history) =>
+        Seen(history).Concat(history.Select(h => h.Imdb).OfType<string>())
+            .Concat(Trackers.Everywhere.Episodes.Where(e => e.Value.Count > 0).Select(e => e.Key)).ToHashSet<string?>();
+
     /// <summary>"3 films", then how far along, or that more are coming.</summary>
     public static string Line(WatchOrder order, HashSet<string> seen)
     {

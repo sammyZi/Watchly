@@ -59,6 +59,8 @@ public sealed partial class DetailView : UserControl, IDisposable
     string? wanted;
     /// <summary>The addon picked to list sources from; null is every addon.</summary>
     string? wantedAddon;
+    /// <summary>How the sources are listed: one of <see cref="Hit.Orders"/>. Play goes by the ranking whatever it is.</summary>
+    string order = Hit.Orders[0];
     /// <summary>The releases' language; null is any.</summary>
     Lang? lang;
     bool plotOpen;
@@ -118,7 +120,9 @@ public sealed partial class DetailView : UserControl, IDisposable
         Follow();
         Render();
         LoadFull();
+        NewEpisodes.MarkSeen(title);
         LoadTmdb();
+        LoadScores();
         LoadPlot();
         FindReleases();
     }
@@ -373,6 +377,7 @@ public sealed partial class DetailView : UserControl, IDisposable
 
     void OnLibrary()
     {
+        aniOld = true;
         RenderSoon();
     }
 
@@ -387,6 +392,7 @@ public sealed partial class DetailView : UserControl, IDisposable
     void Took(Title full)
     {
         title = full;
+        NewEpisodes.MarkSeen(title);
         if (title.Kind == "tv" && title.Episodes.Count > 0)
         {
             // Swap the S01E01 guess for the real next episode once Cinemeta answers.
@@ -593,6 +599,9 @@ public sealed partial class DetailView : UserControl, IDisposable
         var facts = Ui.Facts(title);
         facts.Margin = new Thickness(0, 12, 0, 16);
         head.Children.Add(facts);
+        if (scores.Count > 0) head.Children.Add(ScoreRow());
+        LoadAniList();
+        if (ani is { } entry) head.Children.Add(AniListRow(entry));
         var marks = new StackPanel { Orientation = Orientation.Horizontal };
         if (tmdb?.Certificate is { } certificate) marks.Children.Add(CertificateBadge(certificate));
         if (title.StremioType == "movie" && (seen >= EpisodeLinks.Watched || Trackers.Everywhere.Films.Contains(title.Imdb)))
@@ -1026,7 +1035,7 @@ public sealed partial class DetailView : UserControl, IDisposable
             return;
         }
         var episodes = title.Episodes;
-        var seasons = episodes.Count > 0 ? episodes.Select(e => e.Season).Distinct().ToList() : season is not null ? new List<int> { season.Value } : new();
+        var seasons = episodes.Count > 0 ? episodes.Select(e => e.Season).Distinct().OrderBy(s => s == 0).ToList() : season is not null ? new List<int> { season.Value } : new();
         if (seasons.Count == 0) return;
         var inSeason = episodes.Where(e => e.Season == season).ToList();
         var showsWhole = wholeSeason || (picked is not null && inSeason.FindIndex(e => e.Id == picked.Id) >= EpisodePage);
@@ -1224,6 +1233,17 @@ public sealed partial class DetailView : UserControl, IDisposable
             }
             block.Children.Add(chips);
         }
+        if (fresh && shown?.Count > 1)
+        {
+            var chips = new WrapPanel { Margin = new Thickness(0, 0, 0, 4) };
+            foreach (var by in Hit.Orders)
+            {
+                var chip = Ui.Chip(by, order == by, () => { order = by; Render(); });
+                chip.Margin = new Thickness(0, 0, 8, 8);
+                chips.Children.Add(chip);
+            }
+            block.Children.Add(chips);
+        }
 
         Control Note(string text, string brush = "Faint")
         {
@@ -1249,8 +1269,9 @@ public sealed partial class DetailView : UserControl, IDisposable
         if (fresh && shown is not null)
         {
             // Which of these TorBox has cached: the rows say Instant once it answers.
-            _ = TorBox.Check(shown.Take(MaxSources).Where(h => h.IsTorrent).Select(h => h.Id));
-            foreach (var hit in shown.Take(MaxSources)) block.Children.Add(SourceRow(hit));
+            var listed = Hit.Ordered(shown, order).Take(MaxSources).ToList();
+            _ = TorBox.Check(listed.Where(h => h.IsTorrent).Select(h => h.Id));
+            foreach (var hit in listed) block.Children.Add(SourceRow(hit));
         }
         content.Children.Add(block);
     }
@@ -1303,6 +1324,8 @@ public sealed partial class DetailView : UserControl, IDisposable
         // Video the graphics card here can't decode. Linux: Decoders asks Direct3D, which isn't here, so it never warns.
         if (Decoders.Choppy(hit.Release.Length > 0 ? hit.Release : hit.Name) is { } choppy)
             lines.Children.Add(Ui.Text($"Choppy here ({choppy}) — this PC's graphics can't decode it", "Meta", "Danger", 12, FontWeight.SemiBold));
+        else if (hit.Needs(title.RuntimeMinutes * 60) is { } needs)
+            lines.Children.Add(Ui.Text(needs.Text, "Meta", needs.Far ? "Danger" : "Warn", 12, FontWeight.SemiBold));
         dock.Children.Add(lines);
 
         // See-through, so the backdrop art shows behind the list.

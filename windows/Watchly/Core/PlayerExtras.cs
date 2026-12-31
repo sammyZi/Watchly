@@ -158,8 +158,11 @@ public static class PlayerExtras
         var args = new List<string>
         {
             $"--freetype-rel-fontsize={s.SubRel}",
-            $"--freetype-outline-opacity={(s.SubEdge == "outline" ? 255 : 0)}",
-            $"--freetype-shadow-opacity={(s.SubEdge == "shadow" ? 200 : 0)}",
+            $"--freetype-color={(s.SubYellow ? 0xFFFF00 : 0xFFFFFF)}",
+            // The box takes the edge's place, as on the phone.
+            $"--freetype-background-opacity={(s.SubBox ? 160 : 0)}",
+            $"--freetype-outline-opacity={(!s.SubBox && s.SubEdge == "outline" ? 255 : 0)}",
+            $"--freetype-shadow-opacity={(!s.SubBox && s.SubEdge == "shadow" ? 200 : 0)}",
             // The bands an octave apart, as Equalizer.Bands says, not libVLC's older uneven ones.
             "--no-equalizer-vlcfreqs",
             // Night mode: a compressor that leaves the loudest where it was and raises the quiet by 12 dB.

@@ -67,9 +67,53 @@ public static class NewEpisodes
 
     /// <summary>The series a profile has watched or saved, newest first.</summary>
     internal static List<string> Followed(string id) =>
-        Store.LoadOf(id, "torrent-history", new List<HistoryItem>()).Where(h => h.Kind == "tv").OrderByDescending(h => h.At).Select(h => h.Imdb)
-            .Concat(Store.LoadOf(id, "saved", new List<SavedTitle>()).Where(s => s.Kind == "tv").OrderByDescending(s => s.At).Select(s => (string?)s.Imdb))
+        Followed(Store.LoadOf(id, "torrent-history", new List<HistoryItem>()), Store.LoadOf(id, "saved", new List<SavedTitle>()));
+
+    static List<string> Followed(IEnumerable<HistoryItem> history, IEnumerable<SavedTitle> saved) =>
+        history.Where(h => h.Kind == "tv").OrderByDescending(h => h.At).Select(h => h.Imdb)
+            .Concat(saved.Where(s => s.Kind == "tv").OrderByDescending(s => s.At).Select(s => (string?)s.Imdb))
             .OfType<string>().Where(i => i.StartsWith("tt")).Distinct().Take(MaxShows).ToList();
+
+    /// <summary>Home's own count of what was out when each show's page was last opened; <see cref="Alerted"/> is what a notification told.</summary>
+    const string Looked = "aired-counts";
+
+    static int AiredCount(Title t) => t.Episodes.Count(e => Aired(e, DateTime.UtcNow));
+
+    /// <summary>core compare: the shows with more episodes out than <paramref name="known"/> says, and the counts with each show met for the first time added.</summary>
+    public static (List<(Title Title, int Count)> Fresh, Dictionary<string, int> Next) Compare(IEnumerable<Title> titles, IReadOnlyDictionary<string, int> known)
+    {
+        var fresh = new List<(Title, int)>();
+        var next = new Dictionary<string, int>(known);
+        foreach (var t in titles.Where(t => t.Episodes.Count > 0))
+        {
+            var aired = AiredCount(t);
+            if (!known.TryGetValue(t.Imdb, out var seen)) next[t.Imdb] = aired;
+            else if (aired > seen) fresh.Add((t, aired - seen));
+        }
+        return (fresh, next);
+    }
+
+    /// <summary>Home's New Episodes row for the profile in use.</summary>
+    public static async Task<List<(Title Title, int Count)>> Fresh(IEnumerable<HistoryItem> history, IEnumerable<SavedTitle> saved)
+    {
+        var titles = (await Task.WhenAll(Followed(history, saved).Select(id => Meta.LoadTitle(id, "tv")))).OfType<Title>().ToList();
+        // Read after the lookups: a page opened meanwhile has set its own.
+        var known = Store.LoadOwn(Looked, new Dictionary<string, int>());
+        var (fresh, next) = Compare(titles, known);
+        if (next.Count != known.Count) Store.SaveOwn(Looked, next);
+        return fresh;
+    }
+
+    /// <summary>The show's page is open: nothing of it is new any more. A shelf's entry of it has no episodes, and says nothing.</summary>
+    public static void MarkSeen(Title t)
+    {
+        if (t.Kind != "tv" || t.Episodes.Count == 0) return;
+        var known = Store.LoadOwn(Looked, new Dictionary<string, int>());
+        var aired = AiredCount(t);
+        if (known.GetValueOrDefault(t.Imdb, -1) == aired) return;
+        known[t.Imdb] = aired;
+        Store.SaveOwn(Looked, known);
+    }
 
     static async Task Check(string id)
     {

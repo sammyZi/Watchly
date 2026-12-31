@@ -249,6 +249,9 @@ public sealed class Tracker
         }
     }
 
+    /// <summary>Anything else asked of the service, as the account. Null once signed out.</summary>
+    public Task<string?> Get(string path) => Authed(token => Ask(HttpMethod.Get, Url(path), null, token, 15));
+
     List<string> Queued() => Store.LoadOwn(QueueKey, new List<string>());
 
     void Enqueue(IEnumerable<string> bodies)
@@ -528,5 +531,54 @@ public static class Trackers
             set.Add((e["season"]?.GetValue<int>() ?? 0, e["number"]?.GetValue<int>() ?? 0));
         }
         return (StremioLibrary.Empty with { Films = films, Episodes = episodes }, o["pagination"]?["next_cursor"]?.GetValue<string>());
+    }
+}
+
+/// <summary>One site's score of a title, for its page; <see cref="Audience"/> marks the second of two from the same site.</summary>
+public sealed record SiteRating(string Site, string Domain, string Score, bool Audience = false);
+
+/// <summary>core siteRatings: every other site's score, through the MDBList account.</summary>
+public static class SiteRatings
+{
+    /// <summary>MDBList's source, the site as it shows, and whether its score is a percentage. IMDb is left out: Cinemeta gives it already.</summary>
+    static readonly (string Source, SiteRating Site, bool Percent)[] Sites =
+    {
+        ("tomatoes", new("Rotten Tomatoes", "rottentomatoes.com", ""), true),
+        ("popcorn", new("RT Audience", "rottentomatoes.com", "", true), true),
+        ("metacritic", new("Metacritic", "metacritic.com", ""), false),
+        ("metacriticuser", new("Metacritic Users", "metacritic.com", "", true), false),
+        ("letterboxd", new("Letterboxd", "letterboxd.com", ""), false),
+        ("trakt", new("Trakt", "trakt.tv", ""), true),
+        ("tmdb", new("TMDB", "themoviedb.org", ""), true),
+        ("myanimelist", new("MyAnimeList", "myanimelist.net", ""), false),
+        ("rogerebert", new("Roger Ebert", "rogerebert.com", ""), false),
+    };
+
+    // ponytail: memory only, a page reopened in the same run asks nothing; on disk with a week's expiry if the 1,000 a day runs short.
+    static readonly System.Collections.Concurrent.ConcurrentDictionary<string, List<SiteRating>> cache = new();
+
+    /// <summary>Empty with no account signed in, or no network.</summary>
+    public static async Task<List<SiteRating>> Of(string imdb, string kind)
+    {
+        if (!Trackers.Mdblist.Connected || !imdb.StartsWith("tt")) return new();
+        if (cache.TryGetValue(imdb, out var kept)) return kept;
+        try
+        {
+            return await Trackers.Mdblist.Get($"/imdb/{(kind == "tv" ? "show" : "movie")}/{imdb}") is { } json ? cache[imdb] = Parse(json) : new();
+        }
+        catch (Exception e) when (e is TrackerRefused or HttpRequestException or TaskCanceledException or System.Text.Json.JsonException)
+        {
+            Log.Warn("mdblist", $"ratings: {e.Message}");
+            return new();
+        }
+    }
+
+    /// <summary>The <c>ratings</c> of MDBList's title lookup, the sites it has a score from, in <see cref="Sites"/>' order.</summary>
+    public static List<SiteRating> Parse(string json)
+    {
+        var got = ((JsonNode.Parse(json) as JsonObject)?["ratings"] as JsonArray ?? new()).OfType<JsonObject>()
+            .GroupBy(r => r["source"]?.ToString() ?? "").ToDictionary(g => g.Key, g => g.Last()["value"] is JsonValue v && v.TryGetValue<double>(out var n) ? n : 0);
+        return Sites.Where(s => got.GetValueOrDefault(s.Source) > 0)
+            .Select(s => s.Site with { Score = got[s.Source].ToString("0.#", System.Globalization.CultureInfo.InvariantCulture) + (s.Percent ? "%" : "") }).ToList();
     }
 }

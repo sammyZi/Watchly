@@ -47,6 +47,31 @@ public sealed record Hit
     public bool IsTorrent => !Direct && !External;
     /// <summary>"1371 seeds  ·  1614 peers"; peers only once a tracker has counted them (addons send seeds alone).</summary>
     public string SwarmText => Leechers > 0 ? $"{Seeders} seeds  ·  {Leechers} peers" : $"{Seeders} seeds";
+
+    /// <summary>Past the first a release outruns most home connections, in Mb/s.</summary>
+    const double Heavy = 40, TooHeavy = 80;
+
+    /// <summary>
+    /// "Needs 56 Mb/s" for a release heavier than most connections, over a running time of <paramref name="seconds"/>, and
+    /// whether it is far heavier. A pack's size is many episodes: only a single file's over the running time is a bitrate.
+    /// </summary>
+    public (string Text, bool Far)? Needs(double seconds)
+    {
+        var mbps = seconds > 0 && (Scope == "episode" || PerFileSize) ? Size * 8.0 / seconds / 1e6 : 0;
+        return mbps >= Heavy ? ($"Needs {(int)mbps} Mb/s", mbps >= TooHeavy) : null;
+    }
+
+    /// <summary>How a title's releases are listed: the ranking (seeds, then fit), or by size or seeders. core HitOrder.</summary>
+    public static readonly string[] Orders = { "Best match", "Biggest", "Smallest", "Most seeders" };
+
+    /// <summary><paramref name="hits"/>, ranked best first, in one of <see cref="Orders"/>.</summary>
+    public static IEnumerable<Hit> Ordered(IEnumerable<Hit> hits, string order) => order switch
+    {
+        "Biggest" => hits.OrderByDescending(h => h.Size),
+        "Smallest" => hits.OrderBy(h => h.Size),
+        "Most seeders" => hits.OrderByDescending(h => h.Seeders),
+        _ => hits,
+    };
 }
 
 /// <summary>A language to ask releases in: its name goes in the query, <see cref="Match"/> is how a release name says it (tv/core LANGS).</summary>

@@ -486,7 +486,7 @@ public sealed class Downloads
             {
                 TorrentState.Hashing => "Checking…",
                 TorrentState.Metadata or TorrentState.Starting => "Starting…",
-                TorrentState.Downloading => rate > 0 ? "Downloading" : "Finding peers…",
+                TorrentState.Downloading => rate > 0 ? "Downloading" : "Finding peers",
                 TorrentState.Seeding => "Finishing…",
                 _ => "Starting…",
             };

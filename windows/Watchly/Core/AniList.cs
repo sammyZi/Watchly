@@ -73,6 +73,7 @@ public static class AniList
         guest = isGuest;
         asked = 0;
         sign = null;
+        infos.Clear();
         if (!isGuest && Secrets.Get(Slot(id)) is { } saved)
         {
             try { sign = JsonSerializer.Deserialize<Sign>(saved, Store.Json); }
@@ -89,6 +90,7 @@ public static class AniList
     static void Save(Sign? next)
     {
         sign = next;
+        infos.Clear();
         if (!guest) Secrets.Put(Slot(profile), next is null ? null : JsonSerializer.Serialize(next, Store.Json));
         if (next is null)
         {
@@ -357,6 +359,67 @@ public static class AniList
 
     static long StartOf(JsonNode? d) => d is null ? long.MaxValue : (d["year"]?.GetValue<int>() ?? 9999) * 10_000L + (d["month"]?.GetValue<int>() ?? 12) * 100 + (d["day"]?.GetValue<int>() ?? 31);
 
+    /* ------------------------------------------------------------------ a title's page */
+
+    /// <summary>What a title's page says of its AniList entry. <see cref="NextAt"/> in ms.</summary>
+    public sealed record Info(string Url, int? Score, string? Studio, string? Status, int? Episodes, int? NextEpisode, long? NextAt, int? Progress, string? ListStatus)
+    {
+        /// <summary>"86%  ·  Studio  ·  Episode 5 in 3d". core facts.</summary>
+        public string Facts(long now)
+        {
+            var parts = new[]
+            {
+                Score is int s ? $"{s}%" : null, Studio,
+                NextEpisode is int n && NextAt is long at ? $"Episode {n} {AirsIn(at, now)}"
+                    : Status == "FINISHED" ? Episodes is int all ? $"{all} episodes" : "Finished"
+                    : Status == "NOT_YET_RELEASED" ? "Not out yet" : null,
+            }.OfType<string>().ToList();
+            return parts.Count > 0 ? string.Join("  ·  ", parts) : Name;
+        }
+
+        /// <summary>Where it stands on the viewer's own list; null when it isn't on it. core onList.</summary>
+        public string? OnList => ListStatus == "COMPLETED" ? "Completed on your list"
+            : Progress > 0 ? $"On your list · {Progress}{(Episodes is int all ? $" of {all}" : "")} watched"
+            : ListStatus is not null ? "On your list" : null;
+
+        static string AirsIn(long at, long now)
+        {
+            var mins = (at - now) / 60_000;
+            return mins <= 0 ? "out now" : mins < 60 ? $"in {mins}m" : mins < 1440 ? $"in {mins / 60}h" : $"in {mins / 1440}d";
+        }
+    }
+
+    /// <summary>Emptied whenever the viewer's list may have changed: an entry carries how far along it is.</summary>
+    static readonly System.Collections.Concurrent.ConcurrentDictionary<string, Info?> infos = new();
+
+    /// <summary>The film, or the season's latest part: the one airing, if any is. Null for what the mapping doesn't know, or with no answer.</summary>
+    public static async Task<Info?> Of(string imdb, int? season)
+    {
+        var key = $"{imdb}:{season}";
+        if (infos.TryGetValue(key, out var kept)) return kept;
+        try
+        {
+            if (!await Mapping().ConfigureAwait(false)) return null;
+            // An episode past them all is in the season's last part. A season the mapping doesn't have: the series' only entry.
+            var id = (await Target(imdb, season ?? -1, season is null ? -1 : int.MaxValue).ConfigureAwait(false))?.Id
+                ?? (season is not null && byImdb.GetValueOrDefault(imdb, new()).Where(e => e.IsSeries).ToList() is { Count: 1 } only ? only[0].Id : null);
+            if (id is null) return infos[key] = null;
+            return infos[key] = InfoOf((await Gql("query($id:Int){Media(id:$id){siteUrl averageScore status episodes studios(isMain:true){nodes{name}} nextAiringEpisode{episode airingAt} mediaListEntry{progress status}}}",
+                new JsonObject { ["id"] = id }).ConfigureAwait(false))["Media"]!, id.Value);
+        }
+        catch (Exception e) when (e is TrackerRefused or HttpRequestException or TaskCanceledException or JsonException)
+        {
+            Log.Warn("anilist", $"title: {e.Message}");
+            return null;
+        }
+    }
+
+    internal static Info InfoOf(JsonNode m, int id) => new(
+        m["siteUrl"]?.GetValue<string>() ?? $"https://anilist.co/anime/{id}", m["averageScore"]?.GetValue<int>(),
+        (m["studios"]?["nodes"] as JsonArray)?.FirstOrDefault()?["name"]?.GetValue<string>(), m["status"]?.GetValue<string>(), m["episodes"]?.GetValue<int>(),
+        m["nextAiringEpisode"]?["episode"]?.GetValue<int>(), m["nextAiringEpisode"]?["airingAt"]?.GetValue<long>() * 1000,
+        m["mediaListEntry"]?["progress"]?.GetValue<int>(), m["mediaListEntry"]?["status"]?.GetValue<string>());
+
     /* ------------------------------------------------------------------ watched here → there */
 
     /// <summary>The queue is read, changed and written back: one at a time.</summary>
@@ -413,6 +476,7 @@ public static class AniList
                             var (imdb, season, episode) = (o["imdb"]!.GetValue<string>(), o["season"]?.GetValue<int>() ?? -1, o["episode"]?.GetValue<int>() ?? -1);
                             if (o["undo"]?.GetValue<bool>() == true) await Unsend(imdb, season, episode).ConfigureAwait(false);
                             else await Send(imdb, season, episode).ConfigureAwait(false);
+                            infos.Clear();
                         }
                     }
                     catch (TrackerRefused e)
@@ -535,6 +599,7 @@ public static class AniList
                 if (owner != profile || sign is null) return;
                 // One show, one place to carry on: its latest season being watched.
                 var next = upNext.OrderByDescending(x => x.LeftAt).DistinctBy(x => x.Imdb).ToList();
+                infos.Clear();
                 Library = StremioLibrary.Empty with { Films = films, Episodes = episodes, Paused = next };
                 Store.SaveOwn(LibraryKey, new SavedLibrary(films.ToList(), episodes.ToDictionary(x => x.Key, x => x.Value.Select(v => $"{v.Season}:{v.Episode}").ToList())));
                 Log.Info("anilist", $"pull: {rows.Count} on the list — {films.Count} films, {episodes.Values.Sum(x => x.Count)} episodes of {episodes.Count} series, {next.Count} being watched; {unmatched} not matched to a title");

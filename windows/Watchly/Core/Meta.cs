@@ -50,9 +50,16 @@ public sealed record Title
     [System.Text.Json.Serialization.JsonIgnore]
     public string? Wide => Backdrop ?? (Imdb.StartsWith("tt") ? $"https://images.metahub.space/background/medium/{Imdb}/img" : Poster);
 
+    [System.Text.Json.Serialization.JsonIgnore]
+    public bool IsAnime => Genres.Any(g => g is Meta.AnimeGenre or "Animation");
+
+    /// <summary>The film's length, or an episode's; 0 when it isn't said.</summary>
+    [System.Text.Json.Serialization.JsonIgnore]
+    public int RuntimeMinutes => Regex.Match(Runtime ?? "", @"(\d+)\s*min", RegexOptions.IgnoreCase) is { Success: true } m && int.TryParse(m.Groups[1].Value, out var n) ? n : 0;
+
     /// <summary>Long-running anime, listed by each episode's number through the show rather than by season.</summary>
     [System.Text.Json.Serialization.JsonIgnore]
-    public bool NumberedThrough => Genres.Any(g => g is Meta.AnimeGenre or "Animation") && Episodes.Count(e => e.Season > 0) > 100;
+    public bool NumberedThrough => IsAnime && Episodes.Count(e => e.Season > 0) > 100;
 
     /// <summary>The IMDb rating as a number; null when it has none yet.</summary>
     [System.Text.Json.Serialization.JsonIgnore]

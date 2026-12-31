@@ -641,6 +641,7 @@ public sealed partial class PlayerView
         Add("ellipsis", "More", scaleIdx != 0 || sleepIdx != 0 || session?.WholeFile == true, () => Open(() => more = true));
         if (series is not null) Add("list", "Episodes", false, () => Open(() => { episodesOpen = true; seriesSeason = null; }));
         // A guest goes on when the leader does.
+        if (request.Previous is not null && !party.Guest) Add("skip-back", "Previous episode", false, PlayPrevious);
         if (request.Next is not null && !party.Guest) Add("skip-forward", "Next episode (N)", false, PlayNext);
         Add(fullscreen ? "minimize" : "maximize", fullscreen ? "Exit full screen (F)" : "Full screen (F)", false, ToggleFullscreen);
         return Place(new StackPanel { Children = { line, row } }, HorizontalAlignment.Stretch, VerticalAlignment.Bottom);
@@ -805,11 +806,9 @@ public sealed partial class PlayerView
         var name = Lines(WText(hit.Name, 14, null, FontWeights.Medium), 18, 2);
         var speed = Across(At(new Ellipse { Width = 6, Height = 6, Fill = tint, VerticalAlignment = VerticalAlignment.Center }, 8, 0, 5), Pad(WText(status, 12, tint, FontWeights.Bold), 0, 0));
         var body = new StackPanel { Children = { name, At(Ends(facts, speed), 0, 7) } };
-        // Only what would spoil the stream, on its own line, and only when there is something to say. A pack's size is
-        // many episodes: only a single file's over the running time is a bitrate.
-        var mbps = duration > 0 && (hit.Scope == "episode" || hit.PerFileSize) ? hit.Size * 8.0 / (duration / 1000.0) / 1e6 : 0;
+        // Only what would spoil the stream, on its own line, and only when there is something to say.
         if (Decoders.Choppy(hit.Release.Length > 0 ? hit.Release : hit.Name) is { } choppy) body.Children.Add(At(WText($"Choppy here ({choppy})", 11, Danger, FontWeights.Medium), 0, 4));
-        else if (mbps >= 40) body.Children.Add(At(WText($"Needs {(int)mbps} Mb/s", 11, mbps >= 80 ? Danger : Amber, FontWeights.Medium), 0, 4));
+        else if (hit.Needs(duration / 1000.0) is { } needs) body.Children.Add(At(WText(needs.Text, 11, needs.Far ? Danger : Amber, FontWeights.Medium), 0, 4));
         return At(Tap(body, () => SwitchStream(hit), hit.Name, 14, new Thickness(14, 12, 14, 12), White(0x0f), give: false), 0, 0, 0, 6);
     }
 

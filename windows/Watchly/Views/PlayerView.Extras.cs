@@ -162,7 +162,18 @@ public sealed partial class PlayerView
     {
         var s = shell.Settings;
         TextBlock Name(string text) => At(WText(text, 12, Faint, FontWeights.SemiBold), 14, 10, 14, 2);
-        var rows = Rows(AppSettings.SubEdges.Select(e => SheetRow(e.Label, s.SubEdge == e.Key, () => Restyle(shell.Settings with { SubEdge = e.Key }))));
+        var rows = Rows(new[]
+        {
+            SheetRow("White", !s.SubYellow, () => Restyle(shell.Settings with { SubYellow = false })),
+            SheetRow("Yellow", s.SubYellow, () => Restyle(shell.Settings with { SubYellow = true })),
+            SheetRow("Box behind", s.SubBox, () => Restyle(shell.Settings with { SubBox = !shell.Settings.SubBox })),
+        });
+        // The box takes the edge's place.
+        if (!s.SubBox)
+        {
+            rows.Children.Add(Name("Subtitle style"));
+            foreach (var (key, label) in AppSettings.SubEdges) rows.Children.Add(SheetRow(label, s.SubEdge == key, () => Restyle(shell.Settings with { SubEdge = key })));
+        }
         rows.Children.Add(Name("Subtitle position"));
         foreach (var (key, label) in AppSettings.SubRaises) rows.Children.Add(SheetRow(label, s.SubRaise == key, () => Restyle(shell.Settings with { SubRaise = key })));
         rows.Children.Add(Name("Subtitle font"));

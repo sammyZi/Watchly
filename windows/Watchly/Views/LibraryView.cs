@@ -69,6 +69,9 @@ public sealed class LibraryView : UserControl
         var saved = shell.SavedList;
 
         actions.Children.Clear();
+        var calendar = Ui.Round("calendar", shell.OpenCalendar, "Muted", "Surface", 40, 17, "Calendar");
+        calendar.Margin = new Thickness(0, 0, 8, 0);
+        actions.Children.Add(calendar);
         if (history.Count > 0 && view == "history")
         {
             var find = Ui.Round(searching ? "x" : "search", ToggleSearch, searching ? "OnAccent" : "Muted", searching ? "Accent" : "Surface", 40, 17, "Search titles and files");
@@ -83,7 +86,7 @@ public sealed class LibraryView : UserControl
             ("history", "History", "clock", history.Count),
             ("later", "My List", "bookmark", Listed().Count),
             ("watched", "Watched", "check-circle", Saved.WatchedShelf(history).Count),
-            ("favorite", "Favourites", "heart", Saved.InList(saved, "favorite").Count),
+            ("favorite", "Liked", "heart", Saved.InList(saved, "favorite").Count),
         })
         {
             var chip = Ui.Chip(count > 0 ? $"{label} {count}" : label, view == key, () =>
@@ -148,7 +151,7 @@ public sealed class LibraryView : UserControl
                 : view == "watched"
                     ? Ui.Empty("check-circle", "Nothing watched yet", "Films you watch to the end, and series you have watched episodes of, collect here. A finished film leaves My List.")
                     : Ui.Empty(view == "later" ? "bookmark" : "heart",
-                        view == "later" ? "Nothing in My List" : "No favourites yet",
+                        view == "later" ? "Nothing in My List" : "Titles you like collect here.",
                         $"Open any title and use the {(view == "later" ? "bookmark" : "heart")} in the top corner to put it here.");
             // Whose list, as the phone's My List: this PC's, or Stremio's or Nuvio's library. Only with one signed in.
             var lists = Saved.Lists();

@@ -134,7 +134,7 @@ public sealed partial class PlayerView : UserControl, IDisposable, IPartyPlayer
     {
         ("Best fit", null, false, 0),
         ("Stretch", "fill", false, 0),
-        ("Crop", "fill", true, 0),
+        ("Zoom to fill", "fill", true, 0),
         ("16:9", "16:9", false, 0),
         ("4:3", "4:3", false, 0),
         ("Original", null, false, 1),
@@ -153,7 +153,9 @@ public sealed partial class PlayerView : UserControl, IDisposable, IPartyPlayer
     static double PictureHeight => MainWindow.Shell.Bounds.Height * MainWindow.Shell.RenderScaling;
     readonly Grid overlay = new() { Background = Brushes.Black };
     readonly DispatcherTimer tick = new() { Interval = TimeSpan.FromMilliseconds(300) };
-    readonly DispatcherTimer hideTimer = new() { Interval = TimeSpan.FromSeconds(3.5) };
+    /// <summary>The bar goes after this long untouched, in seconds, as on the phone.</summary>
+    const int HideAfter = 4;
+    readonly DispatcherTimer hideTimer = new() { Interval = TimeSpan.FromSeconds(HideAfter) };
     readonly DispatcherTimer clickTimer = new() { Interval = TimeSpan.FromMilliseconds(230) };
     readonly CancellationTokenSource life = new();
     readonly Cursor noCursor = new(StandardCursorType.None);
@@ -363,7 +365,7 @@ public sealed partial class PlayerView : UserControl, IDisposable, IPartyPlayer
         // The rail shows the number itself: no HUD, whose redraw would take the rail from under the mouse.
         volume.Changed += level => { SetVolume(level, quiet: true); UpdateLive(); Bump(); };
 
-        // Stretch and Crop follow the window's shape, so a resize re-applies them (once it settles).
+        // Stretch and Zoom to fill follow the window's shape, so a resize re-applies them (once it settles).
         scaleAfterResize.Tick += (_, _) => { scaleAfterResize.Stop(); ApplyScale(); };
         SizeChanged += (_, _) => { scaleAfterResize.Stop(); scaleAfterResize.Start(); };
 
@@ -759,7 +761,10 @@ public sealed partial class PlayerView : UserControl, IDisposable, IPartyPlayer
     /// Calibration knobs: seconds of film in hand before the picture, when it arrives well faster than it plays, about
     /// as fast, and slower; and the longest it is held for them.
     /// </summary>
-    const double HandFast = 2, HandEven = 3, HandSlow = 8, HoldSeconds = 10;
+    const double HandFast = 2, HandEven = 3, HandSlow = 8;
+
+    /// <summary>Longer where the viewer asked for more in hand, or a slow film would never have it.</summary>
+    double HoldSeconds => shell.Settings.BufferMb > 1 ? 30 : 10;
 
     /// <summary>How much of the film in hand that a smooth start wants is here, 0–1. A link, a file here, a download: 1.</summary>
     double FilmInHand()
@@ -770,6 +775,7 @@ public sealed partial class PlayerView : UserControl, IDisposable, IPartyPlayer
         if (perSecond <= 0) return 1;
         var speed = Math.Max(now.Speed, SpeedNow());
         var want = perSecond * (speed > perSecond * 1.5 ? HandFast : speed > perSecond ? HandEven : HandSlow);
+        if (shell.Settings.BufferMb > 1) want = Math.Max(want, shell.Settings.BufferMb * 1024.0 * 1024);
         // No more than what is left of it.
         want = Math.Min(want, size * (1 - current / (double)duration) * 0.8);
         return want <= 0 ? 1 : Math.Min(1, (heldAt is long from ? s.InHandFrom(from) : s.InHand) / want);
@@ -893,7 +899,7 @@ public sealed partial class PlayerView : UserControl, IDisposable, IPartyPlayer
     /// <summary>A swap for the subtitles' look under way: a second press waits for it, rather than swapping a player mid-stop.</summary>
     bool resizing;
 
-    static string SizeName(string key) => char.ToUpperInvariant(key[0]) + key[1..];
+    internal static string SizeName(string key) => char.ToUpperInvariant(key[0]) + key[1..];
 
     /// <summary>The subtitles that were on when they were turned off: what C turns on again.</summary>
     int offSub = -1;
@@ -1389,6 +1395,11 @@ public sealed partial class PlayerView : UserControl, IDisposable, IPartyPlayer
         Leave(next.Go);
     }
 
+    void PlayPrevious()
+    {
+        if (request.Previous is { } previous && !party.Guest) Leave(previous);
+    }
+
     /// <summary>Next pressed this far in counts the episode watched, as on the phone.</summary>
     const double NextFinishes = 0.7;
 
@@ -1429,7 +1440,7 @@ public sealed partial class PlayerView : UserControl, IDisposable, IPartyPlayer
         overlay.Cursor = null;
         if (!showUi) { showUi = true; Render(); }
         hideTimer.Stop();
-        hideTimer.Interval = TimeSpan.FromSeconds(SheetOpen ? 12 : 3.5);
+        hideTimer.Interval = TimeSpan.FromSeconds(SheetOpen ? 12 : HideAfter);
         hideTimer.Start();
     }
 
@@ -1499,11 +1510,17 @@ public sealed partial class PlayerView : UserControl, IDisposable, IPartyPlayer
             case Key.K or Key.MediaPlayPause:
                 TogglePlay();
                 break;
-            case Key.Left or Key.J or Key.MediaPreviousTrack:
+            case Key.Left or Key.J:
                 Skip(-SkipSeconds);
                 break;
-            case Key.Right or Key.L or Key.MediaNextTrack:
+            case Key.Right or Key.L:
                 Skip(SkipSeconds);
+                break;
+            case Key.MediaPreviousTrack:
+                PlayPrevious();
+                break;
+            case Key.MediaNextTrack:
+                PlayNext();
                 break;
             // Volume shows its own little readout; it must not pull up the whole control bar.
             case Key.Up:
@@ -1604,7 +1621,7 @@ public sealed partial class PlayerView : UserControl, IDisposable, IPartyPlayer
         }
         e.Handled = true;
         // Seeking shows its own little readout (like volume); only other keys bring up the controls.
-        if (e.Key is not (Key.Left or Key.Right or Key.J or Key.L or Key.MediaPreviousTrack or Key.MediaNextTrack or Key.Home or Key.End
+        if (e.Key is not (Key.Left or Key.Right or Key.J or Key.L or Key.Home or Key.End
             or >= Key.D0 and <= Key.D9 or >= Key.NumPad0 and <= Key.NumPad9)) Bump();
     }
 
@@ -2479,7 +2496,7 @@ public sealed class SpeedGraph : Control
     readonly List<(double Down, double Rate)> points = new();
     static readonly ImmutableSolidColorBrush Red = new(Color.FromRgb(0xe5, 0x09, 0x14));
     static readonly IBrush Fill = new ImmutableSolidColorBrush(Color.FromArgb(0x40, 0xe5, 0x09, 0x14));
-    static readonly ImmutableSolidColorBrush WhiteInk =new ImmutableSolidColorBrush(Color.FromArgb(0xd0, 255, 255, 255));
+    static readonly ImmutableSolidColorBrush WhiteInk = new ImmutableSolidColorBrush(Color.FromArgb(0xd0, 255, 255, 255));
     static readonly IPen RedPen = new ImmutablePen(Red, 1.5);
     static readonly IPen WhitePen = new ImmutablePen(WhiteInk, 1.2);
     static readonly IPen GridPen = new ImmutablePen(new ImmutableSolidColorBrush(Color.FromArgb(0x26, 255, 255, 255)), 1);

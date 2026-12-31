@@ -4,7 +4,6 @@ using Avalonia.Controls.Primitives;
 using Avalonia.Input;
 using Avalonia.Layout;
 using Avalonia.Media;
-using Avalonia.Platform.Storage;
 using Avalonia.Threading;
 using Avalonia.VisualTree;
 using Watchly.Controls;
@@ -136,18 +135,7 @@ public sealed class HomeView : UserControl, IDisposable
 
         page.Children.Add(hero);
         page.Children.Add(rows);
-        Button edit = null!;
-        edit = Ui.Button("Edit Home", () =>
-        {
-            editor.IsVisible = !editor.IsVisible;
-            edit.Content = editor.IsVisible ? "Done" : "Edit Home";
-            BuildEditor();
-            // The list opens under the button, past the window's edge: brought up, or the press looks like it did nothing.
-            if (editor.IsVisible) Dispatcher.UIThread.Post(() =>
-            {
-                if (edit.TranslatePoint(new Point(0, 0), page) is { } at) scroll.Offset = new Vector(0, Math.Max(0, at.Y - 80));
-            }, DispatcherPriority.Loaded);
-        }, "Pill");
+        edit = Ui.Button("Edit Home", () => Edit(!editor.IsVisible), "Pill");
         edit.HorizontalAlignment = HorizontalAlignment.Center;
         edit.Margin = new Thickness(0, RowGap + 10, 0, 0);
         page.Children.Add(edit);
@@ -173,12 +161,29 @@ public sealed class HomeView : UserControl, IDisposable
         {
             var on = IsLoaded && IsEffectivelyVisible;
             if (IsEffectivelyVisible && dirty) Refresh();
+            // A title's page opened from here has seen its new episodes.
+            else if (on) LoadFresh(version);
             renewal.IsEnabled = on;
             if (on) Renew();
         });
         DetachedFromVisualTree += (_, _) => renewal.Stop();
         renewal.Tick += (_, _) => { if ((TopLevel.GetTopLevel(this) as Window)?.WindowState != WindowState.Minimized) Renew(); };
         Refresh();
+    }
+
+    readonly Button edit;
+
+    /// <summary>The list of rows to move or hide, opened or put away; Settings opens it too.</summary>
+    public void Edit(bool open)
+    {
+        editor.IsVisible = open;
+        edit.Content = open ? "Done" : "Edit Home";
+        BuildEditor();
+        // The list opens under the button, past the window's edge: brought up, or the press looks like it did nothing.
+        if (open) Dispatcher.UIThread.Post(() =>
+        {
+            if (edit.TranslatePoint(new Point(0, 0), page) is { } at) scroll.Offset = new Vector(0, Math.Max(0, at.Y - 80));
+        }, DispatcherPriority.Loaded);
     }
 
     readonly DispatcherTimer renewal = new() { Interval = Meta.RenewLook };
@@ -211,7 +216,7 @@ public sealed class HomeView : UserControl, IDisposable
         // Not from under the mouse: the next look does it.
         if (row.Body.IsPointerOver) return;
         loaded[shelf.Key] = titles;
-        var watched = shell.HistoryList.Select(h => h.Imdb).Where(i => i is not null).ToHashSet();
+        var watched = WatchOrders.Known(shell.HistoryList);
         if (row.Body.Content is Grid { Children.Count: > 0 } rail) Ui.Refill(rail, Today(shelf, titles, watched));
         else Fill(shelf, row.Container, row.Body, watched);
     }
@@ -268,19 +273,6 @@ public sealed class HomeView : UserControl, IDisposable
     /// <summary>For Continue watching: neither only looked at, nor seen to its end (mobile Home.kt inProgress).</summary>
     static bool InProgress(HistoryItem item) => item.Ratio is > 0.02 and < 0.95;
 
-    static string? ResumeStamp(HistoryItem item)
-    {
-        if (item.LastFileIndex is not int index) return null;
-        var file = item.Files?.FirstOrDefault(f => f.Index == index);
-        var at = Search.ParseEpisode(file?.Name ?? item.Title);
-        var ep = at is null ? Search.ParseAbsolute(file?.Name ?? item.Title) is int n ? $"Ep {n}" : null
-            : at.Value.Season == 0 ? $"Sp {at.Value.Episode}" : $"S{at.Value.Season} E{at.Value.Episode}";
-        var position = item.PositionOf(index);
-        var bits = new[] { ep, position > 0 ? Format.Clock(position.Value) : null }.Where(b => b is not null);
-        var stamp = string.Join("  ·  ", bits);
-        return stamp.Length > 0 ? stamp : null;
-    }
-
     Title FromHistory(HistoryItem item)
     {
         var book = shell.SavedList.FirstOrDefault(s => s.Imdb == item.Imdb);
@@ -308,8 +300,11 @@ public sealed class HomeView : UserControl, IDisposable
         chosen.AddRange(Addons.Shelves());
         var taken = chosen.Select(s => s.Key).ToHashSet();
         // A genre's popular list is no suggestion: it's what TMDB's rows replace, with no key or nothing played.
-        var rest = forYou.Picks.Count > 0 ? new List<Shelf>() : picks.Where(p => taken.Add(p.Key)).ToList();
-        var fixedList = Fixed.Where(s => taken.Add(s.Key)).ToList();
+        // Genres picked: theirs are the only genre rows, and only what is no genre's is added to them (mobile Home.kt picked).
+        var picked = shell.Settings.Genres.Count > 0;
+        var rest = picked || forYou.Picks.Count > 0 ? new List<Shelf>() : picks.Where(p => taken.Add(p.Key)).ToList();
+        var fixedList = Fixed.Where(s => (!picked || s.Genre is null or Meta.TrendingShelf) && taken.Add(s.Key)).ToList();
+        if (picked) return chosen.Concat(fixedList).ToList();
 
         // Include all genres from Meta.Genres
         var genreShelves = Meta.Genres
@@ -335,6 +330,7 @@ public sealed class HomeView : UserControl, IDisposable
         // records, and every shelf used to sit on a spinner until it finished.
         LoadMissing();
         LoadSuggested(mine);
+        LoadFresh(mine);
         LoadUpcoming(mine);
 
         // What is mid-way leads the taste signal, then the rest, then saved titles.
@@ -385,8 +381,7 @@ public sealed class HomeView : UserControl, IDisposable
         if (mine != version) return;
         forYou = found;
 
-        var known = WatchOrders.Seen(shell.HistoryList);
-        known.UnionWith(shell.HistoryList.Select(h => h.Imdb).OfType<string>());
+        var known = WatchOrders.Known(shell.HistoryList);
         known.UnionWith(shell.SavedList.Select(s => s.Imdb));
         var ids = new HashSet<string>();
         var made = new List<(string, string, Control)>();
@@ -417,7 +412,7 @@ public sealed class HomeView : UserControl, IDisposable
         suggestedIds = ids;
         // The genre rows drop what's now above them, and the ones TMDB's rows replace, once; not on every refresh.
         if (had != found.Picks.Count > 0) BuildShelves();
-        else BuildHero(AllShelves(), shell.HistoryList.Select(h => h.Imdb).Where(i => i is not null).ToHashSet());
+        else BuildHero(AllShelves(), WatchOrders.Known(shell.HistoryList));
     }
 
     readonly HashSet<string> requested = new();
@@ -452,7 +447,7 @@ public sealed class HomeView : UserControl, IDisposable
             return;
         }
         loaded[shelf.Key] = titles;
-        var watched = shell.HistoryList.Select(h => h.Imdb).Where(i => i is not null).ToHashSet();
+        var watched = WatchOrders.Known(shell.HistoryList);
         if (shelfControls.TryGetValue(shelf.Key, out var pair) && pair.Body.Content is Control { Tag: Loading })
             Fill(shelf, pair.Container, pair.Body, watched);
         BuildHero(AllShelves(), watched);
@@ -521,7 +516,7 @@ public sealed class HomeView : UserControl, IDisposable
             var index = item.LastFileIndex!.Value;
             var duration = item.DurationOf(index);
             var position = item.PositionOf(index) ?? 0;
-            return new ResumeTile(FromHistory(item), item, index, duration > 0 ? position / duration.Value * 100 : 0, ResumeStamp(item));
+            return new ResumeTile(FromHistory(item), item, index, duration > 0 ? position / duration.Value * 100 : 0, History.Stamp(item));
         }).ToList();
         // Left part-way somewhere this PC never saw — another device, before a reinstall: Stremio kept the spot.
         // With what is being watched on AniList: the episode after the last one marked there, as "Up next".
@@ -530,12 +525,20 @@ public sealed class HomeView : UserControl, IDisposable
                 new Title { Imdb = p.Imdb, Kind = p.Kind, Name = p.Title, Year = p.Year, Poster = $"https://images.metahub.space/poster/medium/{p.Imdb}/img" },
                 new HistoryItem { Uri = $"stremio:{p.Imdb}", Title = p.Title, Imdb = p.Imdb, Kind = p.Kind },
                 0, p.Progress,
-                string.Join(" · ", (p.Progress <= 0
+                string.Join("  ·  ", (p.Progress <= 0
                     ? new[] { "Up next", p.Ep is { } n ? $"S{n.Season}:E{n.Episode}" : null }
                     : new[] { p.Ep is { } e ? $"S{e.Season}:E{e.Episode}" : null, $"{(int)p.Progress}%" }).Where(s => s is not null)))));
         if (resumable.Count > 0) made.Add(("resume", "Continue Watching", Section("Continue Watching", () => shell.ShowTab("history"), resumable, "ResumeCard")));
+        Put("personal", made);
 
-        // Right under what is being watched. Not for kids: it picks from every film there is.
+        made = new();
+        // This PC's list with the Stremio and Nuvio libraries: a title saved in either app, or on the phone, shows here too.
+        var later = Saved.MyList(shell.SavedList, Saved.Lists().SelectMany(a => a.Seen));
+        if (later.Count > 0) made.Add(("list", "My List", Section("My List", null, later, "RailCard")));
+
+        var favorites = Saved.InList(shell.SavedList, "favorite").Select(s => s.AsTitle()).ToList();
+        if (favorites.Count > 0) made.Add(("liked", "Liked", Section("Liked", null, favorites, "RailCard")));
+
         // Search's two rows, for who wants them here too: off until switched on in Edit Home, and their logos not asked for till then.
         if (!KidsMode.On && Tmdb.HasKey)
             foreach (var (key, name) in new[] { ("networks", "Networks"), ("studios", "Studios") })
@@ -544,68 +547,65 @@ public sealed class HomeView : UserControl, IDisposable
                 row.Tag = () => { row.Children.Add(OrderUi.Studios(Tmdb.Studios.Where(s => s.Network == (key == "networks")), Ui.Gutter)); };
                 made.Add((key, name, row));
             }
-
-        // This PC's list with the Stremio and Nuvio libraries: a title saved in either app, or on the phone, shows here too.
-        var later = Saved.MyList(shell.SavedList, Saved.Lists().SelectMany(a => a.Seen));
-        if (later.Count > 0) made.Add(("list", "My List", Section("My List", null, later, "RailCard")));
-
-        var favorites = Saved.InList(shell.SavedList, "favorite").Select(s => s.AsTitle()).ToList();
-        if (favorites.Count > 0) made.Add(("liked", "Liked", Section("Liked", null, favorites, "RailCard")));
-        Put("personal", made);
+        Put("saved", made);
     }
 
-    static readonly string[] Groups = { "personal", "upcoming", "suggested", "shelves" };
+    static readonly string[] Groups = { "personal", "fresh", "upcoming", "saved", "suggested", "shelves" };
 
-    List<Coming> upcoming = new();
+    /// <summary>New Episodes — mobile Home.kt: followed series with episodes out since their page was last opened.</summary>
+    async void LoadFresh(int mine)
+    {
+        List<(Title Title, int Count)> found;
+        try { found = await NewEpisodes.Fresh(shell.HistoryList, shell.SavedList); }
+        catch (Exception e) when (e is not OutOfMemoryException) { return; }
+        if (mine != version) return;
+        var key = string.Join("|", found.Select(f => $"{f.Title.Imdb}{f.Count}"));
+        // The same row is left where it was scrolled to.
+        if (key == freshKey) return;
+        freshKey = key;
+        var made = new List<(string, string, Control)>();
+        if (found.Count > 0)
+            made.Add(("fresh", "New Episodes", new StackPanel
+            {
+                Margin = new Thickness(0, RowGap, 0, 0),
+                Children =
+                {
+                    Ui.Head("New Episodes", null),
+                    OrderUi.Strip(found.Select(f =>
+                    {
+                        var badge = Ui.Brushed(OrderUi.Tag("NEW", Brushes.Transparent, Brushes.White), "Accent");
+                        badge.Child!.SetResourceReference(TextBlock.ForegroundProperty, "OnAccent");
+                        badge.Margin = new Thickness(6);
+                        badge.IsHitTestVisible = false;
+                        // How many, where the year goes. No plot: an entry in full is not asked for again by its page, which would show this as the year.
+                        var title = f.Title with { Year = f.Count == 1 ? "1 new episode" : $"{f.Count} new episodes", Plot = null };
+                        return new Grid { Children = { Ui.RailCard(title), badge } };
+                    }), Ui.Gutter),
+                },
+            }));
+        Put("fresh", made);
+    }
+
+    string freshKey = "";
 
     /// <summary>Upcoming — mobile Home.kt: the followed series' next episodes and saved films not out yet, soonest first.</summary>
     async void LoadUpcoming(int mine)
     {
-        var shows = shell.HistoryList.Where(h => h.Kind == "tv").OrderByDescending(h => h.LastPlayed).Select(h => h.Imdb).OfType<string>()
-            .Concat(shell.SavedList.Where(s => s.Kind == "tv").Select(s => s.Imdb)).Where(i => i.StartsWith("tt")).ToList();
-        var films = shell.SavedList.Where(s => s.Kind == "movie").Select(s => s.Imdb).Where(i => i.StartsWith("tt")).ToList();
         List<Coming> coming;
-        try { coming = await Upcoming.Load(shows, films); }
+        try { coming = await Upcoming.Load(shell.HistoryList, shell.SavedList); }
         catch (Exception e) when (e is not OutOfMemoryException) { return; }
         if (mine != version) return;
-        upcoming = coming;
         var made = new List<(string, string, Control)>();
         if (coming.Count > 0)
         {
-            // Each title once, at its soonest date, under its poster where the year goes.
-            var cards = coming.DistinctBy(c => c.Title.Imdb).Select(c => c.Title with { Year = $"{Upcoming.Label(c.Date)}  ·  {c.What}" }).ToList();
-            var add = Ui.Button("Add to calendar", SaveCalendar, "Pill");
+            // Each title once, at its soonest date, under its poster where the year goes; no plot, as in New Episodes.
+            var cards = coming.DistinctBy(c => c.Title.Imdb).Select(c => c.Title with { Year = $"{Upcoming.Label(c.Date)}  ·  {c.What}", Plot = null }).ToList();
+            var add = Ui.Button("Add to calendar", () => CalendarView.Save(this, coming), "Pill");
             add.HorizontalAlignment = HorizontalAlignment.Left;
             add.Margin = new Thickness(Ui.Gutter, 4, 0, 0);
-            made.Add(("upcoming", "Upcoming", new StackPanel { Margin = new Thickness(0, RowGap, 0, 0), Children = { Ui.Head("Upcoming", null), Ui.Rail(cards, "RailCard", CardHeight), add } }));
+            made.Add(("upcoming", "Upcoming", new StackPanel { Margin = new Thickness(0, RowGap, 0, 0), Children = { Ui.Head("Upcoming", shell.OpenCalendar), Ui.Rail(cards, "RailCard", CardHeight), add } }));
         }
         Put("upcoming", made);
-    }
-
-    /// <summary>The .ics of every date ahead, saved where the viewer says, then opened: the calendar app takes it in.</summary>
-    async void SaveCalendar()
-    {
-        if (TopLevel.GetTopLevel(this)?.StorageProvider is not { } storage) return;
-        var file = await storage.SaveFilePickerAsync(new FilePickerSaveOptions
-        {
-            SuggestedFileName = "watchly-upcoming.ics",
-            DefaultExtension = "ics",
-            FileTypeChoices = new[] { new FilePickerFileType("Calendar file") { Patterns = new[] { "*.ics" } } },
-        });
-        if (file is null) return;
-        try
-        {
-            await using (var stream = await file.OpenWriteAsync())
-            await using (var writer = new StreamWriter(stream))
-                await writer.WriteAsync(Upcoming.Ics(upcoming));
-            // This hands the file to the desktop's calendar, as the shell does on Windows.
-            if (file.TryGetLocalPath() is { } path)
-                Ui.Launch(path);
-        }
-        catch (Exception e) when (e is IOException or UnauthorizedAccessException or System.ComponentModel.Win32Exception)
-        {
-            Log.Warn("upcoming", $"calendar file: {e.Message}");
-        }
     }
 
     /// <summary>A builder's rows, in place of the ones it put in last time; then the page in the profile's order.</summary>
@@ -697,7 +697,7 @@ public sealed class HomeView : UserControl, IDisposable
 
     void BuildShelves()
     {
-        var watched = shell.HistoryList.Select(h => h.Imdb).Where(i => i is not null).ToHashSet();
+        var watched = WatchOrders.Known(shell.HistoryList);
         var all = AllShelves();
 
         var currentKeys = shelfControls.Keys.ToList();
