@@ -68,10 +68,8 @@ import com.torrentviewer.core.Artwork
 import com.torrentviewer.core.Coming
 import com.torrentviewer.core.History
 import com.torrentviewer.core.Ink
-import com.torrentviewer.core.Item
 import com.torrentviewer.core.Lc
 import com.torrentviewer.core.Net
-import com.torrentviewer.core.Saved
 import com.torrentviewer.core.SavedStore
 import com.torrentviewer.core.Spinner
 import com.torrentviewer.core.Title
@@ -79,6 +77,7 @@ import com.torrentviewer.core.Type
 import com.torrentviewer.core.Upcoming
 import com.torrentviewer.core.Watch
 import com.torrentviewer.core.tr
+import com.torrentviewer.core.withDates
 import java.io.File
 import java.util.Calendar
 import java.util.Locale
@@ -86,13 +85,6 @@ import kotlinx.coroutines.launch
 
 /** The months that can be turned to, this one first. */
 private const val MONTHS = 12
-
-/** The titles whose dates are looked up: series watched, latest first, or saved; and saved films. */
-fun withDates(history: List<Item>, saved: List<Saved>): Pair<List<String>, List<String>> {
-    val shows = history.filter { it.kind == "tv" }.sortedByDescending { it.at }.mapNotNull { it.imdb } + saved.filter { it.kind == "tv" }.map { it.imdb }
-    val films = saved.filter { it.kind == "movie" }.map { it.imdb }
-    return shows.filter { it.startsWith("tt") } to films.filter { it.startsWith("tt") }
-}
 
 /**
  * What comes out and when, on a calendar: a month to a page, the days with something on them its posters and the rest

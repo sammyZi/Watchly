@@ -104,6 +104,8 @@ import com.torrentviewer.core.COLOURS
 import com.torrentviewer.core.GENRES
 import com.torrentviewer.core.GUEST
 import com.torrentviewer.core.Hit
+import com.torrentviewer.core.HitOrder
+import com.torrentviewer.core.ordered
 import com.torrentviewer.core.History
 import com.torrentviewer.core.Ink
 import com.torrentviewer.core.Item
@@ -210,17 +212,6 @@ fun CatalogScreen(shelf: Shelf, onOpen: (Title) -> Unit, onBack: () -> Unit) {
 /** "2020s"… and before 1990 one bucket; the year a title's releaseInfo starts with. */
 /** Which filter's list is up. */
 private enum class Picking { KIND, GENRE, DECADE, RATING, SORT, QUALITY, ORDER }
-
-/** How releases are ordered: the ranking (seeds, then fit), or by size. */
-/** How releases are listed: Search's torrents and a title's sources. */
-enum class HitOrder(val label: String) { BEST("Best match"), BIGGEST("Biggest"), SMALLEST("Smallest"), SEEDERS("Most seeders") }
-
-fun List<Hit>.ordered(order: HitOrder): List<Hit> = when (order) {
-    HitOrder.BEST -> this
-    HitOrder.BIGGEST -> sortedByDescending { it.size }
-    HitOrder.SMALLEST -> sortedBy { it.size }
-    HitOrder.SEEDERS -> sortedByDescending { it.seeders }
-}
 
 /**
  * Results arrive as the letters do; the Torrents switch searches release names instead.
@@ -574,7 +565,7 @@ fun LibraryScreen(watch: Watch, me: Profile, onOpen: (Title) -> Unit, onCalendar
     // Films seen through, here or on an account: off My List, on the Watched shelf.
     val watched = com.torrentviewer.core.watchedFilms(history, synced)
     val listed = when {
-        shelf == Shelfs.FAVORITE -> saved.filter { it.list == "favorite" }.map { it.asTitle() }
+        shelf == Shelfs.FAVORITE -> com.torrentviewer.core.likedTitles(saved)
         shelf == Shelfs.WATCHED -> com.torrentviewer.core.watchedShelf(history, synced)
         listFrom == null -> com.torrentviewer.core.myList(saved, lists.flatMap { it.second.seen }, watched)
         listFrom == PHONE -> com.torrentviewer.core.myList(saved, emptyList(), watched)

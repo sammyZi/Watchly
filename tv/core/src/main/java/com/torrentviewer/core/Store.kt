@@ -1172,6 +1172,9 @@ fun myList(saved: List<Saved>, accounts: List<Seen>, watched: Set<String> = empt
         .filterNot { it.kind == "movie" && it.imdb in watched }
         .distinctBy { it.imdb }
 
+/** What the viewer liked, wherever it shows. */
+fun likedTitles(saved: List<Saved>): List<Title> = saved.filter { it.list == "favorite" }.map { it.asTitle() }
+
 /** On My List: this device's, or a signed-in Stremio or Nuvio library — the tick on a title's page. */
 fun inMyList(imdb: String, saved: List<Saved>, accounts: StremioLibrary): Boolean =
     saved.any { it.imdb == imdb && it.list == "later" } || accounts.seen.any { it.imdb == imdb }

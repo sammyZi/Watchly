@@ -258,6 +258,13 @@ data class Coming(val title: Title, val date: String, val episode: Episode?) {
     val what get() = episode?.let { "S${it.season} E${it.episode}" + (it.name.takeIf { n -> n.isNotBlank() && !n.startsWith("Episode") }?.let { n -> " · $n" } ?: "") } ?: "Film"
 }
 
+/** The titles whose dates are looked up: series watched, latest first, or saved; and saved films. */
+fun withDates(history: List<Item>, saved: List<Saved>): Pair<List<String>, List<String>> {
+    val shows = history.filter { it.kind == "tv" }.sortedByDescending { it.at }.mapNotNull { it.imdb } + saved.filter { it.kind == "tv" }.map { it.imdb }
+    val films = saved.filter { it.kind == "movie" }.map { it.imdb }
+    return shows.filter { it.startsWith("tt") } to films.filter { it.startsWith("tt") }
+}
+
 /**
  * What's coming for the profile: its followed series' next episodes and the films it saved before they
  * were out, from the metadata's day-long cache. Cinemeta lists episodes with their air dates ahead of time.

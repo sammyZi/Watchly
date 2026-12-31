@@ -214,7 +214,7 @@ fun HomeScreen(state: HomeState, watch: Watch, who: Profile, onOpen: (Title) -> 
     }
     // What's coming: the same followed series' next episodes, and saved films not out yet.
     LaunchedEffect(history.size, saved.size, online) {
-        val (shows, films) = withDates(history, saved)
+        val (shows, films) = com.torrentviewer.core.withDates(history, saved)
         state.upcoming = runCatching { com.torrentviewer.core.Upcoming.load(shows, films) }.getOrDefault(state.upcoming)
     }
     val chosen = settings.genres.map { Shelf(if (it == ANIME_GENRE) "Anime" else it, kindOfGenre(it), it) }
@@ -378,6 +378,10 @@ fun HomeScreen(state: HomeState, watch: Watch, who: Profile, onOpen: (Title) -> 
     }
     if (watchlist.isNotEmpty()) homeRows += HomeRow("list", "My List") {
         item(key = "list") { Rail("My List") { TitleRow(state.row("list"), watchlist, onOpen) } }
+    }
+    val liked = com.torrentviewer.core.likedTitles(saved)
+    if (liked.isNotEmpty()) homeRows += HomeRow("liked", "Liked") {
+        item(key = "liked") { Rail("Liked") { TitleRow(state.row("liked"), liked, onOpen) } }
     }
     if (picks.isNotEmpty()) homeRows += HomeRow("picks", "Picked for you") {
         item(key = "picks") { Rail("Picked for you") { PickedRow(state.row("picks"), picks, onOpen) } }
