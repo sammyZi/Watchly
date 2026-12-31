@@ -84,19 +84,19 @@ header .btn{min-height:42px;padding-inline:19px;font-size:14px}
 .shown .i{width:17px;height:17px}
 
 /* App screens. <img> ones are real captures; the rest copy the app's layout, naming only public-domain films. */
-.ph{box-sizing:content-box;position:relative;flex:none;container-type:inline-size;aspect-ratio:720/1542;border:clamp(4px,.5vw,7px) solid #2b2b2e;border-radius:clamp(20px,2.6vw,38px);overflow:hidden;background:var(--p,#000);color:var(--pt,#fff);text-align:left;box-shadow:0 22px 50px #0009}
+.ph{box-sizing:content-box;position:relative;flex:none;container-type:inline-size;aspect-ratio:720/1542;border:clamp(4px,.5vw,7px) solid #2b2b2e;border-radius:clamp(20px,2.6vw,38px);overflow:hidden;background:#000;color:#fff;text-align:left;box-shadow:0 22px 50px #0009}
 .ph>img{width:100%;height:100%;object-fit:cover;display:block}
 .ph>div{font-size:3.9cqw;line-height:1.5}
 .ph .i{width:5cqw;height:5cqw}
 .stage b,.ph b{font-weight:600}
 .art{position:relative;height:106cqw;background:#181818}
 .art>img,.po>img{position:absolute;inset:0;width:100%;height:100%;object-fit:cover}
-.art::after{content:"";position:absolute;inset:40% 0 0;background:linear-gradient(0deg,var(--p,#000),transparent)}
+.art::after{content:"";position:absolute;inset:40% 0 0;background:linear-gradient(0deg,#000,transparent)}
 .over{position:absolute;z-index:1;inset:auto 4cqw 0}
 .mid{text-align:center}
 .t{font:400 1em/1.04 Anton,Impact,sans-serif;text-transform:uppercase;letter-spacing:.01em}
 .over .t{font-size:14cqw;margin-bottom:1cqw;text-wrap:balance}
-.soft{color:var(--pm,#b3b3b3)}
+.soft{color:#b3b3b3}
 .dots{display:flex;justify-content:center;gap:1.6cqw;margin-top:3cqw}
 .dots i{width:1.7cqw;height:1.7cqw;border-radius:9px;background:#555}
 .dots .on{width:6.5cqw;background:#fff}
@@ -114,13 +114,13 @@ header .btn{min-height:42px;padding-inline:19px;font-size:14px}
 .dock span{flex:1;height:100%;display:grid;place-content:center;justify-items:center;border-radius:99px;font-size:3.1cqw;font-weight:500;line-height:1.35}
 .dock .on{background:#4a070b;box-shadow:inset 0 0 0 1px #8d1016;color:#ff2a34}
 .about{padding:3cqw 4cqw}
-.about .syn{color:var(--pt,#e4e4e4);margin:4cqw 0 0;font-size:4.2cqw;line-height:1.5}
+.about .syn{color:#e4e4e4;margin:4cqw 0 0;font-size:4.2cqw;line-height:1.5}
 .go2{display:flex;align-items:center;gap:2.6cqw;margin-top:4cqw}
-.play{flex:1;display:flex;align-items:center;justify-content:center;gap:2.4cqw;border-radius:99px;height:12cqw;font-weight:600;font-size:4.4cqw;background:var(--acc,linear-gradient(90deg,#7d0006,#f20710 45%,#ff5226));color:var(--on,#fff);transition:background .45s,color .45s}
-.go2 .ok{display:grid;place-items:center;width:12cqw;height:12cqw;border-radius:50%;background:color-mix(in srgb,var(--pt,#fff) 13%,transparent)}
+.play{flex:1;display:flex;align-items:center;justify-content:center;gap:2.4cqw;border-radius:99px;height:12cqw;font-weight:600;font-size:4.4cqw;background:linear-gradient(90deg,#7d0006,#f20710 45%,#ff5226);color:#fff}
+.go2 .ok{display:grid;place-items:center;width:12cqw;height:12cqw;border-radius:50%;background:#ffffff21}
 .five{display:flex;justify-content:space-between;margin-top:6cqw;padding-inline:2cqw;font-size:3.4cqw}
 .five span{display:grid;justify-items:center;gap:1.4cqw}
-.row{display:flex;align-items:center;gap:3.5cqw;margin-top:3.4cqw;padding:3cqw;border-radius:4.6cqw;background:var(--ps,#0d0d0d);transition:background .45s}
+.row{display:flex;align-items:center;gap:3.5cqw;margin-top:3.4cqw;padding:3cqw;border-radius:4.6cqw;background:#0d0d0d}
 .row .po{margin:0;width:36cqw;aspect-ratio:16/9}
 
 /* TV, PC and phone together. Nothing sits on top of anything that matters. */
@@ -155,30 +155,6 @@ header .btn{min-height:42px;padding-inline:19px;font-size:14px}
 .pair{display:grid;grid-template-columns:1fr 1fr;align-items:center;gap:36px 6vw}
 .pair p{margin-top:14px;max-width:33em}
 .pose{display:flex;justify-content:center;gap:5%}
-
-/* Try the colours: radios drive the phone, no script */
-.look{--acc:#b81d24;--on:#fff;--p:#0a0a0a;--ps:#181818;--pt:#fff;--pm:#b3b3b3}
-.look:has(#a-white:checked){--acc:#f5f5f5;--on:#141414}
-.look:has(#a-ocean:checked){--acc:#1e88e5}
-.look:has(#a-violet:checked){--acc:#9c3fb8}
-.look:has(#a-emerald:checked){--acc:#43a047}
-.look:has(#a-amber:checked){--acc:#ff8f00}
-.look:has(#a-rose:checked){--acc:#e8336b}
-.look:has(#t-light:checked){--p:#f6f2ee;--ps:#fff;--pt:#141414;--pm:#575757}
-.look:has(#t-black:checked){--p:#000;--ps:#0a0a0a}
-.disc{position:relative;isolation:isolate;display:grid;place-items:center}
-.disc::before{content:"";position:absolute;z-index:-1;width:min(100%,520px);aspect-ratio:1;border-radius:50%;background:var(--acc);transition:background .45s}
-.disc .ph{width:min(250px,58%);transition:background .45s,color .45s}
-fieldset{border:0;padding:0;margin:24px 0 0}
-legend{padding:0;font-weight:600;font-size:14px;margin-bottom:10px}
-.opts{display:flex;flex-wrap:wrap;gap:8px}
-.opts label{position:relative;display:flex;align-items:center;gap:8px;min-height:44px;padding:0 16px 0 12px;border-radius:99px;background:var(--surface2);cursor:pointer;font-weight:500;font-size:14px;transition:scale .3s var(--spring),background .25s,color .25s}
-.opts label:hover{scale:1.05}
-.opts label:active{scale:.94}
-.opts label:has(:checked){background:#fff;color:#0a0a0a}
-.opts label:has(:focus-visible){outline:3px solid #fff;outline-offset:3px}
-.opts input{position:absolute;opacity:0;inset:0;margin:0;cursor:pointer}
-.opts i{width:18px;height:18px;border-radius:50%;background:var(--c);box-shadow:inset 0 0 0 1px #8888}
 
 /* Watch party, lit by the film that's on */
 .room{position:relative;isolation:isolate;overflow:hidden;display:grid;grid-template-columns:1fr minmax(0,330px);align-items:center;gap:32px 7vw;padding:clamp(26px,5vw,76px) clamp(20px,5vw,76px);border-radius:clamp(20px,2.4vw,36px);background:#181818}
@@ -347,7 +323,7 @@ footer li a{display:inline-block;padding-block:9px}
 @supports (animation-timeline:view()){
   header::after{animation:fill linear both;animation-timeline:scroll(root)}
   .in{animation:rise linear both;animation-timeline:view();animation-range:entry 5% cover 24%}
-  .stage>div,.pose .ph,.disc .ph,.chat li{animation:slide linear both;animation-timeline:view();animation-range:entry 0% entry 90%}
+  .stage>div,.pose .ph,.chat li{animation:slide linear both;animation-timeline:view();animation-range:entry 0% entry 90%}
   .cols div:nth-child(2),.more div:nth-child(3n+2),.feats div:nth-child(3n+2){animation-range:entry 15% cover 28%}
   .cols div:nth-child(3),.more div:nth-child(3n),.feats div:nth-child(3n){animation-range:entry 25% cover 32%}
 }
