@@ -237,7 +237,7 @@ public sealed class SearchView : UserControl, IDisposable
     async void LoadPopular()
     {
         var lists = await Task.WhenAll(Meta.LoadCatalog("movie", Meta.TrendingShelf), Meta.LoadCatalog("tv", Meta.TrendingShelf));
-        var now = KidsMode.Only(Meta.Interleave(lists)).Take(20).ToList();
+        var now = SourceRules.Unwatched(KidsMode.Only(Meta.Interleave(lists))).Take(20).ToList();
         popular.MinHeight = 0;
         popular.Content = now.Count == 0 ? null : new StackPanel { Children = { Ui.Head("Popular right now", null), Ui.Rail(now, "RailCard", 284) } };
     }
@@ -342,6 +342,7 @@ public sealed class SearchView : UserControl, IDisposable
         }
         if (mine != latest) return;
         mixed = KidsMode.Only(mixed);
+        if (q.Length == 0) mixed = SourceRules.Unwatched(mixed);
         // A search's answers carry no IMDb score (a catalogue's do): with a rating asked for, each one's is looked up,
         // or "IMDb 7+" found nothing at all.
         if (atLeast is not null)

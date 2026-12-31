@@ -513,7 +513,7 @@ public sealed class TopView : UserControl
         Render();
         var found = genre == YourGenres ? await Meta.TopOf(kind, mine) : await Meta.LoadTop(kind, genre);
         if (ticket != latest) return;
-        titles = KidsMode.Only(found);
+        titles = SourceRules.Unwatched(KidsMode.Only(found));
         Render();
     }
 

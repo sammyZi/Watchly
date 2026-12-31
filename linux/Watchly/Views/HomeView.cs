@@ -394,7 +394,7 @@ public sealed class HomeView : UserControl, IDisposable
         ids.UnionWith(chosen.Select(p => p.Title.Imdb));
         foreach (var (kind, word, titles) in charts)
         {
-            var top = titles.Take(ChartSize).ToList();
+            var top = SourceRules.Unwatched(titles).Take(ChartSize).ToList();
             if (top.Count == 0) continue;
             var heading = genres.Count == 0 ? $"Top {word} on IMDb" : $"Top IMDb {word} in your genres";
             Row($"chart:{kind}", heading, heading, () => shell.OpenTop(kind), Strip(top.Select((t, i) => OrderUi.Ranked(i + 1, t, this))));

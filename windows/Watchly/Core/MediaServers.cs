@@ -148,7 +148,7 @@ public static class MediaServers
         width >= 3200 || height >= 1600 ? "4K" : width >= 1800 || height >= 1000 ? "1080p" : width >= 1200 || height >= 700 ? "720p" : null;
 
     static Hit ServerHit(MediaServer s, string link, string name, long size, string? quality, string kind) =>
-        new() { Id = link, Name = name, Uri = link, Size = size, Quality = quality ?? Search.Quality(name), Kind = kind, Scope = Search.ScopeOf(name), PerFileSize = true, Addon = s.Name };
+        new() { Id = link, Name = name, Uri = link, Size = size, Quality = quality ?? Search.Quality(name), Kind = kind, Scope = Search.ScopeOf(name), PerFileSize = true, Addon = s.Name, Own = true };
 
     /// <summary>A Jellyfin or Emby film or episode as its files: one to each version the server keeps.</summary>
     internal static List<Hit> JellyHits(MediaServer s, JsonObject item, string kind) => item.Rows("MediaSources").Where(m => m.Str("Id") is not null).Select(m =>

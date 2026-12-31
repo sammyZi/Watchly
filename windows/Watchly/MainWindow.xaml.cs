@@ -42,6 +42,9 @@ public sealed record OpenOptions
     public Dictionary<string, string>? Headers { get; init; }
     /// <summary>The manifest link of the addon a debrid link came from, kept so Resume knows when it's gone.</summary>
     public string? AddonUrl { get; init; }
+    /// <summary>The release's, for <see cref="HistoryItem.Quality"/> and <see cref="HistoryItem.Group"/>.</summary>
+    public string? Quality { get; init; }
+    public string? Group { get; init; }
     /// <summary>The file to play by its exact name, before any tag decides.</summary>
     public string? FileName { get; init; }
 }
@@ -1145,6 +1148,7 @@ public partial class MainWindow : Window
         catch (Exception e)
         {
             Toast(e.Message, true);
+            if (e is NeedsSetup needs) Ui.Open(needs.Page);
         }
     }
 
@@ -1167,7 +1171,7 @@ public partial class MainWindow : Window
     /// <summary>A stream an addon offered: a YouTube video or a page goes to the browser; the rest is streamed.</summary>
     public Task<string?> StreamHit(Hit hit, OpenOptions opts)
     {
-        if (!hit.External) return StreamUri(hit.Uri, opts with { Name = hit.Name, FileIdx = hit.FileIdx, Headers = hit.Headers, AddonUrl = hit.Direct && hit.AddonUrl.Length > 0 ? hit.AddonUrl : null });
+        if (!hit.External) return StreamUri(hit.Uri, opts with { Name = hit.Name, Quality = hit.Quality, Group = hit.Group, FileIdx = hit.FileIdx, Headers = hit.Headers, AddonUrl = hit.Direct && hit.AddonUrl.Length > 0 ? hit.AddonUrl : null });
         Ui.Open(hit.Uri);
         return Task.FromResult<string?>(null);
     }
@@ -1185,6 +1189,8 @@ public partial class MainWindow : Window
             TitleName = opts.TitleName,
             Addon = opts.AddonUrl,
             Headers = opts.Headers,
+            Quality = opts.Quality,
+            Group = opts.Group,
         }, null, opts);
         return ok ? uri : null;
     }
@@ -1553,7 +1559,7 @@ public partial class MainWindow : Window
         if (turn != playTurn) return;
         if (hits.Count == 0)
         {
-            Toast($"No streams found for {tag}", true);
+            Toast(SourceRules.NoneFor(tag), true);
             return;
         }
         var local = await StreamHit(hits[0], new OpenOptions

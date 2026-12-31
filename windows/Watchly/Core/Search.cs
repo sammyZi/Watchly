@@ -35,6 +35,10 @@ public sealed record Hit
     public int? FileIdx { get; init; }
     /// <summary>The manifest link of the addon it came from: a debrid link only plays while that addon (and its key) is still added.</summary>
     public string AddonUrl { get; init; } = "";
+    /// <summary>The addon's mark (<c>bingeGroup</c>) for releases that follow on from one another, episode to episode.</summary>
+    public string? Group { get; init; }
+    /// <summary>On the viewer's own media server.</summary>
+    public bool Own { get; init; }
 
     /// <summary>The release's own name, when it isn't <see cref="Name"/>: a season pack's, where Name is the one file in it the addon meant.</summary>
     public string Release { get; init; } = "";
@@ -407,6 +411,7 @@ public static class Search
                 PerFileSize = true,
                 Addon = addon,
                 AddonUrl = addonUrl,
+                Group = Str(hints?["bingeGroup"]) is { Length: > 0 } g ? g : null,
             });
         }
         return @out;
@@ -603,7 +608,7 @@ public static class Search
         if (id is null && await Meta.ResolveTitle(string.Join(' ', new[] { title, year }.Where(x => !string.IsNullOrEmpty(x)))) is { Kind: "movie" } found)
             id = found.Imdb;
         if (string.IsNullOrEmpty(id)) return new();
-        return await FromAddons(type, id, ct, lang, progress, hits => Rank(hits, title));
+        return await SourceRules.Offered(progress, null, heard => FromAddons(type, id, ct, lang, heard, hits => Rank(hits, title)));
     }
 
     static readonly Dictionary<string, Task<List<Hit>>> EpisodeMemo = new();
@@ -618,8 +623,14 @@ public static class Search
     /// only releases numbered as this one (<see cref="SameEpisode"/>).
     /// The answer is kept for whoever asks next, so nobody's leaving the page cuts the search short: a cancelled one
     /// was kept with half its releases. <paramref name="progress"/> as in <see cref="SearchStreams"/>, for the one who began it.
+    /// What is most like the release the series was last played from comes first (<see cref="SourceRules.LikeLast"/>).
     /// </summary>
-    public static Task<List<Hit>> SearchEpisode(string id, string show, int season, Lang? lang = null, string type = "series", Title? title = null, Action<List<Hit>>? progress = null)
+    public static Task<List<Hit>> SearchEpisode(string id, string show, int season, Lang? lang = null, string type = "series", Title? title = null, Action<List<Hit>>? progress = null) =>
+        SourceRules.Offered(progress, title is null ? null : MainWindow.Shell?.HistoryList.Where(h => h.Imdb == title.Imdb).MaxBy(h => h.LastPlayed),
+            heard => EveryEpisodeSource(id, show, season, lang, type, title, heard));
+
+    /// <summary>Kept unfiltered: a filter changed since is only another look at the same answer.</summary>
+    static Task<List<Hit>> EveryEpisodeSource(string id, string show, int season, Lang? lang, string type, Title? title, Action<List<Hit>>? progress)
     {
         var key = $"{id}:{lang?.Code}";
         lock (EpisodeMemo)

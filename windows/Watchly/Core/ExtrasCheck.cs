@@ -194,6 +194,24 @@ static class ExtrasCheck
         Eq((Offered(), Offered((1, 3)), Offered((1, 3), (1, 4)), Offered((1, 1))), ("tt1:1:3", "tt1:1:4", "tt1:1:5", "tt1:1:3"), "play: where it was left, and past what was ticked there");
         Eq((Upcoming.IsOut(new Episode { Released = "2001-01-01" }), Upcoming.IsOut(new Episode { Released = "2999-01-01" }), Upcoming.IsOut(new Episode())), (true, false, true), "next: not an episode still to come out");
 
+        // ── Source filters, and the next episode like the last ──
+        Hit H(string name, int seeds = 50, double gb = 0, string? group = null, bool own = false) =>
+            new() { Id = name, Name = name, Uri = "magnet:?xt=urn:btih:x", Seeders = seeds, Size = (long)(gb * 1024 * 1024 * 1024), Quality = Search.Quality(name), PerFileSize = true, Group = group, Own = own };
+        HistoryItem Before(string name, string? group = null) => new() { Uri = "magnet:?xt=urn:btih:gone", Title = name, Group = group };
+        foreach (var n in new[] { "Film.2024.1080p.HDCAM.x264", "Film 2024 CAMRip", "Film.2024.CAM", "Film.2024.720p.HDTS", "Film.2024.TELESYNC.1080p" }) Eq(SourceRules.GradeOf(H(n)), "CAM", n);
+        foreach (var n in new[] { "Cam.2018.1080p.WEB", "Camera.Obscura.2017.1080p" }) Eq(SourceRules.GradeOf(H(n)), "1080p", n);
+        List<string> no4K = new() { "4K" }, none = new();
+        Eq((SourceRules.Allowed(H("F.2160p"), no4K, 0), SourceRules.Allowed(H("F.1080p", gb: 11), none, 10), SourceRules.Allowed(H("F.1080p", gb: 9), none, 10), SourceRules.Allowed(H("F.1080p"), none, 2),
+            SourceRules.Allowed(H("F.2160p", gb: 60, own: true), no4K, 10)), (false, false, true, true, true), "filters: grade, size, unknown size, own file");
+        var second = new List<Hit> { H("Show.S01E02.2160p", 900), H("Show.S01E02.1080p.Hindi"), H("Show.S01E02.1080p"), H("Show.S01E02.720p", group: "g"), H("Show.S01E02.1080p.French", 1) };
+        string First(string name, string? group = null) => SourceRules.LikeLast(second, Before(name, group))[0].Name;
+        Eq((First("Show.S01E01.1080p"), First("Show.S01E01.1080p.Hindi"), First("Show.S01E01.2160p", "g"), First("Show.S01E01.1080p.French") == second[4].Name),
+            ("Show.S01E02.1080p", "Show.S01E02.1080p.Hindi", "Show.S01E02.720p", false), "next episode: like the last, and never one with no seeds");
+        Addon Set(string at) => Addons.ToAddon(at, J("""{"id":"e","name":"E","resources":["stream"],"types":["movie"],"behaviorHints":{"configurable":true}}"""))!;
+        var addonsNow = new List<Addon> { Set("https://e.example/one") };
+        Eq((addonsNow[0].SetupPage, Addons.Replaces(addonsNow, Set("https://e.example/two"), "https://e.example/one"), Addons.Replaces(addonsNow, Set("https://e.example/two"), null)),
+            ("https://e.example/one/configure", "https://e.example/one", null), "addon: set up again in its own place");
+
         // ── Changes an account hasn't heard of ──
         var heard = new List<string>();
         HttpRequestException? trouble = null;

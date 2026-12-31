@@ -366,7 +366,7 @@ public sealed partial class DetailView : UserControl, IDisposable
     {
         if (!Addons.HasStreams) return Addons.NoneYet;
         var what = picked is null ? title.Name : Short(picked);
-        return lang is null ? $"No sources found for {what}" : $"No {what} in {lang.Name} — change the language and try again";
+        return lang is null || SourceRules.HidAll ? SourceRules.NoneFor(what) : $"No {what} in {lang.Name} — change the language and try again";
     }
 
     /// <summary>The addons are still being asked: nothing found yet is not nothing to be found.</summary>
@@ -1173,6 +1173,7 @@ public sealed partial class DetailView : UserControl, IDisposable
         else if (error is not null) block.Children.Add(Note(error, "Danger"));
         else if (sources.Count == 0) block.Children.Add(Note(
             !Addons.HasStreams ? Addons.NoneYet
+            : SourceRules.HidAll ? SourceRules.NoneFor(title.Name)
             : lang is not null ? $"Nothing found in {lang.Name}. Change the language and try again."
             : "Nothing found. Try another episode, or add another addon under Settings → Addons."));
 

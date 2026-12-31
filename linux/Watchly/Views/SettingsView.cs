@@ -99,12 +99,12 @@ public sealed partial class SettingsView : UserControl, IDisposable
         });
         groups.Add(new()
         {
-            new("palette", "Appearance", "Language, theme, accent colour and home screen genres", "light dark language accent colour amoled stories in your language hide spoilers tint the pages edit home screen rows", () => Go("Appearance")),
+            new("palette", "Appearance", "Language, theme, accent colour and home screen genres", "light dark language accent colour amoled stories in your language hide spoilers watched titles tint the pages edit home screen rows", () => Go("Appearance")),
             new("award", "Your stats", "Hours watched, favourites and streaks", "statistics year recap hours", () => Go("Your stats")),
         });
         groups.Add(new()
         {
-            new("radio", "Streaming", "Trackers and how the cache works", "magnet storage buffer before playing", () => Go("Streaming")),
+            new("radio", "Streaming", "Trackers and how the cache works", "magnet storage buffer before playing source quality largest size filter cam 4k 1080p", () => Go("Streaming")),
             new("play", "Playback", "Skip intros, default audio and subtitles", "player audio subtitles language track play in another app vlc mpv are you still watching? content warnings age rating night mode loud quiet second subtitle language size yellow box style outline shadow position subtitle font hide sound descriptions", () => Go("Playback")),
             // ponytail: shown whether or not this build has the relay; the page says when it hasn't.
             new("users", "Watch party", "Join one, and how yours runs", "together friends group sync invite", () => Go("Watch party")),
@@ -209,6 +209,17 @@ public sealed partial class SettingsView : UserControl, IDisposable
                 page.Children.Add(Note("How storage works here",
                     "A stream keeps the pieces you watch in a cache and clears it when you stop, unless you turn that off under Storage. " +
                     "Downloads go to your downloads folder, resume where they left off after a restart, and play in VLC's engine — every format and audio track is supported."));
+                var grades = new WrapPanel { Margin = new Thickness(0, 0, 0, 8) };
+                foreach (var g in SourceRules.Grades) grades.Children.Add(Choice(g, !S.HiddenGrades.Contains(g), () => Set(S.WithGrade(g))));
+                page.Children.Add(Group("Sources", new StackPanel
+                {
+                    Children =
+                    {
+                        Row("Source quality", "Switch off what you never want to be offered. CAM is a film recorded in a cinema; Other doesn't say what it is."), grades,
+                        ChoiceRow("Largest source", "Bigger files are left out. One whose size isn't known still shows, and so do your own media server's files.",
+                            SourceRules.SizeCaps.Select(gb => ($"{gb}", SourceRules.SizeCapLabel(gb))).ToArray(), $"{S.MaxSourceGb}", v => Set(S with { MaxSourceGb = int.Parse(v) })),
+                    },
+                }));
                 page.Children.Add(Group("Startup speed", new StackPanel
                 {
                     Children =
@@ -556,6 +567,7 @@ public sealed partial class SettingsView : UserControl, IDisposable
                     new[] { ("cinematic", "Cinematic"), ("tint", "Colours from artwork"), ("plain", "Plain") }, S.Cinematic ? "cinematic" : S.ArtTint ? "tint" : "plain",
                     v => Set(v == "cinematic" ? S with { Cinematic = true } : S with { Cinematic = false, ArtTint = v == "tint" })),
                 Row("Hide spoilers", "Episodes you haven't begun keep their picture blurred, and their name and story hidden.", Toggle(S.HideSpoilers, v => Set(S with { HideSpoilers = v }))),
+                Row("Hide watched titles", "Films you've seen and series you've started are left out as you browse. Search and your Library still show them.", Toggle(S.HideWatched, v => Set(S with { HideWatched = v }))),
                 Divider(),
                 AccentPicker(),
                 Row("Tint the pages", "Backgrounds and cards take on a little of the accent colour too.", Toggle(S.TintPages, v => Set(S with { TintPages = v }))),

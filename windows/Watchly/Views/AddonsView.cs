@@ -81,6 +81,7 @@ public sealed class AddonsView : UserControl, IDisposable
         catch (Exception e)
         {
             shell.Toast(e.Message, true);
+            if (e is NeedsSetup needs) Ui.Open(needs.Page);
         }
         finally
         {
@@ -189,6 +190,14 @@ public sealed class AddonsView : UserControl, IDisposable
         var controls = new StackPanel { Orientation = Orientation.Horizontal, VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(8, 0, 0, 0) };
         var on = Ui.Chip(a.On ? "On" : "Off", a.On, () => Addons.Toggle(a.Url));
         on.VerticalAlignment = VerticalAlignment.Center;
+        // Its own page in the browser, filled in as it is now; Install there brings the new link back in this one's place.
+        if (a.SetupPage is not null)
+        {
+            var setUp = Ui.Chip("Set up", false, () => Ui.Open(Addons.SetUp(a)));
+            setUp.VerticalAlignment = VerticalAlignment.Center;
+            setUp.Margin = new Thickness(0, 0, 8, 0);
+            controls.Children.Add(setUp);
+        }
         controls.Children.Add(on);
         Button Step(string icon, int step, string tip)
         {

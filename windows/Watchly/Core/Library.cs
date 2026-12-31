@@ -35,6 +35,9 @@ public sealed record HistoryItem
     public string? Addon { get; init; }
     /// <summary>What a direct link's server wants with every request (a plugin's or an addon's), so it plays from Continue Watching too.</summary>
     public Dictionary<string, string>? Headers { get; init; }
+    /// <summary>The release's quality and its addon's <see cref="Hit.Group"/>: what the next episode is chosen to be like.</summary>
+    public string? Quality { get; init; }
+    public string? Group { get; init; }
 
     public double? PositionOf(int index) => Positions is not null && Positions.TryGetValue(index, out var v) ? v : null;
     public double? ByteAtOf(int index) => ByteAts is not null && ByteAts.TryGetValue(index, out var v) ? v : null;
@@ -127,6 +130,8 @@ public static class History
                 TitleName = item.TitleName ?? prev?.TitleName ?? kin?.TitleName,
                 Addon = item.Addon ?? prev?.Addon,
                 Headers = item.Headers is { Count: > 0 } ? item.Headers : prev?.Headers,
+                Quality = item.Quality ?? prev?.Quality,
+                Group = item.Group ?? prev?.Group,
             };
             return Write(rest.Where(x => x.Uri != item.Uri).Prepend(merged).ToList());
         }
@@ -389,6 +394,18 @@ public static class Saved
     public static HashSet<string> WatchedFilms(IEnumerable<HistoryItem> history) =>
         history.Where(SeenThrough).Select(h => h.Imdb).OfType<string>().Concat(Trackers.Synced.Films).ToHashSet();
 
+    /// <summary>Any of its files played to WatchedAt: a film's one, or one of a series' episodes.</summary>
+    static bool Through(HistoryItem h) =>
+        h.Positions?.Any(p => h.DurationOf(p.Key) is > 0 and var of && p.Value / of >= Stremio.WatchedAt) == true;
+
+    /// <summary>core watchedIds: films seen through, and series with an episode seen through, here or on an account.</summary>
+    public static HashSet<string> WatchedIds(IEnumerable<HistoryItem> history)
+    {
+        var accounts = Trackers.Everywhere;
+        return history.Where(Through).Select(h => h.Imdb).OfType<string>().Concat(accounts.Films)
+            .Concat(accounts.Episodes.Where(e => e.Value.Count > 0).Select(e => e.Key)).ToHashSet();
+    }
+
     /// <summary>
     /// core watchedShelf: the Library's Watched tab, newest first — films seen through, and series with an episode
     /// seen through, here or on an account.
@@ -396,9 +413,6 @@ public static class Saved
     public static List<Title> WatchedShelf(IEnumerable<HistoryItem> history)
     {
         static string Poster(string id) => $"https://images.metahub.space/poster/medium/{id}/img";
-        // Any of its files played to WatchedAt: a film's one, or one of a series' episodes.
-        static bool Through(HistoryItem h) =>
-            h.Positions?.Any(p => h.DurationOf(p.Key) is > 0 and var of && p.Value / of >= Stremio.WatchedAt) == true;
         var all = history.ToList();
         var seen = all.Where(Through).Select(h => h.Imdb).OfType<string>().ToHashSet();
         var here = History.LatestPerTitle(all).Where(h => h.Imdb is { } id && seen.Contains(id))
@@ -667,6 +681,15 @@ public sealed record AppSettings
     public string ExternalPlayer { get; init; } = "";
     /// <summary>Episodes not seen yet: picture blurred, name and story hidden.</summary>
     public bool HideSpoilers { get; init; }
+    /// <summary>Of <see cref="SourceRules.Grades"/>, those never offered.</summary>
+    public List<string> HiddenGrades { get; init; } = new();
+    /// <summary>The biggest file offered, one of <see cref="SourceRules.SizeCaps"/>.</summary>
+    public int MaxSourceGb { get; init; }
+    /// <summary>What was watched is left out where one browses: <see cref="SourceRules.Unwatched"/>.</summary>
+    public bool HideWatched { get; init; }
+
+    /// <summary><paramref name="grade"/> offered again, or no longer.</summary>
+    public AppSettings WithGrade(string grade) => this with { HiddenGrades = HiddenGrades.Contains(grade) ? HiddenGrades.Where(g => g != grade).ToList() : HiddenGrades.Append(grade).ToList() };
     /// <summary>Stories, and episodes' names, in the app's language where TMDB has them. A title keeps its own name: sources are found by it.</summary>
     public bool LocalDetails { get; init; } = true;
     /// <summary>Pages take on a little of the accent.</summary>
@@ -705,7 +728,7 @@ public sealed record AppSettings
     {
         var s = Store.Load(Key, new AppSettings());
         if (s.ThemeMode is not ("system" or "light" or "dark")) s = s with { ThemeMode = "system" };
-        return s with { Genres = OwnGenres(s.Genres ?? new()) };
+        return s with { Genres = OwnGenres(s.Genres ?? new()), HiddenGrades = s.HiddenGrades ?? new() };
     }
 
     /// <summary>Each profile's own. <paramref name="shared"/> is the list from when the PC had one; the first profile keeps it.</summary>

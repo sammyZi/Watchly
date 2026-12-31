@@ -48,6 +48,15 @@ public sealed record Addon(string Url, string Name, List<AddonResource> Resource
     public string? Logo => Field("logo") is { } l && l.StartsWith("http", StringComparison.OrdinalIgnoreCase) ? l : null;
     public string? Version => Field("version");
     public string? Description => Field("description");
+
+    /// <summary>Its own page to set it up on, filled in as it is now; null when it says it has none. Can carry the viewer's key, as <see cref="Url"/> can.</summary>
+    public string? SetupPage => Addons.Hint(JsonNode.Parse(Manifest), "configurable") || Addons.Hint(JsonNode.Parse(Manifest), "configurationRequired") ? $"{Url}/configure" : null;
+}
+
+/// <summary>An addon that is no use until it is set up on <see cref="Page"/>, its own.</summary>
+public sealed class NeedsSetup(string message, string page) : InvalidOperationException(message)
+{
+    public string Page => page;
 }
 
 /// <summary>
@@ -201,10 +210,34 @@ public static class Addons
         catch (TaskCanceledException) { throw new InvalidOperationException($"{host} took too long to answer"); }
         catch { throw new InvalidOperationException($"Couldn't reach {host}"); }
         var addon = ToAddon(url, body) ?? throw new InvalidOperationException("Not an addon manifest");
+        // Bare (no settings in its path) and it says it can't work so: nothing it could do here yet.
+        if (Hint(body, "configurationRequired") && new System.Uri(url).AbsolutePath == "/")
+            throw new NeedsSetup($"{addon.Name} has to be set up on its own page first. Add the link it gives you there.", $"{url}/configure");
         var now = List;
-        Save(now.Any(a => a.Url == url) ? now.Select(a => a.Url == url ? addon with { On = a.On } : a).ToList() : now.Append(addon).ToList());
+        var at = Replaces(now, addon, settingUp);
+        if (at == settingUp) settingUp = null; // kept until then: others may be added first
+        Save(at is null ? now.Append(addon).ToList() : now.Select(a => a.Url == at ? addon with { On = a.On } : a).ToList());
         return addon;
     }
+
+    /// <summary>The link in <paramref name="now"/> whose place <paramref name="addon"/> takes: its own, or that of the one whose setup page it came back from.</summary>
+    internal static string? Replaces(List<Addon> now, Addon addon, string? settingUp)
+    {
+        static string? Id(Addon a) => JsonNode.Parse(a.Manifest)?["id"]?.ToString();
+        return (now.Find(a => a.Url == addon.Url) ?? now.Find(a => a.Url == settingUp && a.Host == addon.Host && Id(a) == Id(addon)))?.Url;
+    }
+
+    /// <summary>The addon whose setup page was opened last, by its link.</summary>
+    static string? settingUp;
+
+    /// <summary><paramref name="a"/>'s setup page, to be opened now; the link that comes back from it replaces <paramref name="a"/>.</summary>
+    public static string SetUp(Addon a)
+    {
+        settingUp = a.Url;
+        return a.SetupPage!;
+    }
+
+    internal static bool Hint(JsonNode? manifest, string key) => manifest?["behaviorHints"] is JsonObject hints && hints[key] is JsonValue v && v.TryGetValue<bool>(out var on) && on;
 
     /// <summary>Addons already read elsewhere (a Stremio account's), added after these; one here already is left be. How many were new.</summary>
     public static int Merge(IEnumerable<Addon> more)
