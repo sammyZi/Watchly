@@ -1524,7 +1524,6 @@ Everywhere
 This TV
 Showing
 on {}
-The same page saves a backup of this TV to your phone, and puts one back.
 Title page
 What sits behind a film or series' page.
 A soft, blurred copy of the title's picture behind the page.
@@ -1555,3 +1554,19 @@ How much of a film may sit on this TV at once. When it fills, what you've watche
 On this phone
 Keep them
 Clearing…
+The same page saves a backup of this TV to your phone, and restores one from a file. It opens in Watchly on any device, and holds your addon links: keep it to yourself.
+History, resume points, lists, searches, stats, settings and addons as one file. It holds your addon links: keep it to yourself. Downloads are not in it — they are files on this PC.
+Episode {} out now
+NEW
+Small
+Large
+Huge
+Nothing in My List
+Open any title and use the bookmark in the top corner to put it here.
+Open any title and use the heart in the top corner to put it here.
+Nothing watched yet
+Restore a backup
+Ready
+Running — {} peers on the open film
+Copied from your phone
+That file is not a Watchly backup

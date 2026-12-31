@@ -1524,7 +1524,6 @@ Her yerde
 Bu TV
 Gösterilen
 {1} üzerinde
-Aynı sayfa bu TV'nin yedeğini telefonuna kaydeder ve bir yedeği geri yükler.
 Yapım sayfası
 Bir film veya dizi sayfasının arkasında ne olduğu.
 Sayfanın arkasında yapımın görselinin yumuşak, bulanık bir kopyası.
@@ -1555,3 +1554,19 @@ Bir filmin ne kadarının aynı anda bu TV'de durabileceği. Dolunca, son birka�
 Bu telefonda
 Kalsınlar
 Temizleniyor…
+Aynı sayfa bu TV'nin yedeğini telefonuna kaydeder ve bir dosyadan yedek geri yükler. Yedek her cihazda Watchly'de açılır ve eklenti bağlantılarını içerir: kimseyle paylaşma.
+Geçmiş, kaldığın yerler, listeler, aramalar, istatistikler, ayarlar ve eklentiler tek dosyada. Eklenti bağlantılarını içerir: kimseyle paylaşma. İndirilenler dahil değildir — onlar bu PC'deki dosyalardır.
+{1}. bölüm yayında
+YENİ
+Küçük
+Büyük
+Çok büyük
+Listem boş
+Herhangi bir yapımı aç ve buraya koymak için üst köşedeki yer imini kullan.
+Herhangi bir yapımı aç ve buraya koymak için üst köşedeki kalbi kullan.
+Henüz bir şey izlenmedi
+Yedek geri yükle
+Hazır
+Çalışıyor — açık filmde {1} eş
+Telefonundan kopyalandı
+Bu dosya bir Watchly yedeği değil

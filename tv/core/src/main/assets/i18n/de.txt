@@ -1524,7 +1524,6 @@ Sortieren
 Dieser Fernseher
 Angezeigt
 auf {1}
-Dieselbe Seite speichert ein Backup dieses Fernsehers auf deinem Handy und spielt eins zurück.
 Titelseite
 Was hinter der Seite eines Films oder einer Serie liegt.
 Eine weiche, unscharfe Kopie des Titelbilds hinter der Seite.
@@ -1555,3 +1554,19 @@ Wie viel eines Films auf einmal auf diesem Fernseher liegen darf. Ist es voll, w
 Auf diesem Handy
 Behalten
 Wird geleert…
+Dieselbe Seite speichert ein Backup dieses Fernsehers auf deinem Handy und stellt eins aus einer Datei wieder her. Es lässt sich in Watchly auf jedem Gerät öffnen und enthält deine Add-on-Links: Gib es nicht weiter.
+Verlauf, Fortsetzungspunkte, Listen, Suchen, Statistiken, Einstellungen und Add-ons als eine Datei. Sie enthält deine Add-on-Links: Gib sie nicht weiter. Downloads sind nicht dabei — sie sind Dateien auf diesem PC.
+Folge {1} jetzt verfügbar
+NEU
+Klein
+Groß
+Riesig
+Nichts in Meine Liste
+Öffne einen Titel und nutze das Lesezeichen in der oberen Ecke, um ihn hier abzulegen.
+Öffne einen Titel und nutze das Herz in der oberen Ecke, um ihn hier abzulegen.
+Noch nichts gesehen
+Backup wiederherstellen
+Bereit
+Läuft — {1} Peers beim offenen Film
+Vom Handy kopiert
+Diese Datei ist kein Watchly-Backup

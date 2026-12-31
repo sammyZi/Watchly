@@ -1152,7 +1152,7 @@ fun SettingsScreen(who: Profile, onSwitchProfile: () -> Unit, onEditHome: () -> 
         ) {
             var note by remember { mutableStateOf<String?>(null) }
             Column {
-                Text("The same page saves a backup of this TV to your phone, and puts one back.", Modifier.padding(bottom = 12.dp).widthIn(max = 760.dp), style = Type.meta.copy(color = Ink.faint))
+                Text("The same page saves a backup of this TV to your phone, and restores one from a file. It opens in Watchly on any device, and holds your addon links: keep it to yourself.", Modifier.padding(bottom = 12.dp).widthIn(max = 760.dp), style = Type.meta.copy(color = Ink.faint))
                 PhoneKey("backup", label = "Show QR code", fromApp = "Copy everything from Watchly on this phone", everything = true) { text ->
                     runCatching { Backup.restore(text) }
                         .fold({ "Copied from your phone ($it kinds of data). You can close this page." }, { it.message ?: "That didn't read." })

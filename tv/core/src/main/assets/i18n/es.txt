@@ -1524,7 +1524,6 @@ En todas partes
 Esta TV
 Mostrando
 en {1}
-La misma página guarda una copia de seguridad de esta TV en tu teléfono, y también la restaura.
 Página del título
 Lo que hay detrás de la página de una película o serie.
 Una copia suave y desenfocada de la imagen del título detrás de la página.
@@ -1555,3 +1554,19 @@ Cuánto de una película puede guardarse en esta TV a la vez. Cuando se llena, l
 En este teléfono
 Conservarlos
 Borrando…
+La misma página guarda una copia de seguridad de esta TV en tu teléfono y restaura una desde un archivo. Se abre en Watchly en cualquier dispositivo y contiene los enlaces de tus complementos: no la compartas.
+Historial, puntos de reanudación, listas, búsquedas, estadísticas, ajustes y complementos en un solo archivo. Contiene los enlaces de tus complementos: no lo compartas. Las descargas no están incluidas — son archivos en este PC.
+Episodio {1} ya disponible
+NUEVO
+Pequeño
+Grande
+Enorme
+Nada en Mi lista
+Abre cualquier título y usa el marcador de la esquina superior para ponerlo aquí.
+Abre cualquier título y usa el corazón de la esquina superior para ponerlo aquí.
+Aún no has visto nada
+Restaurar una copia de seguridad
+Listo
+En marcha — {1} pares en la película abierta
+Copiado de tu teléfono
+Ese archivo no es una copia de seguridad de Watchly

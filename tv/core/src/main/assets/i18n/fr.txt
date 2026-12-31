@@ -1524,7 +1524,6 @@ Partout
 Cette TV
 Affichage
 sur {1}
-La même page enregistre une sauvegarde de cette TV sur votre téléphone, et peut en restaurer une.
 Page du titre
 Ce qui se trouve derrière la page d'un film ou d'une série.
 Une copie douce et floue de l'image du titre derrière la page.
@@ -1555,3 +1554,19 @@ Quelle part d'un film peut rester sur cette TV à la fois. Quand c'est plein, ce
 Sur ce téléphone
 Les garder
 Effacement…
+La même page enregistre une sauvegarde de cette TV sur votre téléphone et en restaure une depuis un fichier. Elle s'ouvre dans Watchly sur n'importe quel appareil et contient les liens de vos extensions : gardez-la pour vous.
+Historique, points de reprise, listes, recherches, statistiques, réglages et extensions en un seul fichier. Il contient les liens de vos extensions : gardez-le pour vous. Les téléchargements n'y sont pas — ce sont des fichiers sur ce PC.
+Épisode {1} disponible
+NOUVEAU
+Petit
+Grand
+Énorme
+Rien dans Ma liste
+Ouvrez un titre et utilisez le signet dans le coin supérieur pour le mettre ici.
+Ouvrez un titre et utilisez le cœur dans le coin supérieur pour le mettre ici.
+Rien regardé pour l'instant
+Restaurer une sauvegarde
+Prêt
+En marche — {1} pairs sur le film ouvert
+Copié depuis votre téléphone
+Ce fichier n'est pas une sauvegarde Watchly

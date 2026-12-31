@@ -1524,7 +1524,6 @@ Ovunque
 Questa TV
 Mostra
 su {1}
-La stessa pagina salva un backup di questa TV sul telefono, e può ripristinarne uno.
 Pagina del titolo
 Cosa sta dietro la pagina di un film o di una serie.
 Una copia morbida e sfocata dell'immagine del titolo dietro la pagina.
@@ -1555,3 +1554,19 @@ Quanto di un film può stare su questa TV alla volta. Quando è pieno, ciò che 
 Su questo telefono
 Tienili
 Cancellazione…
+La stessa pagina salva un backup di questa TV sul telefono e ne ripristina uno da un file. Si apre in Watchly su qualsiasi dispositivo e contiene i link dei tuoi add-on: tienilo per te.
+Cronologia, punti di ripresa, liste, ricerche, statistiche, impostazioni e add-on in un unico file. Contiene i link dei tuoi add-on: tienilo per te. I download non sono inclusi — sono file su questo PC.
+Episodio {1} già disponibile
+NUOVO
+Piccolo
+Grande
+Enorme
+Niente in La mia lista
+Apri un titolo e usa il segnalibro nell'angolo in alto per metterlo qui.
+Apri un titolo e usa il cuore nell'angolo in alto per metterlo qui.
+Ancora niente di visto
+Ripristina un backup
+Pronto
+In funzione — {1} peer sul film aperto
+Copiato dal telefono
+Quel file non è un backup di Watchly

@@ -1524,7 +1524,6 @@ Di mana saja
 TV ini
 Menampilkan
 di {1}
-Halaman yang sama menyimpan cadangan TV ini ke ponselmu, dan bisa memulihkannya.
 Halaman judul
 Apa yang ada di balik halaman film atau serial.
 Salinan gambar judul yang lembut dan buram di balik halaman.
@@ -1555,3 +1554,19 @@ Seberapa banyak film boleh ada di TV ini sekaligus. Saat penuh, yang sudah diton
 Di ponsel ini
 Simpan
 Menghapus…
+Halaman yang sama menyimpan cadangan TV ini ke ponselmu, dan memulihkannya dari file. Cadangan bisa dibuka di Watchly di perangkat apa pun dan berisi tautan add-on-mu: jangan dibagikan.
+Riwayat, titik lanjut, daftar, pencarian, statistik, pengaturan, dan add-on dalam satu file. File ini berisi tautan add-on-mu: jangan dibagikan. Unduhan tidak termasuk — itu file di PC ini.
+Episode {1} sudah tayang
+BARU
+Kecil
+Besar
+Sangat besar
+Daftarku kosong
+Buka judul apa pun dan pakai penanda di sudut atas untuk menaruhnya di sini.
+Buka judul apa pun dan pakai hati di sudut atas untuk menaruhnya di sini.
+Belum ada yang ditonton
+Pulihkan cadangan
+Siap
+Berjalan — {1} peer pada film yang terbuka
+Disalin dari ponselmu
+File itu bukan cadangan Watchly
