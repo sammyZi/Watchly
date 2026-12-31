@@ -106,7 +106,8 @@ seed('film', film, function (A, seedA) {
         assert.ok(s.auto === 0 && s.most >= 0, r.body);
       }).then(function () { return get('stats'); }).then(function (r) { // the stats' minutes ahead, and who has all of it
         var s = JSON.parse(r.body);
-        assert.deepStrictEqual([s.edge, s.peers, s.seeds], [30 * MB, 1, 1]);
+        assert.deepStrictEqual([s.edge, s.seeds], [30 * MB, 1]);
+        assert.ok(s.peers >= 1, r.body); // the one seed may be on two connections for a moment, each side having dialled the other
       }).then(function () {
         return get(B + '/next?x=0&s=1&e=2');
       }).then(function (r) {

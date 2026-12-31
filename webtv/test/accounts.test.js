@@ -106,7 +106,13 @@ const signedIn = id => run('pstore.who = { id: "' + id + '" }; pstore.set("nuvio
   await run('nuvioLoad()');
   run('see(film("tt23"), "tt23", 950); see(film("tt25"), "tt25", 500); setMarked(show, ["tt5:1:1"], true)');
   run('parseSimkl({ movies: [{ status: "completed", movie: { title: "Named", ids: { imdb: "tt26" } } }] }, TRACKERS[0].lib = { films: {}, episodes: {}, names: {} }); mergeTrackers()');
-  deep(run('syncedNotHere()').map(x => x.id), ['tt22', 'tt21']);
+  run('pstore.set("simkl", { access: "x", expires: Date.now() + 9e9 }); parseSimkl({ shows: [{ show: { title: "Far", ids: { imdb: "tt27" } }, seasons: [{ number: 2, episodes: [{ number: 10 }, { number: 9 }] }] }] }, TRACKERS[0].lib); ["tt21", "tt23"].forEach(id => { TRACKERS[0].lib.names[id] = "Too"; TRACKERS[0].lib.films[id] = 1; })');
+  const lib = from => run('accountTitles')(from).map(x => x.m.id + ' ' + x.who + ' ' + run('standing')(x));
+  deep(lib(null), ['tt22 Nuvio 60% in', 'tt21 Nuvio Watched', 'tt26 Simkl Watched', 'tt27 Simkl Last watched S02E10'], 'each title once, none played here');
+  deep(lib('Simkl').sort(), ['tt21 Simkl Watched', 'tt23 Simkl Watched', 'tt26 Simkl Watched', 'tt27 Simkl Last watched S02E10'], 'all of its own, played here too');
+  deep([run('shownList(HERE)').length, run('shownList("Simkl")').length, run('watchedShelf(HERE)').map(x => x.id), run('watchedShelf("Simkl")').map(x => x.id).sort()], [0, 0, ['tt23', 'tt5'], ['tt21', 'tt23', 'tt26', 'tt27']]);
+  assert.strictEqual(run('standing')({ m: { progress: 0, ep: { season: 1, episode: 3 } }, left: true }), 'Up next  ·  S1:E3');
+  run('pstore.set("simkl", null); ["tt21", "tt23"].forEach(id => { delete TRACKERS[0].lib.names[id]; delete TRACKERS[0].lib.films[id]; }); TRACKERS[0].lib.episodes = {}');
   deep(run('nuvioLib.finishedAt'), { tt21: 40, tt24: 60 }, 'one left part-way since is not finished');
   const shelf = run('watchedShelf()');
   deep(shelf.slice(0, 3).map(x => x.id + ' ' + x.type + ' ' + x.name), ['tt23 movie tt23', 'tt24 series ', 'tt21 movie Saved']);
@@ -181,6 +187,12 @@ const signedIn = id => run('pstore.who = { id: "' + id + '" }; pstore.set("nuvio
     ['Episode 3 of Show aired.', 5000, 'p.jpg', { id: 'tt77', type: 'series', name: 'Show' }],
     ['Ann started following you.', 4000, '', null], ['Other was added.', 3000, '', null], ['Gone was deleted.', 2000, '', null]]);
   deep([run('unread()'), run('said')], [0, 1]);
+
+  // Every site's score, in the sites' order and own scales; and AniList's line on a title.
+  deep(run('parseSiteRatings')({ ratings: [{ source: 'letterboxd', value: 4.2 }, { source: 'tomatoes', value: 93 }, { source: 'metacritic', value: null }, { source: 'elsewhere', value: 5 }] }).map(x => [x.site, x.score]), [['Rotten Tomatoes', '93%'], ['Letterboxd', '4.2']]);
+  const anime = { averageScore: 84, studios: { nodes: [{ name: 'Studio' }] }, episodes: 12, nextAiringEpisode: { episode: 5, airingAt: 3 * 86400 + 60 }, mediaListEntry: { status: 'CURRENT', progress: 4 } };
+  assert.strictEqual(run('aniLine')(anime, true, 0), '84%  ·  Studio  ·  Episode 5 in 3d  ·  On your list  ·  4 of 12 watched');
+  assert.strictEqual(run('aniLine')({ status: 'FINISHED', episodes: 12, mediaListEntry: { status: 'COMPLETED' } }, false, 0), '12 episodes');
   console.log('accounts ok');
   process.exit(0); // the half minutes its requests were given are still running
 })().catch(e => { console.error(e); process.exit(1); });

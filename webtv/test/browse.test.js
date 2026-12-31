@@ -25,4 +25,19 @@ assert.deepStrictEqual(shown([white, white, black]), [].concat(white, white, bla
 const t = id => ({ id });
 const ids = l => Array.from(l, m => m.id).join();
 assert.strictEqual(ids(ctx.filmsAndSeries([t('f1'), t('s1'), t('f2'), t('f3')], [t('s1'), t('s2')])), 's1,f1,s2,f2,f3', 'in turn, a series never as a film');
-console.log('browse ok');
+
+// Home's shelves: the genres picked are its only genre rows, the rest of them there with none picked.
+Object.assign(ctx, { kidsOn: () => false, serverShelves: () => [], addonShelves: () => [], shelfUrl: (type, g) => type + '/' + (g || ''), TRENDING: 'week', isImdb: id => /^tt/.test(id),
+  SHELVES: [['Trending Movies', 'movie'], ['Popular Series', 'series'], ['Action', 'movie', 'Action']] });
+const rows = genres => Array.from(ctx.homeShelves(genres), s => s.key).join();
+assert.strictEqual(rows([]), 'shelf:movie:,shelf:series:,shelf:movie:Action');
+assert.strictEqual(rows(['Drama', 'Anime']), 'shelf:movie:Drama,shelf:series:Anime,shelf:movie:,shelf:series:');
+
+// The scores a search's answers came without: those asked for alone, and one with no answer left as it was.
+const asked = [];
+ctx.kept = key => { asked.push(key); return key === 'score:tt2' ? Promise.resolve('7.5') : Promise.reject(new Error('offline')); };
+ctx.withScores([{ id: 'tt1', imdbRating: '8' }, { id: 'tt2' }, { id: 'tt3' }, { id: 'x' }]).then(l => {
+  assert.strictEqual(Array.from(l, m => m.imdbRating || '-').join(), '8,7.5,-,-');
+  assert.strictEqual(asked.join(), 'score:tt2,score:tt3');
+  console.log('browse ok');
+}).catch(e => { console.error(e); process.exit(1); });

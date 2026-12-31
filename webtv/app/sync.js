@@ -381,11 +381,11 @@ function makeTracker(c) {
     };
     next();
   }
+  const get = t.get = path => authed(tk => send(tk, path)).then(r => { if (!r || !r.ok) throw new Error(c.name + ' answered ' + (r ? r.status : 'signed out')); return r.json; });
   // What is watched there: asked only when its activities moved, as both services require.
   t.pull = () => {
     if (!tokens()) return;
     const owner = pstore.who;
-    const get = path => authed(tk => send(tk, path)).then(r => { if (!r || !r.ok) throw new Error(c.name + ' answered ' + (r ? r.status : 'signed out')); return r.json; });
     get(c.activities).then(act => {
       const a = JSON.stringify(act);
       if (owner !== pstore.who) return;
@@ -434,6 +434,30 @@ const TRACKERS = [
       return pages('movie', null, 1).then(() => pages('episode', null, 1));
     } })
 ];
+/* Every other site's score for a title, through the MDBList account (Trackers.kt's siteRatings) */
+// MDBList's word for a site: its name, where its logo is from, whether the score is a percentage, and whether it is the viewers'.
+const RATING_SITES = {
+  tomatoes: ['Rotten Tomatoes', 'rottentomatoes.com', true], popcorn: ['RT Audience', 'rottentomatoes.com', true, true],
+  metacritic: ['Metacritic', 'metacritic.com'], metacriticuser: ['Metacritic Users', 'metacritic.com', false, true],
+  letterboxd: ['Letterboxd', 'letterboxd.com'], trakt: ['Trakt', 'trakt.tv', true], tmdb: ['TMDB', 'themoviedb.org', true],
+  myanimelist: ['MyAnimeList', 'myanimelist.net'], rogerebert: ['Roger Ebert', 'rogerebert.com']
+};
+function parseSiteRatings(j) {
+  const got = {};
+  ((j && j.ratings) || []).forEach(r => { got[r.source] = Number(r.value); });
+  return Object.keys(RATING_SITES).filter(k => got[k] > 0).map(k => {
+    const s = RATING_SITES[k], v = got[k];
+    return { site: s[0], domain: s[1], score: (v % 1 ? v.toFixed(1) : String(v)) + (s[2] ? '%' : ''), audience: !!s[3] };
+  });
+}
+const siteScores = {}; // for as long as the app is open
+function ratesSites() { return TRACKERS[1].connected(); }
+function siteRatings(imdb, type) {
+  if (!ratesSites() || !isImdb(imdb)) return Promise.resolve([]);
+  if (siteScores[imdb]) return Promise.resolve(siteScores[imdb]);
+  return TRACKERS[1].get('/imdb/' + (type === 'series' ? 'show' : 'movie') + '/' + imdb).then(j => (siteScores[imdb] = parseSiteRatings(j)), () => []);
+}
+
 /* ---------- AniList (AniList.kt), for anime: signed in from the phone, which sends its own sign-in ---------- */
 // AniList has its own ids and an entry per season, often per half of one (cours); the app goes by IMDb and seasons.
 // Fribb's anime-lists ties them: the entry, its IMDb title and its TVDB season. Kept a week as lines.
@@ -542,6 +566,34 @@ function aniTarget(imdb, season, episode) {
   const all = AniList.byImdb[imdb] || [];
   if (episode < 0) { const f = all.filter(aniIsFilm)[0] || (all.length === 1 ? all[0] : null); return Promise.resolve(f ? [f.id, 1] : null); }
   return aniCours(imdb, season).then(c => aniCourOf(c, episode));
+}
+// What AniList says of an anime, for its page: the film, or the season's latest part. Null for one the mapping doesn't know.
+const aniInfos = {};
+function aniInfo(imdb, season) {
+  const key = imdb + ':' + season;
+  if (key in aniInfos) return Promise.resolve(aniInfos[key]);
+  return aniMapping().then(ok => {
+    if (!ok) return null;
+    const all = AniList.byImdb[imdb] || [], series = all.filter(aniIsSeries);
+    const which = season == null ? Promise.resolve((all.filter(aniIsFilm)[0] || (all.length === 1 ? all[0] : {})).id)
+      : aniCours(imdb, season).then(c => c.length ? c[c.length - 1].id : series.length === 1 ? series[0].id : 0);
+    return which.then(id => id ? aniGql('query($id:Int){Media(id:$id){averageScore status episodes studios(isMain:true){nodes{name}} nextAiringEpisode{episode airingAt} mediaListEntry{progress status}}}', { id }).then(d => d.Media) : null)
+      .then(m => (aniInfos[key] = m));
+  }).catch(() => null);
+}
+// "in 3d", "in 5h", "in 20m", "out now": when an episode airs.
+function airsIn(at, now) {
+  const mins = Math.floor((at - now) / 60000);
+  return mins <= 0 ? 'out now' : mins < 60 ? 'in ' + mins + 'm' : mins < 1440 ? 'in ' + Math.floor(mins / 60) + 'h' : 'in ' + Math.floor(mins / 1440) + 'd';
+}
+// Its score, studio and next episode, and for one signed in where it stands on their list (TitleParts.kt).
+function aniLine(m, connected, now) {
+  const studio = ((m.studios && m.studios.nodes) || [])[0], next = m.nextAiringEpisode, on = connected && m.mediaListEntry;
+  const out = [m.averageScore ? m.averageScore + '%' : null, studio && studio.name,
+    next ? tr('Episode ' + next.episode + ' ' + airsIn(next.airingAt * 1000, now)) : m.status === 'FINISHED' ? tr(m.episodes ? m.episodes + ' episodes' : 'Finished') : m.status === 'NOT_YET_RELEASED' ? tr('Not out yet') : null].filter(Boolean);
+  if (!out.length) out.push('AniList');
+  if (on) out.push(on.status === 'COMPLETED' ? tr('Completed on your list') : tr('On your list') + (on.progress > 0 ? '  ·  ' + tr(m.episodes ? on.progress + ' of ' + m.episodes + ' watched' : on.progress + ' watched') : ''));
+  return out.join('  ·  ');
 }
 // Of each entry's queued watches only the furthest is sent: a whole anime ticked is one call an entry.
 function aniFurthestOnly(targets) {
@@ -748,18 +800,42 @@ function mergeTrackers() {
     Object.keys(t.lib.episodes).forEach(id => Object.keys(t.lib.episodes[id]).forEach(k => { (trackLib.episodes[id] = trackLib.episodes[id] || {})[k] = 1; }));
   });
 }
-// The accounts' titles never played here (Stremio.kt's notIn), the ones left part-way first: they are the ones to go back to.
-function syncedNotHere() {
-  const had = {};
-  entries().forEach(e => { had[e.id] = 1; });
-  return kidsOnly(syncedPaused().concat(syncedList()).filter(m => !had[m.id] && (had[m.id] = 1)));
+/* Whose a title in the Library is (TitleFilter.kt): null for everywhere, HERE for this TV's own, or an account's name. */
+const HERE = 'here';
+// Each account signed in to: what was left part-way there, and every title it has. A tracker says a series episode by episode: the furthest is its last.
+function accounts() {
+  const furthest = eps => Object.keys(eps || {}).map(k => ({ season: Number(k.split(':')[0]), episode: Number(k.split(':')[1]) })).sort((a, b) => b.season - a.season || b.episode - a.episode)[0];
+  const all = [];
+  if (stremioAccount()) all.push({ name: 'Stremio', lib: stremioLib, paused: stremioLib.paused, list: stremioLib.list });
+  if (nuvioSession()) all.push({ name: 'Nuvio', lib: nuvioLib, paused: nuvioLib.paused, list: nuvioLib.list });
+  TRACKERS.filter(t => t.connected()).forEach(t => all.push({ name: t.name, lib: t.lib, paused: [], list: Object.keys(t.lib.names || {}).filter(id => t.lib.films[id] || furthest(t.lib.episodes[id]))
+    .map(id => ({ id, type: t.lib.films[id] ? 'movie' : 'series', name: t.lib.names[id], last: furthest(t.lib.episodes[id]) })) }));
+  if (aniTokens()) all.push({ name: 'AniList', lib: AniList.lib, paused: AniList.lib.upNext, list: AniList.lib.seen.map(m => Object.assign({ last: m.season != null ? { season: m.season, episode: m.episode } : null }, m)) });
+  return all;
+}
+// The accounts' titles, each once, as { m, who, left }: the ones left part-way first, they are the ones to go back to. Of
+// everywhere's, those never played here; of one account's, all it has.
+function accountTitles(from) {
+  const had = {}, theirs = accounts().filter(a => !from || a.name === from);
+  if (!from) entries().forEach(e => { had[e.id] = 1; });
+  const of = (k, left) => [].concat.apply([], theirs.map(a => a[k].map(m => ({ m, who: a.name, left }))));
+  const all = of('paused', true).sort((a, b) => b.m.mtime - a.m.mtime).concat(of('list', false)).filter(x => !had[x.m.id] && (had[x.m.id] = 1));
+  const may = kidsOnly(all.map(x => x.m));
+  return may.length === all.length ? all : all.filter(x => may.indexOf(x.m) >= 0);
+}
+// Where one of them stands: "S01E02  ·  40% in", "Up next  ·  S1:E3" with nothing of it played yet, "Watched".
+function standing(x) {
+  const m = x.m, ep = x.left ? m.ep : m.last, code = ep && 'S' + pad2(ep.season) + 'E' + pad2(ep.episode);
+  if (x.left && !(m.progress > 0)) return [tr('Up next'), ep && epCode(ep.season, ep.episode)].filter(Boolean).join('  ·  ');
+  if (x.left) return [code, tr(Math.floor(m.progress) + '% in')].filter(Boolean).join('  ·  ');
+  return tr(code ? 'Last watched ' + code : 'Watched');
 }
 // Everything the accounts have as watched, with what was only ticked here (Trackers.kt's WatchedEverywhere): the films,
-// the episodes, when a title was finished if they say, and its name if they have one.
-function watchedEverywhere() {
+// the episodes, when a title was finished if they say, and its name if they have one. [from]: that one's alone.
+function watchedEverywhere(from) {
   const out = { films: {}, episodes: {}, finishedAt: {}, names: {} }, ticked = { films: {}, episodes: {} };
   Object.keys(marks()).forEach(v => { const x = partsOf(v); if (x.ep) addEp(ticked, x.imdb, x.ep.season, x.ep.episode); else if (isImdb(v)) ticked.films[v] = 1; });
-  [stremioLib, nuvioLib, trackLib, ticked].forEach(l => {
+  (!from ? [stremioLib, nuvioLib, trackLib, ticked] : from === HERE ? [ticked] : accounts().filter(a => a.name === from).map(a => a.lib)).forEach(l => {
     Object.assign(out.films, l.films);
     Object.keys(l.episodes).forEach(id => { if (Object.keys(l.episodes[id]).length) out.episodes[id] = Object.assign(out.episodes[id] || {}, l.episodes[id]); });
     Object.keys(l.finishedAt || {}).forEach(id => { out.finishedAt[id] = Math.max(out.finishedAt[id] || 0, l.finishedAt[id]); });
@@ -770,10 +846,10 @@ function watchedEverywhere() {
 }
 // The Library's Watched (Store.kt's watchedShelf), newest first: films seen through and series with an episode seen
 // through, here or on an account. One only an account knows, and not by name, is its picture alone.
-function watchedShelf() {
-  const far = watchedEverywhere(), mine = {}, done = {}, had = {};
+function watchedShelf(from) {
+  const far = watchedEverywhere(from), mine = {}, done = {}, had = {};
   latestPerTitle().forEach(e => { mine[e.id] = e; });
-  entries().forEach(e => { if ([e].concat(Object.values(e.releases || {})).some(x => x.t / x.d >= WATCHED_AT)) done[e.id] = 1; });
+  if (!from || from === HERE) entries().forEach(e => { if ([e].concat(Object.values(e.releases || {})).some(x => x.t / x.d >= WATCHED_AT)) done[e.id] = 1; });
   const there = (ids, type) => Object.keys(ids).map(id => [far.finishedAt[id] || 0, mine[id] || { id, type, name: far.names[id] || '' }]);
   return kidsOnly(Object.keys(done).filter(isImdb).map(id => [mine[id].at, mine[id]]).concat(there(far.films, 'movie'), there(far.episodes, 'series'))
     .sort((a, b) => b[0] - a[0]).map(x => x[1]).filter(m => !had[m.id] && (had[m.id] = 1)));

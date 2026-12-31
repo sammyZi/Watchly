@@ -86,11 +86,37 @@ function signIn(then) {
           get(api + '/drop/open?what=Nuvio%20sign-in&login=email', null, function (c4, s2) {
             get(JSON.parse(s2).url, null, function (c5, form) {
               assert.ok(!/name=address/.test(form) && /type=email placeholder=Email/.test(form) && /type=password/.test(form));
-              get(api + '/drop/close', null, function () { then(); });
+              backup(then);
             });
           });
         });
       }, 100);
+    });
+  });
+}
+// The whole library: the TV's to save on the phone, behind the page's own address alone, and a file to choose; no other page has either.
+function backup(then) {
+  get(api + '/drop/open?what=backup&all=1', null, function (code, s) {
+    var url = JSON.parse(s).url, file = JSON.stringify({ app: 'watchly', data: { searches: '["é"]' } });
+    get(url, null, function (c1, before) {
+      assert.ok(/type=file/.test(before) && !/Save a backup/.test(before));
+      get(api + '/drop/backup', file, function () {
+        get(url, null, function (c2, page) {
+          assert.ok(page.indexOf('href="' + require('url').parse(url).path + '/backup"') > 0);
+          get(url + '/backup', null, function (c3, got) {
+            assert.deepStrictEqual([c3, got], [200, file]);
+            get(url.replace(/[0-9a-f]{24}$/, '000000000000000000000000') + '/backup', null, function (c4) {
+              assert.strictEqual(c4, 404);
+              get(api + '/drop/open?what=TorBox%20key', null, function (c5, s2) {
+                get(JSON.parse(s2).url, null, function (c6, other) {
+                  assert.ok(!/type=file|Save a backup/.test(other));
+                  get(api + '/drop/close', null, function () { then(); });
+                });
+              });
+            });
+          });
+        });
+      });
     });
   });
 }

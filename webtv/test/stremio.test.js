@@ -132,6 +132,12 @@ const written = () => run('stremioBox.flush(pstore.who)').catch(() => {});
   assert.strictEqual(await run('stremioPushAddons()'), 2);
   deep(server.addons.slice(0, 2), own);
   deep(server.addons.slice(2).map(x => x.transportUrl), ['https://c.example/manifest.json']);
+  // One added here goes there by itself, a moment later.
+  ctx.TV.getJSON = () => Promise.resolve({ id: 'd', name: 'D', resources: ['stream'], types: ['movie'] });
+  await run('addAddon("https://d.example")');
+  await new Promise(r => setTimeout(r, 1800));
+  deep(server.addons.slice(3).map(x => x.transportUrl), ['https://d.example/manifest.json']);
+  ctx.TV.getJSON = () => Promise.reject(new Error('offline'));
   server.addons = null;
   await assert.rejects(() => run('stremioPushAddons()'));
   deep(server.addons, null, 'nothing set over an answer without them');

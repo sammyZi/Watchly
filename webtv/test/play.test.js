@@ -217,7 +217,7 @@ function play(c, h, all) { tv.loads.length = tv.seeks.length = asked.length = 0;
   run('playing.close()');
   console.log('ok: subtitles remembered');
 
-  // Stats for nerds, over a torrent's .mkv: what is in past the picture in minutes, the seeds, the sound's layout and rate.
+  // Stats, over a torrent's .mkv: what is in past the picture in minutes, the seeds, the sound's layout and rate.
   run("setTorboxKey('')");
   extra = u => /\/stats/.test(u) ? { open: true, peers: 12, seeds: 5, down: 0, downloaded: 0, have: 1, pieces: 2, ahead: 9e9, left: 9e9, edge: 4.5e9 }
     : /\/create/.test(u) ? { idx: 1, files } : /audio\/tracks/.test(u) ? { tracks: [{ number: 2, codec: 'A_EAC3', language: 'eng', name: '', channels: 6, rate: 48000, def: true }] } : null;

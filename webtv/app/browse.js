@@ -89,16 +89,30 @@ function tmdbPoster(c) {
   return posterCard({ name: c.name, poster: c.poster, type: c.kind === 'tv' ? 'series' : 'movie' }, { sub: c.year, card: c, onClick: () => openTmdbCard(c) });
 }
 // A card's IMDb score where its list came without one. Asked once the card has stayed in view a moment, so a walk past asks nothing.
-// Not through cached(): it would keep a series' every episode for one number.
 const askScores = window.IntersectionObserver ? new IntersectionObserver(seen => seen.forEach(e => {
   const el = e.target;
   clearTimeout(el._score);
   if (e.intersectionRatio > 0) el._score = setTimeout(() => { askScores.unobserve(el); el._ask(); }, 300);
 })) : null;
+// Not through cached(): it would keep a series' every episode for one number.
+function scoreOf(id, type) {
+  return kept('score:' + id, 864e5, () => TV.getJSON(CINEMETA + '/meta/' + (type === 'series' ? 'series' : 'movie') + '/' + id + '.json').then(r => (r.meta && r.meta.imdbRating) || ''));
+}
+// The same titles with the scores their list came without, four asked for at a time: a search's answers carry none.
+function withScores(list) {
+  let at = 0;
+  const out = list.slice();
+  const next = () => {
+    while (at < out.length && (out[at].imdbRating || !isImdb(out[at].id))) at++;
+    if (at >= out.length) return Promise.resolve();
+    const i = at++;
+    return scoreOf(out[i].id, out[i].type).then(s => { out[i] = Object.assign({}, out[i], { imdbRating: s }); }, () => {}).then(next);
+  };
+  return Promise.all([0, 1, 2, 3].map(next)).then(() => out);
+}
 function scoreLater(el, m, card) {
   if (!askScores || !(card || isImdb(m.id))) return;
-  el._ask = () => (card ? tmdbImdb({ kind: card.kind, id: card.tmdb }) : Promise.resolve(m.id)).then(id => isImdb(id) &&
-    kept('score:' + id, 864e5, () => TV.getJSON(CINEMETA + '/meta/' + (m.type === 'series' ? 'series' : 'movie') + '/' + id + '.json').then(r => (r.meta && r.meta.imdbRating) || '')))
+  el._ask = () => (card ? tmdbImdb({ kind: card.kind, id: card.tmdb }) : Promise.resolve(m.id)).then(id => isImdb(id) && scoreOf(id, m.type))
     .then(score => { add(el, imdbMark(score)); }, () => { /* none, then */ });
   askScores.observe(el);
 }
@@ -152,19 +166,19 @@ const pairs = (values, label) => values.map(v => ({ value: v, label: label(v) })
 const FILMS_SERIES = [{ value: 'movie', label: 'Films' }, { value: 'tv', label: 'Series' }];
 const DECADES = pairs([2020, 2010, 2000, 1990, 0], v => v ? v + 's' : 'Before 1990');
 function focusedCell(grid) { return Array.prototype.filter.call(grid.children, c => c.contains(document.activeElement))[0]; }
-function narrowedPage(head, filters, changed) {
-  const grid = h('div.grid'), foot = h('div.nfoot');
-  let touched = false; // a filter was opened: the remote is on the filters, and stays there
+// The line of them: { el, first, paint, touched }. touched: one was opened, so the remote is on them, and stays there.
+function filterPills(filters, changed) {
+  const line = { paint: paintPills, touched: false };
   const pills = filters.map(f => {
     const b = chip('', false, () => {
-      touched = true;
+      line.touched = true;
       sheet(f.title, (f.none ? [{ value: null, label: f.none }] : []).concat(f.choices()), f.now(), v => { if (v !== f.now()) { f.pick(v); repaint(); } });
     });
     b.appendChild(icon('chevron-down', 16));
     return b;
   });
   const wipe = chip('Clear', false, () => {
-    touched = true;
+    line.touched = true;
     TV.focus(pills[0]); // before this button goes
     filters.forEach(f => { if (f.none) f.pick(null); });
     repaint();
@@ -181,10 +195,103 @@ function narrowedPage(head, filters, changed) {
   }
   function repaint() { paintPills(); changed(); }
   paintPills();
-  const el = h('div.page.stop', null, vscroll(h('div.nbody', null, [head, h('div.pills', { 'data-row': '1' }, pills.concat(wipe)), grid, foot])));
-  const view = { el, first: () => grid.querySelector('.f') || pills[0], grid, foot,
+  line.first = pills[0];
+  line.el = h('div.pills', { 'data-row': '1' }, pills.concat(wipe));
+  return line;
+}
+function narrowedPage(head, filters, changed) {
+  const grid = h('div.grid'), foot = h('div.nfoot'), pills = filterPills(filters, changed);
+  const el = h('div.page.stop', null, vscroll(h('div.nbody', null, [head, pills.el, grid, foot])));
+  const view = { el, first: () => grid.querySelector('.f') || pills.first, grid, foot,
     // The first poster once there is one, the filters until then.
-    filled() { if (!touched && view.layer && view.layer === topLayer()) viewFirst(view.layer); } };
+    filled() { if (!pills.touched && view.layer && view.layer === topLayer()) viewFirst(view.layer); } };
+  return view;
+}
+
+/* ---------- Home's shelves (Home.kt), and one of them whole, in any of four orders (Pages.kt's CatalogScreen) ---------- */
+// { key, title, url, and of a list of Cinemeta's own its type and genre }. With genres picked, theirs are the only genre
+// rows: trending, the popular series and the addons' and servers' lists stay.
+function homeShelves(genres) {
+  const shelf = (title, type, genre) => ({ key: 'shelf:' + type + ':' + (genre || ''), title, type, genre, url: shelfUrl(type, genre) });
+  if (kidsOn()) return KIDS_SHELVES.map(x => shelf(x[0], x[1], x[2]));
+  return genres.map(g => shelf(g, g === ANIME_GENRE ? 'series' : 'movie', g)).concat(serverShelves(), addonShelves(),
+    SHELVES.filter(x => !genres.length || !x[2]).map(x => x[0] === 'Trending Movies' ? { key: 'shelf:movie:', title: x[0], url: TRENDING } : shelf(x[0], x[1], x[2])));
+}
+function shelfPage(sh) {
+  let order = 'popular', asked = 0;
+  const grid = h('div.grid'), orders = options(Object.keys(TITLE_ORDERS), order, k => TITLE_ORDERS[k], k => { order = k; paint(); });
+  orders.style.margin = '18rem 0 20rem';
+  function paint() {
+    const n = ++asked;
+    grid._feed = null;
+    swap(grid, spinner(36));
+    // Top rated is the genre's real best, not its fifty most popular in another order. An addon's list, or the week's trending, is only itself.
+    (order === 'rated' && sh.type ? topRated(sh.type, sh.genre, true) : catalog(sh.url)).catch(() => []).then(l => {
+      if (n !== asked) return;
+      if (l.length) feedGrid(grid, orderTitles(l, order), m => posterCard(m, { sub: kindYear(m) }));
+      else swap(grid, h('div.note', { text: 'Nothing on this shelf right now.' }));
+    });
+  }
+  paint();
+  return { el: h('div.page.stop', null, vscroll(h('div.nbody', null, [h('div.t-display', { text: sh.title }), orders, grid]))), first: () => orders._last };
+}
+
+/* ---------- The calendar (CalendarPage.kt): a month at a time, what comes out on each day of what this profile follows ---------- */
+const CALENDAR_MONTHS = 12;
+// Six weeks on the left, their days with something out to be picked; on the right the month's dates, or the picked day's.
+function calendarPage() {
+  const today = dayOf(Date.now()), start = today.slice(0, 7), loc = languageTag();
+  // Where the week starts on a Sunday; elsewhere it is a Monday.
+  const firstDay = /-(US|CA|MX|BR|IN|JP|KR|TW|HK|IL|ZA|PH|SA|TH)$/i.test(navigator.language || '') ? 0 : 1;
+  const said = (day, how) => { try { return new Date(day + 'T00:00:00Z').toLocaleDateString(loc, Object.assign({ timeZone: 'UTC' }, how)); } catch (e) { return day; } };
+  let at = 0, picked = null, all = null;
+  const name = h('div.t-title.bold.calname'), grid = h('div.calgrid'), side = h('div');
+  const step = (n, label, pic) => { const b = h('button.f.fx.calstep', { 'aria-label': tr(label), onclick: () => { if (at + n < 0 || at + n >= CALENDAR_MONTHS) return; at += n; picked = null; paint(); } }, icon(pic, 20)); return b; };
+  const back = step(-1, 'Previous month', 'arrow-left'), on = step(1, 'Next month', 'arrow-right');
+  const month = () => monthAfter(start, at);
+  function paint() {
+    const m = month();
+    name.textContent = said(m + '-01', { month: 'long', year: 'numeric' });
+    back.classList.toggle('faint', at === 0);
+    on.classList.toggle('faint', at === CALENDAR_MONTHS - 1);
+    const by = {}, days = monthPage(m, firstDay);
+    (all || []).forEach(c => { (by[c.date] = by[c.date] || []).push(c); });
+    swap(grid, days.slice(0, 7).map(d => h('div.calweek', { text: said(d, { weekday: 'short' }) })).concat(days.map(d => {
+      const here = by[d] || [], no = h('div.calno' + (d === today ? '.now' : ''), { text: String(Number(d.slice(8))) });
+      if (d.slice(0, 7) !== m) return h('div.calday.other', null, no);
+      if (!here.length) return h('div.calday' + (d < today ? '.past' : ''), null, no);
+      const titles = here.map(c => c.meta.id).filter((id, i, l) => l.indexOf(id) === i).length;
+      const b = h('button.f.fx.ring.calday.art' + (d < today ? '.past' : ''), { bg: posterOf(here[0].meta), onclick: () => {
+        picked = picked === d ? null : d;
+        Array.prototype.forEach.call(grid.children, x => x.classList.toggle('on', x._day === picked && !!picked));
+        list();
+      } }, [h('div.calfade'), no, titles > 1 ? h('div.calmore', { text: String(titles) }) : null]);
+      b._day = d;
+      return b;
+    })));
+    list();
+  }
+  function list() {
+    const m = month(), of = (all || []).filter(c => picked ? c.date === picked : c.date.slice(0, 7) === m && c.date >= today);
+    slideTo(side.parentNode, 'y', 0);
+    if (!all) return swap(side, spinner(36));
+    if (!of.length) return swap(side, h('div.note', { text: all.length ? 'Nothing more out this month.' : 'Watch a series or save a film, and its coming dates show here.' }));
+    swap(side, of.map((c, i) => h('button.f.fx.calrow', { onclick: () => openTitle(c.meta) }, [
+      h('div.calpic.art', { bg: posterOf(c.meta) }),
+      h('div.calwords', null, [
+        h('div.t-meta.calwhen', { text: (!at && !picked && !i ? tr('Up next') + '  ·  ' : '') + tr(upcomingLabel(c.date)) }),
+        h('div.t-label.one', { text: c.meta.name }), h('div.t-meta.one', { text: upcomingWhat(c) })])])));
+  }
+  const el = h('div.page.stop', null, [
+    h('div.calleft', null, [h('div.row', null, [back, name, on]), grid]),
+    h('div.calright', null, vscroll(side))]);
+  paint();
+  const view = { el, first: () => side.querySelector('.f') || on };
+  followedMetas().then(ms => { all = datesOf(ms, start + '-01', dayOf(Date.parse(monthAfter(start, CALENDAR_MONTHS) + '-01T00:00:00Z') - 864e5)); }, () => { all = []; }).then(() => {
+    const waiting = document.activeElement === on || !el.contains(document.activeElement);
+    paint();
+    if (waiting && view.layer && view.layer === topLayer()) viewFirst(view.layer);
+  });
   return view;
 }
 

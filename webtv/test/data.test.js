@@ -25,6 +25,7 @@ const read = f => fs.readFileSync(path.join(__dirname, '..', 'app', f), 'utf8');
 vm.runInContext(read('core.js') + '\n' + read('pick.js') + '\n' + read('data.js') + '\nthis.pstore = pstore; this.store = store;', ctx);
 const run = js => vm.runInContext(js, ctx);
 run('pstore.who = { id: "p1", name: "Sam" }; function syncedList() { return []; } function syncAll() {} function syncedEp() { return false; }');
+run(/function partsOf[^]*?\n}/.exec(read('sync.js'))[0]);
 
 // Search (Meta.kt): place + match + popularity, films and series alternating.
 const m = (id, name) => ({ id, name });
@@ -222,6 +223,52 @@ assert.strictEqual(run('addons.length'), 1);
 assert.strictEqual(run('addons[0].on'), false);
 assert.throws(() => run('restoreBackup')('{"app":"other"}'), /isn’t a Watchly backup/);
 
+// A backup made here, opened by another profile: all of it as it was, by the phone's names for it in the file.
+{
+  run('toggleLiked({ id: "tt9", type: "series", name: "Loved" }); pstore.set("aired-counts", { tt9: 4 }); setSettings({ genres: ["Drama"], cinematic: false, accent: "#3366CC" })');
+  run(`{ const c = { meta: { id: "tt5", type: "series", name: "Show" }, videoId: "tt5:2:7", hit: null }, all = history();
+    all["tt5:2:7"] = { id: "tt5", type: "series", name: "Show", videoId: "tt5:2:7", season: 2, episode: 7, t: 300, d: 1500, at: 1800000000000, stream: { infoHash: "${'c'.repeat(40)}", fileIdx: 6 }, release: "Show S02", size: 5, seeders: 3 };
+    pstore.set("history", all); }`);
+  const kinds = ['history', 'list', 'liked', 'marks', 'aired-counts', 'searches', 'watch-log'], all = () => JSON.parse(JSON.stringify([kinds.map(k => run('pstore').get(k, null)), run('settings()')]));
+  const spots = l => Object.keys(l[0][0]).sort().map(k => { const e = l[0][0][k]; return [k, e.t, e.d, e.at, e.name, e.stream.infoHash]; });
+  const file = run('exportBackup()'), was = all(), sent = JSON.parse(file), st = JSON.parse(sent.data.settings);
+  deep([sent.app, sent.version, Object.values(sent.data).every(v => typeof v === 'string')], ['watchly', 1, true]);
+  deep([st.accent, st.playerScale, st.subLang, st.partyHoldSec], [0xFF3366CC | 0, 'Zoom to fill', 'EN', 30]);
+  deep(JSON.parse(sent.data.homeOrder), JSON.parse(backup.data.homeOrder));
+  deep(JSON.parse(sent.data['torrent-history'])[0].files, [{ index: 6, name: 'S02E07 Show S02', size: 5, isVideo: true, isSubtitle: false }]);
+  run('pstore.who = { id: "p2", name: "Kim" }');
+  assert.strictEqual(run('restoreBackup')(file), 7);
+  const is = all();
+  deep(spots(is), spots(was));
+  deep([1, 2].map(i => is[0][i].map(x => [x.id, x.type, x.name])), [1, 2].map(i => was[0][i].map(x => [x.id, x.type, x.name])));
+  deep([Object.keys(is[0][3]).sort(), is[0].slice(4, 6), is[1]], [Object.keys(was[0][3]).sort(), was[0].slice(4, 6), was[1]]);
+  // A file from anywhere: what isn't of its kind is passed over, and what isn't JSON in a string or isn't known isn't read.
+  run('pstore.who = { id: "p3", name: "Lee" }');
+  assert.strictEqual(run('restoreBackup')(JSON.stringify({ app: 'watchly', data: { profiles: '[1]', searches: ['x'], settings: '{"addons":[{"url":7},{"url":"https://bad.example","manifest":"{}"},{"url":"https://bad.example","manifest":"no"}]}', 'aired-counts': '{"tt1":"no","tt2":2}', saved: '[null,7,{"imdb":"tt3","title":{}}]',
+    'marked-watched': '{"films":"tt1","episodes":{"tt4":["1:1",{},"x"],"y":["1:1"]}}', 'watch-log': '{"days":{"2026-01-01":{"tt1":"a","tt2":5},"z":{}},"titles":{"tt2":null}}', 'torrent-history': '[null,{"imdb":"tt5","positions":[1]}]' } })), 5);
+  assert.strictEqual(run('addons.length'), 1);
+  deep([run('airedCounts()'), run('myList()').map(x => [x.id, x.name]), Object.keys(run('marks()')), run('watchLog()'), run('history()'), run('searches()')],
+    [{ tt2: 2 }, [['tt3', '']], ['tt4:1:1'], { base: 0, days: { '2026-01-01': { tt2: 5 } }, titles: { tt2: { n: '', k: 'movie' } } }, {}, []]);
+  run('pstore.who = { id: "p1", name: "Sam" }');
+}
+
+// How sources and titles are listed: one without the number last either way, equals as they came.
+{
+  const src = [{ id: 'a', size: 5, seeders: 1 }, { id: 'b', size: 0, seeders: 9 }, { id: 'c', size: 9, seeders: 1 }], by = o => run('orderHits')(src, o).map(x => x.id).join('');
+  deep(['best', 'biggest', 'smallest', 'seeders'].map(by), ['abc', 'cab', 'acb', 'bac']);
+  const t = [{ id: 'a', name: 'beta', imdbRating: '7.1', year: '2020' }, { id: 'b', name: 'Alpha', releaseInfo: '2024-' }, { id: 'c', name: 'Gamma', imdbRating: '8' }], as = o => run('orderTitles')(t, o).map(x => x.id).join('');
+  deep(['popular', 'rated', 'newest', 'name'].map(as), ['abc', 'cab', 'bac', 'bac']);
+}
+
+// The calendar: every date of a title, not its first alone; a month's six weeks from the week's first day.
+{
+  const s = { id: 'tt1', type: 'series', name: 'S', videos: [1, 2].map(e => ({ season: 1, episode: e, released: '2026-02-0' + (e * 3) + 'T00:00:00Z' })) };
+  deep([run('datesOf')([s], '2026-02-01', '2026-02-28').length, run('upcomingOf')([s], '2026-02-01', '2026-02-28').length], [2, 1]);
+  deep([run('monthAfter')('2025-12', 1), run('monthAfter')('2026-01', -1)], ['2026-01', '2025-12']);
+  const page = run('monthPage')('2026-02', 1);
+  deep([page.length, page[0], page[41]], [42, '2026-01-26', '2026-03-08']);
+}
+
 // Trending: by IMDb id, one without is left out, pictures at the sizes a card and a page take.
 const week = run('trendingOf')([{ title: 'One', poster_path: '/p.jpg', backdrop_path: '/b.jpg', overview: 'Plot', release_date: '2026-11-02' }, { title: 'No id', poster_path: '/q.jpg' }, { title: 'No poster' }], ['tt7', null, 'tt8'], 'movie');
 deep(week, [{ id: 'tt7', type: 'movie', name: 'One', description: 'Plot', releaseInfo: '2026', poster: 'https://image.tmdb.org/t/p/w342/p.jpg', background: 'https://image.tmdb.org/t/p/w1280/b.jpg' }]);
@@ -314,9 +361,31 @@ asked.soon.then(r => {
   ctx.TV.getJSON = u => { const id = /(tt\d+)\.json/.exec(u)[1]; return Promise.resolve({ meta: { id, type: 'movie', name: id, genres: genres[id], released: soon } }); };
   run('pstore.who = { id: "k1", kids: true }; familyIds = { tt64: 1 }; syncedFilm = () => false; syncedList = () => ["tt63", "tt64"].map(id => ({ id, type: "movie", name: id }))');
   run('pstore.set("list", ["tt61", "tt62"].map(id => ({ id, type: "movie", name: id })))');
-  deep((await run('kidsList()')).map(x => x.id), ['tt61', 'tt64']);
+  deep((await run('kidsList(shownList())')).map(x => x.id), ['tt61', 'tt64']);
   deep((await run('upcoming()')).map(c => c.meta.id).sort(), ['tt61', 'tt64']);
   console.log('kids ok');
+
+  // New Episodes: a series met for the first time only sets its count; more out since is new, until its page is opened. One liked is followed.
+  const out = n => ({ id: 'tt70', type: 'series', name: 'New', videos: Array.from({ length: n }, (_, i) => ({ season: 1, episode: i + 1, released: new Date(now() - 864e5).toISOString() })) });
+  ctx.TV.getJSON = () => Promise.resolve({ meta: out(3) });
+  run('pstore.who = { id: "n1" }; syncedList = () => []');
+  assert.strictEqual(run('toggleLiked')({ id: 'tt70', type: 'series', name: 'New' }), true);
+  deep([run('isLiked("tt70")'), run('myList()'), await run('newEpisodes()'), run('airedCounts()')], [true, [], [], { tt70: 3 }]);
+  run('pstore.set("aired-counts", { tt70: 1 })');
+  deep((await run('newEpisodes()')).map(x => [x.meta.id, x.count, x.aired]), [['tt70', 2, 3]]);
+  run('markSeen')(out(3));
+  deep(await run('newEpisodes()'), []);
+  assert.strictEqual(run('toggleLiked')({ id: 'tt70' }), false);
+  deep(run('liked()'), []);
+
+  // A source's seeders as the trackers count them now: the higher number, and as they were with no answer.
+  const src = [{ id: 'a'.repeat(40), seeders: 2 }, { id: 'b'.repeat(40), seeders: 9 }, { id: 'https://x.example/f.mkv', seeders: 0 }];
+  ctx.TV.service = () => Promise.resolve('http://tv');
+  ctx.TV.getJSON = () => Promise.resolve({ ['a'.repeat(40)]: 5, ['b'.repeat(40)]: 1 });
+  deep((await run('liveSeeds')(src)).map(x => x.seeders), [5, 9, 0]);
+  ctx.TV.getJSON = () => Promise.reject(new Error('offline'));
+  assert.strictEqual(await run('liveSeeds')(src), src);
+  console.log('new episodes ok');
 }).catch(e => { console.error(e); process.exit(1); });
 
 console.log('data ok');

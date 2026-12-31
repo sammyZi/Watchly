@@ -162,7 +162,7 @@ const TORBOX_STALL_MS = 45000;
 // A stream that ends this far from its length gave up: it is opened again, at most this many times (Player.kt).
 const EARLY_END_S = 60, MAX_RECOVERIES = 3;
 // Up next comes on this long before the end, and goes on by itself with this little left (Player.kt).
-const UP_NEXT_S = 10, NEXT_LEFT_S = 0.5;
+const UP_NEXT_S = 30, NEXT_LEFT_S = 0.5;
 let keptRate = 1; // the speed picked last: the next film's too, until the app is closed
 function playHit(ctx, hit, allHits) {
   if (playing) playing.close(true);
@@ -284,7 +284,7 @@ function playHit(ctx, hit, allHits) {
     ctx.hit = hit; ctx.stream = Object.assign({}, hit.stream, src.hash ? { fileIdx: src.idx } : src.torbox ? { torboxFile: src.file.name } : null);
     swap(cover, [h('div.loading', null, [h('div.blur', { bg: cardArt(wideOf(m)) }), h('div.shade'), h('div.rowx', null, [
       h('div.l', null, [titleMark(m, 96, 460), epLine ? h('div.t-title', { text: epLine, style: 'margin-top:14rem' }) : null,
-        h('div.live', null, [h('div.d'), h('div.t-body.muted', { text: torrent ? 'Looking for peers…' : 'Buffering…' })])]),
+        h('div.live', null, [h('div.d'), h('div.t-body.muted', { text: torrent ? 'Finding peers' : 'Buffering…' })])]),
       ringPct()])])]);
     document.body.classList.add('playing');
     p.on(event);
@@ -362,7 +362,7 @@ function playHit(ctx, hit, allHits) {
     ring.querySelector('.pct').textContent = pct + '%';
     cover.querySelector('.live .d').className = 'd' + (stats.peers ? ' on' : '');
     cover.querySelector('.live .t-body').textContent = held ? 'Starting playback' + rate + (stats.peers ? '  ·  ' + plural(stats.peers, 'peer') : '')
-      : stats.peers ? 'Connected to ' + plural(stats.peers, 'peer') + rate : 'Looking for peers…';
+      : stats.peers ? 'Connected to ' + plural(stats.peers, 'peer') + rate : 'Finding peers';
   }
   function pollStats() {
     TV.service().then(b => TV.getJSON(b + '/stats', 3000)).then(s => { stats = s; paintLoading(); paintPill(); }, () => {});
@@ -714,8 +714,10 @@ function playHit(ctx, hit, allHits) {
     if (document.activeElement === seek) {
       if (k === 'left' || k === 'right') { scrub(k === 'right' ? 1 : -1); return true; }
       if (k === 'ok') { toggle(); return true; }
+      if (k === 'up' && skipEl.style.display !== 'none') { TV.focus(skipEl); return true; } // it stands over the bar
       if (k === 'up') { clearTimeout(hideT); hideBar(); return true; } // Player.kt: up from the seek bar puts the bar away
     }
+    if (document.activeElement === skipEl && k !== 'ok') { if (k === 'down') TV.focus(seek); if (k === 'up') { clearTimeout(hideT); hideBar(); } return true; }
     if (k === 'up' && controls.contains(document.activeElement)) { TV.focus(seek); return true; }
     return false;
   }
@@ -837,7 +839,7 @@ function playHit(ctx, hit, allHits) {
     if (seasons.length > 1 && now) { chips.parentNode._last = now; TV.reveal(now); }
   }
 
-  /* ---- Up next: ten seconds before the end ---- */
+  /* ---- Up next: half a minute before the end ---- */
   function showUpNext() {
     const v = nextEp(), hidden = spoils(v.id);
     let n = -1;
@@ -1059,7 +1061,7 @@ function playHit(ctx, hit, allHits) {
     const on = p && chapterAt(chapters, p.time());
     sheet('More', [chapters.length ? { value: 'chapters', label: 'Chapters', hint: on && on.name } : null,
       { value: 'fit', label: 'Picture', hint: fit[1] },
-      { value: 'stats', label: 'Stats for nerds', hint: showStats ? 'On' : 'Off' },
+      { value: 'stats', label: 'Stats', hint: showStats ? 'On' : 'Off' },
       { value: 'sleep', label: 'Sleep timer', hint: sleepLabel() },
       { value: 'over', label: 'Start over', hint: 'From the beginning' }].filter(Boolean), undefined, v => {
       if (v === 'chapters') sheet('Chapters', chapters.map(c => ({ value: c.at, label: c.name, hint: clock(c.at) })), on ? on.at : undefined, at => { if (!drv.onSeek(at)) p.seek(at); }, { parent: el });

@@ -212,6 +212,15 @@ svg.i { display: block; flex: none; fill: none; stroke: currentColor; stroke-wid
 .detail.low .bgart { opacity: .3; }
 .detail .bgart::before { content: ''; position: absolute; left: 0; top: 0; bottom: 0; width: 46%; background: linear-gradient(to right, var(--page, var(--bg)) 0%, var(--page85, rgba(var(--bg-rgb),.85)) 22%, transparent 100%); }
 .detail .bgart::after { content: ''; position: absolute; left: 0; right: 0; bottom: -1px; height: 32%; background: linear-gradient(to bottom, transparent, var(--page, var(--bg))); }
+/* Cinematic: a tiny blurred copy of the picture, stretched, behind it and over its edges (data.js's cineWash). */
+.detail .cinewash { position: absolute; left: 0; top: 0; width: 100%; height: 100%; pointer-events: none; }
+.detail.cine .bgart::before, .detail.cine .bgart::after { display: none; }
+/* Every site's score, a line of pills: one that has no room left is not shown. */
+.scores { display: flex; flex-wrap: wrap; height: 30rem; overflow: hidden; margin-top: 12rem; }
+.scores > div { display: flex; align-items: center; height: 30rem; padding: 0 10rem; margin-right: 8rem; border-radius: 99rem; background: rgba(255,255,255,.08); font-size: 13rem; font-weight: 600 !important; color: var(--text); white-space: nowrap; }
+.scores .imdbbadge { margin: 0; }
+.scores .i { margin-right: 6rem; color: #FFB600; }
+.sitemark { width: 16rem; height: 16rem; margin-right: 6rem; border-radius: 4rem; background: center / contain no-repeat; flex: none; }
 /* Colours from artwork: the page in the picture's tone, deepening to its foot (Theme.kt's pageTones). */
 /* At once, not faded: the scrims over the picture take the colour at once, so a fade showed the picture's edges, and
    drew the whole screen again each frame of it. */
@@ -729,3 +738,27 @@ body.playing #app > .page:not(.player), body.playing .rail { visibility: hidden;
 .pills .chip { margin-right: 12rem; }
 .pills .chip span + svg { margin: 0 -4rem 0 6rem; }
 .nfoot .tvbtn { margin-top: 12rem; }
+/* The calendar: seven days across, 56rem each; margins again, not gap. */
+.calleft { position: absolute; left: calc(var(--sx) + 12rem); top: calc(var(--sy) + 8rem); width: 440rem; }
+.calname { flex: 1; text-align: center; }
+.calstep { width: 38rem; height: 38rem; border-radius: 50%; background: rgba(255,255,255,.1); display: flex; align-items: center; justify-content: center; flex: none; }
+.calstep:focus { background: #fff; color: #000; }
+.calgrid { display: flex; flex-wrap: wrap; margin-top: 10rem; }
+.calgrid > * { width: 56rem; margin: 0 6rem 6rem 0; flex: none; }
+.calweek { text-align: center; font-size: 12rem; line-height: 18rem; color: var(--faint); }
+.calday { position: relative; height: 58rem; border-radius: 8rem; overflow: hidden; background-color: rgba(255,255,255,.04); color: var(--muted); }
+.calday.other { opacity: .25; } .calday.past { opacity: .45; }
+button.calday { color: #fff; } button.calday:focus { opacity: 1; }
+.calday.on { box-shadow: 0 0 0 2rem var(--accent); }
+.calfade { position: absolute; left: 0; top: 0; right: 0; bottom: 0; background: linear-gradient(to bottom, rgba(0,0,0,.65), rgba(0,0,0,.1)); }
+.calno { position: absolute; left: 4rem; top: 4rem; min-width: 20rem; height: 20rem; padding: 0 3rem; border-radius: 99rem; font-size: 13rem; line-height: 20rem; font-weight: 700 !important; text-align: center; }
+.calno.now { background: var(--accent); color: var(--on-accent); }
+.calmore { position: absolute; right: 4rem; bottom: 4rem; min-width: 18rem; height: 18rem; border-radius: 99rem; background: rgba(0,0,0,.75); font-size: 11rem; line-height: 18rem; font-weight: 700 !important; text-align: center; }
+.calright { position: absolute; left: calc(var(--sx) + 480rem); right: 0; top: 0; bottom: 0; }
+.calright .vscroll > .in { padding: calc(var(--sy) + 8rem) var(--sx) 80rem 14rem; }
+.calrow { display: flex; align-items: center; width: 100%; padding: 8rem; margin-bottom: 8rem; border-radius: 10rem; background: rgba(var(--surface-rgb),.92); text-align: left; --grow: 1.02; }
+.calrow:focus { background: #fff; }
+.calrow:focus .t-label, .calrow:focus .t-meta { color: #000; }
+.calpic { width: 44rem; height: 66rem; border-radius: 6rem; flex: none; }
+.calwords { min-width: 0; flex: 1; margin-left: 14rem; }
+.calwhen { color: var(--text); font-weight: 600 !important; margin-bottom: 2rem; }

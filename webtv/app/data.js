@@ -126,6 +126,7 @@ function addAddon(raw) {
     const at = addons.findIndex(x => x.url === base);
     if (at >= 0) { a.on = addons[at].on; addons[at] = a; } else addons.push(a);
     saveAddons();
+    stremioAddonsLater();
     return a;
   }, e => { throw new Error(host(base) + ': ' + e.message); });
 }
@@ -302,6 +303,31 @@ function rankHits(hits, type, season) {
   return ids.map((id, i) => ({ x: best[id], i, at: place(best[id]) }))
     .sort((a, b) => (a.at - b.at) || (a.x.external - b.x.external) || (b.x.seeders - a.x.seeders) || (a.i - b.i)).map(o => o.x);
 }
+// [hits] with the seeders the trackers count right now, where more than the addon said: its count is from whenever it found
+// the release, and the public trackers miss a release's own. As they were with no answer, or extra trackers switched off.
+function liveSeeds(hits) {
+  const ids = hits.filter(x => /^[0-9a-f]{40}$/.test(x.id)).map(x => x.id).slice(0, 70);
+  if (!ids.length || !settings().addTrackers) return Promise.resolve(hits);
+  return TV.service().then(b => TV.getJSON(b + '/swarm?hashes=' + ids.join(','), 8000)).then(n => hits.map(x => n[x.id] > x.seeders ? Object.assign({}, x, { seeders: n[x.id] }) : x), () => hits);
+}
+// By a number, the biggest first, or with [up] the smallest: one without it is last either way, and equals stay as they came.
+function byNumber(list, of, up) {
+  return list.map((x, i) => ({ x, i, n: of(x) || (up ? Infinity : -Infinity) }))
+    .sort((a, b) => (a.n === b.n ? 0 : (a.n < b.n) === !!up ? -1 : 1) || a.i - b.i).map(o => o.x);
+}
+// How a title's sources are listed (TitleParts.kt's HitOrder): as Play ranks them, or by size or seeders.
+const HIT_ORDERS = { best: 'Best match', biggest: 'Biggest', smallest: 'Smallest', seeders: 'Most seeders' };
+function orderHits(hits, order) {
+  return order === 'best' ? hits : byNumber(hits, x => order === 'seeders' ? x.seeders : x.size, order === 'smallest');
+}
+// How titles are listed (Meta.kt's Sort).
+const TITLE_ORDERS = { popular: 'Popular', rated: 'Top rated', newest: 'Newest', name: 'A–Z' };
+function orderTitles(list, order) {
+  if (order === 'rated') return byNumber(list, m => Number(m.imdbRating));
+  if (order === 'newest') return byNumber(list, m => parseInt(m.releaseInfo || m.year, 10));
+  if (order !== 'name') return list;
+  return list.map((x, i) => ({ x, i, n: String(x.name).toLowerCase() })).sort((a, b) => (a.n < b.n ? -1 : a.n > b.n ? 1 : a.i - b.i)).map(o => o.x);
+}
 // How long Play waits for the slower addons once one has answered (Search.kt). Calibration knob.
 const PLAY_GRACE_MS = 1000;
 // What finds streams besides addons (servers.js): each takes (type, videoId) and gives functions, one to a source,
@@ -381,7 +407,7 @@ const DEFAULT_SETTINGS = {
   genres: [], accent: '', audioLang: '', subLang: '', subLang2: '', subtitles: { size: 'normal', yellow: false, box: false, edge: 'outline', raise: 0, font: '' },
   hideSounds: false, stillWatching: false, contentWarnings: true, hideSpoilers: false, localDetails: true, tintPages: false,
   homeOrder: [], homeHidden: [], episodeAlerts: true, prepareMb: 1, addTrackers: true, cacheCapMb: 0,
-  playerScale: 'fit', artTint: true, autoSkipIntro: false, warmUp: true,
+  playerScale: 'fit', cinematic: true, artTint: true, autoSkipIntro: false, warmUp: true,
   partyOn: true, partyName: '', partyAsks: 'ask', partyWaitSec: 0, partyShowChat: true, partyShowReactions: true, partySmooth: true
 };
 function settings() {
@@ -574,6 +600,34 @@ function artTone(url) {
     img.src = url;
   });
 }
+// "Cinematic" (TitleParts.kt's CinematicBackdrop): the picture tiny and blurred, washed with the page's colour, to lie
+// stretched behind the page; and the same again to lie over the full picture, clear where that shows and closing in to
+// its left and foot. Drawn once: a blur of the screen itself would be made again at every step of the remote.
+function cineWash(url) {
+  return new Promise(done => {
+    const img = new Image(), W = 96, H = 54;
+    const layer = () => { const c = h('canvas.cinewash', { width: W, height: H }); return { c, x: c.getContext('2d') }; };
+    const fade = (x, x1, y1, stops) => { const g = x.createLinearGradient(x1 ? W * 0.2 : 0, 0, x1, y1); stops.forEach(s => g.addColorStop(s[0], s[1])); x.fillStyle = g; x.fillRect(0, 0, W, H); };
+    img.onload = () => {
+      const back = layer(), front = layer(), hole = layer(), by = Math.max((W + 20) / img.width, (H + 20) / img.height), w = img.width * by, t = img.height * by;
+      const page = a => 'rgba(' + (getComputedStyle(document.documentElement).getPropertyValue('--bg-rgb').trim() || '10,10,10') + ',' + a + ')';
+      back.x.filter = 'blur(5px)';
+      back.x.drawImage(img, (W - w) / 2, (H - t) / 2, w, t); // past the edges, which a blur fades
+      back.x.filter = 'none';
+      fade(back.x, 0, H, [[0, page(0.34)], [0.55, page(0.48)], [1, page(0.64)]]);
+      // The picture stands over the right 80% and the top 82% (.bgart).
+      fade(hole.x, W * 0.64, 0, [[0, 'transparent'], [0.25, 'rgba(0,0,0,.15)'], [1, '#000']]);
+      hole.x.globalCompositeOperation = 'destination-in';
+      fade(hole.x, 0, H * 0.82, [[0, '#000'], [0.45, '#000'], [1, 'transparent']]);
+      front.x.drawImage(back.c, 0, 0);
+      front.x.globalCompositeOperation = 'destination-out';
+      front.x.drawImage(hole.c, 0, 0);
+      done([back.c, front.c]);
+    };
+    img.onerror = () => done(null);
+    img.src = url;
+  });
+}
 
 /* ---------- When a film may start, and the ring while it doesn't (Store.kt's startBufferMs, Theme.kt's startShare) ---------- */
 const START_BUFFER_MS = 3000, START_COVERS_MS = 10000;
@@ -743,13 +797,15 @@ function filmsSeen() {
   return id => !!(ticked[id] || syncedFilm(id) || (all[id] && all[id].t / all[id].d >= WATCHED_AT));
 }
 // As it is shown: with the accounts' own, each title once, and no film already watched (Store.kt's myList).
-function shownList() {
-  const mine = myList(), seen = filmsSeen();
-  return mine.concat(kidsOnly(syncedList()).filter(x => !mine.some(y => y.id === x.id))).filter(m => !(m.type === 'movie' && seen(m.id)));
+// [from]: this TV's or one account's alone; the trackers have what was watched, not a list.
+function shownList(from) {
+  const mine = !from || from === HERE ? myList() : [], seen = filmsSeen();
+  const theirs = !from ? syncedList() : from === 'Stremio' ? stremioLib.list : from === 'Nuvio' ? nuvioLib.list : [];
+  return mine.concat(kidsOnly(theirs).filter(x => !mine.some(y => y.id === x.id))).filter(m => !(m.type === 'movie' && seen(m.id)));
 }
-// Of it, what a kids profile's Home may show, by each title's own genres: the profile may have been a grown-up's before.
-function kidsList() {
-  return Promise.all(shownList().slice(0, 40).map(m => getMeta(m.type === 'series' ? 'series' : 'movie', m.id, () => {}).catch(() => m).then(full => kidsOnly([full]).length ? m : null)))
+// Of a list, what a kids profile's Home may show, by each title's own genres: the profile may have been a grown-up's before.
+function kidsList(list) {
+  return Promise.all(list.slice(0, 40).map(m => getMeta(m.type === 'series' ? 'series' : 'movie', m.id, () => {}).catch(() => m).then(full => kidsOnly([full]).length ? m : null)))
     .then(l => l.filter(Boolean));
 }
 /* ---------- The rail's "Can't decide?" (PressMe.kt): a title at random, of what is asked for ---------- */
@@ -803,9 +859,18 @@ function toggleList(m) {
   let l = myList();
   const was = inList(m.id);
   if (was) l = l.filter(x => x.id !== m.id);
-  else l.unshift({ id: m.id, type: m.type, name: m.name, poster: posterOf(m), background: wideOf(m), year: m.releaseInfo || m.year || '', at: Date.now() });
+  else l.unshift(savedRow(m));
   pstore.set('list', l);
   syncAll('list', m, !was);
+  return !was;
+}
+function savedRow(m) { return { id: m.id, type: m.type, name: m.name, poster: posterOf(m), background: wideOf(m), year: m.releaseInfo || m.year || '', at: Date.now() }; }
+// What is liked: a list of its own (Store.kt's "favorite"), kept here only. No account has one like it.
+function liked() { return pstore.get('liked', []); }
+function isLiked(id) { return liked().some(x => x.id === id); }
+function toggleLiked(m) {
+  const l = liked(), was = isLiked(m.id);
+  pstore.set('liked', was ? l.filter(x => x.id !== m.id) : [savedRow(m)].concat(l));
   return !was;
 }
 
@@ -989,14 +1054,23 @@ function stremioImportAddons() {
   });
 }
 // The account's addons as they are, and after them this TV's that it hasn't got.
-function stremioPushAddons() {
-  const acct = stremioAccount();
+function stremioPushAddons(acct) {
+  acct = acct || stremioAccount();
   return stremioCall('addonCollectionGet', { update: true }, acct).then(r => {
     if (!r || !Array.isArray(r.addons)) throw new Error('Stremio sent no addons'); // set without them, they'd be gone
     const has = r.addons.map(x => addonBase(x.transportUrl));
     const mine = addons.filter(a => has.indexOf(a.url) < 0).map(a => ({ transportUrl: a.url + '/manifest.json', transportName: 'http', manifest: a.manifest, flags: { official: false, protected: false } }));
     return (mine.length ? stremioCall('addonCollectionSet', { addons: r.addons.concat(mine) }, acct) : Promise.resolve()).then(() => addons.length);
   });
+}
+
+// One added here goes to the account by itself (Stremio.kt's addonsChanged), a moment later: a burst of them is one write.
+let addonsT = 0;
+function stremioAddonsLater() {
+  const acct = stremioAccount(); // the profile's that added it, whoever is watching by then
+  if (!acct) return;
+  clearTimeout(addonsT);
+  addonsT = setTimeout(() => stremioPushAddons(acct).catch(() => {}), 1500); // no network: with the next one, or the button
 }
 
 /* ---------- Inbox: new episodes of what you follow ---------- */
@@ -1021,7 +1095,7 @@ function episodeAlerts(onNew) {
   let said = false;
   return profiles().filter(p => !p.kids && (kvOf(p, 'settings') || {}).episodeAlerts !== false).reduce((before, p) => {
     const key = k => 'p.' + p.id + '.' + k, all = kvOf(p, 'history') || {}, seen = {};
-    const ids = Object.keys(all).map(k => all[k]).sort((a, b) => b.at - a.at).concat(kvOf(p, 'list') || [])
+    const ids = Object.keys(all).map(k => all[k]).sort((a, b) => b.at - a.at).concat(kvOf(p, 'list') || [], kvOf(p, 'liked') || [])
       .filter(x => x.type === 'series' && isImdb(x.id) && !seen[x.id] && (seen[x.id] = 1)).slice(0, 25).map(x => x.id);
     return ids.reduce((done, id) => done.then(() => getMeta('series', id, () => {})).then(m => {
       const counts = kvOf(p, 'alerted-counts') || {}, aired = airedOf(m, now), more = aired.length - counts[id];
@@ -1113,8 +1187,8 @@ function upcomingLabel(date, now) {
   const d = new Date(date + 'T00:00:00Z'), loc = languageTag();
   try { return d.toLocaleDateString(loc, { weekday: 'short', timeZone: 'UTC' }) + ' ' + d.getUTCDate() + ' ' + d.toLocaleDateString(loc, { month: 'short', timeZone: 'UTC' }); } catch (e) { return date; }
 }
-// From [today] to [until], soonest first; specials (season 0) left out. Each title once, at its soonest.
-function upcomingOf(metas, today, until) {
+// Every date from [today] to [until], soonest first; specials (season 0) left out.
+function datesOf(metas, today, until) {
   const out = [];
   metas.forEach(m => {
     if (m.type === 'series') (m.videos || []).forEach(v => {
@@ -1123,9 +1197,19 @@ function upcomingOf(metas, today, until) {
     });
     else { const d = String(m.released || '').slice(0, 10); if (d && d >= today && d <= until) out.push({ meta: m, date: d, ep: null }); }
   });
-  out.sort((a, b) => a.date < b.date ? -1 : a.date > b.date ? 1 : a.meta.name < b.meta.name ? -1 : a.meta.name > b.meta.name ? 1 : ((a.ep && a.ep.season) - (b.ep && b.ep.season)) || ((a.ep && a.ep.episode) - (b.ep && b.ep.episode)));
+  return out.sort((a, b) => a.date < b.date ? -1 : a.date > b.date ? 1 : a.meta.name < b.meta.name ? -1 : a.meta.name > b.meta.name ? 1 : ((a.ep && a.ep.season) - (b.ep && b.ep.season)) || ((a.ep && a.ep.episode) - (b.ep && b.ep.episode)));
+}
+// Of them, each title once, at its soonest.
+function upcomingOf(metas, today, until) {
   const seen = {};
-  return out.filter(c => !seen[c.meta.id] && (seen[c.meta.id] = 1));
+  return datesOf(metas, today, until).filter(c => !seen[c.meta.id] && (seen[c.meta.id] = 1));
+}
+// The calendar's months, "2026-01": the one [n] on, and the six weeks its page shows, from the first [firstDay] (0 is Sunday) at or before the 1st.
+function monthAfter(month, n) { return new Date(Date.UTC(Number(month.slice(0, 4)), Number(month.slice(5)) - 1 + n, 1)).toISOString().slice(0, 7); }
+function monthPage(month, firstDay) {
+  const first = Date.parse(month + '-01T00:00:00Z'), back = (new Date(first).getUTCDay() - firstDay + 7) % 7, out = [];
+  for (let i = 0; i < 42; i++) out.push(dayOf(first + (i - back) * 864e5));
+  return out;
 }
 // "S2 E5 · The Long Night", or "Film" for a release.
 function upcomingWhat(c) {
@@ -1133,16 +1217,51 @@ function upcomingWhat(c) {
   const n = c.ep.name || c.ep.title || '';
   return 'S' + c.ep.season + ' E' + c.ep.episode + (n && !/^Episode/.test(n) ? ' · ' + n : '');
 }
-function upcoming() {
+// What this profile follows: the series it plays, newest first, and what it saved or liked, films apart.
+function followed() {
   const shows = [], films = [];
   latestPerTitle().forEach(e => { if (e.type === 'series' && isImdb(e.id) && shows.indexOf(e.id) < 0) shows.push(e.id); });
-  myList().concat(syncedList()).forEach(x => {
+  myList().concat(liked(), syncedList()).forEach(x => {
     if (!isImdb(x.id)) return;
     if (x.type === 'series') { if (shows.indexOf(x.id) < 0) shows.push(x.id); } else if (films.indexOf(x.id) < 0) films.push(x.id);
   });
+  return { shows, films };
+}
+function followedMetas() {
+  const f = followed();
+  return Promise.all(f.shows.slice(0, 40).map(id => getMeta('series', id).catch(() => null)).concat(f.films.slice(0, 40).map(id => getMeta('movie', id).catch(() => null))))
+    .then(ms => kidsOnly(ms.filter(Boolean)));
+}
+function upcoming() {
   const now = Date.now();
-  return Promise.all(shows.slice(0, 40).map(id => getMeta('series', id).catch(() => null)).concat(films.slice(0, 40).map(id => getMeta('movie', id).catch(() => null))))
-    .then(ms => upcomingOf(kidsOnly(ms.filter(Boolean)), dayOf(now), dayOf(now + UPCOMING_DAYS * 864e5)));
+  return followedMetas().then(ms => upcomingOf(ms, dayOf(now), dayOf(now + UPCOMING_DAYS * 864e5)));
+}
+
+/* ---------- New Episodes (Library.kt's NewEpisodes): followed series with more episodes out than when their page was last opened ---------- */
+function airedCounts() { return pstore.get('aired-counts', {}); }
+// [{meta, count, aired}]. A series met for the first time only sets its count: it never says all of them are new.
+function newEpisodes() {
+  const who = pstore.who, now = Date.now();
+  return Promise.all(followed().shows.slice(0, 25).map(id => getMeta('series', id).catch(() => null))).then(ms => {
+    if (pstore.who !== who) return []; // another profile's by now
+    const counts = airedCounts(), fresh = [];
+    let met = false;
+    kidsOnly(ms.filter(Boolean)).forEach(m => {
+      if (!episodesOf(m).length) return;
+      const aired = airedOf(m, now).length;
+      if (counts[m.id] == null) { counts[m.id] = aired; met = true; } else if (aired > counts[m.id]) fresh.push({ meta: m, count: aired - counts[m.id], aired });
+    });
+    if (met) pstore.set('aired-counts', counts);
+    return fresh;
+  });
+}
+// Its page was opened: what is out by now is no longer new.
+function markSeen(m) {
+  if (!episodesOf(m).length) return;
+  const counts = airedCounts(), aired = airedOf(m, Date.now()).length;
+  if (counts[m.id] === aired) return;
+  counts[m.id] = aired;
+  pstore.set('aired-counts', counts);
 }
 
 /* ---------- TMDB for a title's page (TmdbTitle.kt): cast, who made it, recommendations, stills, people ---------- */
@@ -1526,54 +1645,117 @@ function popularIds(type) {
 function phoneLang(c) { c = String(c || '').toLowerCase(); return c === 'br_pt' ? 'por' : c ? langCode(c) : ''; }
 // Kotlin's text.hashCode().toUInt().toString(36), which names an addon's row there.
 function javaHash(text) { let n = 0; for (let i = 0; i < text.length; i++) n = (n * 31 + text.charCodeAt(i)) | 0; return (n >>> 0).toString(36); }
+// Each addon row of Home, by the phone's name for it and this app's.
+function addonRows(each) {
+  addons.forEach(a => a.catalogs.forEach(c => each('shelf:' + (c.type === 'movie' ? 'movie' : 'tv') + ':addon:' + javaHash(a.url + '|' + c.type + '|' + c.id), 'addon:' + a.url + ':' + c.type + ':' + c.id)));
+}
+// This profile as a backup any of the apps opens (Backup.export): what restoreBackup reads, by the phone's names for it all.
+function exportBackup(now) {
+  const s = settings(), items = {}, data = {}, lang = c => c ? subdlLang(c) : '';
+  // There a torrent is one entry with a spot for each of its files.
+  entries().forEach(e => {
+    const plays = Object.values(e.releases || {});
+    if (!plays.some(r => r.at >= e.at)) plays.push(e);
+    plays.forEach(r => {
+      const x = r.stream || {}, hints = x.behaviorHints || {}, uri = x.infoHash ? 'magnet:?xt=urn:btih:' + x.infoHash.toLowerCase() + '&dn=' + enc(r.release || e.name) : x.url;
+      if (!uri || !(r.d > 0)) return;
+      const it = items[uri] = items[uri] || { uri, title: r.release || e.name, at: 0, torrentName: r.release || null, files: [], positions: {}, durations: {}, played: {},
+        imdb: e.id, kind: e.type === 'series' ? 'tv' : 'movie', poster: e.poster || null, backdrop: e.background || null, titleName: e.name, seeders: r.seeders || 0 };
+      // ponytail: a source that didn't say which file is taken for the next one along; the player's own number would be surer.
+      const index = x.fileIdx != null ? Number(x.fileIdx) : it.files.length, ep = e.season != null, own = hints.filename || r.release || '', said = ep && epOfName(own);
+      const name = !ep || (said && said.season === e.season && said.episode === e.episode) ? own : 'S' + pad2(e.season) + 'E' + pad2(e.episode) + ' ' + own;
+      it.files.push({ index, name, size: r.size || 0, isVideo: true, isSubtitle: false });
+      it.positions[index] = r.t; it.durations[index] = r.d; it.played[index] = r.at;
+      if (r.at > it.at) { it.at = r.at; it.lastFileIndex = index; }
+    });
+  });
+  data['torrent-history'] = Object.keys(items).map(k => items[k]).sort((a, b) => b.at - a.at);
+  const row = list => x => ({ imdb: x.id, kind: x.type === 'series' ? 'tv' : 'movie', title: x.name, poster: x.poster || null, year: String(x.year || '') || null, list, at: x.at });
+  data.saved = myList().map(row('later')).concat(liked().map(row('favorite')));
+  data['watch-log'] = watchLog();
+  const ticked = data['marked-watched'] = { films: [], episodes: {} };
+  Object.keys(marks()).forEach(v => { const p = partsOf(v); if (p.ep) (ticked.episodes[p.imdb] = ticked.episodes[p.imdb] || []).push(p.ep.season + ':' + p.ep.episode); else ticked.films.push(v); });
+  data['aired-counts'] = airedCounts();
+  data.searches = searches();
+  data.genres = s.genres;
+  const rowKeys = {};
+  addonRows((theirs, ours) => { rowKeys[ours] = theirs; });
+  ['homeOrder', 'homeHidden'].forEach(k => {
+    data[k] = s[k].map(r => rowKeys[r] || (r === 'chart:series' ? 'chart:tv' : r === 'shelf:movie:' ? 'shelf:movie:trending' : r.replace(/^shelf:series:/, 'shelf:tv:')));
+  });
+  const st = data.settings = { accent: s.accent ? parseInt('FF' + s.accent.slice(1), 16) | 0 : 0, playerScale: (SCALES.filter(x => x[0] === s.playerScale)[0] || SCALES[0])[1], partyHoldSec: s.partyWaitSec, askStillWatching: s.stillWatching,
+    subLang: lang(s.subLang), subLang2: lang(s.subLang2), audioLang: lang(s.audioLang), subSize: s.subtitles.size, subColor: s.subtitles.yellow ? 'yellow' : 'white', subBackground: s.subtitles.box,
+    subEdge: s.subtitles.edge, subRaise: Number(s.subtitles.raise), subFont: s.subtitles.font,
+    addons: addons.map(a => ({ url: a.url, on: a.on, manifest: JSON.stringify(a.manifest) })) };
+  ['prepareMb', 'addTrackers', 'cinematic', 'artTint', 'autoSkipIntro', 'warmUp', 'episodeAlerts', 'partyOn', 'partyName', 'partyAsks', 'partySmooth', 'partyShowChat', 'partyShowReactions',
+    'hideSounds', 'contentWarnings', 'hideSpoilers', 'localDetails', 'tintPages'].forEach(k => { st[k] = s[k]; });
+  Object.keys(data).forEach(k => { data[k] = JSON.stringify(data[k]); });
+  return JSON.stringify({ app: 'watchly', version: 1, at: now || Date.now(), data });
+}
 // {app:"watchly", version:1, data:{key: JSON string}} → how many kinds came across. Replaces what is here.
 function restoreBackup(text) {
   let file = null;
   try { file = JSON.parse(String(text)); } catch (e) { /* below */ }
   if (!file || file.app !== 'watchly' || !file.data) throw new Error('That isn’t a Watchly backup.');
-  const read = k => { try { const v = file.data[k]; const j = typeof v === 'string' ? JSON.parse(v) : v; return j && typeof j === 'object' ? j : null; } catch (e) { return null; } };
+  // A picked file can hold anything: the keys known here alone, each JSON in a string, and of a list only what is of its kind.
+  const read = k => { try { const j = typeof file.data[k] === 'string' ? JSON.parse(file.data[k]) : null; return j && typeof j === 'object' ? j : null; } catch (e) { return null; } };
+  const rowsOf = k => { const j = read(k); return Array.isArray(j) ? j.filter(x => x && typeof x === 'object') : null; };
+  const map = o => o && typeof o === 'object' && !Array.isArray(o) ? o : {}, str = v => typeof v === 'string' ? v : '';
+  const numbers = o => { const out = {}; Object.keys(map(o)).forEach(k => { if (Number(o[k]) >= 0) out[k] = Number(o[k]); }); return out; };
   let kinds = 0;
-  const hist = read('torrent-history');
-  if (Array.isArray(hist)) {
+  const hist = rowsOf('torrent-history');
+  if (hist) {
     const all = {};
     hist.forEach(it => {
       const hash = (/btih:([0-9a-f]{40})/i.exec(it.uri || '') || [])[1];
       if (!it.imdb || !isImdb(it.imdb)) return;
-      Object.keys(it.positions || {}).forEach(i => {
-        const t = Number(it.positions[i]), d = Number((it.durations || {})[i]);
+      Object.keys(map(it.positions)).forEach(i => {
+        const t = Number(it.positions[i]), d = Number(map(it.durations)[i]);
         if (!(d > 0) || !(t >= 5)) return;
-        const f = (it.files || []).filter(x => String(x.index) === String(i))[0] || {};
+        const f = (Array.isArray(it.files) ? it.files : []).filter(x => x && String(x.index) === String(i))[0] || {};
         const ep = epOfName(f.name);
         const series = it.kind === 'tv';
         if (series && !ep) return;
         const videoId = series ? it.imdb + ':' + ep.season + ':' + ep.episode : it.imdb;
-        const at = Number((it.played || {})[i]) || it.at || Date.now();
+        const at = Number(map(it.played)[i]) || Number(it.at) || Date.now();
         if (all[videoId] && all[videoId].at >= at) return;
-        const stream = hash ? { infoHash: hash.toLowerCase(), name: '', title: it.torrentName || it.title || '', behaviorHints: f.name ? { filename: String(f.name).split('/').pop() } : {} } : /^https?:/.test(it.uri || '') ? { url: it.uri, name: '', title: it.title || '' } : null;
-        all[videoId] = { id: it.imdb, type: series ? 'series' : 'movie', name: it.titleName || it.title || '', poster: it.poster || '', background: it.backdrop || '', logo: '',
+        const title = str(it.title), release = str(it.torrentName) || title;
+        const stream = hash ? { infoHash: hash.toLowerCase(), name: '', title: release, behaviorHints: f.name ? { filename: String(f.name).split('/').pop() } : {} } : /^https?:/.test(str(it.uri)) ? { url: it.uri, name: '', title } : null;
+        all[videoId] = { id: it.imdb, type: series ? 'series' : 'movie', name: str(it.titleName) || title, poster: str(it.poster), background: str(it.backdrop), logo: '',
           videoId, season: series ? ep.season : undefined, episode: series ? ep.episode : undefined, epTitle: '', still: '',
-          t, d, at, stream, release: it.torrentName || it.title || '', size: f.size || 0, seeders: it.seeders || 0 };
+          t, d, at, stream, release, size: Number(f.size) || 0, seeders: Number(it.seeders) || 0 };
       });
     });
     pstore.set('history', all);
     kinds++;
   }
-  const saved = read('saved');
-  if (Array.isArray(saved)) {
-    pstore.set('list', saved.filter(x => x && isImdb(x.imdb)).map(x => ({ id: x.imdb, type: x.kind === 'tv' ? 'series' : 'movie', name: x.title || '', poster: x.poster || '', background: '', year: x.year || '', at: x.at || Date.now() })));
+  // My List and what is liked are one list there, told apart by [list].
+  const saved = rowsOf('saved');
+  if (saved) {
+    [['list', false], ['liked', true]].forEach(k => pstore.set(k[0], saved.filter(x => isImdb(x.imdb) && (x.list === 'favorite') === k[1])
+      .map(x => ({ id: x.imdb, type: x.kind === 'tv' ? 'series' : 'movie', name: str(x.title), poster: str(x.poster), background: '', year: str(x.year), at: Number(x.at) || Date.now() }))));
     kinds++;
   }
   const log = read('watch-log');
-  if (log && log.days && log.titles) { pstore.set('watch-log', { base: Number(log.base) || 0, days: log.days, titles: log.titles }); kinds++; }
+  if (log && log.days && log.titles) {
+    const days = {}, titles = {};
+    Object.keys(map(log.days)).forEach(d => { if (/^\d{4}-\d\d-\d\d$/.test(d)) days[d] = numbers(log.days[d]); });
+    Object.keys(map(log.titles)).forEach(id => { const x = map(log.titles[id]); titles[id] = { n: str(x.n), k: x.k === 'tv' ? 'tv' : 'movie' }; });
+    pstore.set('watch-log', { base: Number(log.base) || 0, days, titles });
+    kinds++;
+  }
   // What was ticked watched (Marks.kt): films, and episodes as "season:episode" by title.
   const ticked = read('marked-watched');
   if (ticked) {
-    const all = {}, now = Date.now(), eps = ticked.episodes || {};
-    (ticked.films || []).forEach(id => { all[id] = now; });
-    Object.keys(eps).forEach(id => eps[id].forEach(e => { all[id + ':' + e] = now; }));
+    const all = {}, now = Date.now(), eps = map(ticked.episodes);
+    (Array.isArray(ticked.films) ? ticked.films : []).filter(isImdb).forEach(id => { all[id] = now; });
+    Object.keys(eps).filter(isImdb).forEach(id => { if (Array.isArray(eps[id])) eps[id].forEach(e => { if (/^\d+:\d+$/.test(e)) all[id + ':' + e] = now; }); });
     pstore.set('marks', all);
     kinds++;
   }
+  // How many episodes of a series were out when its page was last opened (New Episodes).
+  const aired = read('aired-counts');
+  if (aired) { pstore.set('aired-counts', numbers(aired)); kinds++; }
   const s = read('searches');
   if (Array.isArray(s)) { pstore.set('searches', s.filter(x => typeof x === 'string').slice(0, 6)); kinds++; }
   const genres = read('genres');
@@ -1583,7 +1765,7 @@ function restoreBackup(text) {
   if (st) {
     const has = k => st[k] !== undefined && st[k] !== null;
     if (has('prepareMb')) patch.prepareMb = [1, 4, 8, 16].reduce((a, b) => Math.abs(b - st.prepareMb) < Math.abs(a - st.prepareMb) ? b : a, 4);
-    ['addTrackers', 'artTint', 'autoSkipIntro', 'warmUp', 'episodeAlerts', 'partyOn', 'partySmooth', 'partyShowChat', 'partyShowReactions'].forEach(k => { if (typeof st[k] === 'boolean') patch[k] = st[k]; });
+    ['addTrackers', 'cinematic', 'artTint', 'autoSkipIntro', 'warmUp', 'episodeAlerts', 'partyOn', 'partySmooth', 'partyShowChat', 'partyShowReactions'].forEach(k => { if (typeof st[k] === 'boolean') patch[k] = st[k]; });
     if (has('subLang')) patch.subLang = phoneLang(st.subLang);
     if (has('audioLang')) patch.audioLang = phoneLang(st.audioLang);
     if (typeof st.partyName === 'string') patch.partyName = st.partyName.slice(0, 24);
@@ -1605,10 +1787,9 @@ function restoreBackup(text) {
     if (typeof st.accent === 'number') patch.accent = st.accent ? '#' + ('00000' + (st.accent & 0xFFFFFF).toString(16)).slice(-6).toUpperCase() : '';
     if (Array.isArray(st.addons)) {
       st.addons.forEach(x => {
-        const base = x && addonBase(x.url);
-        let man = x && x.manifest;
-        try { if (typeof man === 'string') man = JSON.parse(man); } catch (e) { man = null; }
-        const a = base && man && toAddon(base, man, x.on !== false);
+        const base = x && typeof x.url === 'string' && addonBase(x.url);
+        let a = null;
+        try { a = base && toAddon(base, typeof x.manifest === 'string' ? JSON.parse(x.manifest) : x.manifest, x.on !== false); } catch (e) { /* not a manifest */ }
         if (!a) return;
         const at = addons.findIndex(y => y.url === base);
         if (at >= 0) addons[at] = a; else addons.push(a);
@@ -1618,13 +1799,13 @@ function restoreBackup(text) {
   }
   // Home's own order and what is hidden there: the phone's name for a row to this app's.
   const rowKeys = {};
-  addons.forEach(a => a.catalogs.forEach(c => { rowKeys['addon:' + javaHash(a.url + '|' + c.type + '|' + c.id)] = 'addon:' + a.url + ':' + c.type + ':' + c.id; }));
+  addonRows((theirs, ours) => { rowKeys[theirs] = ours; });
   ['homeOrder', 'homeHidden'].forEach(k => {
     const rows = read(k);
-    if (Array.isArray(rows)) patch[k] = rows.map(r => {
+    if (Array.isArray(rows)) patch[k] = rows.filter(r => typeof r === 'string').map(r => {
       const p = /^shelf:(movie|tv):(.*)$/.exec(r);
       if (!p) return r === 'chart:tv' ? 'chart:series' : r;
-      return rowKeys[p[2]] || 'shelf:' + (p[1] === 'tv' ? 'series' : 'movie') + ':' + (p[2] === 'trending' ? '' : p[2]);
+      return rowKeys['shelf:' + p[1] + ':' + p[2]] || 'shelf:' + (p[1] === 'tv' ? 'series' : 'movie') + ':' + (p[2] === 'trending' ? '' : p[2]);
     });
   });
   if (Object.keys(patch).length) { setSettings(patch); kinds++; }

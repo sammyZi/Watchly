@@ -14,7 +14,8 @@ function landscapeCard(m, o) {
       o.stamp ? h('div.stamp.one', { text: o.stamp }) : null,
       o.progress != null ? progressLine(o.progress) : null
     ]),
-    o.rank ? h('div.rank', { text: String(o.rank) }) : null
+    o.rank ? h('div.rank', { text: String(o.rank) }) : null,
+    o.badge ? h('div.arttag', { text: o.badge }) : null
   ]);
 }
 // o.card: what TMDB knows it by, where its IMDb id is still to be asked for.
@@ -115,32 +116,38 @@ function homePage() {
       stamp: p.upNext ? 'Up next  ·  ' + epCode(p.ep.season, p.ep.episode) : [p.ep ? epCode(p.ep.season, p.ep.episode) : null, Math.round(p.progress) + '%'].filter(Boolean).join('  ·  ')
     })));
   });
+  const seeAll = open => h('button.f.fx.ring.seeall', { onclick: open }, [icon('list', 24), h('div.t-label', { text: 'See all' })]);
+  // Followed series with episodes out since their page was last opened; opened, each goes from the row.
+  let fresh = [], freshBox = null;
+  const freshCard = f => landscapeCard(f.meta, { noRating: true, badge: 'NEW', stamp: f.count === 1 ? '1 new episode' : f.count + ' new episodes', onFocus: () => setHero(f.meta) });
+  rail('fresh', 'New Episodes', 'New Episodes', into => newEpisodes().then(l => { freshBox = into; feedRow(into, fresh = l, freshCard); }));
   // Library.kt's Upcoming: the next episodes of followed series and saved films, the next 60 days.
   rail('upcoming', 'Upcoming', 'Upcoming', into => upcoming().then(list => {
     clear(into);
     list.forEach(c => into.appendChild(landscapeCard(c.meta, { noRating: true, stamp: tr(upcomingLabel(c.date)) + '  ·  ' + upcomingWhat(c), onFocus: () => setHero(c.meta) })));
+    if (list.length) into.appendChild(seeAll(() => openPage(calendarPage())));
   }));
-  // For kids it waits for each title's genres: what isn't a family one isn't shown, not on the billboard either.
-  let listed = kids ? [] : shownList(), listBox = null;
   const card = m => landscapeCard(m, { onFocus: () => setHero(m) });
-  if (shownList().length) rail('list', 'My List', 'My List', into => {
-    listBox = into;
-    if (!kids) return feedRow(into, listed, card);
-    return kidsList().then(l => { listed = l; feedRow(into, listed, card); });
+  // My List and what is liked. For kids each waits for its titles' genres: what isn't a family one isn't shown, not on the billboard either.
+  const saved = [['list', 'My List', shownList], ['liked', 'Liked', liked]].map(k => ({ key: k[0], name: k[1], of: k[2], shown: kids ? [] : k[2](), box: null }));
+  saved.forEach(v => {
+    if (v.of().length) rail(v.key, v.name, v.name, into => {
+      v.box = into;
+      if (!kids) return feedRow(into, v.shown, card);
+      return kidsList(v.of()).then(l => { v.shown = l; feedRow(into, l, card); });
+    });
   });
+  const listed = saved[0].shown.concat(saved[1].shown);
   // What TMDB suggests for the titles this profile last played or saved: not for kids, whose rows are the family ones.
   const played = latestPerTitle().map(e => [e.id, e.type === 'series' ? 'series' : 'movie']);
   const seeds = played.concat(listed.map(m => [m.id, m.type === 'series' ? 'series' : 'movie'])).filter((s, i, a) => isImdb(s[0]) && a.findIndex(x => x[0] === s[0]) === i);
-  // Nothing already played, watched or saved is a suggestion.
-  const known = {};
+  // Nothing already played, watched or saved is a suggestion, nor a series watched only on an account.
+  const known = {}, far = watchedEverywhere();
   played.concat(listed.map(m => [m.id])).forEach(s => { known[s[0]] = 1; });
-  Object.keys(marks()).forEach(id => { known[id] = 1; });
-  [stremioLib.films, nuvioLib.films, trackLib.films].forEach(f => Object.keys(f).forEach(id => { known[id] = 1; }));
-  // A title shows once on Home (Home.kt): watched films never, and what a row above showed, the shelves skip.
+  // A title shows once on Home (Home.kt): watched ones never, and what a row above showed, the shelves skip.
   // ponytail: claimed in the order rows finish, three at a time, not strictly top-down.
   const onHome = {};
-  Object.keys(marks()).forEach(id => { onHome[id] = 1; });
-  [stremioLib.films, nuvioLib.films, trackLib.films].forEach(f => Object.keys(f).forEach(id => { onHome[id] = 1; }));
+  [far.films, far.episodes].forEach(l => Object.keys(l).forEach(id => { known[id] = onHome[id] = 1; }));
   latestPerTitle().forEach(e => { if (e.type !== 'series' && e.t / e.d >= WATCHED_AT) onHome[e.id] = 1; });
   const claim = (l, n) => l.filter(m => !onHome[m.id]).slice(0, n || 40).filter(m => (onHome[m.id] = 1));
   const you = !kids && KEY.TMDB_KEY && seeds.length ? forYou(seeds.slice(0, 4)) : null;
@@ -160,7 +167,7 @@ function homePage() {
           for (let i = 0; i < 15; i++) lists.forEach(l => { const m = l[i]; if (m && !seen[m.id]) { seen[m.id] = 1; out.push(m); } });
           clear(into);
           out.sort((a, b) => Number(b.imdbRating) - Number(a.imdbRating)).slice(0, 15).forEach((m, i) => { onHome[m.id] = 1; into.appendChild(landscapeCard(m, { rank: i + 1, onFocus: () => setHero(m) })); });
-          into.appendChild(h('button.f.fx.ring.seeall', { onclick: () => openPage(topPage(type, heading)) }, [icon('list', 24), h('div.t-label', { text: 'See all' })]));
+          into.appendChild(seeAll(() => openPage(topPage(type, heading))));
         });
       });
     });
@@ -190,10 +197,9 @@ function homePage() {
       return catalog(shelfUrl(g[1], g[0])).then(list => { feedRow(target, claim(list.filter(m => !known[m.id])), card); }, () => {});
     }));
   }));
-  const shelves = kids ? KIDS_SHELVES.map(x => ({ key: 'shelf:' + x[1] + ':' + x[2], title: x[0], url: shelfUrl(x[1], x[2]) }))
-    : s.genres.map(g => ({ key: 'shelf:' + (g === ANIME_GENRE ? 'series' : 'movie') + ':' + g, title: g, url: shelfUrl(g === ANIME_GENRE ? 'series' : 'movie', g) }))
-      .concat(serverShelves(), addonShelves())
-      .concat(SHELVES.map(x => ({ key: 'shelf:' + x[1] + ':' + (x[2] || ''), title: x[0], url: x[0] === 'Trending Movies' ? TRENDING : shelfUrl(x[1], x[2]) })));
+  const shelves = homeShelves(s.genres);
+  // A shelf's cards, and after its last the way to all of it.
+  const ALL = {}, whole = l => l.length ? l.concat(ALL) : l;
   const taken = {}, follow = [];
   shelves.forEach(sh => {
     if (taken[sh.key]) return;
@@ -201,8 +207,8 @@ function homePage() {
     rail(sh.key, sh.title, sh.title, into => {
       const known = peekCatalog(sh.url);
       let shown = [], asked = 0, from = '';
-      const ids = l => l.map(x => x.id).join();
-      const fill = metas => { from = ids(metas); shown = claim(metas); feedRow(into, shown, card); if (!heroWant && shown[0]) setHero(shown[0], true); };
+      const ids = l => l.map(x => x.id).join(), cell = m => m === ALL ? seeAll(() => openPage(shelfPage(sh))) : card(m);
+      const fill = metas => { from = ids(metas); shown = claim(metas); feedRow(into, whole(shown), cell); if (!heroWant && shown[0]) setHero(shown[0], true); };
       const ask = () => { const p = catalog(sh.url); asked = Date.now(); return p; };
       if (known && known.length) fill(known);
       // A row follows what is new, not only at the next start: an addon's or a media server's all day, the others once a day.
@@ -212,7 +218,7 @@ function homePage() {
         from = ids(m);
         was.forEach(x => { delete onHome[x.id]; });
         shown = claim(m);
-        if (ids(shown) !== ids(was)) refill(into, was, shown, at => feed(into, shown, card, Math.max(ROW_FIRST, at + 1), ROW_AHEAD));
+        if (ids(shown) !== ids(was)) refill(into, was, shown, at => feed(into, whole(shown), cell, Math.max(ROW_FIRST, at + 1), ROW_AHEAD));
       };
       follow.push(() => { if (Date.now() - asked >= RENEW) ask().then(turn, () => {}); });
       return ask().then(m => { if (!shown.length) fill(m); else if (/^(addon|server):/.test(sh.key)) turn(m); });
@@ -224,7 +230,7 @@ function homePage() {
   if (!kids && KEY.TMDB_KEY) {
     const own = [['networks', 'Networks'], ['studios', 'Studios']].map(t => ({ key: t[0], name: t[1], heading: t[1],
       fill: into => swap(into, STUDIOS.filter(x => x.network === (t[0] === 'networks')).map(studioCard)) }));
-    const at = rows.findIndex(r => r.key === 'resume' ? cw.length + paused.length > 0 : /^(list$|picks$|chart:|shelf:)/.test(r.key));
+    const at = rows.findIndex(r => r.key === 'resume' ? cw.length + paused.length > 0 : /^(list$|liked$|picks$|chart:|shelf:)/.test(r.key));
     rows.splice.apply(rows, [at + 1, 0].concat(own));
   }
 
@@ -346,13 +352,19 @@ function homePage() {
   // Back on Home, from a film or a page over it: what was just watched is in Continue Watching, or gone from it and My List.
   function onShow() {
     const left = cw.concat(paused), ids = l => l.map(m => m.id).join();
-    const relist = l => {
-      const list = listed;
-      listed = l;
-      if (listBox && ids(listed) !== ids(list)) refill(listBox, list, listed, at => feed(listBox, listed, card, Math.max(ROW_FIRST, at + 1), ROW_AHEAD));
+    const relist = (v, l) => {
+      const list = v.shown;
+      v.shown = l;
+      if (v.box && ids(l) !== ids(list)) refill(v.box, list, l, at => feed(v.box, l, card, Math.max(ROW_FIRST, at + 1), ROW_AHEAD));
     };
     if (resumeBox && leftOff() !== resumeShown) refill(resumeBox, left, cw.concat(paused), () => byKey.resume.fill(resumeBox));
-    if (kids) kidsList().then(relist); else relist(shownList());
+    saved.forEach(v => { if (kids) kidsList(v.of()).then(l => relist(v, l)); else relist(v, v.of()); });
+    const counts = airedCounts(), metas = l => l.map(f => f.meta), still = fresh.filter(f => !(counts[f.meta.id] >= f.aired));
+    if (still.length !== fresh.length) {
+      const was = fresh;
+      fresh = still;
+      refill(freshBox, metas(was), metas(still), at => feed(freshBox, still, freshCard, Math.max(ROW_FIRST, at + 1), ROW_AHEAD));
+    }
     follow.forEach(f => f());
   }
   const view = { el, first: () => list.querySelector('.lcard, .seeall'), waits: true, onShow, edit: editHome };
@@ -462,6 +474,12 @@ function pressPage() {
 }
 
 /* ---------- A title ---------- */
+function siteIcon(domain) { return 'https://www.google.com/s2/favicons?sz=64&domain=' + domain; }
+// One site's score with its logo; the viewers' own score apart from the critics', by popcorn or a few people.
+function siteScore(r) {
+  const corn = r.audience && r.domain === 'rottentomatoes.com';
+  return h('div', null, [corn ? icon('popcorn', 16) : h('div.sitemark', { bg: siteIcon(r.domain) }), r.audience && !corn ? icon('users', 12) : null, h('span', { text: r.score })]);
+}
 function detailPage(preview) {
   const type = preview.type === 'series' || preview.type === 'tv' ? 'series' : preview.type || 'movie';
   const listIn = h('div.in');
@@ -476,10 +494,17 @@ function detailPage(preview) {
   // From the copy kept here at once, and then with what is new since.
   const show = m => {
     if (!m.background && preview.background) m.background = preview.background;
+    markSeen(m);
     if (page.renew) return page.renew(m);
     build(m);
     refocus(page);
-    if (settings().artTint) artTone(cardArt(wideOf(m)) || posterOf(m)).then(rgb => {
+    if (settings().cinematic) cineWash(cardArt(wideOf(m)) || posterOf(m)).then(two => {
+      if (!two || page.locked) return;
+      el.insertBefore(two[0], el.firstChild);
+      el.insertBefore(two[1], foot);
+      el.classList.add('cine');
+    });
+    else if (settings().artTint) artTone(cardArt(wideOf(m)) || posterOf(m)).then(rgb => {
       if (!rgb || page.locked) return;
       const t = pageTones(rgb), top = 'rgb(' + t[0] + ')';
       el.style.setProperty('--page', top);
@@ -496,7 +521,7 @@ function detailPage(preview) {
     let eps = episodesOf(m);
     let lang = '';
     let section = series ? 'episodes' : 'sources';
-    let qual = null, addonPick = null, showAll = false;
+    let qual = null, addonPick = null, showAll = false, hitOrder = 'best';
     // picked: the episode chosen here, which Play is then for. wants: the one whose first source the remote goes on to.
     let hits = null, busy = false, forEp = null, soon = null, whole = null, picked = null, wants = null;
     // The seasons, specials last; a long-running anime a hundred at a time, by its episodes' numbers through the show.
@@ -586,9 +611,20 @@ function detailPage(preview) {
     const told = s => { if (s && s !== story) { story = s; paintHead(); } };
     tmdbPlot(m.id, m.type, told).then(told);
 
+    // With MDBList connected every site's score, IMDb's among them; and an anime's line from AniList, for the season on show.
+    let scores = [], ani = null, aniFor;
+    siteRatings(m.id, m.type).then(l => { if (l.length && !page.locked) { scores = l; paintHead(); } });
+    function askAni() {
+      const season = series ? groups[group][0].season : null;
+      if (season === aniFor || !(m.genres || m.genre || []).some(g => g === ANIME_GENRE || g === 'Animation')) return;
+      aniFor = season;
+      aniInfo(m.id, season).then(i => { if (aniFor === season && ani !== i && !page.locked) { ani = i; paintHead(); } });
+    }
+
     // Nothing on this TV to ask for sources: the page says how to add some. Not to a kids profile, which can't.
     const noSources = () => !kidsOn() && !shownHits().length && !hasStreams();
     function paintHead() {
+      askAni();
       const next = upNext(), vid = next ? next.id : m.id, at = resumeAt(next), bare = noSources();
       const done = ratioOf(vid) >= WATCHED_AT, watched = !series && done;
       const seen = watched && spotOf(m.id), when = seen && seen.t / seen.d >= WATCHED_AT && new Date(seen.at);
@@ -602,6 +638,7 @@ function detailPage(preview) {
       if (bare) put('addon', 'Add an addon', () => openPage(settingsPage('Addons')), { icon: 'puzzle', primary: true }).classList.add('whole');
       const listed = inList(m.id), trailer = trailerOf(m) || (tm && tm.trailer);
       put('list', listed ? 'In My List' : 'My List', () => { toggleList(m); paintHead(); }, { icon: listed ? 'check' : 'plus' });
+      put('like', isLiked(m.id) ? 'Liked' : 'Like', () => { toggleLiked(m); paintHead(); }, { icon: 'heart' }).classList.toggle('lit', isLiked(m.id));
       if (trailer) put('trailer', 'Trailer', () => openTrailer(trailer), { icon: 'film' });
       // Watched here and on every account, or off them all. A series' is the episode Play is on, which then goes on to the next.
       put('seen', done ? 'Watched' : next ? 'Mark ' + called(next) + ' watched' : 'Mark watched', () => {
@@ -618,9 +655,12 @@ function detailPage(preview) {
       const crew = m.director && m.director.length ? crewLine(series ? 'Creators' : 'Director', [].concat(m.director).slice(0, 2), !kidsOn() && tm ? tm.directors : []) : null;
       swap(head, [
         mark,
-        facts(m, '.gap14'),
+        scores.length ? h('div.scores', null, [m.imdbRating ? h('div', null, imdbBadge(m.imdbRating)) : null].concat(scores.map(siteScore))) : null,
+        facts(scores.length ? Object.assign({}, m, { imdbRating: null }) : m, '.gap14'),
+        ani ? h('div.row', { style: 'margin-top:8rem' }, [h('div.sitemark', { bg: siteIcon('anilist.co') }), h('div.t-meta.one', { text: aniLine(ani, !!aniTokens(), Date.now()) })]) : null,
         cert || watched ? h('div.row', { style: 'margin-top:12rem' }, [cert ? h('div.cert', { text: cert }) : null, watched ? h('div.watchedbadge', null, [h('div.dot', null, icon('check', 13)), 'Watched', day ? h('span.day', { text: '  ·  ' + day }) : null]) : null]) : null,
-        story || m.description ? h('div.t-body.plot.' + (bare ? 'clamp2' : 'clamp4'), { text: story || m.description }) : null
+        // Shorter by the lines over it: the buttons under it were off the screen.
+        story || m.description ? h('div.t-body.plot.' + (bare || (scores.length && ani) ? 'clamp2' : scores.length || ani ? 'clamp3' : 'clamp4'), { text: story || m.description }) : null
       ].concat(bare ? [
         // In the place of the people, or the buttons under it were off the screen. Names no addon, and points to none: which
         // one is the viewer's own choice.
@@ -629,7 +669,7 @@ function detailPage(preview) {
       ] : [
         m.cast && m.cast.length ? h('div.people.one', null, [h('b', { text: 'Starring: ' }), m.cast.slice(0, 4).join(', ')]) : null,
         crew,
-        m.awards ? h('div.people.one', null, [h('b', { text: 'Awards: ' }), m.awards]) : null
+        m.awards && !scores.length && !ani ? h('div.people.one', null, [h('b', { text: 'Awards: ' }), m.awards]) : null
       ], [buttons]));
       if (held) land(mark.contains(on) ? on : twin(row, on) || (crew && twin(crew, on)) || play);
     }
@@ -733,19 +773,23 @@ function detailPage(preview) {
       const chipsIn = h('div.in'), inGroup = groups[group], season = inGroup[0].season;
       // Another season: what was picked and is looked for belongs to the one being left.
       groups.forEach((g, i) => chipsIn.appendChild(chip(through ? num(g[0]) + '–' + num(g[g.length - 1]) : g[0].season ? 'Season ' + g[0].season : 'Specials', i === group,
-        () => { group = i; picked = forEp = hits = wants = null; busy = false; paintSection(); paintPlay(); })));
-      const ids = through || !season ? [] : inGroup.filter(v => isOut(v)).map(v => v.id), done = ids.every(id => ratioOf(id) >= WATCHED_AT);
-      // A whole season, what is out of it, reaches every service signed in: asked first (BulkMarkSheet).
-      if (ids.length) chipsIn.appendChild(chip(done ? 'Season ' + season + ' watched' : 'Mark season ' + season + ' watched', done, () => {
-        sheet(done ? 'Unmark season ' + season + '?' : 'Mark season ' + season + ' watched?', [
-          { value: 'yes', label: done ? 'Unmark ' + ids.length + ' episodes' : 'Mark ' + ids.length + ' episodes watched', hint: 'Stremio, Nuvio, AniList, Simkl and MDBList too' },
-          { value: 'no', label: 'Cancel' }], undefined, v => {
-          if (v !== 'yes') return;
-          setMarked(m, ids, !done);
-          toast(ids.length + (done ? ' episodes unmarked' : ' episodes marked watched'));
-          marked();
-        });
-      }));
+        () => { group = i; picked = forEp = hits = wants = null; busy = false; paintSection(); paintPlay(); askAni(); })));
+      // A whole season, or the series: what is out of it reaches every service signed in, so it is asked first (BulkMarkSheet).
+      const markAll = (of, was, mark, ask, unask) => {
+        const ids = of.filter(v => v.season > 0 && isOut(v)).map(v => v.id), done = ids.every(id => ratioOf(id) >= WATCHED_AT);
+        if (ids.length) chipsIn.appendChild(chip(done ? was : mark, done, () => {
+          sheet(done ? unask : ask, [
+            { value: 'yes', label: done ? 'Unmark ' + ids.length + ' episodes' : 'Mark ' + ids.length + ' episodes watched', hint: 'Stremio, Nuvio, AniList, Simkl and MDBList too' },
+            { value: 'no', label: 'Cancel' }], undefined, v => {
+            if (v !== 'yes') return;
+            setMarked(m, ids, !done);
+            toast(ids.length + (done ? ' episodes unmarked' : ' episodes marked watched'));
+            marked();
+          });
+        }));
+      };
+      if (!through) markAll(inGroup, 'Season ' + season + ' watched', 'Mark season ' + season + ' watched', 'Mark season ' + season + ' watched?', 'Unmark season ' + season + '?');
+      markAll(eps, 'Series watched', 'Mark series watched', 'Mark all of ' + m.name + ' watched?', 'Unmark all of ' + m.name + '?');
       const chips = h('div.track.seasons', { 'data-row': '1' }, chipsIn);
       chips.firstChild._last = null;
       const row = h('div.in');
@@ -834,6 +878,17 @@ function detailPage(preview) {
         paintSources();
         toSources(vid);
         if (series && section === 'episodes') paintSection();
+        // Who really has each now, after the answer: Play doesn't wait for it. In their order again only while the remote is
+        // elsewhere, or a press would land on another source than the one looked at.
+        liveSeeds(r.hits).then(now => {
+          if (found[vid] !== r.hits || now.every((x, i) => x === r.hits[i])) return;
+          const ranked = found[vid] = rankHits(now, m.type, v ? v.season : null);
+          if (forEp !== vid) return;
+          hits = srcBlock.contains(inFocus()) ? now : ranked;
+          paintSources();
+          paintPlay();
+          warm();
+        });
       });
     }
     // An episode was picked: the remote goes on to its first source as it lands, unless it has left the card.
@@ -863,16 +918,20 @@ function detailPage(preview) {
       const quals = [];
       all.forEach(x => { if (x.quality && quals.indexOf(x.quality) < 0) quals.push(x.quality); });
       quals.sort((a, b) => QUALITY_ORDER.indexOf(a) - QUALITY_ORDER.indexOf(b));
-      const fits = listedHits(), listed = fits.slice(0, MAX_SOURCES);
+      const fits = orderHits(listedHits(), hitOrder), listed = fits.slice(0, MAX_SOURCES);
       const shown = showAll ? listed : listed.slice(0, FIRST_SOURCES);
       const v = series ? eps.filter(x => x.id === forEp)[0] : null;
       const kids = [];
       if (v) kids.push(h('div.t-title.bold', { text: 'Sources for ' + epCode(v.season, v.episode), style: 'margin:22rem 0 4rem' }));
       kids.push(h('div.t-meta.faint', { text: 'Play starts the best one. Or pick a version here — size, quality, language.', style: 'margin-top:' + (v ? 0 : 18) + 'rem' }));
-      if (quals.length > 1) {
-        const qrow = h('div.qchips', { 'data-row': '1' }, [chip('All', !qual, () => { qual = null; showAll = false; paintSources(); })]
+      if (all.length > 1) {
+        const qrow = h('div.qchips', { 'data-row': '1' }, quals.length < 2 ? [] : [chip('All', !qual, () => { qual = null; showAll = false; paintSources(); })]
           .concat(quals.map(q => chip(q, qual === q, () => { qual = q; showAll = false; paintSources(); }))));
-        qrow._last = qrow.querySelector('.chip.on');
+        // Only how they are listed: Play still takes the best match.
+        const by = chip(HIT_ORDERS[hitOrder], hitOrder !== 'best', () => sheet('Sort sources', pairs(Object.keys(HIT_ORDERS), k => HIT_ORDERS[k]), hitOrder, k => { hitOrder = k; paintSources(); }));
+        by.appendChild(icon('chevron-down', 16)).style.margin = '0 -4rem 0 6rem';
+        qrow.appendChild(by);
+        qrow._last = qrow.querySelector('.chip.on') || by;
         kids.push(qrow);
       }
       // Which addon a source came from, to list one addon's alone.
@@ -1036,6 +1095,19 @@ function searchPage() {
   let streams = false, timer, seq = 0, results = null, hits = null, busy = false, q = '';
   let going = false; // Search pressed: on to the first result, once it is in
   let painted = null;
+  // The filters, each null for any. By rating is not of what is popular this week, but of the best there is.
+  const want = { kind: null, genre: null, decade: null, least: null, order: null };
+  const byRating = () => want.order === 'rated' || want.least != null;
+  const blank = () => !streams && q.trim().length < 2 && !want.genre && !byRating(); // nothing asked yet: somewhere to look around
+  let got = '', listed = null, listedFor = null, listedAs = ''; // got: what results are of; listed: what the filters leave of them
+  const one = (key, title, none, choices) => ({ title, none, choices, now: () => want[key], pick: v => { want[key] = v; } });
+  const pills = filterPills([
+    one('kind', 'Show', 'Films & series', () => FILMS_SERIES),
+    one('genre', 'Genre', 'Any genre', () => pairs(kidsOn() ? KIDS_GENRES : GENRES, g => g)),
+    one('decade', 'Year', 'Any year', () => DECADES),
+    one('least', 'IMDb rating', 'Any rating', () => pairs([6, 7, 8, 9], v => 'IMDb ' + v + '+')),
+    one('order', 'Order', 'Best match', () => pairs(['rated', 'newest', 'name'], v => TITLE_ORDERS[v]))
+  ], () => { going = false; clearTimeout(timer); run(); });
   const recentsBox = h('div');
   const heading = h('div');
   const grid = h('div', { 'data-row': '1' }); // down from the box is the first result, not the one under its middle
@@ -1046,9 +1118,14 @@ function searchPage() {
   const el = h('div', null, vscroll(h('div.pagebody.sbody', null, [
     h('div.t-display', { text: 'Search', style: 'margin-bottom:18rem' }),
     h('div.row', { style: 'gap:14rem' }, [f, kidsOn() ? null : toggle]),
-    recentsBox, heading, grid, around
+    pills.el, recentsBox, heading, grid, around
   ])));
-  function blankOr() { around.style.display = !streams && q.trim().length < 2 ? '' : 'none'; }
+  function blankOr() { around.style.display = blank() ? '' : 'none'; pills.el.style.display = streams ? 'none' : ''; }
+  // A genre's own list is of that genre already; a search's answer says so itself.
+  function narrowed() {
+    const typed = q.trim().length >= 2;
+    return orderTitles(results.filter(m => (!want.kind || (m.type === 'series') === (want.kind === 'tv')) && pressFits(m, want.least, want.decade) && (!want.genre || !typed || genresIn(m).indexOf(want.genre) >= 0)), want.order);
+  }
   function go() { going = true; clearTimeout(timer); timer = setTimeout(run, 0); } // after the keys' own step from the keyboard to the box
   function paintRecents() {
     const r = searches();
@@ -1058,16 +1135,17 @@ function searchPage() {
     swap(recentsBox, [h('div.t-title.bold', { text: 'Recent searches', style: 'margin:30rem 0 12rem' }), row]);
   }
   function paint() {
-    const t = q.trim();
+    const t = q.trim(), as = JSON.stringify(want);
+    if (results !== listedFor || as !== listedAs) { listed = results && narrowed(); listedFor = results; listedAs = as; }
     const text = streams && hits ? (hits.length ? hits.length + ' releases for “' + t + '”' + (busy ? '  ·  finding more…' : '') : busy ? 'Searching…' : 'No releases for “' + t + '”')
-      : !streams && results ? (results.length ? 'Top results' : 'Nothing found for “' + t + '”') : '';
+      : !streams && results ? (listed.length ? (t.length < 2 && want.genre) || 'Top results' : busy ? 'Searching…' : results.length ? 'Nothing matches the filters' : t.length < 2 ? 'Nothing here.' : 'Nothing found for “' + t + '”') : '';
     swap(heading, text ? h('div.t-title.bold', { text, style: 'margin:30rem 0 20rem' }) : null);
-    const now = streams ? hits : results;
+    const now = streams ? hits : listed;
     if (now !== painted) {
       painted = now;
       const box = grid.firstChild, at = box ? Array.prototype.indexOf.call(box.children, document.activeElement) : -1; // more releases, after those there
       if (streams) swap(grid, h('div.sources', null, (hits || []).map(x => sourceRow(x, () => { rememberSearch(q); playHit({ meta: x.meta, videoId: x.meta.id, start: 0 }, x, hits); }))));
-      else swap(grid, feedGrid(h('div.grid'), results || [], m => posterCard(m, { sub: kindYear(m), onClick: () => { rememberSearch(q); openTitle(m); } })));
+      else swap(grid, feedGrid(h('div.grid'), listed || [], m => posterCard(m, { sub: kindYear(m), onClick: () => { rememberSearch(q); openTitle(m); } })));
       if (at >= 0 && grid.firstChild.children[at]) TV.focus(grid.firstChild.children[at]);
     }
     if (f.spin) f.spin.remove();
@@ -1079,8 +1157,18 @@ function searchPage() {
     if (mine && !l.el.contains(document.activeElement)) TV.focus(first || f); // it was on a recent search
   }
   function run() {
-    const t = q.trim(), my = ++seq;
-    if (t.length < 2) { results = hits = null; busy = going = false; return paint(); }
+    const t = q.trim(), my = ++seq, browsing = t.length < 2, key = browsing ? ['', want.genre, want.kind, byRating()].join('|') : t;
+    if (browsing && (streams || blank())) { results = hits = null; busy = going = false; return paint(); }
+    // With a score asked for, each one's that came without is looked up, or "IMDb 7+" finds nothing of what was typed.
+    const land = found => {
+      if (my !== seq) return;
+      results = found;
+      got = key;
+      busy = want.least != null && found.some(m => !m.imdbRating && isImdb(m.id));
+      paint();
+      if (busy) withScores(found).then(l => { if (my === seq) { results = l; busy = false; paint(); } });
+    };
+    if (!streams && results && got === key) return land(results);
     busy = true;
     paint();
     if (streams) {
@@ -1102,18 +1190,30 @@ function searchPage() {
           paint();
         })));
       }).then(() => { if (my === seq) { busy = false; paint(); } });
-    } else {
-      searchAll(t).then(found => { if (my !== seq) return; results = found; busy = false; paint(); }, () => { if (my === seq) { results = []; busy = false; paint(); } });
-    }
+    } else if (browsing) {
+      Promise.all(['movie', 'series'].map(k => want.kind && (want.kind === 'tv') !== (k === 'series') ? [] : (byRating() ? topRated(k, want.genre, true) : catalog(shelfUrl(k, want.genre))).catch(() => [])))
+        .then(l => land(filmsAndSeries(l[0], l[1])));
+    } else searchAll(t).then(land, () => land([]));
   }
   paintRecents();
-  const view = { el, first: () => f };
+  // Back from what was found is the start of the page again, and only then Home.
+  const view = { el, first: () => f, onBack() {
+    if (!q && !want.genre && !byRating()) return false;
+    f.input.value = q = '';
+    want.genre = want.least = null;
+    if (want.order === 'rated') want.order = null;
+    pills.paint();
+    clearTimeout(timer);
+    run();
+    TV.focus(f);
+    return true;
+  } };
   return view;
 }
 
 /* ---------- Library ---------- */
 function libraryPage() {
-  let kind = null;
+  let kind = null, from = null; // whose: sync.js's accountTitles
   const body = h('div');
   const el = h('div', null, vscroll(h('div.pagebody', null, body)));
   el.firstChild.setAttribute('data-margin', '110');
@@ -1128,30 +1228,36 @@ function libraryPage() {
     ]);
   }
   function paint() {
-    const items = latestPerTitle(), built = body.querySelectorAll('.libcell').length; // as many again: the one in focus may be far down
-    const fromStremio = syncedNotHere(), paused = syncedPaused();
-    const listed = shownList(), watched = watchedShelf();
+    const signedIn = accounts().map(a => a.name);
+    if (from && from !== HERE && signedIn.indexOf(from) < 0) from = null; // signed out of since
+    const here = !from || from === HERE;
+    const items = here ? latestPerTitle() : [], built = body.querySelectorAll('.libcell').length; // as many again: the one in focus may be far down
+    const theirs = from === HERE ? [] : accountTitles(from);
+    const listed = shownList(from), loved = here ? kidsOnly(liked()) : [], watched = watchedShelf(from);
     const all = {};
-    items.concat(fromStremio, listed, watched).forEach(x => { all[x.id] = x.type === 'series'; });
+    items.concat(theirs.map(x => x.m), listed, loved, watched).forEach(x => { all[x.id] = x.type === 'series'; });
     const films = Object.keys(all).filter(k => !all[k]).length, seriesN = Object.keys(all).length - films;
     const acct = stremioAccount();
     const kids = [h('div.head', null, [
       h('div.grow', null, [h('div.t-display', { text: 'Library' }), h('div.t-meta', { text: 'Everything you have played, with where you stopped.' })]),
+      tvButton('Calendar', () => openPage(calendarPage()), { icon: 'calendar-days' }),
       items.length ? tvButton('Clear all', () => sheet('Clear watch history?', [{ value: 'no', label: 'Cancel' }, { value: 'yes', label: 'Clear all' }], undefined, v => { if (v === 'yes') { clearHistory(); paint(); } }), { icon: 'trash-2' }) : null
     ])];
-    if (films + seriesN > 0) {
+    if (films + seriesN > 0 || signedIn.length) {
+      const NAMES = { [HERE]: 'This TV' };
       const r = h('div.chiprow', { 'data-row': '1', style: 'gap:12rem;margin:10rem 0 16rem' }, [
+        signedIn.length ? chip(from ? NAMES[from] || from : 'Everywhere', !!from, () => sheet('Showing', [{ value: null, label: 'Everywhere' }, { value: HERE, label: NAMES[HERE] }].concat(signedIn.map(n => ({ value: n, label: n }))), from, v => { from = v; paint(); }), { icon: 'chevron-down' }) : null,
         chip('All ' + (films + seriesN), kind == null, () => { kind = null; paint(); }),
         chip('Movies ' + films, kind === false, () => { kind = false; paint(); }),
         chip('Series ' + seriesN, kind === true, () => { kind = true; paint(); })
       ]);
-      r._last = r.querySelector('.chip.on');
+      r._last = r.children[(signedIn.length ? 1 : 0) + (kind == null ? 0 : kind ? 2 : 1)];
       kids.push(r);
     }
     if (!acct && !pstore.get('stremioLater', false) && !pstore.who.guest) kids.push(stremioCard(true, paint));
     if (acct) kids.push(h('div.t-meta.faint', { text: '✓ Signed in to Stremio — your library and where you stopped are below', style: 'margin-bottom:16rem' }));
     const mine = items.filter(e => keep(e.type === 'series'));
-    if (!mine.length && !fromStremio.length) kids.push(h('div.note', { text: 'Nothing here yet. Anything you play turns up in this list.', style: 'margin-top:20rem' }));
+    if (!mine.length && !theirs.length) kids.push(h('div.note', { text: here ? 'Nothing here yet. Anything you play turns up in this list.' : 'Nothing watched on ' + from + ' yet.', style: 'margin-top:20rem' }));
     if (mine.length) kids.push(feedGrid(h('div.libgrid'), mine, e => {
       const remove = chip('Remove', false, () => { dropTitle(e.id); paint(); }, { icon: 'trash-2' });
       remove.style.display = 'none';
@@ -1163,14 +1269,14 @@ function libraryPage() {
       });
       return cell;
     }, built));
-    const st = fromStremio.filter(p => keep(p.type === 'series'));
-    if (st.length) kids.push(h('div.t-title.bold', { text: nuvioSession() ? tr('From your accounts') + '  ·  ' + st.length : 'From Stremio  ·  ' + st.length, style: 'margin:14rem 0 16rem' }), feedGrid(h('div.libgrid'), st, p => {
-      const left = paused.indexOf(p) >= 0, ep = left ? p.ep : p.last, code = ep && 'S' + pad2(ep.season) + 'E' + pad2(ep.episode);
-      const how = left ? [code, Math.floor(p.progress) + '% in'].filter(Boolean).join('  ·  ') : code ? 'Last watched ' + code : 'Watched';
-      return libCard(p, { progress: left ? p.progress / 100 : 0, stamp: tr(how) + '  ·  ' + tr(nuvioLib.paused.concat(nuvioLib.list).indexOf(p) >= 0 ? 'on Nuvio' : 'on Stremio') });
-    }, built));
-    const l = listed.filter(x => keep(x.type === 'series'));
-    if (l.length) kids.push(h('div.t-title.bold', { text: 'My List  ·  ' + l.length, style: 'margin:14rem 0 16rem' }), feedGrid(h('div.libgrid'), l, x => libCard(x, { stamp: [x.type === 'series' ? 'Series' : 'Film', x.year].filter(Boolean).join('  ·  ') }), built));
+    const st = theirs.filter(x => keep(x.m.type === 'series'));
+    if (st.length) kids.push(from ? null : h('div.t-title.bold', { text: tr('From your accounts') + '  ·  ' + st.length, style: 'margin:14rem 0 16rem' }),
+      feedGrid(h('div.libgrid'), st, x => libCard(x.m, { progress: x.left ? x.m.progress / 100 : 0, stamp: standing(x) + '  ·  ' + tr('on ' + x.who) }), built));
+    // Saved here, on the phone or on an account; and what was liked.
+    [['My List', listed], ['Liked', loved]].forEach(k => {
+      const l = k[1].filter(x => keep(x.type === 'series'));
+      if (l.length) kids.push(h('div.t-title.bold', { text: tr(k[0]) + '  ·  ' + l.length, style: 'margin:14rem 0 16rem' }), feedGrid(h('div.libgrid'), l, x => libCard(x, { stamp: [tr(x.type === 'series' ? 'Series' : 'Film'), x.year].filter(Boolean).join('  ·  ') }), built));
+    });
     const w = watched.filter(x => keep(x.type === 'series'));
     if (w.length) kids.push(h('div.t-title.bold', { text: 'Watched  ·  ' + w.length, style: 'margin:14rem 0 16rem' }), feedGrid(h('div.libgrid'), w, x => libCard(x, { stamp: 'Watched', good: true }), built));
     // Focus stays at its place, a card's or a button's, not on its words: a film played moves to the top with a new
@@ -1392,7 +1498,7 @@ function phoneKey(what, onKey, o) {
       Promise.resolve().then(() => onKey(r.key)).then(said => said, e => { failed = true; return (e && e.message) || 'That didn\'t work.'; }).then(said => {
         const told = call('/drop/answer?id=' + r.id + '&said=' + enc(tr(said)));
         if (o.several || (o.login && failed)) return wait(mine);
-        told.then(stop, stop).then(() => { paint(); if (o.done) o.done(); });
+        told.then(stop, stop).then(() => { paint(); if (o.done && !failed) o.done(); });
       });
     }, () => { if (mine === run) setTimeout(() => wait(mine), 2000); });
   }
@@ -1402,7 +1508,11 @@ function phoneKey(what, onKey, o) {
     call('/drop/open?what=' + enc(what) + (o.app ? '&app=' + enc(o.app) : '') + (o.all ? '&all=1' : '') + (o.asks ? '&asks=' + enc(o.asks) : '') + (o.login ? '&login=' + (o.login === true ? 1 : o.login) : '')).then(r => {
       if (mine !== run) return;
       if (!r.url) { note = 'The TV isn\'t on a network a phone can reach.'; return paint(); }
-      url = r.url; paint(); wait(mine);
+      // The page's own copy to save, there before the page can be opened. Without it the page is without that button.
+      return (o.backup ? TV.service().then(b => fetch(b + '/drop/backup', { method: 'POST', body: o.backup() })).catch(() => {}) : Promise.resolve()).then(() => {
+        if (mine !== run) return;
+        url = r.url; paint(); wait(mine);
+      });
     }, () => { if (mine === run) { note = 'The TV isn\'t on a network a phone can reach.'; paint(); } });
   }
   function paint() {
@@ -1539,7 +1649,7 @@ function pluginsPage() {
     repos
   ];
 }
-function siteLogo(domain) { return h('div', { bg: 'https://www.google.com/s2/favicons?sz=64&domain=' + domain, style: 'width:40rem;height:40rem;flex:none;border-radius:10rem;background-size:contain;background-repeat:no-repeat;background-position:center' }); }
+function siteLogo(domain) { return h('div', { bg: siteIcon(domain), style: 'width:40rem;height:40rem;flex:none;border-radius:10rem;background-size:contain;background-repeat:no-repeat;background-position:center' }); }
 
 function trackerCard(t) {
   const box = h('div', { style: 'margin-bottom:30rem' });
@@ -1593,7 +1703,7 @@ function settingsPage(only) {
     return (newVersion ? [[entry('download', 'Update available', 'Version ' + newVersion, 'new version upgrade', () => open('Update available'))]] : []).concat([
       [entry('user', 'Account','Profile, PIN, Stremio and Nuvio', 'lock sign in login', () => open('Account')),
         entry('users', 'Switch profile', 'Change to a different profile', '', () => switchProfile())],
-      [entry('palette', 'Appearance', 'Accent colour and home screen genres', 'theme language accent colour tint spoilers stories rows order rearrange continue watching', () => open('Appearance')),
+      [entry('palette', 'Appearance', 'Accent colour and home screen genres', 'theme language accent colour tint title page background cinematic artwork spoilers stories rows order rearrange continue watching', () => open('Appearance')),
         entry('chart-no-axes-column', 'Your stats', 'Hours watched, favourites and streaks', 'statistics hours', () => open('Your stats'))],
       [entry('radio', 'Streaming', 'Buffer and trackers', 'cache magnet torrent engine', () => open('Streaming')),
         entry('play', 'Playback', 'Languages and subtitle style', 'subtitles audio font content warnings still watching skip intro', () => open('Playback')),
@@ -1602,7 +1712,7 @@ function settingsPage(only) {
         kidsOn() ? null : entry('server', 'Media servers', servers.map(s => s.name).join(' · ') || 'Play from your own Jellyfin, Emby or Plex', 'jellyfin emby plex library nas home', () => open('Media servers')),
         kidsOn() ? null : entry('blocks', 'Plugins', pluginSaved.repos.map(r => r.name).join(' · ') || 'Find streams with Nuvio plugins', 'nuvio repository scrapers providers streams', () => open('Plugins'))].filter(Boolean),
       [entry('link', 'Integrations', 'Simkl, MDBList and AniList', 'tracking watched sync anime', () => open('Integrations')),
-        kidsOn() ? null : entry('key', 'Services', 'SubDL and TorBox keys', 'debrid subtitles api key', () => open('Services')),
+        entry('key', 'Services', 'SubDL and TorBox keys', 'debrid subtitles api key', () => open('Services')),
         entry('gamepad-2', 'Phone remote', 'Control this TV and type on it from Watchly on your phone', 'remote control keyboard typing pair qr scan', () => open('Phone remote')),
         // It replaces the library and the addons: not a kids profile's to do.
         pstore.who.guest || kidsOn() ? null : entry('smartphone', 'Copy from phone', 'Settings, lists and history from Watchly on your phone', 'backup restore import transfer', () => open('Copy from phone'))].filter(Boolean),
@@ -1676,7 +1786,12 @@ function settingsPage(only) {
             });
           }, { icon: 'languages' }))));
         kids.push(section('Accent colour', 'The colour of buttons, highlights and progress bars, in place of the red.', row));
-        kids.push(section('Colours from artwork', 'A title’s page takes on the colours of its picture.', onOff('artTint')));
+        const BEHIND = { cinematic: ['Cinematic', 'A soft, blurred copy of the title\'s picture behind the page.'], art: ['Colours from artwork', 'The page takes on the colours of its picture.'], plain: ['Plain', 'The theme\'s own background.'] };
+        const behind = s.cinematic ? 'cinematic' : s.artTint ? 'art' : 'plain', about = h('div.t-meta.faint', { text: BEHIND[behind][1], style: 'margin-top:10rem' });
+        kids.push(section('Title page', 'What sits behind a film or series\' page.', [options(Object.keys(BEHIND), behind, k => BEHIND[k][0], k => {
+          setSettings({ cinematic: k === 'cinematic', artTint: k === 'art' });
+          about.textContent = tr(BEHIND[k][1]);
+        }), about]));
         kids.push(section('Tint the pages', 'Backgrounds and cards take on a little of the accent colour too.', onOff('tintPages')));
         kids.push(section('Hide spoilers', 'Episodes you haven’t begun keep their picture blurred, and their name and story hidden.', onOff('hideSpoilers')));
         kids.push(section('Stories in your language', 'What a film or episode is about, and episodes’ names, where TMDB has them translated.', onOff('localDetails')));
@@ -1774,8 +1889,9 @@ function settingsPage(only) {
       }
       if (page === 'Copy from phone') {
         kids.push(h('div.t-meta.faint', { text: 'Brings this profile\'s history, resume points, lists, searches, addons and every setting from Watchly on your phone, replacing what is here. The SubDL and TorBox keys stay put — they are not sent.', style: 'margin-bottom:10rem;max-width:760rem' }));
+        kids.push(h('div.t-meta.faint', { text: 'The same page saves a backup of this TV to your phone, and restores one from a file. It opens in Watchly on any device, and holds your addon links: keep it to yourself.', style: 'margin-bottom:10rem;max-width:760rem' }));
         kids.push(phoneKey('backup', t => 'Copied from your phone (' + restoreBackup(t) + ' kinds of data). You can close this page.',
-          { label: 'Show QR code', app: 'Copy everything from Watchly on this phone', all: true, done: () => { applyAccent(); toast('Copied from your phone'); } }));
+          { label: 'Show QR code', app: 'Copy everything from Watchly on this phone', all: true, backup: exportBackup, done: () => { applyAccent(); toast('Copied from your phone'); } }));
       }
       if (page === 'Legal notice' || page === 'Privacy policy' || page === 'Terms and conditions') {
         if (page === 'Privacy policy') kids.push(section('Count this device', 'On days you open Watchly, it adds one to a total of devices in each country. No ID is sent, and nothing about what you watch.', options([true, false], !store.get('count-off', false), v => v ? 'On' : 'Off', v => { store.set('count-off', v ? null : true); })));

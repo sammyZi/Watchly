@@ -608,7 +608,11 @@ function dropForm(d, note) {
     (d.app ? '<a class=app href="watchly://tv-addons?to=' + encodeURIComponent(d.address) + (d.all ? '&all=1' : '') + (d.asks ? '&what=' + encodeURIComponent(d.asks) : '') + '">' + esc(d.app) + '</a>' +
       '<p><small>Opens Watchly on this phone, which asks before it sends anything.</small></p>' : '') +
     '<form method=post action="/' + d.token + '"><label for=k>' + (d.app ? 'Or paste' : 'Paste') + ' your ' + esc(d.what) + ', then Save. It goes straight to the TV.</label>' +
-    '<input id=k name=key autocomplete=off autocapitalize=off spellcheck=false autofocus><button>Save</button></form>');
+    '<input id=k name=key autocomplete=off autocapitalize=off spellcheck=false autofocus><button>Save</button></form>' +
+    // The whole library, both ways: the TV's as a file for this phone to keep, and one kept before put back on the TV.
+    (d.backup ? '<a class=app download href="/' + d.token + '/backup">Save a backup to this phone</a>' : '') +
+    (d.all ? '<form method=post action="/' + d.token + '" onsubmit="return !!b.value"><label for=f>Or choose a backup file. It replaces what is on the TV.</label>' +
+      '<input type=hidden name=key id=b><input type=file id=f onchange="var r=new FileReader();r.onload=function(){b.value=r.result};r.readAsText(this.files[0])"><button>Restore</button></form>' : ''));
 }
 function dropAnswer(res, html, code) {
   res.writeHead(code || 200, { 'Content-Type': 'text/html; charset=utf-8', 'Cache-Control': 'no-store', Connection: 'close' });
@@ -635,6 +639,10 @@ function dropOpen(q, cb) {
   if (!ip) return cb(new Error('The TV isn’t on a home network'));
   var d = { token: require('crypto').randomBytes(12).toString('hex'), what: String(q.what || 'key'), app: q.app || null, all: q.all === '1', asks: q.asks || null, login: q.login ? { address: '', user: '' } : null, email: q.login === 'email', queue: [], waiting: [], seq: 0 };
   d.server = http.createServer(function (req, res) {
+    if (d.backup && req.method === 'GET' && req.url === '/' + d.token + '/backup') {
+      res.writeHead(200, { 'Content-Type': 'application/json', 'Content-Disposition': 'attachment; filename="watchly-backup-' + new Date().toISOString().slice(0, 10) + '.json"', 'Cache-Control': 'no-store', Connection: 'close' });
+      return res.end(d.backup);
+    }
     if (req.url.split('?')[0] !== '/' + d.token) return dropAnswer(res, dropPage('Nothing here', '<p>This link isn’t open on the TV any more. Scan the code on the TV again.</p>'), 404);
     if (req.method === 'GET') return dropAnswer(res, dropForm(d));
     if (req.method !== 'POST') return dropAnswer(res, dropPage('Not that', '<p>Open the page from the QR code on the TV.</p>'), 405);
@@ -712,6 +720,8 @@ var server = http.createServer(function (req, res) {
     res.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8', 'Referrer-Policy': 'origin' });
     return res.end(trailerPage(u.query.v));
   }
+  // /swarm?hashes=a,b  →  { hash: seeders }, as the trackers count them now.
+  if (u.pathname === '/swarm') return require('./swarm')(TRACKERS, String(u.query.hashes || '').split(','), function (seeds) { json(res, 200, seeds); });
   if (u.pathname === '/plugin/fetch') return require('./relay').serve(req, res);
   // /subfile?url=  →  { data }: a subtitle file found online, unzipped, its bytes in base64 (data.js's subText reads them).
   if (u.pathname === '/subfile') {
@@ -727,6 +737,13 @@ var server = http.createServer(function (req, res) {
   // The phone page: /drop/open?what=&app=&all=1&asks=&login=1 (or email)  →  { url } for the QR; /drop/next  →  { id, key }, or {}
   // after 25 s (ask again); /drop/answer?id=&said=  tells the phone; /drop/close.
   if (u.pathname === '/drop/open') return dropOpen(u.query, function (err, url) { json(res, err ? 503 : 200, err ? { error: err.message } : { url: url }); });
+  // POST /drop/backup: this TV's library as a file, for the page to hand to the phone.
+  if (u.pathname === '/drop/backup' && req.method === 'POST') {
+    var bits = [], much = 0;
+    req.on('data', function (c) { much += c.length; if (much <= 8 << 20) bits.push(c); });
+    req.on('end', function () { if (drop && much <= 8 << 20) drop.backup = Buffer.concat(bits); json(res, 200, { ok: true }); });
+    return;
+  }
   if (u.pathname === '/drop/close') { dropClose(); return json(res, 200, { ok: true }); }
   if (u.pathname === '/drop/next') {
     var d = drop;
