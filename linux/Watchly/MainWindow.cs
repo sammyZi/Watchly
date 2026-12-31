@@ -110,12 +110,12 @@ public sealed class MainWindow : Window
 
     async Task CheckNotifications()
     {
-        if (Who is null || Who.IsGuest) return;
+        if (Who is null) return;
         var who = Who;
-        if (Settings.EpisodeAlerts && !KidsMode.On)
+        if (Settings.EpisodeAlerts)
         {
             var before = Inbox.Items.Count;
-            try { await NewEpisodes.Check(HistoryList, SavedList, () => Who == who); } catch (Exception ex) { Log.Warn("inbox", $"episode check failed: {ex.Message}"); }
+            try { await NewEpisodes.Check(); } catch (Exception ex) { Log.Warn("inbox", $"episode check failed: {ex.Message}"); }
             if (Who == who && Inbox.Items.Count > before && Inbox.Items.FirstOrDefault() is { } latest) Toast($"{latest.Title} — {latest.Text}");
         }
         await AniList.CountUnread();
@@ -1351,6 +1351,8 @@ public sealed class MainWindow : Window
         var i = Meta.IndexOfEpisode(list, meta.Files[index].Name, meta.Files[index].Path);
         if (i < 0 || i + 1 >= list.Count) return null;
         var next = list[i + 1];
+        // Not out yet: there is nothing to find, and the button said there was.
+        if (!Upcoming.IsOut(next)) return null;
         return ($"{Search.EpisodeTag(next.Season, next.Number)} · {next.Name}", () => FindEpisode(detail, next));
     }
 
@@ -1455,6 +1457,7 @@ public sealed class MainWindow : Window
         HistoryList = History.Load();
         SavedList = Saved.Load();
         Links = EpisodeLinks.Load();
+        Marks.Load();
         Watchly.Theme.Apply(Settings.ThemeMode);
         Watchly.Theme.SetAmoled(Settings.Amoled);
         Watchly.Theme.SetAccent(Settings.Accent);

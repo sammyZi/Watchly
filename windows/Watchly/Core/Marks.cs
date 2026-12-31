@@ -15,15 +15,14 @@ public static class Marks
 
     public static event Action? Changed;
 
-    /// <summary>On every profile switch, after Store has the profile.</summary>
+    /// <summary>On every profile switch, after Store has the profile, and after a backup, whose file may hold anything.</summary>
     public static void Load()
     {
         var s = Store.LoadOwn<Saved?>(Key, null);
-        Library = s is null ? StremioLibrary.Empty : StremioLibrary.Empty with
+        Library = StremioLibrary.Empty with
         {
-            Films = s.Films.ToHashSet(),
-            Episodes = s.Episodes.ToDictionary(p => p.Key, p => p.Value.Select(e => e.Split(':')).Where(e => e.Length == 2)
-                .Select(e => (int.Parse(e[0]), int.Parse(e[1]))).ToHashSet()),
+            Films = (s?.Films ?? new()).ToHashSet(),
+            Episodes = (s?.Episodes ?? new()).ToDictionary(p => p.Key, p => (p.Value ?? new()).Select(e => Stremio.EpOfVideo($"{p.Key}:{e}")).OfType<(int, int)>().ToHashSet()),
         };
         Changed?.Invoke();
     }
@@ -76,7 +75,5 @@ public static class Marks
 
     /// <summary>A season's (or, with null, every season's) episodes that are out: what its tick marks.</summary>
     public static List<(int Season, int Episode)?> OutIn(Title title, int? season) =>
-        title.Episodes.Where(e => e.Season > 0 && (season is null || e.Season == season)
-                && (string.IsNullOrEmpty(e.Released) || string.CompareOrdinal(e.Released[..Math.Min(10, e.Released.Length)], Upcoming.Today) <= 0))
-            .Select(e => ((int, int)?)(e.Season, e.Number)).ToList();
+        title.Episodes.Where(e => e.Season > 0 && (season is null || e.Season == season) && Upcoming.IsOut(e)).Select(e => ((int, int)?)(e.Season, e.Number)).ToList();
 }

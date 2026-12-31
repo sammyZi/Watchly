@@ -668,7 +668,8 @@ public sealed partial class PlayerView
         Add("picture-in-picture-2", "Mini player (P)", false, TogglePip);
         Add("ellipsis", "More", scaleIdx != 0 || sleepIdx != 0 || session?.WholeFile == true, () => Open(() => more = true));
         if (series is not null) Add("list", "Episodes", false, () => Open(() => { episodesOpen = true; seriesSeason = null; }));
-        if (request.Next is not null) Add("skip-forward", "Next episode (N)", false, PlayNext);
+        // A guest goes on when the leader does.
+        if (request.Next is not null && !party.Guest) Add("skip-forward", "Next episode (N)", false, PlayNext);
         Add(fullscreen ? "minimize" : "maximize", fullscreen ? "Exit full screen (F)" : "Full screen (F)", false, ToggleFullscreen);
         return Place(new StackPanel { Children = { line, row } }, HorizontalAlignment.Stretch, VerticalAlignment.Bottom);
     }
@@ -780,15 +781,18 @@ public sealed partial class PlayerView
     {
         // In percent.
         var watched = seen >= EpisodeLinks.Watched;
-        var art = new Grid { Width = 128, Height = 72, Children = { Controls.Ui.Art(ep.Thumbnail ?? backup, ep.Name, 128, 72, 6, fallback: backup) } };
+        // One not begun yet keeps its picture and name to itself, as on the title's page.
+        var hidden = !here && seen < DetailView.Started && shell.Settings.HideSpoilers;
+        var label = hidden ? $"Episode {ep.Number}" : $"{ep.Number}. {ep.Name}";
+        var art = new Grid { Width = 128, Height = 72, Children = { hidden ? DetailView.SpoilerArt(ep.Thumbnail ?? backup, ep.Name, backup, 128, 72) : Controls.Ui.Art(ep.Thumbnail ?? backup, ep.Name, 128, 72, 6, fallback: backup) } };
         if (seen > 0 && !watched) art.Children.Add(Place(ProgressLine(seen / 100),HorizontalAlignment.Stretch, VerticalAlignment.Bottom));
         // Watched through: a green disc with a tick on the picture, and the word under the name.
         if (watched)
             art.Children.Add(At(Place(new Border { Width = 18, Height = 18, CornerRadius = new CornerRadius(9), Background = Green, Child = WIcon("check", 12) }, HorizontalAlignment.Right, VerticalAlignment.Top), 0, 4, 4));
-        var words = new StackPanel { VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(12, 0, 0, 0), Children = { Lines(WText($"{ep.Number}. {ep.Name}", 14, null, FontWeight.SemiBold), 20, 2) } };
+        var words = new StackPanel { VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(12, 0, 0, 0), Children = { Lines(WText(label, 14, null, FontWeight.SemiBold), 20, 2) } };
         if (watched) words.Children.Add(At(Across(WIcon("check", 13, Green), At(WText("Watched", 12, Green, FontWeight.SemiBold), 4)), 0, 2));
         if (here) words.Children.Add(At(WText("Now playing", 12, White(0xb3), FontWeight.Medium), 0, 2));
-        return At(Tap(new DockPanel { Children = { art, words } }, () => PlayEpisode(ep), $"{ep.Number}. {ep.Name}", 8, new Thickness(6), here ? White(0x1f) : null, give: false), 0, 0, 0, 6);
+        return At(Tap(new DockPanel { Children = { art, words } }, () => PlayEpisode(ep), label, 8, new Thickness(6), here ? White(0x1f) : null, give: false), 0, 0, 0, 6);
     }
 
     /// <summary>
@@ -913,7 +917,7 @@ public sealed partial class PlayerView
         rows.Add(SheetRow("Picture", false, () => Open(() => pictureOpen = true), Scales[scaleIdx].Label));
         rows.Add(SheetRow("Equalizer", false, () => Open(() => equalizerOpen = true), Sound?.Label ?? "Off"));
         rows.Add(SheetRow("Sleep timer", false, CycleSleep, SleepLabel));
-        if (session is not null && !session.Borrowed) rows.Add(SheetRow("Download ahead", false, ToggleWholeFile, session.WholeFile ? "Whole file" : "Next 5 minutes"));
+        if (session is { Borrowed: false } or { Held: true }) rows.Add(SheetRow("Download ahead", false, ToggleWholeFile, session.WholeFile ? "Whole file" : "Next 5 minutes"));
         // Shut, so the numbers it turns on are in sight over the film.
         rows.Add(SheetRow("Stats", false, () => { more = false; ToggleInfo(); }, showInfo ? "On" : "Off"));
         if (session is not null) rows.Add(SheetRow("Save a copy", false, SaveCopy, "To the Downloads tab"));
@@ -1232,6 +1236,9 @@ public sealed partial class PlayerView
         // The one after this in the show's list, for its still; the show's backdrop when there is none.
         var after = titleMeta is { } t && PlayingEpisode is { } now ? t.Episodes.ElementAtOrDefault(t.Episodes.IndexOf(now) + 1) : null;
         var backup = titleMeta?.Wide ?? BackdropUrl;
+        // Spoilers hidden: its number only, over the show's own picture.
+        var hidden = after is not null && shell.Settings.HideSpoilers;
+        var label = hidden ? Search.EpisodeTag(after!.Season, after.Number) : next.Name;
         var play = Tap(new Grid
         {
             Width = NextPlayWidth, Height = 38,
@@ -1239,11 +1246,11 @@ public sealed partial class PlayerView
         }, PlayNext, "Play the next episode (N)", 99, back: Brushes.White);
         var cancel = Tap(WText("Cancel", 14, null, FontWeight.SemiBold), () => { dismissedNext = true; Render(); }, "Cancel", 99, new Thickness(16, 0, 16, 0), White(0x24));
         cancel.Height = 38;
-        var name = Lines(WText(next.Name, 15, null, FontWeight.SemiBold), 20, 2);
+        var name = Lines(WText(label, 15, null, FontWeight.SemiBold), 20, 2);
         name.MaxWidth = 230;
         name.HorizontalAlignment = HorizontalAlignment.Left;
         var words = new StackPanel { Margin = new Thickness(14, 0, 0, 0), VerticalAlignment = VerticalAlignment.Center, Children = { WText("NEXT EPISODE", 11, Muted, FontWeight.Bold), At(name, 0, 4, 0, 10), Across(play, At(cancel, 8)) } };
-        var card = new Border { CornerRadius = new CornerRadius(12), Background = Frozen(Color.FromArgb(0xf2, 0x14, 0x14, 0x14)), Padding = new Thickness(12), Child = Across(Controls.Ui.Art(after?.Thumbnail ?? backup, next.Name, 150, 84, 6, fallback: backup), words) };
+        var card = new Border { CornerRadius = new CornerRadius(12), Background = Frozen(Color.FromArgb(0xf2, 0x14, 0x14, 0x14)), Padding = new Thickness(12), Child = Across(Controls.Ui.Art(hidden ? backup : after?.Thumbnail ?? backup, label, 150, 84, 6, fallback: backup), words) };
         // Clear of the bar while the controls are up, which a mouse brings up far more than a finger does.
         return Appear(At(Place(card, HorizontalAlignment.Right, VerticalAlignment.Bottom), 0, 0, 16, showUi ? 120 : 16), "next", 250, dx: 120);
     }

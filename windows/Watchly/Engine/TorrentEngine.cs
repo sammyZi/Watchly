@@ -264,6 +264,7 @@ public sealed class TorrentEngine
         var now = NetworkSignature();
         if (now == networkSeen) return;
         networkSeen = now;
+        dhtRestarts = 0;
         // Offline: nothing to ask until a network comes.
         if (now.Length == 0 || engine.Torrents.Count == 0) return;
         Log.Torrent("network changed — mapping the port again, waiting for the new network to answer");
@@ -327,30 +328,34 @@ public sealed class TorrentEngine
     }
 
     int watchingDht;
+    /// <summary>Restarts spent since the network last changed or came back: each may be what it was waiting for.</summary>
+    volatile int dhtRestarts;
 
     /// <summary>
     /// DHT finds most of a thin swarm's peers — one release had 4 seeders on its trackers.
     /// Once in a session MonoTorrent's never came up (no UDP socket on the peer port, no "DHT ready"),
     /// and every torrent made do with tracker peers: 60 s and no file list. While torrents run, a DHT
     /// not ready after 15 s is restarted — a fresh listener and engine, from the saved nodes — three
-    /// times at most. Calibration knob: 15 s is long past the usual second it takes to come up.
+    /// times at most on one network, and none while there is no network. Calibration knob: 15 s is long past
+    /// the usual second it takes to come up.
     /// </summary>
     void KeepDhtAlive()
     {
-        if (Interlocked.Exchange(ref watchingDht, 1) == 1) return;
+        if (engine.Settings.DhtEndPoint is not { } endpoint || Interlocked.Exchange(ref watchingDht, 1) == 1) return;
+        Net.OnlineChanged += () => { if (Net.IsOnline) dhtRestarts = 0; };
         _ = Task.Run(async () =>
         {
-            for (var restarts = 0; restarts < 3;)
+            while (true)
             {
                 await Task.Delay(TimeSpan.FromSeconds(15));
-                if (engine.Dht.State == MonoTorrent.Dht.DhtState.Ready || engine.Torrents.Count == 0) continue;
-                restarts++;
-                Log.Warn("torrent", $"DHT {engine.Dht.State} with {engine.Dht.NodeCount} nodes after 15 s — restarting it ({restarts}/3)");
+                if (engine.Dht.State == MonoTorrent.Dht.DhtState.Ready || engine.Torrents.Count == 0 || !Net.IsOnline || NetworkSignature().Length == 0) continue;
+                // Left without its endpoint by a restart that failed half way, it is put back whatever was spent.
+                if (dhtRestarts >= 3 && engine.Settings.DhtEndPoint is not null) continue;
+                dhtRestarts++;
+                Log.Warn("torrent", $"DHT {engine.Dht.State} with {engine.Dht.NodeCount} nodes after 15 s — restarting it ({dhtRestarts}/3)");
                 try
                 {
                     // Off and on again: MonoTorrent builds a new listener and engine only when the endpoint changes.
-                    var endpoint = engine.Settings.DhtEndPoint;
-                    if (endpoint is null) return;
                     await Change(s => s.DhtEndPoint = null);
                     await Change(s => s.DhtEndPoint = endpoint);
                     HookDht();
@@ -476,7 +481,7 @@ public sealed class TorrentEngine
     readonly System.Collections.Concurrent.ConcurrentDictionary<string, Task> leaving = new();
 
     /// <summary>Completes once no removal of this torrent is still in flight.</summary>
-    public Task Settled(string hashHex) => leaving.TryGetValue(hashHex, out var t) ? t : Task.CompletedTask;
+    public Task Settled(string hashHex) => Task.WhenAll(leaving.GetValueOrDefault(hashHex, Task.CompletedTask), pausing.GetValueOrDefault(hashHex, Task.CompletedTask));
 
     public TorrentManager? Find(string hashHex) => leaving.ContainsKey(hashHex)
         ? null
@@ -975,6 +980,24 @@ public sealed class TorrentEngine
         return task;
     }
 
+    /// <summary>A paused download was watched, and the player is gone: paused as it was, and all of it wanted again once it goes on.</summary>
+    internal Task PauseAgain(TorrentManager manager) => pausing[Hex(manager.InfoHashes)] = PauseCore(manager);
+
+    /// <summary>Those, for the next to play from one to wait for (<see cref="Settled"/>). Not among the leaving: it is still the download's.</summary>
+    readonly System.Collections.Concurrent.ConcurrentDictionary<string, Task> pausing = new();
+
+    async Task PauseCore(TorrentManager manager)
+    {
+        try
+        {
+            await manager.PauseAsync();
+            // MonoTorrent pauses one that downloads; still starting, or checking its files, it would have gone on.
+            if (manager.State is not (TorrentState.Paused or TorrentState.Stopped or TorrentState.Error)) await manager.StopAsync(TimeSpan.FromSeconds(1));
+        }
+        catch (Exception e) { Log.Warn("torrent", $"not paused again: {e.Message}"); }
+        if (WindowOf(manager) is { } window) (window.Open, window.Alone) = (true, false);
+    }
+
     /// <summary>Calibration knob: how long the trackers get to hear that this PC has left. The next episode of the same pack waits for it.</summary>
     const double GoodbyeSeconds = 1;
 
@@ -1122,10 +1145,26 @@ public sealed class StreamSession : IAsyncDisposable
         set
         {
             borrowed = value;
-            if (window is not null) window.Open = borrowed || wholeFile;
+            Fetch();
         }
     }
-    bool borrowed, wholeFile;
+
+    /// <summary>That download is paused: only what the player needs is fetched, and it is paused again once the player closes.</summary>
+    public bool Held
+    {
+        get => held;
+        set
+        {
+            held = value;
+            Fetch();
+        }
+    }
+
+    void Fetch()
+    {
+        if (window is not null) (window.Open, window.Alone) = ((borrowed && !held) || wholeFile, borrowed && held);
+    }
+    bool borrowed, held, wholeFile;
 
     /// <summary>The viewer's choice in the player: the whole file, or only the next five minutes.</summary>
     public bool WholeFile
@@ -1134,7 +1173,7 @@ public sealed class StreamSession : IAsyncDisposable
         set
         {
             wholeFile = value;
-            if (window is not null) window.Open = borrowed || wholeFile;
+            Fetch();
         }
     }
     readonly BlockRequester? window;
@@ -1149,9 +1188,10 @@ public sealed class StreamSession : IAsyncDisposable
     /// <summary>
     /// The download sharing this torrent has gone (finished or stopped): the stream owns it
     /// again and removes it when the player closes. Files are deleted then only if they are
-    /// in the stream cache — a download folder holds what the download already saved.
+    /// in the stream cache — a download folder holds what the download already saved. The cache's go
+    /// whatever the setting says once the downloads folder has the film (<paramref name="copied"/>).
     /// </summary>
-    public void TakeBack(bool dropWatchedFile)
+    public void TakeBack(bool dropWatchedFile, bool copied)
     {
         var inCache = Path.GetFullPath(Manager.SavePath)
             .StartsWith(Path.GetFullPath(Paths.StreamCache), StringComparison.OrdinalIgnoreCase);
@@ -1160,11 +1200,13 @@ public sealed class StreamSession : IAsyncDisposable
             deleteFiles = false;
             if (dropWatchedFile) leftover = Manager.Files[FileIndex].DownloadIncompleteFullPath;
         }
+        else if (copied) deleteFiles = true;
         Borrowed = false;
     }
 
-    StreamSession(TorrentManager manager, TorrentMeta meta, int fileIndex, FilmServer server, bool borrowed, bool deleteFiles, BlockRequester? window)
+    StreamSession(TorrentManager manager, TorrentMeta meta, int fileIndex, FilmServer server, bool borrowed, bool held, bool deleteFiles, BlockRequester? window)
     {
+        this.held = held;
         Manager = manager;
         Meta = meta;
         FileIndex = fileIndex;
@@ -1207,29 +1249,31 @@ public sealed class StreamSession : IAsyncDisposable
                 await manager.SetFilePriorityAsync(manager.Files[i], Priority.Highest);
         }
 
-        // Our own torrent: fetch only the window around the playhead, never the whole film.
+        // Our own torrent, or a paused download's: fetch only the window around the playhead, never the whole film.
         // (Its picker was put in when it was added — MonoTorrent only swaps pickers while stopped.)
-        var window = borrowed ? null : engine.WindowOf(manager);
+        var held = borrowed && Downloads.Instance.IsPaused(manager);
+        var window = engine.WindowOf(manager);
         window?.Watch(fileIndex, resuming ? resumeRatio : 0);
-        engine.WindowOf(manager)?.ReadFrom(file);
+        if (window is not null) (window.Open, window.Alone) = (borrowed && !held, held);
+        window?.ReadFrom(file);
         if (manager.State is TorrentState.Stopped or TorrentState.Paused or TorrentState.Error) await manager.StartAsync();
         if (!borrowed) _ = CreateSparseWhenDownloading(manager, file);
         FilmServer server;
         try
         {
             ct.ThrowIfCancellationRequested();
-            server = new FilmServer(manager, file, engine.WindowOf(manager), TorrentEngine.FreePort());
+            server = new FilmServer(manager, file, window, TorrentEngine.FreePort());
         }
-        catch when (!borrowed)
+        catch when (!borrowed || held)
         {
             // Left (or failed) before a session existed to own the torrent: nothing
             // else would ever remove it, and it would download its window until exit.
-            engine.WindowOf(manager)?.StopReading();
-            await engine.Remove(manager, deleteFilesAfter);
+            window?.StopReading();
+            await (held ? engine.PauseAgain(manager) : engine.Remove(manager, deleteFilesAfter));
             throw;
         }
         Log.Stream($"Streaming HTTP ready at {server.Url} for '{file.Path}'");
-        return Current = new StreamSession(manager, meta, fileIndex, server, borrowed, deleteFilesAfter, window) { startRatio = resumeRatio };
+        return Current = new StreamSession(manager, meta, fileIndex, server, borrowed, held, deleteFilesAfter, window) { startRatio = resumeRatio };
     }
 
     [System.Runtime.InteropServices.DllImport("kernel32.dll", SetLastError = true)]
@@ -1451,6 +1495,7 @@ public sealed class StreamSession : IAsyncDisposable
             window?.Watch(FileIndex);
             if (!GoesOn || !TorrentEngine.Instance.HandOver(Manager, deleteFiles, keep)) await TorrentEngine.Instance.Remove(Manager, deleteFiles, keep);
         }
+        else if (Held) await TorrentEngine.Instance.PauseAgain(Manager);
         if (leftover is not null) try { File.Delete(leftover); } catch { }
     }
 }

@@ -277,7 +277,7 @@ public sealed class Downloads
             row.SaveDir = Path.Combine(settings.DownloadDir, Paths.Safe(folder));
 
             if (StreamSession.Current is { } watching && watching.Manager.Torrent?.InfoHashes.V1OrV2.ToHex() == torrent.InfoHashes.V1OrV2.ToHex())
-                watching.Borrowed = true;
+                (watching.Held, watching.Borrowed) = (row.Paused, true);
 
             var hex = torrent.InfoHashes.V1OrV2.ToHex().ToLowerInvariant();
             var cache = Path.Combine(Paths.StreamCache, hex);
@@ -409,7 +409,7 @@ public sealed class Downloads
             // stream cache; the finished file still belongs in the downloads folder.
             if (!path.StartsWith(row.SaveDir, StringComparison.OrdinalIgnoreCase))
             {
-                var target = Path.Combine(row.SaveDir, info.Path.Replace('/', Path.DirectorySeparatorChar));
+                var target = SavedAt(row, i);
                 try
                 {
                     Directory.CreateDirectory(Path.GetDirectoryName(target)!);
@@ -470,14 +470,17 @@ public sealed class Downloads
         double total = wantedFiles.Sum(i => (double)meta.Files[i].Size);
         double have = wantedFiles.Sum(i => meta.Files[i].Size * (m.Files[i].BitField.PercentComplete / 100.0));
         var progress = TorrentEngine.ProgressOf(m);
-        var paused = row.Paused;
+        // Paused, but watched: what the player needs still comes in, and the card says so.
+        var watched = row.Paused && Watching(row) is not null;
+        var paused = row.Paused && !watched;
         var rate = paused ? 0 : progress.Speed;
 
         row.Overall = total > 0 ? Math.Min(100, have / total * 100) : 0;
         if (m.State == TorrentState.Error) row.Error = m.Error?.Exception?.GetBaseException().Message ?? "Disk or network failure";
-        row.Starting = row.Error is null && !paused && (m.State is TorrentState.Metadata or TorrentState.Starting or TorrentState.Hashing || (have <= 0 && rate <= 0));
+        row.Starting = row.Error is null && !row.Paused && (m.State is TorrentState.Metadata or TorrentState.Starting or TorrentState.Hashing || (have <= 0 && rate <= 0));
         row.Stage = row.Error is not null ? "Stopped with an error"
             : paused ? "Paused"
+            : watched ? "Watching"
             : row.Seeding ? "Seeding"
             : m.State switch
             {
@@ -488,7 +491,7 @@ public sealed class Downloads
                 _ => "Starting…",
             };
         row.SizeLine = total > 0 ? $"{Format.Bytes(have)} of {Format.Bytes(total)}" + (paused ? "" : $" · {Format.Speed(rate)}") : "";
-        row.EtaLine = paused || row.Overall >= 100 ? "" : Format.Eta(total - have, rate);
+        row.EtaLine = row.Paused || row.Overall >= 100 ? "" : Format.Eta(total - have, rate);
         row.SwarmLine = $"{progress.Seeds} seeds · {progress.Peers} peers · ↑ {Format.Speed(progress.UploadSpeed)}";
 
         var done = 0;
@@ -503,10 +506,17 @@ public sealed class Downloads
         row.Counts = row.HasQueue ? $"{done} of {row.Wanted.Count}" : "";
     }
 
+    /// <summary>The player, where it plays out of this download's torrent.</summary>
+    static StreamSession? Watching(ActiveDownload row) => StreamSession.Current is { } s && s.Manager == row.Manager ? s : null;
+
+    internal bool IsPaused(TorrentManager manager) => Live.Any(r => r.Manager == manager && r.Paused);
+
     public async Task Pause(ActiveDownload row)
     {
         row.Paused = true;
-        if (row.Manager is not null) try { await row.Manager.PauseAsync(); } catch { }
+        // The film on screen plays on; what is only the download's stops.
+        if (Watching(row) is { } watching) watching.Held = true;
+        else if (row.Manager is not null) try { await row.Manager.PauseAsync(); } catch { }
         Persist();
         Update(row);
     }
@@ -514,7 +524,10 @@ public sealed class Downloads
     public async Task Resume(ActiveDownload row)
     {
         row.Paused = false;
-        if (row.Manager is not null) try { await row.Manager.StartAsync(); } catch (Exception e) { Failed?.Invoke(e.Message); }
+        if (Watching(row) is { } watching) watching.Held = false;
+        else if (row.Manager is not null) try { await row.Manager.StartAsync(); } catch (Exception e) { Failed?.Invoke(e.Message); }
+        // The network may have changed while it was paused: the switch asks only for torrents that run.
+        if (row.Manager is not null) Inside.AskAgain(row.Manager);
         Persist();
         Update(row);
     }
@@ -528,14 +541,18 @@ public sealed class Downloads
         Persist();
         var m = row.Manager;
         if (m is null) return;
-        var watching = StreamSession.Current is { } s && s.Manager == m ? s : null;
+        var watching = Watching(row);
+        // Started from the player, what it has is in the stream cache, and every finished file is in the downloads
+        // folder too by now: the cache's go. Looked at on the disk, not taken from the list: never the only copy.
+        var copied = row.Job.InCache is not null && !row.CopyFailed && row.SavedSet.Count > 0
+            && row.SavedSet.All(i => i < m.Files.Count && new FileInfo(SavedAt(row, i)) is { Exists: true } f && f.Length == m.Files[i].Length);
         // The file being watched is still open in the player; the stream deletes it when done.
         var partials = deleteIncomplete
             ? m.Files.Where((f, i) => !row.SavedSet.Contains(i) && i != watching?.FileIndex).Select(f => f.DownloadIncompleteFullPath).ToList()
             : new List<string>();
         if (watching is null)
         {
-            await TorrentEngine.Instance.Remove(m, false);
+            await TorrentEngine.Instance.Remove(m, copied);
         }
         else
         {
@@ -545,7 +562,8 @@ public sealed class Downloads
             for (var i = 0; i < m.Files.Count; i++)
                 if (i != watching.FileIndex && !watching.Meta.Files[i].IsSubtitle)
                     try { await m.SetFilePriorityAsync(m.Files[i], Priority.DoNotDownload); } catch { }
-            watching.TakeBack(deleteIncomplete && !row.SavedSet.Contains(watching.FileIndex));
+            var saved = row.SavedSet.Contains(watching.FileIndex);
+            watching.TakeBack(deleteIncomplete && !saved, copied && saved);
         }
         foreach (var path in partials)
         {
@@ -629,11 +647,14 @@ public sealed class Downloads
         Update(row);
     }
 
+    /// <summary>Where a finished file is in the downloads folder.</summary>
+    static string SavedAt(ActiveDownload row, int index) => Path.Combine(row.SaveDir, row.Meta!.Files[index].Path.Replace('/', Path.DirectorySeparatorChar));
+
     /// <summary>The finished file for a queue row, for playing straight off disk.</summary>
     public static string? FilePath(ActiveDownload row, int index)
     {
         if (row.Manager is null || row.Meta is null || !row.SavedSet.Contains(index)) return null;
-        var copied = Path.Combine(row.SaveDir, row.Meta.Files[index].Path.Replace('/', Path.DirectorySeparatorChar));
+        var copied = SavedAt(row, index);
         return File.Exists(copied) ? copied : row.Manager.Files[index].DownloadCompleteFullPath;
     }
 

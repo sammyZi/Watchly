@@ -4,14 +4,14 @@ using System.Text.Json.Nodes;
 namespace Watchly.Core;
 
 /// <summary>
-/// core Backup, for this PC: the profile's history, resume points, lists, searches, stats and notifications, and the
-/// settings, as one file. The phone's envelope ("app": "watchly"); "from": "windows", since this app stores its
+/// core Backup, for this PC: the profile's history, resume points, lists, Watched ticks, searches, Home rows, stats and
+/// notifications, and the settings, as one file. The phone's envelope ("app": "watchly"); "from": "windows", since this app stores its
 /// library its own way and the phone's file can't be read into it, nor this one into the phone.
 /// </summary>
 public static class Backup
 {
-    /// <summary>Per profile; the settings are the PC's.</summary>
-    static readonly string[] ProfileKeys = { "torrent-history", "saved", "searches", "episodes", "genres", "watch-log", "inbox", "alerted-counts" };
+    /// <summary>Per profile; the settings are the PC's. A file from before one of these was added leaves what is here.</summary>
+    static readonly string[] ProfileKeys = { "torrent-history", "saved", "marked-watched", "searches", "episodes", "genres", "homeOrder", "homeHidden", "watch-log", "inbox", "alerted-counts" };
     const string Settings = "settings";
 
     public static string Export()

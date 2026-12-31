@@ -31,20 +31,31 @@ public static class Store
         return Path.Combine(Root, safe + ".json");
     }
 
+    /// <summary>Files there, but which could not be read: the next save keeps a copy of one beside it before it writes over it.</summary>
+    static readonly HashSet<string> Unread = new();
+
     public static T Load<T>(string key, T fallback)
     {
         lock (Gate)
         {
-            try
+            var path = PathOf(key);
+            for (var tries = 0; ; tries++)
             {
-                var path = PathOf(key);
-                if (!File.Exists(path)) return fallback;
-                return JsonSerializer.Deserialize<T>(File.ReadAllText(path), Json) ?? fallback;
-            }
-            catch
-            {
-                // Unreadable entry: treat as absent, same as the phone.
-                return fallback;
+                try
+                {
+                    if (!File.Exists(path)) return fallback;
+                    var value = JsonSerializer.Deserialize<T>(File.ReadAllText(path), Json) ?? fallback;
+                    Unread.Remove(path);
+                    return value;
+                }
+                // Held by a backup program or a virus scanner, as in Replace: read as absent, a library was then written over.
+                catch (Exception e) when (tries < 5 && e is IOException or UnauthorizedAccessException) { Thread.Sleep(50); }
+                catch (Exception e)
+                {
+                    // Treated as absent, same as the phone.
+                    if (Unread.Add(path)) Log.Warn("store", $"could not read {Path.GetFileName(path)}: {e.Message}");
+                    return fallback;
+                }
             }
         }
     }
@@ -57,7 +68,9 @@ public static class Store
             var path = PathOf(key);
             var tmp = path + ".tmp";
             File.WriteAllText(tmp, JsonSerializer.Serialize(value, Json));
+            if (Unread.Contains(path) && File.Exists(path)) File.Copy(path, path + ".bad", true);
             Replace(tmp, path);
+            Unread.Remove(path);
         }
     }
 
@@ -89,7 +102,7 @@ public static class Store
     {
         lock (Gate)
         {
-            try { File.Delete(PathOf(key)); } catch { }
+            try { File.Delete(PathOf(key)); File.Delete(PathOf(key) + ".bad"); } catch { }
         }
     }
 
@@ -161,6 +174,21 @@ public static class Store
         lock (Gate) Memory.Remove(Own(key));
     }
 
+    /// <summary><see cref="LoadOwn"/> for the profile <paramref name="id"/>, in use or not. A guest who has left kept nothing.</summary>
+    public static T LoadOf<T>(string id, string key, T fallback)
+    {
+        lock (Gate) return id == profile ? LoadOwn(key, fallback) : id == Profiles.Guest.Id ? fallback : Load(id.Length > 0 ? $"{key}@{id}" : key, fallback);
+    }
+
+    public static void SaveOf<T>(string id, string key, T value)
+    {
+        lock (Gate)
+        {
+            if (id == profile) SaveOwn(key, value);
+            else if (id != Profiles.Guest.Id) Save(id.Length > 0 ? $"{key}@{id}" : key, value);
+        }
+    }
+
     /// <summary>
     /// Every key kept with <see cref="SaveOwn"/>. The first profile's are bare, side by side with the whole app's
     /// (settings, profiles, downloads, caches), so wiping it goes by name: a new per-profile key belongs here too.
@@ -169,7 +197,7 @@ public static class Store
     {
         "torrent-history", "saved", "searches", "episodes", "genres", "marked-watched", "watch-log",
         "homeOrder", "homeHidden", "home-taste", "inbox", "inbox-read", "alerted-counts",
-        "stremio-list-sent", "stremio-addon-changes", "stremio-later",
+        "stremio-list-sent", "stremio-addon-changes", "stremio-later", "stremio-queue", "nuvio-queue",
         "simkl-queue", "simkl-library", "simkl-activities", "mdblist-queue", "mdblist-library", "mdblist-activities",
         "anilist-queue", "anilist-library", "anilist-caught-up", "pin-tries",
     };
@@ -187,7 +215,7 @@ public static class Store
                 Save("genres", new List<string>());
                 return;
             }
-            foreach (var file in Directory.GetFiles(Root, $"*_{id}.json"))
+            foreach (var file in Directory.GetFiles(Root, $"*_{id}.json*"))
             {
                 try { File.Delete(file); } catch { }
             }

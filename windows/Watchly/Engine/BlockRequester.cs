@@ -298,7 +298,7 @@ public sealed class BlockRequester : IStreamingPieceRequester
 
     // Set from any thread.
     volatile int fileIndex = -1;
-    volatile bool open;
+    volatile bool open, alone;
     volatile ITorrentManagerFile? reading;
     volatile int warmFile = -1;
     volatile int[] warmPieces = Array.Empty<int>();
@@ -358,6 +358,12 @@ public sealed class BlockRequester : IStreamingPieceRequester
 
     /// <summary>No window at all: the whole file is wanted, or a download shares the torrent.</summary>
     public bool Open { set => open = value; }
+
+    /// <summary>A paused download is being watched: of its other files nothing but the film's subtitles.</summary>
+    public bool Alone { set => alone = value; }
+    /// <summary>Bigger than any subtitle file: what <see cref="Alone"/> leaves out.</summary>
+    const long SubtitleMax = 10 * MB;
+    bool LeftOut(ITorrentManagerFile f) => alone && f.Length > SubtitleMax && data!.Files.IndexOf(f) != fileIndex;
 
     /// <summary>A file that may download at Low (the next episode, or what Play would open): these pieces of it, its header
     /// and index. At any other priority someone wants it whole.</summary>
@@ -432,7 +438,7 @@ public sealed class BlockRequester : IStreamingPieceRequester
             if (opening && ppm == 0) Bytes(file, 0, AheadBytes, false, true);
         }
         // The film's own subtitles: small, wanted soon, never before what the picture waits for.
-        foreach (var f in data.Files) if (f.Priority >= Priority.Highest && f != file) Pieces(f.StartPieceIndex, f.EndPieceIndex);
+        foreach (var f in data.Files) if (f.Priority >= Priority.Highest && f != file && !LeftOut(f)) Pieces(f.StartPieceIndex, f.EndPieceIndex);
         if (limited)
         {
             var f = data.Files[fileIndex];
@@ -456,7 +462,7 @@ public sealed class BlockRequester : IStreamingPieceRequester
         {
             if (plan.Count >= PlanPieces) break;
             var index = data.Files.IndexOf(f);
-            if (limited && index == fileIndex) continue;
+            if ((limited && index == fileIndex) || LeftOut(f)) continue;
             if (index == warmFile && f.Priority == Priority.Low) foreach (var p in warmPieces) Pieces(p, p);
             else Pieces(f.StartPieceIndex, f.EndPieceIndex);
         }

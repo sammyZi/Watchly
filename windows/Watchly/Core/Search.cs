@@ -502,8 +502,8 @@ public static class Search
         Regex.Match(id, @"^(tt\d+)(?::(\d{1,6}):(\d{1,6}))?$") is not { Success: true } m ? null
             : (m.Groups[1].Value, m.Groups[2].Success ? (int.Parse(m.Groups[2].Value), int.Parse(m.Groups[3].Value)) : null);
 
-    /// <summary>What <paramref name="s"/> finds in its time; nothing if it fails or takes longer, and then it is told to stop.</summary>
-    static async Task<List<Hit>> Answer(Source s, CancellationToken ct)
+    /// <summary>What <paramref name="s"/> finds in its time; null if it fails or takes longer, and then it is told to stop.</summary>
+    static async Task<List<Hit>?> Answer(Source s, CancellationToken ct)
     {
         var sw = Stopwatch.StartNew();
         using var stop = CancellationTokenSource.CreateLinkedTokenSource(ct);
@@ -511,16 +511,16 @@ public static class Search
         List<Hit>? found = null;
         try { found = await s.Find(stop.Token).WaitAsync(stop.Token); } catch { }
         Log($"{s.Name} {sw.ElapsedMilliseconds}ms n={found?.Count.ToString() ?? "FAIL"}");
-        return found ?? new();
+        return found;
     }
 
     /// <summary>
     /// Every enabled addon that streams <paramref name="type"/> for <paramref name="id"/>, and unless
     /// <paramref name="addonsOnly"/> the viewer's media servers and plugins, at once;
     /// <paramref name="progress"/>, if given, hears the merged, ranked list each time another answers.
-    /// One addon being unreachable is the normal case.
+    /// One addon being unreachable is the normal case; <paramref name="onFailed"/> is told of each.
     /// </summary>
-    static async Task<List<Hit>> FromAddons(string type, string id, CancellationToken ct, Lang? lang, Action<List<Hit>>? progress, Func<List<Hit>, List<Hit>> order, bool addonsOnly = false)
+    static async Task<List<Hit>> FromAddons(string type, string id, CancellationToken ct, Lang? lang, Action<List<Hit>>? progress, Func<List<Hit>, List<Hit>> order, bool addonsOnly = false, Action? onFailed = null)
     {
         // Off the caller's thread, the window's: ranking a few hundred releases froze it for a moment per addon.
         await Task.CompletedTask.ConfigureAwait(ConfigureAwaitOptions.ForceYielding);
@@ -542,7 +542,12 @@ public static class Search
         {
             var done = await Task.WhenAny(pending);
             pending.Remove(done);
-            var hits = await done; // Answer: never throws
+            // Answer: never throws
+            if (await done is not { } hits)
+            {
+                onFailed?.Invoke();
+                continue;
+            }
             arrived.Add(hits);
             if (progress is not null && hits.Count > 0 && pending.Count > 0 && !ct.IsCancellationRequested)
                 progress(Combine(arrived));
@@ -595,24 +600,26 @@ public static class Search
         lock (EpisodeMemo)
         {
             if (EpisodeMemo.TryGetValue(key, out var cached)) return cached;
-            var pending = Find().ContinueWith(t =>
+            var whole = true;
+            var pending = Find(() => whole = false).ContinueWith(t =>
             {
                 var hits = t.IsCompletedSuccessfully ? t.Result : new List<Hit>();
-                if (hits.Count == 0) lock (EpisodeMemo) EpisodeMemo.Remove(key);
+                // One that didn't answer may the next time: a list without it isn't kept.
+                if (hits.Count == 0 || !whole) lock (EpisodeMemo) EpisodeMemo.Remove(key);
                 return hits;
             });
             EpisodeMemo[key] = pending;
             return pending;
         }
 
-        async Task<List<Hit>> Find()
+        async Task<List<Hit>> Find(Action failed)
         {
             List<Hit> Order(List<Hit> hits) => RankEpisode(hits, show, season);
             var numbers = title is { NumberedThrough: true } && title.Episodes.Any(e => e.Id == id) ? Meta.AbsoluteNumbers(title.Episodes) : new();
             var at = numbers.FirstOrDefault(n => n.Episode.Id == id);
-            if (at.Episode is null) return await FromAddons(type, id, default, lang, progress, Order);
+            if (at.Episode is null) return await FromAddons(type, id, default, lang, progress, Order, onFailed: failed);
             var near = numbers.Where(n => n.Number == at.Number - 1 || n.Number == at.Number + 1).Select(n => n.Episode.Id).Where(n => n != id).Distinct().ToList();
-            var asked = await Task.WhenAll(new[] { id }.Concat(near).Select(each => FromAddons(type, each, default, lang, null, hits => hits, addonsOnly: each != id)));
+            var asked = await Task.WhenAll(new[] { id }.Concat(near).Select(each => FromAddons(type, each, default, lang, null, hits => hits, addonsOnly: each != id, onFailed: failed)));
             return Order(SameEpisode(asked[0], asked.Skip(1).SelectMany(h => h), at.Episode.Season, at.Episode.Number, at.Number));
         }
     }

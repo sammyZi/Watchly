@@ -113,12 +113,12 @@ public partial class MainWindow : Window
     /// <summary>New episodes of followed series into the Notifications tab, and AniList's unread count for its dot.</summary>
     async Task CheckNotifications()
     {
-        if (Who is null || Who.IsGuest) return;
+        if (Who is null) return;
         var who = Who;
-        if (Settings.EpisodeAlerts && !KidsMode.On)
+        if (Settings.EpisodeAlerts)
         {
             var before = Inbox.Items.Count;
-            try { await NewEpisodes.Check(HistoryList, SavedList, () => Who == who); } catch (Exception ex) { Log.Warn("inbox", $"episode check failed: {ex.Message}"); }
+            try { await NewEpisodes.Check(); } catch (Exception ex) { Log.Warn("inbox", $"episode check failed: {ex.Message}"); }
             if (Who == who && Inbox.Items.Count > before && Inbox.Items.FirstOrDefault() is { } latest) Toast($"{latest.Title} — {latest.Text}");
         }
         await AniList.CountUnread();
@@ -289,7 +289,7 @@ public partial class MainWindow : Window
         AniList.Load(profile.Id, profile.IsGuest);
         KidsMode.Use(profile);
         // Pages built for the last profile read its library; start again from Home.
-        // ponytail: the old tab views stay subscribed to the shell's events; switching is rare, unhook them if it ever shows.
+        // ponytail: Library, Downloads, Settings and Notifications stay subscribed to the shell's events, but do nothing unseen; unhook them if it ever shows.
         foreach (var page in Layers.Children.OfType<FrameworkElement>().ToList()) CloseLayer(page);
         foreach (var view in tabViews.Values) (view as IDisposable)?.Dispose();
         tabViews.Clear();
@@ -1501,6 +1501,8 @@ public partial class MainWindow : Window
         var i = Meta.IndexOfEpisode(list, meta.Files[index].Name, meta.Files[index].Path);
         if (i < 0 || i + 1 >= list.Count) return null;
         var next = list[i + 1];
+        // Not out yet: there is nothing to find, and the button said there was.
+        if (!Upcoming.IsOut(next)) return null;
         return ($"{Search.EpisodeTag(next.Season, next.Number)} · {next.Name}", () => FindEpisode(detail, next));
     }
 
@@ -1615,6 +1617,7 @@ public partial class MainWindow : Window
         HistoryList = History.Load();
         SavedList = Saved.Load();
         Links = EpisodeLinks.Load();
+        Marks.Load();
         Theme.Apply(Settings.ThemeMode);
         Theme.SetAmoled(Settings.Amoled);
         Theme.SetAccent(Settings.Accent);

@@ -209,18 +209,21 @@ public static class History
 
     /// <summary>
     /// Where a series was left on this PC (core continueEpisode): the episode played last if it was stopped part-way,
-    /// else the one after it. Null when nothing of it was played, or it was the last.
+    /// else the one after it. Null when nothing of it was played, or it was the last. One in <paramref name="ticked"/>
+    /// (<see cref="Marks"/>) is done with, however little of it was played.
     /// </summary>
-    public static Episode? ContinueEpisode(Title show, IEnumerable<HistoryItem> items, Dictionary<string, string> links)
+    public static Episode? ContinueEpisode(Title show, IEnumerable<HistoryItem> items, Dictionary<string, string> links, StremioLibrary? ticked = null)
     {
+        var marked = ticked?.Episodes.GetValueOrDefault(show.Imdb);
+        bool Ticked(Episode e) => marked?.Contains((e.Season, e.Number)) == true;
         foreach (var item in items.Where(h => h.Imdb == show.Imdb && h.LastFileIndex is not null).OrderByDescending(h => h.PlayedAt(h.LastFileIndex!.Value)))
         {
             var i = item.LastFileIndex!.Value;
             var at = IndexIn(show.Episodes, item, i);
             if (at < 0) at = show.Episodes.FindIndex(e => links.TryGetValue(e.Id, out var uri) && uri == item.Uri);
             if (at < 0) continue;
-            var done = item.DurationOf(i) is > 0 and var of && (item.PositionOf(i) ?? 0) / of * 100 >= EpisodeLinks.Watched;
-            return done ? show.Episodes.Skip(at + 1).FirstOrDefault(e => e.Season > 0) : show.Episodes[at];
+            var done = Ticked(show.Episodes[at]) || (item.DurationOf(i) is > 0 and var of && (item.PositionOf(i) ?? 0) / of * 100 >= EpisodeLinks.Watched);
+            return done ? show.Episodes.Skip(at + 1).FirstOrDefault(e => e.Season > 0 && !Ticked(e)) : show.Episodes[at];
         }
         return null;
     }
@@ -446,6 +449,9 @@ public static class Upcoming
     public static string Today => DateTime.UtcNow.ToString("yyyy-MM-dd", Inv);
 
     static string? Day(string? iso) => iso is { Length: >= 10 } ? iso[..10] : null;
+
+    /// <summary>Released by today, or nothing says when.</summary>
+    public static bool IsOut(Episode e) => Day(e.Released) is not { } d || string.CompareOrdinal(d, Today) <= 0;
 
     /// <summary>From <paramref name="today"/> to <paramref name="until"/>, soonest first; specials left out.</summary>
     public static List<Coming> Ahead(IEnumerable<Title> titles, string today, string until) => titles.SelectMany(t =>
@@ -814,6 +820,12 @@ public static class Profiles
         var set = clean.Length == 4;
         return Write(Load().Select(p => p.Id == id ? p with { Pin = set ? clean : null, Hint = set && hint.Trim() is { Length: > 0 } h ? h : null } : p).ToList()).FirstOrDefault(p => p.Id == id);
     }
+
+    /// <summary>
+    /// core guard: whose PIN Guest, a new profile and changing an unlocked one ask for — with a kids profile here, each was
+    /// a way out of it. Null, and nothing asked, where there is no kids profile or no grown-up set a PIN.
+    /// </summary>
+    public static Profile? Guard(IReadOnlyCollection<Profile> all) => all.Any(p => p.Kids) ? all.FirstOrDefault(p => !p.Kids && p.Pin is not null) : null;
 
     /// <summary>How long the <paramref name="wrong"/>th wrong PIN in a row shuts the box: not at all for four, then 30 seconds, doubling up to 15 minutes. In ms.</summary>
     public static long PinWait(int wrong) => wrong < 5 ? 0 : Math.Min(30_000L << Math.Min(wrong - 5, 5), 900_000L);

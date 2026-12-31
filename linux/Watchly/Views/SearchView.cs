@@ -17,7 +17,7 @@ namespace Watchly.Views;
 /// Streams switch that asks the viewer's addons for a film by name, or plays a pasted link.
 /// With nothing asked yet it is somewhere to look around (mobile Pages.kt SearchScreen).
 /// </summary>
-public sealed class SearchView : UserControl
+public sealed class SearchView : UserControl, IDisposable
 {
     static readonly (string? Value, string Label)[] Kinds = { (null, "Films & series"), ("movie", "Films only"), ("tv", "Series only") };
     static readonly string[] KidsGenres = { "Animation", "Family", "Adventure", "Fantasy" };
@@ -93,19 +93,8 @@ public sealed class SearchView : UserControl
             if (e.Key == Key.Enter) { recent = Searches.Remember(input.Text ?? ""); BuildChips(); debounce.Stop(); Run(); }
         }, RoutingStrategies.Tunnel);
         debounce.Tick += (_, _) => { debounce.Stop(); Run(); };
-        Net.OnlineChanged += () => Dispatcher.UIThread.Post(() =>
-        {
-            if (!Net.IsOnline) return;
-            if (titles is { Count: 0 }) Run();
-            if (around is not null && popular.Content is null) LoadPopular();
-        });
-        // A kids profile's titles held to the family list once it is in.
-        KidsMode.Changed += () => Dispatcher.UIThread.Post(() =>
-        {
-            if (!KidsMode.On) return;
-            Run();
-            if (around is not null) LoadPopular();
-        });
+        Net.OnlineChanged += OnOnline;
+        KidsMode.Changed += OnKids;
         void Focus() => Dispatcher.UIThread.Post(() => input.Focus(), DispatcherPriority.Input);
         // WPF's IsVisibleChanged fires on first showing too; here the first showing is the attach.
         AttachedToVisualTree += (_, _) => { if (IsVisible) Focus(); };
@@ -114,6 +103,29 @@ public sealed class SearchView : UserControl
         BuildTrailing();
         BuildChips();
         Run();
+    }
+
+    void OnOnline() => Dispatcher.UIThread.Post(() =>
+    {
+        if (!Net.IsOnline) return;
+        if (titles is { Count: 0 }) Run();
+        if (around is not null && popular.Content is null) LoadPopular();
+    });
+
+    /// <summary>A kids profile's titles held to the family list once it is in.</summary>
+    void OnKids() => Dispatcher.UIThread.Post(() =>
+    {
+        if (!KidsMode.On) return;
+        Run();
+        if (around is not null) LoadPopular();
+    });
+
+    /// <summary>Another profile's page takes over: this one went on searching behind it.</summary>
+    public void Dispose()
+    {
+        Net.OnlineChanged -= OnOnline;
+        KidsMode.Changed -= OnKids;
+        debounce.Stop();
     }
 
     string Query => (input.Text ?? "").Trim();

@@ -36,20 +36,20 @@ public sealed partial class DetailView
     // ── Spoilers ──
 
     /// <summary>core STARTED, in percent: below this an episode hasn't been begun.</summary>
-    const double Started = 2;
+    internal const double Started = 2;
     /// <summary>Hidden episodes shown after all, by id.</summary>
     readonly HashSet<string> peeked = new();
 
     bool IsHidden(Episode ep, double seen) => shell.Settings.HideSpoilers && seen < Started && !peeked.Contains(ep.Id);
 
     /// <summary>An episode's picture, blurred past telling. Drawn past its edges, which a blur makes see-through, and cut back to them.</summary>
-    static FrameworkElement SpoilerArt(string? url, string name, string? fallback)
+    internal static FrameworkElement SpoilerArt(string? url, string name, string? fallback, double width = 132, double height = 74)
     {
-        var art = Ui.Art(url, name, 172, 114, 0, 264, fallback);
+        var art = Ui.Art(url, name, width + 40, height + 40, 0, 264, fallback);
         art.Margin = new Thickness(-20);
         art.Effect = new System.Windows.Media.Effects.BlurEffect { Radius = 30 };
         // Kept as drawn, or the blur would be worked out again with every frame of a scroll.
-        return new Grid { Width = 132, Height = 74, Clip = new RectangleGeometry(new Rect(0, 0, 132, 74), 6, 6), CacheMode = new BitmapCache(), Children = { art } };
+        return new Grid { Width = width, Height = height, Clip = new RectangleGeometry(new Rect(0, 0, width, height), 6, 6), CacheMode = new BitmapCache(), Children = { art } };
     }
 
     // ── A copy already here ──

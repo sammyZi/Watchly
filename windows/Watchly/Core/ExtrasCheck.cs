@@ -183,6 +183,48 @@ static class ExtrasCheck
         var today = DateTime.UtcNow;
         Eq(string.Join(" ", KeptAnswers.TooMuch(new[] { ("old", today.AddDays(-181), 1L), ("b", today.AddDays(-2), 60L), ("a", today.AddDays(-1), 60L), ("c", today.AddDays(-3), 60L) }, today, 150)), "c old", "kept: so much, and so long");
 
+        // ── Whose PIN a kids profile's ways out ask for ──
+        Profile open = new() { Id = "a" }, locked = new() { Id = "b", Pin = "1234" }, kid = new() { Id = "c", Kids = true, Pin = "1111" };
+        Eq((Profiles.Guard(new[] { kid, open, locked })?.Id, Profiles.Guard(new[] { open, locked }), Profiles.Guard(new[] { open, kid })), ("b", null, null), "guard: a grown-up's PIN, and only with a kids profile");
+
+        // ── What Play offers on a series ──
+        var show = new Title { Imdb = "tt1", Kind = "tv", Episodes = Enumerable.Range(1, 5).Select(n => new Episode { Id = $"tt1:1:{n}", Season = 1, Number = n }).ToList() };
+        var third = new HistoryItem { Uri = "x", Imdb = "tt1", Kind = "tv", LastFileIndex = 0, Files = new() { new() { Index = 0, Name = "Show.S01E03.mkv", Path = "Show.S01E03.mkv", IsVideo = true } }, Positions = new() { [0] = 300 }, Durations = new() { [0] = 1000 } };
+        string? Offered(params (int, int)[] ticked) => History.ContinueEpisode(show, new[] { third }, new(), StremioLibrary.Empty with { Episodes = new() { ["tt1"] = ticked.ToHashSet() } })?.Id;
+        Eq((Offered(), Offered((1, 3)), Offered((1, 3), (1, 4)), Offered((1, 1))), ("tt1:1:3", "tt1:1:4", "tt1:1:5", "tt1:1:3"), "play: where it was left, and past what was ticked there");
+        Eq((Upcoming.IsOut(new Episode { Released = "2001-01-01" }), Upcoming.IsOut(new Episode { Released = "2999-01-01" }), Upcoming.IsOut(new Episode())), (true, false, true), "next: not an episode still to come out");
+
+        // ── Changes an account hasn't heard of ──
+        var heard = new List<string>();
+        HttpRequestException? trouble = null;
+        var box = new Outbox("smoke-queue", (row, _) =>
+        {
+            if (trouble is not null) throw trouble;
+            heard.Add(row["n"]!.ToString());
+            return Task.CompletedTask;
+        });
+        bool Sent() { try { box.Flush("smoke").GetAwaiter().GetResult(); return true; } catch (HttpRequestException) { return false; } }
+        box.Clear("smoke");
+        foreach (var n in new[] { 1, 2, 3 }) box.Add("smoke", new JsonObject { ["n"] = n });
+        trouble = new HttpRequestException("no network");
+        Eq((Sent(), Store.LoadOf("smoke", "smoke-queue", new List<string>()).Count), (false, 3), "queue: kept, on disk, while there is no network");
+        trouble = null;
+        Eq((Sent(), string.Join(",", heard)), (true, "1,2,3"), "queue: sent in order");
+        box.Add("smoke", new JsonObject { ["n"] = 4 });
+        trouble = new HttpRequestException("no", null, HttpStatusCode.BadRequest);
+        Eq((Sent(), Store.LoadOf("smoke", "smoke-queue", new List<string>()).Count), (true, 0), "queue: a final no is dropped");
+        Store.Remove("smoke-queue@smoke");
+
+        // ── A file that can't be read ──
+        var half = Path.Combine(Store.Root, "smoke-broken.json");
+        Directory.CreateDirectory(Store.Root);
+        File.WriteAllText(half, "{ half");
+        Eq(Store.Load("smoke-broken", 7), 7, "store: unreadable, as if absent");
+        Store.Save("smoke-broken", 8);
+        Eq((Store.Load("smoke-broken", 7), File.Exists(half + ".bad") ? File.ReadAllText(half + ".bad") : null), (8, "{ half"), "store: a copy kept before it is written over");
+        Store.Remove("smoke-broken");
+        Eq(File.Exists(half + ".bad"), false, "store: removed with its copy");
+
         // ── A network that went and came back ──
         try { Eq(Task.Run(AskedAgain).GetAwaiter().GetResult(), (1, 2, true), "network back: MonoTorrent's own ask is dropped, ours reaches the tracker and DHT"); }
         catch (Exception e) { failed.Add($"network back: {e.GetBaseException().Message}"); }

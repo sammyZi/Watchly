@@ -895,9 +895,13 @@ public sealed partial class PlayerView : UserControl, IDisposable, IPartyPlayer
 
     static string SizeName(string key) => char.ToUpperInvariant(key[0]) + key[1..];
 
+    /// <summary>The subtitles that were on when they were turned off: what C turns on again.</summary>
+    int offSub = -1;
+
     /// <summary>A subtitle track (-1: off), with the audio checked after: see <see cref="KeepAudio"/>.</summary>
     void SetSub(int id)
     {
+        if (id < 0 && player.Spu is >= 0 and var was) offSub = was;
         pickedSub = id;
         try { player.SetSpu(id); } catch { }
         KeepAudio("a subtitle change");
@@ -1157,7 +1161,7 @@ public sealed partial class PlayerView : UserControl, IDisposable, IPartyPlayer
 
     bool SkipIntroVisible => started && duration > 0 && !Preparing && !locked && !SheetOpen && !UpNextVisible && OnNow is not null;
 
-    bool UpNextVisible => request.Next is not null && !dismissedNext && Sleep[sleepIdx] >= 0 && duration > 0 && duration - current <= UpNextSeconds * 1000;
+    bool UpNextVisible => request.Next is not null && !party.Guest && !dismissedNext && Sleep[sleepIdx] >= 0 && duration > 0 && duration - current <= UpNextSeconds * 1000;
 
     // ── Sleep timer and subtitle timing — the phone's and the TV's ──────────
 
@@ -1380,8 +1384,13 @@ public sealed partial class PlayerView : UserControl, IDisposable, IPartyPlayer
     void PlayNext()
     {
         if (request.Next is not { } next || party.Guest) return;
+        // Next late in an episode is done with it: an anime's ending and preview are skipped before the watched mark.
+        if (duration > 0 && current >= duration * NextFinishes) current = duration;
         Leave(next.Go);
     }
+
+    /// <summary>Next pressed this far in counts the episode watched, as on the phone.</summary>
+    const double NextFinishes = 0.7;
 
     /// <summary>On to another episode.</summary>
     void Leave(Func<Task> go)
@@ -1714,9 +1723,9 @@ public sealed partial class PlayerView : UserControl, IDisposable, IPartyPlayer
         }
         else
         {
-            var first = tracks[0];
-            SetSub(first.Id);
-            ShowHud($"Subtitles: {FriendlySub(first.Name, first.Id)}", icon: "captions");
+            var back = tracks[Math.Max(0, tracks.FindIndex(t => t.Id == offSub))];
+            SetSub(back.Id);
+            ShowHud($"Subtitles: {FriendlySub(back.Name, back.Id)}", icon: "captions");
         }
         Render();
     }
@@ -2011,7 +2020,7 @@ public sealed partial class PlayerView : UserControl, IDisposable, IPartyPlayer
             var run = OnBar(s).FirstOrDefault(d => d.From <= pos && pos < d.To);
             SetInfo("Ahead", duration > 0 ? $"{Span((run.To - pos) * duration / 1000.0)} downloaded" : "—");
             SetInfo("Pieces", $"{have} / {total} · {Format.Bytes(m.Torrent?.PieceLength ?? 0)}");
-            SetInfo("Fetching", s.Borrowed ? "Whole file (download)" : s.WholeFile ? "Whole file" : "Next 5 minutes");
+            SetInfo("Fetching", s.Borrowed && !s.Held ? "Whole file (download)" : s.WholeFile ? "Whole file" : "Next 5 minutes");
         }
         else
         {

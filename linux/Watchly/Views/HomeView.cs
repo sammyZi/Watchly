@@ -265,7 +265,8 @@ public sealed class HomeView : UserControl, IDisposable
 
     static double HeroHeight(double page) => Math.Max(420, page * 0.82);
 
-    static bool InProgress(HistoryItem item) => item.LastFileIndex is int i && item.ResumeRatio(i) < 0.9;
+    /// <summary>For Continue watching: neither only looked at, nor seen to its end (mobile Home.kt inProgress).</summary>
+    static bool InProgress(HistoryItem item) => item.Ratio is > 0.02 and < 0.95;
 
     static string? ResumeStamp(HistoryItem item)
     {

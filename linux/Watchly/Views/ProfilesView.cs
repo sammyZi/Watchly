@@ -109,12 +109,12 @@ public sealed class ProfilesView : UserControl
         var tiles = new StackPanel { Orientation = Orientation.Horizontal, HorizontalAlignment = HorizontalAlignment.Center };
         foreach (var p in profiles)
             tiles.Children.Add(Tile(p.Name, Avatar(p, 130), managing ? "edit-2" : p.Pin is not null ? "lock" : null, () => Open(p)));
-        if (!managing) tiles.Children.Add(Tile("Guest", Avatar(Profiles.Guest, 130), null, () => onPick(Profiles.Guest)));
+        if (!managing) tiles.Children.Add(Tile("Guest", Avatar(Profiles.Guest, 130), null, () => Locked(Profiles.Guard(profiles), () => onPick(Profiles.Guest))));
         if (!managing && profiles.Count < Profiles.Most)
         {
             var plus = Ui.Card(Ui.Glyph("plus", 48, "Muted"), "Surface", 16);
             plus.Width = plus.Height = 130;
-            tiles.Children.Add(Tile("Add profile", plus, null, () => Go(Mode.Edit)));
+            tiles.Children.Add(Tile("Add profile", plus, null, () => Locked(Profiles.Guard(profiles), () => Go(Mode.Edit))));
         }
 
         var buttons = new StackPanel { Orientation = Orientation.Horizontal, HorizontalAlignment = HorizontalAlignment.Center, Margin = new Thickness(0, 48, 0, 0) };
@@ -133,18 +133,21 @@ public sealed class ProfilesView : UserControl
 
     void Open(Profile p)
     {
-        toEdit = mode == Mode.Manage;
-        if (p.Pin is not null) Go(Mode.Pin, p);
-        else Unlocked(p);
+        var own = p.Pin is not null ? p : null;
+        // Under Manage profiles: a locked one is changed or deleted only with its PIN too, any other with the guard's.
+        if (mode == Mode.Manage) Locked(own ?? Profiles.Guard(profiles), () => Go(Mode.Edit, p));
+        else Locked(own, () => onPick(p));
     }
 
-    /// <summary>Picked under Manage profiles: a locked one is changed or deleted only with its PIN too.</summary>
-    bool toEdit;
+    /// <summary>What the PIN being asked for opens.</summary>
+    Action unlocked = () => { };
 
-    void Unlocked(Profile p)
+    /// <summary><paramref name="then"/>, once <paramref name="by"/>'s PIN is right; at once where there is none to ask.</summary>
+    void Locked(Profile? by, Action then)
     {
-        if (toEdit) Go(Mode.Edit, p);
-        else onPick(p);
+        unlocked = then;
+        if (by is null) then();
+        else Go(Mode.Pin, by);
     }
 
     /// <summary>A face over a name; the name lights up under the pointer, as the TV's does under focus.</summary>
@@ -333,7 +336,7 @@ public sealed class ProfilesView : UserControl
             if (pin.Length < 4) return;
             if (Profiles.TryPin(p.Id, pin))
             {
-                Unlocked(p);
+                unlocked();
                 return;
             }
             wrong = true;

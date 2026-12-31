@@ -211,6 +211,8 @@ public static class Nuvio
                 ["access"] = next.Access, ["refresh"] = next.Refresh, ["expires"] = next.Expires, ["email"] = next.Email,
                 ["profile"] = next.Profile, ["addons"] = next.Addons, ["profileName"] = next.ProfileName,
             }.ToJsonString());
+        // The next account signed in to is not the one these were for.
+        if (next is null) Queue.Clear(owner);
         if (owner != profile) return;
         session = next;
         if (next is null) Library = StremioLibrary.Empty;
@@ -236,7 +238,7 @@ public static class Nuvio
         return text;
     }
 
-    sealed class NuvioRefused(int code, string body, TimeSpan? wait) : HttpRequestException(code == 429 ? Busy(wait) : Error(body) ?? $"Nuvio answered {code}")
+    sealed class NuvioRefused(int code, string body, TimeSpan? wait) : HttpRequestException(code == 429 ? Busy(wait) : Error(body) ?? $"Nuvio answered {code}", null, (System.Net.HttpStatusCode)code)
     {
         public int Code { get; } = code;
     }
@@ -297,15 +299,26 @@ public static class Nuvio
         _ = Task.Run(async () => { try { await Send(HttpMethod.Post, "/auth/v1/logout", new JsonObject(), gone); } catch { } });
     }
 
-    /// <summary>A refused refresh means the session was ended there: signed out here too.</summary>
-    static async Task<NuvioSession?> Refreshed(string owner)
+    static readonly SemaphoreSlim renewing = new(1, 1);
+
+    /// <summary>A new session for <paramref name="owner"/>, null once signed out.</summary>
+    /// <param name="used">The one found wanting. A refresh token works once: of two callers at the same time the second takes what the first got.</param>
+    static async Task<NuvioSession?> Refreshed(string owner, NuvioSession used)
     {
-        if (Current(owner) is not { } old) return null;
+        await renewing.WaitAsync().ConfigureAwait(false);
+        try { return Current(owner) is not { } now ? null : now.Refresh != used.Refresh ? now : await Renew(owner, now).ConfigureAwait(false); }
+        finally { renewing.Release(); }
+    }
+
+    /// <summary>A refused refresh means the session was ended there: signed out here too.</summary>
+    static async Task<NuvioSession?> Renew(string owner, NuvioSession old)
+    {
         try
         {
             var next = ParseSession(await Send(HttpMethod.Post, "/auth/v1/token?grant_type=refresh_token", new JsonObject { ["refresh_token"] = old.Refresh }, null).ConfigureAwait(false), Store.Now);
-            if (next is null) return null;
-            var kept = old with { Access = next.Access, Refresh = next.Refresh, Expires = next.Expires };
+            // As it is by now: signed out meanwhile, or another of its profiles chosen.
+            if (next is null || Current(owner) is not { } still) return null;
+            var kept = still with { Access = next.Access, Refresh = next.Refresh, Expires = next.Expires };
             Save(kept, owner);
             return kept;
         }
@@ -320,13 +333,13 @@ public static class Nuvio
     static async Task<string?> Rpc(string name, JsonObject body, string owner, bool profiled = true)
     {
         if (Current(owner) is not { } now) return null;
-        var s = now.Expires - Store.Now < 60_000 ? await Refreshed(owner).ConfigureAwait(false) : now;
+        var s = now.Expires - Store.Now < 60_000 ? await Refreshed(owner, now).ConfigureAwait(false) : now;
         if (s is null) return null;
         if (profiled) body["p_profile_id"] = s.Profile;
         try { return await Send(HttpMethod.Post, $"/rest/v1/rpc/{name}", body, s).ConfigureAwait(false); }
         catch (NuvioRefused e) when (e.Code == 401)
         {
-            if (await Refreshed(owner).ConfigureAwait(false) is not { } again) return null;
+            if (await Refreshed(owner, s).ConfigureAwait(false) is not { } again) return null;
             return await Send(HttpMethod.Post, $"/rest/v1/rpc/{name}", body, again).ConfigureAwait(false);
         }
     }
@@ -356,6 +369,8 @@ public static class Nuvio
         var owner = profile;
         try
         {
+            // First, or what comes back undoes what was changed here with no network.
+            await Queue.Flush(owner).ConfigureAwait(false);
             var progress = await Rpc("sync_pull_watch_progress", new JsonObject { ["p_limit"] = 200 }, owner).ConfigureAwait(false);
             var watched = await AllPages(i => Rpc("sync_pull_watched_items", new JsonObject { ["p_page"] = i + 1, ["p_page_size"] = Page }, owner)).ConfigureAwait(false);
             var library = await AllPages(i => Rpc("sync_pull_library", new JsonObject { ["p_limit"] = Page, ["p_offset"] = i * Page }, owner)).ConfigureAwait(false);
@@ -405,7 +420,7 @@ public static class Nuvio
     public static async Task<int> ImportAddons()
     {
         if (session is not { } s) throw new HttpRequestException("Not signed in to Nuvio");
-        if (s.Expires - Store.Now < 60_000) s = await Refreshed(profile).ConfigureAwait(false) ?? throw new HttpRequestException("Signed out of Nuvio");
+        if (s.Expires - Store.Now < 60_000) s = await Refreshed(profile, s).ConfigureAwait(false) ?? throw new HttpRequestException("Signed out of Nuvio");
         var got = await Send(HttpMethod.Get, $"/rest/v1/addons?select=url,enabled&profile_id=eq.{s.Addons}&order=sort_order", null, s).ConfigureAwait(false);
         var added = 0;
         foreach (var row in Rows(got))
@@ -418,16 +433,35 @@ public static class Nuvio
         return added;
     }
 
-    /// <summary>Fire and forget, so Nuvio being down never troubles playback.</summary>
-    static void Push(string name, JsonObject body)
+    static readonly Outbox Queue = new("nuvio-queue", async (row, owner) =>
+    {
+        // One that waited says whose it is: another of the account's profiles may have been chosen since.
+        var sent = await Rpc(Str(row["name"])!, (JsonObject)row["body"]!, owner, profiled: false).ConfigureAwait(false);
+        // Null with the session still there: it couldn't be renewed just now.
+        if (sent is null && Current(owner) is not null) throw new HttpRequestException("not now");
+    });
+
+    // Back online: what couldn't be sent goes.
+    static Nuvio() => Net.OnlineChanged += () => { if (Net.IsOnline) Flush(); };
+
+    static void Flush()
     {
         if (session is null) return;
         var owner = profile;
         _ = Task.Run(async () =>
         {
-            try { await Rpc(name, body, owner); }
-            catch (Exception e) { Log.Warn("nuvio", $"{name}: {e.Message}"); }
+            try { await Queue.Flush(owner); }
+            catch (Exception e) { Log.Warn("nuvio", $"waiting to be sent: {e.Message}"); }
         });
+    }
+
+    /// <summary>In the background, so Nuvio being down never troubles playback; what doesn't go through waits in the <see cref="Queue"/>.</summary>
+    static void Push(string name, JsonObject body)
+    {
+        if (session is not { } s) return;
+        body["p_profile_id"] = s.Profile;
+        Queue.Add(profile, new JsonObject { ["name"] = name, ["body"] = body });
+        Flush();
     }
 
     static string TypeOf(string? kind) => kind == "movie" ? "movie" : "series";
@@ -445,7 +479,13 @@ public static class Nuvio
             ["position"] = (long)(seconds * 1000), ["duration"] = (long)(duration * 1000), ["last_watched"] = now,
         };
         if (ep is { } x) { entry["season"] = x.Season; entry["episode"] = x.Episode; }
-        Push("sync_push_watch_progress", new JsonObject { ["p_entries"] = new JsonArray(entry) });
+        // Not kept if it can't go: Pull sends this PC's spots itself, and only where Nuvio has no newer one.
+        var owner = profile;
+        _ = Task.Run(async () =>
+        {
+            try { await Rpc("sync_push_watch_progress", new JsonObject { ["p_entries"] = new JsonArray(entry) }, owner); }
+            catch (Exception ex) { Log.Warn("nuvio", $"spot: {ex.Message}"); }
+        });
     }
 
     /// <summary>A film or an episode finished: watched there, and no longer part-way.</summary>

@@ -44,6 +44,8 @@ public sealed partial class DetailView : UserControl, IDisposable
     List<Hit>? sources;
     string? sourceKey;
     Episode? picked;
+    /// <summary>It was picked here by hand, so ticking it watched leaves it picked.</summary>
+    bool chosen;
     int? season;
     bool wholeSeason;
     string? wanted;
@@ -71,7 +73,7 @@ public sealed partial class DetailView : UserControl, IDisposable
         cinematic = shell.Settings.Cinematic && (seed.Wide ?? seed.Poster) is not null;
         if (seed.Kind == "tv")
         {
-            picked = GuessEpisode(seed.Imdb, shell.EpisodeProgress(title.Episodes, title.Imdb));
+            picked = title.Episodes.Count > 0 ? UpNext() : GuessEpisode(seed.Imdb, shell.EpisodeProgress(title.Episodes, title.Imdb));
             season = picked.Season;
         }
 
@@ -159,12 +161,28 @@ public sealed partial class DetailView : UserControl, IDisposable
     void Follow()
     {
         if (title.Kind != "tv" || title.Episodes.Count == 0) return;
-        var at = History.ContinueEpisode(title, shell.HistoryList, shell.Links);
+        var at = LeftAt();
         var was = leftAt;
         leftAt = at?.Id ?? "";
         if (was is null || at is null || at.Id == was || at.Id == picked?.Id) return;
-        (picked, season, hundred, wholeSeason) = (at, at.Season, null, false);
+        GoTo(at);
+    }
+
+    void GoTo(Episode ep)
+    {
+        (picked, chosen, season, hundred, wholeSeason) = (ep, false, ep.Season, null, false);
         FindReleases();
+    }
+
+    /// <summary>Where the series was left here. Not a spot that another device has finished since: there, the show moved on.</summary>
+    Episode? LeftAt() => History.ContinueEpisode(title, shell.HistoryList.Where(h => !Trackers.Synced.FinishedSince(h)), shell.Links, Marks.Library);
+
+    /// <summary>What Play offers first: where the series was left, else the first episode not watched.</summary>
+    Episode UpNext()
+    {
+        if (LeftAt() is { } at) return at;
+        var progress = shell.EpisodeProgress(title.Episodes, title.Imdb);
+        return title.Episodes.FirstOrDefault(e => e.Season > 0 && progress.GetValueOrDefault(e.Id) < EpisodeLinks.Watched) ?? title.Episodes[0];
     }
 
     public void Dispose()
@@ -297,11 +315,10 @@ public sealed partial class DetailView : UserControl, IDisposable
         title = full;
         if (title.Kind == "tv" && title.Episodes.Count > 0)
         {
-            var progress = shell.EpisodeProgress(title.Episodes, title.Imdb);
-            var next = title.Episodes.FirstOrDefault(e => e.Season > 0 && progress.GetValueOrDefault(e.Id) < EpisodeLinks.Watched) ?? title.Episodes[0];
             // Swap the S01E01 guess for the real next episode once Cinemeta answers.
             if (picked is null || string.IsNullOrEmpty(picked.Name))
             {
+                var next = UpNext();
                 var same = picked is not null && picked.Season == next.Season && picked.Number == next.Number;
                 picked = next;
                 season = next.Season;
@@ -450,6 +467,9 @@ public sealed partial class DetailView : UserControl, IDisposable
             backdrop.Background = firstArt.Background = null;
             cinema.Visibility = Visibility.Hidden;
             content.Children.Add(Ui.Empty("lock", "Not for this profile", $"{title.Name} is rated {tmdb!.Certificate}. Switch to a grown-up's profile to watch it."));
+            // What was being made ready for Play is let go of.
+            playHit = null;
+            WarmUp();
             return;
         }
 
@@ -654,6 +674,17 @@ public sealed partial class DetailView : UserControl, IDisposable
         if (eps.Count == 0) return;
         if (watched) shell.ForgetPlays(title.Imdb, eps.Select(e => ((int, int)?)e).ToList());
         Marks.SetAll(title, eps, !watched);
+        if (title.Kind == "tv")
+        {
+            // Only a tick, no play: the page stays on what was picked here.
+            leftAt = LeftAt()?.Id ?? "";
+            // The one Play was on is done with: on to the next still to watch.
+            if (!watched && !chosen && picked is { } on && eps.Contains((on.Season, on.Number)))
+            {
+                var progress = shell.EpisodeProgress(title.Episodes, title.Imdb);
+                if (title.Episodes.SkipWhile(e => e.Id != on.Id).FirstOrDefault(e => e.Season > 0 && progress.GetValueOrDefault(e.Id) < EpisodeLinks.Watched) is { } next) GoTo(next);
+            }
+        }
         Render();
     }
 
@@ -1049,7 +1080,7 @@ public sealed partial class DetailView : UserControl, IDisposable
         // Picking an episode makes it what Play plays, and lists its releases below.
         var row = Ui.Button(body, () =>
         {
-            picked = captured;
+            (picked, chosen) = (captured, true);
             FindReleases(debounce: true);
             Render();
             ScrollToSources();
@@ -1235,7 +1266,7 @@ public sealed partial class DetailView : UserControl, IDisposable
         var next = list.FirstOrDefault(e => progress.GetValueOrDefault(e.Id) < EpisodeLinks.Watched) ?? list.FirstOrDefault();
         if (next is not null)
         {
-            picked = next;
+            (picked, chosen) = (next, false);
             FindReleases(debounce: true);
         }
         Render();
@@ -1246,7 +1277,7 @@ public sealed partial class DetailView : UserControl, IDisposable
     {
         if (picked?.Id != ep.Id || sourceKey != PickKey)
         {
-            picked = ep;
+            (picked, chosen) = (ep, true);
             FindReleases();
         }
         Render();

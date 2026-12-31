@@ -18,7 +18,7 @@ public sealed record ResumeTile(Title Title, HistoryItem Item, int Index, double
 /// then Continue watching, the saved lists, and genre shelves — chosen in
 /// Settings first, inferred from history next, the stock charts last.
 /// </summary>
-public sealed class HomeView : UserControl
+public sealed class HomeView : UserControl, IDisposable
 {
     static readonly Shelf[] Fixed =
     {
@@ -113,17 +113,10 @@ public sealed class HomeView : UserControl
         foreach (var s in AllShelves())
             if (Meta.PeekCatalog(s.Kind, s.Genre) is { } ready) loaded[s.Key] = KidsMode.Only(ready);
         // A kids profile's rows filtered again once the family list is in.
-        KidsMode.Changed += () => Dispatcher.BeginInvoke(() =>
-        {
-            if (!KidsMode.On) return;
-            loaded.Clear();
-            shelfControls.Clear();
-            Refresh();
-        });
-
+        KidsMode.Changed += OnKids;
         shell.LibraryChanged += Refresh;
         shell.SettingsChanged += Refresh;
-        Net.OnlineChanged += () => Dispatcher.BeginInvoke(() => { if (Net.IsOnline) Refresh(); });
+        Net.OnlineChanged += OnOnline;
         // The player checkpoints history every few seconds; a hidden page must not
         // rebuild seven shelves each time. It catches up when it is shown again.
         IsVisibleChanged += (_, _) =>
@@ -171,6 +164,28 @@ public sealed class HomeView : UserControl
         else Fill(shelf, row.Container, row.Body, watched);
     }
 
+    void OnKids() => Dispatcher.BeginInvoke(() =>
+    {
+        if (!KidsMode.On) return;
+        loaded.Clear();
+        shelfControls.Clear();
+        Refresh();
+    });
+
+    void OnOnline() => Dispatcher.BeginInvoke(() => { if (Net.IsOnline) Refresh(); });
+
+    /// <summary>Another profile's Home takes over: left listening, this one went on being rebuilt behind it.</summary>
+    public void Dispose()
+    {
+        Theme.Changed -= PaintHeader;
+        KidsMode.Changed -= OnKids;
+        shell.LibraryChanged -= Refresh;
+        shell.SettingsChanged -= Refresh;
+        Net.OnlineChanged -= OnOnline;
+        heroTimer?.Stop();
+        renewal.Stop();
+    }
+
     bool dirty;
     bool solid;
 
@@ -193,7 +208,8 @@ public sealed class HomeView : UserControl
 
     static double HeroHeight(double page) => Math.Max(420, page * 0.82);
 
-    static bool InProgress(HistoryItem item) => item.LastFileIndex is int i && item.ResumeRatio(i) < 0.9;
+    /// <summary>For Continue watching: neither only looked at, nor seen to its end (mobile Home.kt inProgress).</summary>
+    static bool InProgress(HistoryItem item) => item.Ratio is > 0.02 and < 0.95;
 
     static string? ResumeStamp(HistoryItem item)
     {

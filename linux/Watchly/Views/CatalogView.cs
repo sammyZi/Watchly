@@ -8,10 +8,18 @@ using Watchly.Core;
 namespace Watchly.Views;
 
 /// <summary>src/screens/CatalogScreen.tsx — everything on one shelf, as a grid.</summary>
-public sealed class CatalogView : UserControl
+public sealed class CatalogView : UserControl, IDisposable
 {
+    /// <summary>Loads it again, while what is up says it couldn't be; null otherwise.</summary>
+    Action? again;
+
+    void OnOnline() => Avalonia.Threading.Dispatcher.UIThread.Post(() => { if (Net.IsOnline) again?.Invoke(); });
+
+    public void Dispose() => Net.OnlineChanged -= OnOnline;
+
     public CatalogView(Shelf shelf)
     {
+        Net.OnlineChanged += OnOnline;
         var (root, _, body) = Ui.Screen(shelf.Heading, () => MainWindow.Shell.CloseLayer(this));
         body.Content = new Grid { Children = { Ui.Spinner() }, VerticalAlignment = VerticalAlignment.Top, Margin = new Thickness(0, 32, 0, 0) };
         Content = root;
@@ -23,9 +31,11 @@ public sealed class CatalogView : UserControl
 
     async void Load(Shelf shelf, ContentControl body)
     {
+        again = null;
         var titles = KidsMode.Only(await Meta.LoadCatalog(shelf.Kind, shelf.Genre));
         if (titles.Count == 0)
         {
+            again = () => Load(shelf, body);
             body.Content = Ui.Empty("wifi-off", "Could not load this shelf", "Check the connection — it loads again when you are back online.");
             return;
         }

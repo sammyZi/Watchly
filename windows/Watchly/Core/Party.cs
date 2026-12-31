@@ -357,11 +357,36 @@ public sealed class Room
     /// <summary>Now on the room's shared clock, ms.</summary>
     public long Now() => MonoMs + Interlocked.Read(ref offset);
 
+    /// <summary>
+    /// The PC's own clock less the monotonic one, as last looked at. It leaps when the PC slept — Linux's and macOS's
+    /// monotonic clock stands still in sleep, and the film was then behind by all of it — or when the clock was set.
+    /// </summary>
+    long apart = Apart;
+    static long Apart => DateTimeOffset.UtcNow.ToUnixTimeMilliseconds() - MonoMs;
+    /// <summary>Pings sent before this say nothing any more.</summary>
+    long freshFrom;
+
+    /// <summary>Whether that leapt since the last look: which of the two it was only the relay can say, so what it said before goes.</summary>
+    bool Leapt()
+    {
+        var now = Apart;
+        var by = Math.Abs(now - apart);
+        apart = now;
+        if (by < 1000) return false;
+        lock (samples)
+        {
+            samples.Clear();
+            freshFrom = MonoMs;
+        }
+        return true;
+    }
+
     void Clock(long sent, long server, long back)
     {
         if (sent <= 0 || server <= 0 || back < sent) return;
         lock (samples)
         {
+            if (sent < freshFrom) return;
             samples.Add((back - sent, server - (sent + back) / 2));
             if (samples.Count > 8) samples.RemoveAt(0);
             Interlocked.Exchange(ref offset, samples.MinBy(s => s.Rtt).Offset);
@@ -415,9 +440,12 @@ public sealed class Room
     /// <summary>Quick pings until the clock settles, then one each half minute — the heartbeat on everyone's list too.</summary>
     async Task Pings(ClientWebSocket ws)
     {
-        var n = 0;
-        while (ws.State == WebSocketState.Open && !life.IsCancellationRequested)
+        // Each second it looks whether the PC slept: then quick ones again.
+        for (var n = 0; ws.State == WebSocketState.Open && !life.IsCancellationRequested; n++)
         {
+            try { if (n > 0) await Task.Delay(1000, life.Token); } catch { return; }
+            if (Leapt()) n = 0;
+            if (n >= 5 && n % 30 != 4) continue;
             await Raw(ws, new JsonObject { ["t"] = "time", ["c"] = MonoMs }.ToJsonString());
             if (n == 0 || n >= 5) Here();
             var cutoff = DateTime.UtcNow.AddMilliseconds(-Party.GoneMs);
@@ -425,7 +453,6 @@ public sealed class Room
             {
                 foreach (var gone in Members.Values.Where(m => !m.Me && m.Seen < cutoff).ToList()) Gone(gone.Id);
             });
-            try { await Task.Delay(++n < 5 ? 1000 : 30_000, life.Token); } catch { return; }
         }
     }
 

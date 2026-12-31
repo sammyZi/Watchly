@@ -1,5 +1,6 @@
 using System.Globalization;
 using System.IO;
+using System.Net.Http;
 using System.Text;
 using System.Text.Json.Nodes;
 using System.Text.RegularExpressions;
@@ -200,6 +201,25 @@ public static class Stremio
         return o;
     }
 
+    /// <summary>How long a change can have waited to be sent and still be the last word: clocks differ from device to device.</summary>
+    const long LateMs = 5 * 60_000;
+
+    /// <summary>
+    /// The library item <paramref name="old"/> with one change made here (<paramref name="row"/>, as <see cref="Update"/>
+    /// queues it). One that waited for the network leaves the state alone if the title was watched since, on another device.
+    /// </summary>
+    public static JsonObject WithChange(JsonObject? old, JsonObject row, long now)
+    {
+        var at = Long(row["at"]);
+        var since = now - at > LateMs && (IsoMs(Str(old?["state"]?["lastWatched"])) ?? 0) > at;
+        return LibraryItem(old, Str(row["id"])!, Str(row["name"]) ?? "", Str(row["type"])!, Str(row["poster"]), row["inLibrary"] is { } on ? Bool(on) : null, now, s =>
+        {
+            if (since || (row["only"] is JsonArray only && only.All(v => Str(v) != Str(s["video_id"])))) return;
+            foreach (var (k, v) in row["state"] as JsonObject ?? new()) s[k] = v?.DeepClone();
+            if (Bool(row["played"])) s["timesWatched"] = Long(s["timesWatched"]) + 1;
+        });
+    }
+
     static string TypeOf(string? kind) => kind == "movie" ? "movie" : "series";
 
     /// <summary>
@@ -377,6 +397,12 @@ public static class Stremio
                 Log.Warn("stremio", $"Could not store the sign-in: {e.Message}");
             }
         }
+        if (next is null)
+        {
+            // The next account signed in to is not the one these were for, and hasn't got My List yet.
+            Queue.Clear(owner);
+            Store.SaveOf(owner, ListSentKey, new List<string>());
+        }
         if (owner != profile) return;
         key = next;
         Email = email;
@@ -398,9 +424,32 @@ public static class Stremio
         if (o["error"] is JsonObject e)
         {
             if (Long(e["code"]) == 1) Save(null, null, owner);
-            throw new InvalidOperationException(Str(e["message"]) ?? "Stremio said no");
+            throw new HttpRequestException(Str(e["message"]) ?? "Stremio said no", null, System.Net.HttpStatusCode.BadRequest);
         }
         return o;
+    }
+
+    /// <summary>One library item read, changed and written back (<see cref="WithChange"/>), one at a time: two reads before either write lost one.</summary>
+    static readonly Outbox Queue = new("stremio-queue", async (row, owner) =>
+    {
+        var got = await Call("datastoreGet", new JsonObject { ["collection"] = "libraryItem", ["ids"] = new JsonArray(Str(row["id"])), ["all"] = false }, owner).ConfigureAwait(false);
+        // An answer with no list is not "nothing there": the item would be written over with a new one.
+        var old = (got["result"] as JsonArray ?? throw new IOException("Stremio sent no library")).OfType<JsonObject>().FirstOrDefault();
+        await Call("datastorePut", new JsonObject { ["collection"] = "libraryItem", ["changes"] = new JsonArray(WithChange(old, row, Store.Now)) }, owner).ConfigureAwait(false);
+    });
+
+    // Back online: what couldn't be sent goes.
+    static Stremio() => Net.OnlineChanged += () => { if (Net.IsOnline) Flush(); };
+
+    static void Flush()
+    {
+        if (key is null) return;
+        var owner = profile;
+        _ = Task.Run(async () =>
+        {
+            try { await Queue.Flush(owner); }
+            catch (Exception e) { Log.Warn("stremio", $"waiting to be sent: {e.Message}"); }
+        });
     }
 
     static HashSet<string> ListSent() => Store.LoadOwn(ListSentKey, new List<string>()).ToHashSet();
@@ -412,10 +461,12 @@ public static class Stremio
     /// </summary>
     public static async Task Pull()
     {
-        if (key is null) return;
+        if (key is not { } account) return;
         var owner = profile;
         try
         {
+            // First, or what comes back undoes what was changed here with no network.
+            await Queue.Flush(owner).ConfigureAwait(false);
             var got = await Call("datastoreGet", new JsonObject { ["collection"] = "libraryItem", ["ids"] = new JsonArray(), ["all"] = true }, owner).ConfigureAwait(false);
             var theirs = new Dictionary<string, JsonObject>();
             foreach (var o in (got["result"] as JsonArray ?? new JsonArray()).OfType<JsonObject>())
@@ -430,7 +481,8 @@ public static class Stremio
                 await Call("datastorePut", new JsonObject { ["collection"] = "libraryItem", ["changes"] = new JsonArray(up.Values.Select(v => (JsonNode)v.DeepClone()).ToArray()) }, owner).ConfigureAwait(false);
                 Log.Info("stremio", $"sent {up.Count}: {played.Count} from this PC's history, the rest from My List");
             }
-            if (owner != profile) return;
+            // Signed out meanwhile: the next account hasn't got them.
+            if (owner != profile || key != account) return;
             Store.SaveOwn(ListSentKey, ListSent().Union(listed.Select(s => s.Imdb)).ToList());
             foreach (var (id, o) in up) theirs[id] = o;
             Library = ParseLibrary(theirs.Values);
@@ -587,35 +639,21 @@ public static class Stremio
         _ = Task.Run(async () => { try { await Net.PostJson($"{Api}/logout", new JsonObject { ["type"] = "Logout", ["authKey"] = gone }); } catch { } });
     }
 
-    /// <summary>Read, change and write back one library item; fire and forget, so Stremio being down never troubles playback.</summary>
-    static void Update(string id, string name, string type, string? poster, bool? inLibrary = null, Action<JsonObject>? change = null)
+    /// <summary>
+    /// One library item changed (<see cref="WithChange"/>), in the background so Stremio being down never troubles
+    /// playback: <paramref name="state"/> put into its state, only while its last played is one of
+    /// <paramref name="only"/>, if given, and <paramref name="played"/> once more. What can't be sent waits in the <see cref="Queue"/>.
+    /// </summary>
+    static void Update(string id, string name, string type, string? poster, bool? inLibrary = null, JsonObject? state = null, IEnumerable<string>? only = null, bool played = false)
     {
         if (key is null) return;
-        var owner = profile;
-        _ = Task.Run(async () =>
+        Queue.Add(profile, new JsonObject
         {
-            // One at a time: a film finished is marked watched and taken off My List at once, and two reads before
-            // either write lost one of them (the watched mark, or the removal).
-            await Writes.WaitAsync();
-            try
-            {
-                var got = await Call("datastoreGet", new JsonObject { ["collection"] = "libraryItem", ["ids"] = new JsonArray(id), ["all"] = false }, owner);
-                var old = (got["result"] as JsonArray)?.OfType<JsonObject>().FirstOrDefault();
-                var item = LibraryItem(old, id, name, type, poster, inLibrary, change: change);
-                await Call("datastorePut", new JsonObject { ["collection"] = "libraryItem", ["changes"] = new JsonArray(item) }, owner);
-            }
-            catch (Exception e)
-            {
-                Log.Warn("stremio", $"update: {e.Message}");
-            }
-            finally
-            {
-                Writes.Release();
-            }
+            ["id"] = id, ["name"] = name, ["type"] = type, ["poster"] = poster, ["inLibrary"] = inLibrary, ["state"] = state,
+            ["only"] = only is null ? null : new JsonArray(only.Select(v => (JsonNode)v).ToArray()), ["played"] = played, ["at"] = Store.Now,
         });
+        Flush();
     }
-
-    static readonly SemaphoreSlim Writes = new(1, 1);
 
     static string? PosterOf(HistoryItem at) => History.IsRemote(at.Poster) ? at.Poster : null;
 
@@ -640,15 +678,9 @@ public static class Stremio
             Paused = l.Paused.Where(p => !(p.Imdb == imdb && eps.Contains(p.Ep))).ToList(),
         };
         Changed?.Invoke();
-        var ep = eps[^1];
-        Update(imdb, at.DisplayName.Split(" · ")[0], TypeOf(at.Kind), PosterOf(at), change: s =>
-        {
-            s["timesWatched"] = Long(s["timesWatched"]) + 1;
-            s["flaggedWatched"] = 1;
-            s["timeOffset"] = 0;
-            s["lastWatched"] = IsoNow(Store.Now);
-            if (ep is { } e) s["video_id"] = $"{imdb}:{e.Season}:{e.Episode}";
-        });
+        var state = new JsonObject { ["flaggedWatched"] = 1, ["timeOffset"] = 0, ["lastWatched"] = IsoNow(Store.Now) };
+        if (eps[^1] is { } e) state["video_id"] = $"{imdb}:{e.Season}:{e.Episode}";
+        Update(imdb, at.DisplayName.Split(" · ")[0], TypeOf(at.Kind), PosterOf(at), state: state, played: true);
     }
 
     /// <summary>
@@ -664,15 +696,10 @@ public static class Stremio
         if (key is null || eps.Count == 0) return;
         foreach (var ep in eps) Library = Marks.Without(Library, imdb, ep);
         Changed?.Invoke();
-        var ids = eps.OfType<(int Season, int Episode)>().Select(e => $"{imdb}:{e.Season}:{e.Episode}").ToHashSet();
         var film = eps.Contains(null);
-        Update(imdb, title.Name, TypeOf(film ? "movie" : "tv"), History.IsRemote(title.Poster) ? title.Poster : null, change: s =>
-        {
-            if (!film && !ids.Contains(s["video_id"]?.GetValue<string>() ?? "")) return;
-            s["timesWatched"] = 0;
-            s["flaggedWatched"] = 0;
-            s["timeOffset"] = 0;
-        });
+        Update(imdb, title.Name, TypeOf(film ? "movie" : "tv"), History.IsRemote(title.Poster) ? title.Poster : null,
+            state: new JsonObject { ["timesWatched"] = 0, ["flaggedWatched"] = 0, ["timeOffset"] = 0 },
+            only: film ? null : eps.OfType<(int Season, int Episode)>().Select(e => $"{imdb}:{e.Season}:{e.Episode}"));
     }
 
     /// <summary>Left part-way: Stremio keeps the spot, and Continue Watching on any device picks it up.</summary>
@@ -682,13 +709,9 @@ public static class Stremio
         var title = at.DisplayName.Split(" · ")[0];
         Library = Library with { Paused = Library.Paused.Where(p => !(p.Imdb == imdb && p.Ep == ep)).Prepend(new StremioPaused(imdb, title, null, ep, seconds / duration * 100, seconds, DateTimeOffset.UtcNow.ToUnixTimeMilliseconds())).ToList() };
         Changed?.Invoke();
-        Update(imdb, title, TypeOf(at.Kind), PosterOf(at), change: s =>
-        {
-            s["timeOffset"] = (long)(seconds * 1000);
-            s["duration"] = (long)(duration * 1000);
-            s["lastWatched"] = IsoNow(Store.Now);
-            if (ep is { } e) s["video_id"] = $"{imdb}:{e.Season}:{e.Episode}";
-        });
+        var state = new JsonObject { ["timeOffset"] = (long)(seconds * 1000), ["duration"] = (long)(duration * 1000), ["lastWatched"] = IsoNow(Store.Now) };
+        if (ep is { } e) state["video_id"] = $"{imdb}:{e.Season}:{e.Episode}";
+        Update(imdb, title, TypeOf(at.Kind), PosterOf(at), state: state);
     }
 
     /// <summary>My List here is the library there: added or taken out together.</summary>
@@ -700,6 +723,8 @@ public static class Stremio
         if (on) seen.Insert(0, new StremioSeen(title.Imdb, title.Name, title.Year, title.Kind, DateTime.UtcNow.ToString("o"), null));
         Library = Library with { Seen = seen };
         Changed?.Invoke();
+        // It has been sent, as a pull marks it: taken out on another device, it stays out.
+        if (on) Store.SaveOwn(ListSentKey, ListSent().Append(title.Imdb).ToList());
         Update(title.Imdb, title.Name, title.StremioType, title.Poster, inLibrary: on);
     }
 }
