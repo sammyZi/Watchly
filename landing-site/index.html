@@ -12,7 +12,7 @@
 <meta property="og:description" content="One player for your phone, TV and PC. Free, open source, and it comes with no films: you bring your own.">
 <link rel="icon" href="img/icon.png">
 <link rel="preload" href="fonts/poppins-extrabold.woff2" as="font" type="font/woff2" crossorigin>
-<link rel="stylesheet" href="style.css?v=22">
+<link rel="stylesheet" href="style.css?v=23">
 <script src="counts.js?v=4" defer></script>
 </head>
 <body>
@@ -28,10 +28,13 @@
   <g id="i-go"><path d="M5 12h14M13 6l6 6-6 6"/></g>
   <g id="i-tick"><path d="m5 12.500 4.500 4.500L19 7.500"/></g>
   <g id="i-play"><path d="M7 4.500v15l12-7.500z"/></g>
-  <g id="i-skip"><path d="M5 5v14l10-7zM19 5v14"/></g>
+  <g id="i-user"><circle cx="12" cy="8" r="4"/><path d="M4 21c0-4 3.500-6 8-6s8 2 8 6"/></g>
+  <g id="i-sync"><path d="M4 8h15l-4-4M20 16H5l4 4"/></g>
+  <g id="i-bolt"><path d="M13 2 4 14h7l-1 8 9-12h-7z"/></g>
+  <g id="i-drop"><path d="M12 3s7 7 7 11.500a7 7 0 0 1-14 0C5 10 12 3 12 3z"/></g>
+  <g id="i-smile"><circle cx="12" cy="12" r="9"/><path d="M8 14c1 1.500 2.500 2 4 2s3-.500 4-2M9 9.500v.010M15 9.500v.010"/></g>
   <g id="i-people"><circle cx="9" cy="8" r="4"/><path d="M2 20.500c0-4 3-6 7-6s7 2 7 6M16 4.500a4 4 0 0 1 0 7M18.500 15c2.200.800 3.500 2.600 3.500 5.500"/></g>
   <g id="i-warn"><path d="M12 3.500 2.500 20h19zM12 10v4.500M12 17.300v.200"/></g>
-  <g id="i-sub"><rect x="2.500" y="5" width="19" height="14" rx="2.500"/><path d="M6.500 14.500h5M14.500 14.500h3M6.500 11h3M12.500 11h5"/></g>
   <g id="i-list"><path d="M9 6h12M9 12h12M9 18h12M3.500 6h1M3.500 12h1M3.500 18h1"/></g>
   <g id="i-pc"><rect x="2" y="4" width="20" height="13" rx="1.500"/><path d="M8 21h8M12 17v4"/></g>
   <g id="i-ph"><rect x="6.500" y="2" width="11" height="20" rx="2.500"/><path d="M11 19h2"/></g>
@@ -131,7 +134,7 @@
   </div>
 </section>
 
-<section class="band alt" id="features">
+<section class="band alt">
   <div class="wrap">
     <div class="pair look">
       <div class="in">
@@ -181,15 +184,31 @@
       </ul>
     </div>
 
-    <h2 class="in small">The small things, done properly</h2>
-    <dl class="more">
-      <div class="in"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><use href="#i-play"/></svg><dt>Plays nearly anything</dt><dd>4K, HDR and the formats VLC handles, with every audio track.</dd></div>
-      <div class="in"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><use href="#i-skip"/></svg><dt>Skip intro and Up Next</dt><dd>Straight past the titles, then on to the next episode.</dd></div>
-      <div class="in"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><use href="#i-people"/></svg><dt>Profiles for everyone</dt><dd>Each with its own history. Add a PIN, or one for kids.</dd></div>
-      <div class="in"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><use href="#i-warn"/></svg><dt>Warns before it stutters</dt><dd>Versions your device can’t play smoothly are marked first.</dd></div>
-      <div class="in"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><use href="#i-sub"/></svg><dt>Subtitles your way</dt><dd>Language, size, colour and timing, remembered.</dd></div>
-      <div class="in"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><use href="#i-list"/></svg><dt>What order to watch</dt><dd>67 franchises, in release or story order.</dd></div>
+    <!-- The README's cards, word for word: docs/readme/make.py draws those. -->
+    <!-- The link's target is this still div: the heading slides in, so a jump to it stopped too low. -->
+    <div id="features">
+    <h2 class="in small">Features</h2>
+    <dl class="feats">
+      <div class="in"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><use href="#i-plus"/></svg><dt>Any Stremio addon</dt><dd>Catalogues, titles, streams and subtitles from the addons you add. Tap Install on an addon’s site and pick Watchly.</dd></div>
+      <div class="in"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><use href="#i-user"/></svg><dt>Your Stremio or Nuvio account</dt><dd>Your library, Continue Watching, watched marks and addons follow you, both ways.</dd></div>
+      <div class="in"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><use href="#i-play"/></svg><dt>Plays what you bring</dt><dd>Debrid links, your own media server, any link you paste. 4K and HDR, on Media3, VLC or the TV’s own player.</dd></div>
+      <div class="in"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><use href="#i-film"/></svg><dt>Every detail</dt><dd>Ratings, cast, trailers and awards on every title, and Resume right where you stopped.</dd></div>
+      <div class="in"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><use href="#i-tv"/></svg><dt>Binge-ready series</dt><dd>Seasons and episodes, what you’ve watched marked, and Skip intro.</dd></div>
+      <div class="in"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><use href="#i-set"/></svg><dt>Made yours</dt><dd>Profiles with PINs, Kids profiles, light and dark themes, subtitles in your language.</dd></div>
+      <div class="in"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><use href="#i-heart"/></svg><dt>Picked for you</dt><dd>Suggestions from what you actually played, each saying why, and never what you’ve already seen.</dd></div>
+      <div class="in"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><use href="#i-star"/></svg><dt>Top on IMDb</dt><dd>Ranked charts in your genres, IMDb ratings on every poster, and filters from 7+ to 9+.</dd></div>
+      <div class="in"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><use href="#i-list"/></svg><dt>Watch orders</dt><dd>Franchises film by film, in release or story order, with what’s up next.</dd></div>
+      <div class="in"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><use href="#i-people"/></svg><dt>Watch party</dt><dd>Watch together anywhere, kept in step. Share an 8-character code: no account, end-to-end encrypted.</dd></div>
+      <div class="in"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><use href="#i-chat"/></svg><dt>Chat and reactions</dt><dd>Talk and react over the film, see who’s still loading, and ask the host to pause.</dd></div>
+      <div class="in"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><use href="#i-tick"/></svg><dt>Your own copy</dt><dd>Join with the host’s source, or pick your own release of the same film. It stays in step either way.</dd></div>
+      <div class="in"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><use href="#i-bolt"/></svg><dt>Instant resume</dt><dd>A film you stopped part-way opens in about a second, even after closing the app.</dd></div>
+      <div class="in"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><use href="#i-sync"/></svg><dt>Change stream</dt><dd>Switch to another release mid-film, picked by quality, and carry on from the same second.</dd></div>
+      <div class="in"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><use href="#i-drop"/></svg><dt>Looks the part</dt><dd>A floating glass dock, a theme change that spreads from your touch, and opening titles on a film reel.</dd></div>
+      <div class="in"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><use href="#i-bell"/></svg><dt>Notifications</dt><dd>New episodes, finished downloads, updates and your AniList notifications in one place.</dd></div>
+      <div class="in"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><use href="#i-smile"/></svg><dt>AniList for anime</dt><dd>What you finish is marked there, and what you watch there comes back, with scores and air dates.</dd></div>
+      <div class="in"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><use href="#i-warn"/></svg><dt>Plays smooth, or says so</dt><dd>A release this device can’t decode in hardware is marked Choppy here before you pick it.</dd></div>
     </dl>
+    </div>
   </div>
 </section>
 

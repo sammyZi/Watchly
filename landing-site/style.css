@@ -199,8 +199,12 @@ legend{padding:0;font-weight:600;font-size:14px;margin-bottom:10px}
 .more div{border-top:1px solid var(--line);padding-block:22px 28px}
 .more dt{font-weight:600;font-size:17px}
 .more dd{color:var(--muted);margin-top:4px;font-size:15px}
-.more .i{color:#ff3b45;width:23px;height:23px;margin-bottom:12px;transition:scale .4s var(--spring),rotate .4s var(--spring)}
-.more div:hover .i{scale:1.2;rotate:-8deg}
+.feats{display:grid;grid-template-columns:repeat(3,1fr);gap:8px;margin-top:32px}
+.feats div{padding:clamp(22px,2.2vw,30px);border-radius:28px;background:var(--surface)}
+.feats .i{width:48px;height:48px;padding:12px;margin-bottom:18px;border-radius:50%;background:var(--red);transition:scale .4s var(--spring),rotate .4s var(--spring)}
+.feats div:hover .i{scale:1.1;rotate:-8deg}
+.feats dt{font-weight:600;font-size:19px;line-height:1.35}
+.feats dd{color:var(--muted);margin-top:6px;font-size:16px}
 
 /* Comes empty: a black screen in a red frame, and the app's own empty pages */
 .bring{background:var(--red);padding:clamp(12px,1.700vw,26px)}
@@ -344,8 +348,8 @@ footer li a{display:inline-block;padding-block:9px}
   header::after{animation:fill linear both;animation-timeline:scroll(root)}
   .in{animation:rise linear both;animation-timeline:view();animation-range:entry 5% cover 24%}
   .stage>div,.pose .ph,.disc .ph,.chat li{animation:slide linear both;animation-timeline:view();animation-range:entry 0% entry 90%}
-  .cols div:nth-child(2),.more div:nth-child(3n+2){animation-range:entry 15% cover 28%}
-  .cols div:nth-child(3),.more div:nth-child(3n){animation-range:entry 25% cover 32%}
+  .cols div:nth-child(2),.more div:nth-child(3n+2),.feats div:nth-child(3n+2){animation-range:entry 15% cover 28%}
+  .cols div:nth-child(3),.more div:nth-child(3n),.feats div:nth-child(3n){animation-range:entry 25% cover 32%}
 }
 @keyframes fill{to{scale:1 1}}
 @keyframes rise{from{opacity:0;translate:0 50px}}
@@ -360,7 +364,7 @@ footer li a{display:inline-block;padding-block:9px}
   .fan::before{inset:22% -50vw 12%;border-radius:0}
   .room{grid-template-columns:1fr}
   .chat{max-width:360px}
-  .more{grid-template-columns:1fr 1fr}
+  .more,.feats{grid-template-columns:1fr 1fr}
 }
 /* Phone */
 @media(max-width:620px){
@@ -372,9 +376,10 @@ footer li a{display:inline-block;padding-block:9px}
   .tv{width:100%}
   .stage .ph{width:29%}
   .pc{right:0;bottom:9%;width:62%}
-  .more:has(.i),.files{grid-template-columns:1fr 1fr;gap:8px}
-  .more:has(.i) div{padding:16px 14px;border:0;border-radius:20px;background:var(--surface)}
-  .more:has(.i) dt{font-size:15px;line-height:1.3} .more:has(.i) dd{font-size:13px;line-height:1.45}
+  .files{grid-template-columns:1fr 1fr;gap:8px}
+  .feats div{padding:16px 14px;border-radius:20px}
+  .feats .i{width:36px;height:36px;padding:9px;margin-bottom:12px}
+  .feats dt{font-size:15px;line-height:1.3} .feats dd{font-size:13px;line-height:1.45}
   .files a{grid-template-columns:auto auto 1fr auto;align-items:center;align-content:start;gap:16px 8px;padding:16px 12px;border-radius:20px}
   .files .tags{display:contents}
   .files .os{width:calc(var(--w)*.75px)}

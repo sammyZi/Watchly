@@ -4,7 +4,7 @@ styling from a README, so its rounded headings, buttons and cards have to be ima
     python docs/readme/make.py [names]     (Windows, with Edge; needs Pillow. All of them take about a minute)
 
 The look, the icons and the banner's phones come from landing-site/, so change them there and run this again.
-A card's words are also its alt text in README.md: change both together.
+A card's words are also its alt text in README.md, and on the website's own Features: change all three together.
 The m- pictures are the same cards for phones, where README.md shows two in a row.
 """
 import pathlib, re, subprocess, sys, tempfile
@@ -18,15 +18,7 @@ EDGE = r"C:\Program Files (x86)\Microsoft\Edge\Application\msedge.exe"
 index = (site / "index.html").read_text("utf-8")
 symbols = re.search(r'<svg width="0".*?</defs></svg>', index, re.S)[0]
 fan = re.search(r'<div class="fan".*?(?=\n  </div>\n  <div class="shown">)', index.replace("\r", ""), re.S)[0]
-own = {  # Icons the website has no need of.
-    "user": '<circle cx="12" cy="8" r="4"/><path d="M4 21c0-4 3.500-6 8-6s8 2 8 6"/>',
-    "sync": '<path d="M4 8h15l-4-4M20 16H5l4 4"/>',
-    "star": '<path d="m12 3 2.800 5.900 6.200.900-4.500 4.500 1.100 6.400L12 17.600 6.400 20.700l1.100-6.400L3 9.800l6.200-.900z"/>',
-    "bolt": '<path d="M13 2 4 14h7l-1 8 9-12h-7z"/>',
-    "drop": '<path d="M12 3s7 7 7 11.500a7 7 0 0 1-14 0C5 10 12 3 12 3z"/>',
-    "smile": '<circle cx="12" cy="12" r="9"/><path d="M8 14c1 1.500 2.500 2 4 2s3-.500 4-2M9 9.500v.010M15 9.500v.010"/>',
-}
-icon = lambda n: f'<svg class="i" viewBox="0 0 24 24">{own.get(n) or f"""<use href="#i-{n}"/>"""}</svg>'
+icon = lambda n: f'<svg class="i" viewBox="0 0 24 24"><use href="#i-{n}"/></svg>'
 logos = {name: svg for svg, name in re.findall(r'(<svg class="os"[^>]*><use href="#o-(\w+)"/></svg>)', index)}
 
 pieces = {"banner": f"""<div class="hero"><div class="copy"><h1>One player for your phone, TV and PC</h1><p>Bring your
