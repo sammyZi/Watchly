@@ -8,6 +8,15 @@ public static class WhatsNew
     /// <summary>A version with nothing here shows nothing: add its notes when it ships.</summary>
     static readonly Dictionary<string, List<Feature>> Notes = new()
     {
+        ["2.6.0"] = new()
+        {
+            new("server", "Your own media server", "Sign in to Jellyfin, Emby or Plex in Settings and play what's on it."),
+            new("search", "Search to look around in", "What's popular now, networks, studios and genres, before you type anything."),
+            new("sliders", "Your kind of sources", "Leave out qualities you never want, or files that are too big, in Settings → Streaming."),
+            new("skip-forward", "The next episode matches", "It plays in the same quality and language as the one before."),
+            new("calendar", "Calendar", "What comes out this month, from the button in your Library."),
+            new("volume", "Sound your way", "Night mode for quiet evenings, and an equalizer under Settings → Experimental."),
+        },
         ["2.5.1"] = new()
         {
             new("play", "Steadier playback", "Fewer crashes when you leave one film and start another, and a slow torrent no longer takes over from it."),
