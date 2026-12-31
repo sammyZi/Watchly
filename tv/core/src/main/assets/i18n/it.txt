@@ -1570,3 +1570,15 @@ Pronto
 In funzione — {1} peer sul film aperto
 Copiato dal telefono
 Quel file non è un backup di Watchly
+Qualità delle fonti
+Disattiva ciò che non vuoi mai vederti proporre. CAM è un film ripreso al cinema; Altro non dice che qualità ha.
+Fonte più grande
+I file più grandi vengono esclusi. Quelli di dimensione sconosciuta restano visibili, come i file del tuo server multimediale.
+Qualsiasi dimensione
+Altro
+Nascondi i titoli visti
+I film già visti e le serie iniziate non compaiono mentre sfogli. La ricerca e la tua libreria li mostrano ancora.
+Tutte le fonti per {1} sono nascoste dai tuoi filtri. Cambiali in Impostazioni → Streaming.
+Configura
+{1} va prima configurato nella sua pagina. Aggiungi il link che ti dà lì.
+Inquadra con la fotocamera del telefono per configurare lì l'add-on. Copia il link che ti dà, poi invialo qui con Copia gli add-on dal telefono, qui sotto.

@@ -34,6 +34,12 @@ data class Addon(
 ) {
     val host: String get() = runCatching { java.net.URI(url).host }.getOrNull() ?: "?"
 
+    /** Its own page to set it up on, filled in as it is now; null when it says it has none. Can carry the viewer's key, as [url] can. */
+    val setupPage: String? by lazy {
+        val hints = runCatching { JSONObject(manifest).optJSONObject("behaviorHints") }.getOrNull()
+        "$url/configure".takeIf { hints != null && (hints.optBoolean("configurable") || hints.optBoolean("configurationRequired")) }
+    }
+
     fun serves(resource: String, type: String, id: String) = on && resources.any { r ->
         r.name == resource && type in r.types && (r.idPrefixes == null || r.idPrefixes.any { id.startsWith(it) })
     }
@@ -118,6 +124,9 @@ fun toAddon(url: String, m: JSONObject, on: Boolean = true): Addon? {
     return if (resources.isEmpty() && catalogs.isEmpty()) null else Addon(url, name, resources, on, m.toString(), catalogs)
 }
 
+/** An addon that is no use until it is set up on [page], its own. */
+class NeedsSetup(message: String, val page: String) : IllegalArgumentException(message)
+
 /**
  * The viewer's addons, in their order. Kept inside the settings JSON, so a backup carries them
  * from the phone to the TV; [SettingsStore.save] writes over the stored object and leaves them be.
@@ -165,10 +174,30 @@ object Addons {
             )
         }
         val addon = runCatching { toAddon(base, JSONObject(body)) }.getOrNull() ?: throw IllegalArgumentException("Not an addon manifest")
+        val m = JSONObject(body)
+        // Bare (no settings in its path) and it says it can't work so: nothing it could do here yet.
+        if (runCatching { java.net.URI(base).path }.getOrNull().isNullOrEmpty() && m.optJSONObject("behaviorHints")?.optBoolean("configurationRequired") == true) {
+            throw NeedsSetup("${addon.name} has to be set up on its own page first. Add the link it gives you there.", "$base/configure")
+        }
         val now = _list.value
-        save(if (now.any { it.url == base }) now.map { if (it.url == base) addon.copy(on = it.on) else it } else now + addon)
+        // Back from [setUp]'s page with a new link: in the old one's place, not a second copy beside it.
+        val old = now.find { it.url == settingUp && it.url != base && it.host == addon.host && idOf(it.manifest) == m.str("id") }?.url
+        if (old != null) settingUp = null // kept until then: the phone may send its whole list, others first
+        save(
+            if (now.any { it.url == base }) now.map { if (it.url == base) addon.copy(on = it.on) else it }
+            else if (old != null) now.map { if (it.url == old) addon.copy(on = it.on) else it }
+            else now + addon,
+        )
         return addon
     }
+
+    /** The addon whose setup page was opened last, by its link. */
+    @Volatile private var settingUp: String? = null
+
+    /** [a]'s setup page, to be opened now; the link that comes back from it replaces [a]. */
+    fun setUp(a: Addon): String? = a.setupPage?.also { settingUp = a.url }
+
+    private fun idOf(manifest: String) = runCatching { JSONObject(manifest).str("id") }.getOrNull()
 
     /** The list as links only, for another device to fetch afresh: [importLinks] reads it. */
     fun linksJson(): String = JSONArray(_list.value.map { JSONObject().put("url", it.url).put("on", it.on) }).toString()

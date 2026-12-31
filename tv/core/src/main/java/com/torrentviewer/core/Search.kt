@@ -246,6 +246,10 @@ data class Hit(
     val addonUrl: String = "",
     /** The release's own name: a season pack's, where [name] is the one file in it the addon meant. */
     val release: String = name,
+    /** The addon's mark (`bingeGroup`) for releases that follow on from one another, episode to episode. */
+    val group: String? = null,
+    /** On the viewer's own media server. */
+    val own: Boolean = false,
 ) {
     /** Plays straight from its link: no swarm, no seeders to count. */
     val direct get() = !external && isDirectLink(uri)
@@ -318,7 +322,7 @@ fun toStreamHits(streams: JSONArray, kind: String, addon: String = "", addonUrl:
         quality = quality(name) ?: quality("$label $text"), kind = kind, scope = scopeOf(release), imdb = null, perFileSize = true, addon = addon,
         external = hash == null && url == null, headers = if (url != null) headers else emptyMap(),
         fileIdx = s.optInt("fileIdx", -1).takeIf { hash != null && it >= 0 },
-        addonUrl = addonUrl, release = release,
+        addonUrl = addonUrl, release = release, group = hints?.str("bingeGroup"),
     )
 }
 
@@ -501,7 +505,14 @@ suspend fun searchStreams(title: String, imdb: String? = null, year: String? = n
         return liveSwarm(listOf(link)).also { if (!link.direct) onHits?.invoke(it) }
     }
     val id = imdb ?: Meta.resolve(listOfNotNull(title, year).joinToString(" "))?.takeIf { !it.isSeries }?.imdb ?: return emptyList()
-    return fromAddons(type, id, lang, onHits) { rank(it, title) }
+    return offered(onHits) { heard -> fromAddons(type, id, lang, heard) { rank(it, title) } }
+}
+
+/** What [find] finds, by the viewer's filters, and for a series the one like [last] first: see SourceRules.kt. */
+private suspend fun offered(onHits: OnHits?, last: Item? = null, find: suspend (OnHits?) -> List<Hit>): List<Hit> {
+    fun pass(hits: List<Hit>) = likeLast(byFilters(hits), last)
+    val all = find(onHits?.let { heard -> { hits: List<Hit> -> heard(pass(hits)) } })
+    return withContext(Dispatchers.Default) { pass(all) }.also { filtersHidAll = it.isEmpty() && all.isNotEmpty() }
 }
 
 /** Each episode's answer and when it came: kept for [MEMO_MS], as releases are added and an addon's links run out. */
@@ -530,8 +541,13 @@ fun sameEpisode(own: List<Hit>, near: List<Hit>, season: Int, episode: Int, abso
  * Every stream the addons have for one episode, by the episode's own id ("tt0944947:1:2", or an
  * anime catalogue's): packs included, since a pack streams just as well — only the one file is fetched.
  * Long anime also asks for the episodes either side, and keeps only releases numbered as this one ([sameEpisode]).
+ * What is most like the release the series was last played from comes first ([likeLast]).
  */
-suspend fun searchEpisode(title: Title, season: Int, episode: Int, onHits: OnHits? = null, lang: Lang? = null): List<Hit> {
+suspend fun searchEpisode(title: Title, season: Int, episode: Int, onHits: OnHits? = null, lang: Lang? = null): List<Hit> =
+    offered(onHits, History.items.value.filter { it.imdb == title.imdb }.maxByOrNull { it.lastPlayed }) { heard -> everyEpisodeSource(title, season, episode, heard, lang) }
+
+/** Kept unfiltered: a filter changed since is only another look at the same answer. */
+private suspend fun everyEpisodeSource(title: Title, season: Int, episode: Int, onHits: OnHits?, lang: Lang?): List<Hit> {
     val own = title.episodes.find { it.season == season && it.episode == episode }
     val id = own?.id ?: "${title.imdb}:$season:$episode"
     // With where it was asked: one added or turned off since is another answer.

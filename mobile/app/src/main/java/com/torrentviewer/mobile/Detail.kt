@@ -297,7 +297,7 @@ fun DetailScreen(initial: Title, watch: Watch, onOrder: (com.torrentviewer.core.
     /** Nothing found; with a language picked, that is the likely reason, so it says so. */
     fun noneFound(what: String) = when {
         !Addons.hasStreams -> Addons.NONE_YET
-        lang.isEmpty() -> "No sources found for $what."
+        com.torrentviewer.core.filtersHidAll || lang.isEmpty() -> com.torrentviewer.core.noSourcesFor(what)
         else -> "No $what in ${langName(lang)} — change the language and try again."
     }
 
@@ -912,6 +912,7 @@ private fun LazyListScope.sources(
                 hits?.isEmpty() == true -> Note(
                     when {
                         !Addons.hasStreams -> Addons.NONE_YET
+                        com.torrentviewer.core.filtersHidAll -> com.torrentviewer.core.noSourcesFor(title.title)
                         language != null -> "Nothing found in $language. Change the language and try again."
                         else -> "Nothing found. Try another episode, or add another addon in Settings → Addons."
                     },

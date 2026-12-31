@@ -1570,3 +1570,15 @@ Prêt
 En marche — {1} pairs sur le film ouvert
 Copié depuis votre téléphone
 Ce fichier n'est pas une sauvegarde Watchly
+Qualité des sources
+Désactivez ce que vous ne voulez jamais qu'on vous propose. CAM est un film filmé au cinéma ; Autre ne précise pas sa qualité.
+Source la plus lourde
+Les fichiers plus lourds sont écartés. Ceux dont la taille est inconnue restent affichés, comme ceux de votre propre serveur multimédia.
+Toutes tailles
+Autre
+Masquer les titres vus
+Les films vus et les séries commencées n'apparaissent pas quand vous parcourez le catalogue. La recherche et votre bibliothèque les affichent toujours.
+Toutes les sources de {1} sont masquées par vos filtres de sources. Modifiez-les dans Paramètres → Streaming.
+Configurer
+{1} doit d'abord être configuré sur sa propre page. Ajoutez le lien qu'elle vous donne.
+Scannez avec l'appareil photo de votre téléphone pour y configurer l'extension. Copiez le lien obtenu, puis envoyez-le ici avec Copier les extensions du téléphone, ci-dessous.

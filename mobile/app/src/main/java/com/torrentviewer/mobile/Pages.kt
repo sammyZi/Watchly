@@ -179,7 +179,7 @@ fun CatalogScreen(shelf: Shelf, onOpen: (Title) -> Unit, onBack: () -> Unit) {
     val source = if (sort == Sort.RATING && shelf.genre?.startsWith(ADDON_SHELF) != true && shelf.genre != com.torrentviewer.core.TRENDING_SHELF) TOP_SHELF + shelf.genre.orEmpty() else shelf.genre
     var titles by remember(source) { mutableStateOf(Meta.peekCatalog(shelf.kind, source)) }
     LaunchedEffect(source) { if (titles.isNullOrEmpty()) titles = Meta.catalog(shelf.kind, source) }
-    val shown = remember(titles, sort) { sortTitles(Kids.only(titles.orEmpty()), sort) }
+    val shown = remember(titles, sort) { sortTitles(com.torrentviewer.core.unwatched(Kids.only(titles.orEmpty())), sort) }
     val grid = rememberLazyGridState()
     val haze = dev.chrisbanes.haze.rememberHazeState()
     Box(Modifier.fillMaxSize()) {
@@ -867,10 +867,10 @@ fun SettingsScreen(watch: Watch, who: Profile, onSwitchProfile: () -> Unit, onEd
                     ),
                     // Your stats is the banner up top: a row for it here said the same thing twice.
                     listOf(
-                        Entry(L.drawable.lucide_ic_palette, "Appearance", "Language, theme, home screen genres and rows", "light dark home rows edit language") { page = "Appearance" },
+                        Entry(L.drawable.lucide_ic_palette, "Appearance", "Language, theme, home screen genres and rows", "light dark home rows edit language hide watched") { page = "Appearance" },
                     ),
                     listOf(
-                        Entry(L.drawable.lucide_ic_radio, "Streaming", "Storage, buffer and trackers", "cache magnet") { page = "Streaming" },
+                        Entry(L.drawable.lucide_ic_radio, "Streaming", "Storage, buffer and trackers", "cache magnet source quality largest size filter cam 4k 1080p") { page = "Streaming" },
                         Entry(L.drawable.lucide_ic_play, "Playback", "Player, languages and subtitles", "vlc media3 skip intro audio") { page = "Playback" },
                         Entry(L.drawable.lucide_ic_download, "Downloads", "Network, order and storage", "wi-fi sd card battery") { page = "Downloads" },
                     ),
@@ -1037,6 +1037,18 @@ fun SettingsScreen(watch: Watch, who: Profile, onSwitchProfile: () -> Unit, onEd
                 EngineOption("Nuvio", settings.nuvioEngine, { set(settings.copy(nuvioEngine = true)) }, Modifier.weight(1f)) {
                     com.torrentviewer.core.ServiceLogo("nuvio.tv", "Nuvio", 32.dp)
                 }
+            }
+        }
+
+        Section("Source quality", "Switch off what you never want to be offered. CAM is a film recorded in a cinema; Other doesn't say what it is.") {
+            FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                com.torrentviewer.core.GRADES.forEach { g -> Chip(g, g !in settings.hiddenGrades, onClick = { set(settings.withGrade(g)) }) }
+            }
+        }
+
+        Section("Largest source", "Bigger files are left out. One whose size isn't known still shows, and so do your own media server's files.") {
+            FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                com.torrentviewer.core.SIZE_CAPS.forEach { gb -> Chip(com.torrentviewer.core.sizeCapLabel(gb), settings.maxSourceGb == gb, onClick = { set(settings.copy(maxSourceGb = gb)) }) }
             }
         }
 
@@ -1895,6 +1907,7 @@ fun AddonsScreen(watch: Watch, onBack: () -> Unit) {
 @Composable
 private fun AddonsPage(watch: Watch) {
     val addons by Addons.list.collectAsState()
+    val browser = androidx.compose.ui.platform.LocalUriHandler.current
     var link by rememberSaveable { mutableStateOf("") }
     var adding by remember { mutableStateOf(false) }
     val scope = androidx.compose.runtime.rememberCoroutineScope()
@@ -1908,7 +1921,10 @@ private fun AddonsPage(watch: Watch) {
         scope.launch {
             runCatching { Addons.add(link) }
                 .onSuccess { link = ""; watch.notes.tryEmit("Added ${it.name}") }
-                .onFailure { watch.notes.tryEmit(it.message ?: "Couldn't add that addon") }
+                .onFailure {
+                    watch.notes.tryEmit(it.message ?: "Couldn't add that addon")
+                    if (it is com.torrentviewer.core.NeedsSetup) runCatching { browser.openUri(it.page) }
+                }
             adding = false
         }
     }
@@ -1983,6 +1999,9 @@ private fun AddonCard(a: com.torrentviewer.core.Addon, first: Boolean, last: Boo
         }
         // The host only: the rest of the link can be the viewer's own key.
         Text(a.host, Modifier.padding(top = 8.dp), style = Type.meta.copy(color = Ink.faint, fontSize = 12.sp), maxLines = 1, overflow = TextOverflow.Ellipsis)
+        // Its own page in the browser, filled in as it is now; Install there brings the new link back in this one's place.
+        val browser = androidx.compose.ui.platform.LocalUriHandler.current
+        if (a.setupPage != null) Button("Set up", { Addons.setUp(a)?.let { page -> runCatching { browser.openUri(page) } } }, Modifier.padding(top = 14.dp).fillMaxWidth(), icon = L.drawable.lucide_ic_settings_2)
         Row(Modifier.padding(top = 14.dp), verticalAlignment = Alignment.CenterVertically) {
             Tap({ Addons.remove(a.url); onRemoved() }, Modifier.weight(1f), RoundedCornerShape(24.dp)) { pressed ->
                 Box(
@@ -2409,6 +2428,8 @@ private fun AppearancePage(settings: Settings, set: (Settings) -> Unit, onEditHo
         }
         RowDivider()
         SwitchRow("Hide spoilers", "Episodes you haven't begun keep their picture blurred, and their name and story hidden.", settings.hideSpoilers) { set(settings.copy(hideSpoilers = it)) }
+        RowDivider()
+        SwitchRow("Hide watched titles", "Films you've seen and series you've started are left out as you browse. Search and your Library still show them.", settings.hideWatched) { set(settings.copy(hideWatched = it)) }
     }
 
     SettingsGroup("Accent colour", "The colour of buttons, highlights and progress bars, in place of the red.") {

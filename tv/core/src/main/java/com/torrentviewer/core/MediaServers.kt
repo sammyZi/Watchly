@@ -87,7 +87,7 @@ internal fun qualityOf(width: Int, height: Int): String? = when {
 }
 
 private fun serverHit(s: MediaServer, link: String, name: String, size: Long, quality: String?, kind: String, imdb: String) =
-    Hit(id = link, name = name, uri = link, seeders = 0, leechers = 0, size = size, quality = quality ?: quality(name), kind = kind, scope = scopeOf(name), imdb = imdb, perFileSize = true, addon = s.name)
+    Hit(id = link, name = name, uri = link, seeders = 0, leechers = 0, size = size, quality = quality ?: quality(name), kind = kind, scope = scopeOf(name), imdb = imdb, perFileSize = true, addon = s.name, own = true)
 
 /** A Jellyfin or Emby film or episode as its files: one to each version the server keeps. */
 internal fun jellyHits(s: MediaServer, item: JSONObject, kind: String, imdb: String): List<Hit> =

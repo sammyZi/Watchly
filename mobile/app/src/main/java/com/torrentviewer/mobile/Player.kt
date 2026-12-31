@@ -545,7 +545,7 @@ private fun Player(watch: Watch, sleepState: MutableState<Int>, sleepEndsState: 
         scope.launch {
             val hit = runCatching { searchEpisode(t, ep.season, ep.episode) }.getOrNull()?.firstOrNull()
             if (hit == null) {
-                watch.notes.tryEmit("No sources found for $tag.")
+                watch.notes.tryEmit(com.torrentviewer.core.noSourcesFor(tag))
                 advanced = false
                 onNone()
             } else {

@@ -1570,3 +1570,15 @@ Siap
 Berjalan — {1} peer pada film yang terbuka
 Disalin dari ponselmu
 File itu bukan cadangan Watchly
+Kualitas sumber
+Matikan yang tidak pernah ingin ditawarkan. CAM adalah film yang direkam di bioskop; Lainnya tidak menyebutkan kualitasnya.
+Sumber terbesar
+File yang lebih besar tidak ditampilkan. File yang ukurannya tidak diketahui tetap muncul, begitu juga file dari server media milikmu.
+Ukuran apa saja
+Lainnya
+Sembunyikan judul yang sudah ditonton
+Film yang sudah ditonton dan serial yang sudah dimulai tidak muncul saat menjelajah. Pencarian dan Pustaka tetap menampilkannya.
+Semua sumber untuk {1} disembunyikan oleh filter sumbermu. Ubah di Pengaturan → Streaming.
+Siapkan
+{1} harus disiapkan dulu di halamannya sendiri. Tambahkan tautan yang diberikan di sana.
+Pindai dengan kamera ponsel untuk menyiapkan add-on di sana. Salin tautan yang diberikan, lalu kirim ke sini dengan Salin add-on dari ponsel, di bawah.

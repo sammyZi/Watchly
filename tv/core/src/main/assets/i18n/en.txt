@@ -1570,3 +1570,15 @@ Ready
 Running — {} peers on the open film
 Copied from your phone
 That file is not a Watchly backup
+Source quality
+Switch off what you never want to be offered. CAM is a film recorded in a cinema; Other doesn't say what it is.
+Largest source
+Bigger files are left out. One whose size isn't known still shows, and so do your own media server's files.
+Any size
+Other
+Hide watched titles
+Films you've seen and series you've started are left out as you browse. Search and your Library still show them.
+Every source for {} is hidden by your source filters. Change them in Settings → Streaming.
+Set up
+{} has to be set up on its own page first. Add the link it gives you there.
+Scan with your phone's camera to set the addon up there. Copy the link it gives you, then send it here with Copy addons from phone, below.

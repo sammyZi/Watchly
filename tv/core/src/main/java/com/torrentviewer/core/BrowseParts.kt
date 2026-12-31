@@ -66,7 +66,7 @@ fun GenreFace(genre: String) {
 }
 
 /** This week's films and series turn about, from what is in memory; empty until [Meta.catalog] has been asked. */
-fun popularNow(): List<Title> = Kids.only(interleave(listOf("movie", "tv").map { Meta.peekCatalog(it, TRENDING_SHELF).orEmpty() })).take(20)
+fun popularNow(): List<Title> = unwatched(Kids.only(interleave(listOf("movie", "tv").map { Meta.peekCatalog(it, TRENDING_SHELF).orEmpty() }))).take(20)
 
 /**
  * A genre's films and series turn about, so both lead: one after the other, the series only began past every film.
@@ -75,7 +75,7 @@ fun popularNow(): List<Title> = Kids.only(interleave(listOf("movie", "tv").map {
  */
 fun filmsAndSeries(films: List<Title>, shows: List<Title>): List<Title> {
     val ids = shows.mapTo(HashSet()) { it.imdb }
-    return Kids.only(interleave(listOf(shows, films.filter { it.imdb !in ids })))
+    return unwatched(Kids.only(interleave(listOf(shows, films.filter { it.imdb !in ids }))))
 }
 
 /** Dark under a studio's logo, on a light page too: see [logoOnDark]. */

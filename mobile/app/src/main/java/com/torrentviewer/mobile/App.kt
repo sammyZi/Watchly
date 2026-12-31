@@ -728,7 +728,9 @@ private fun Shell(watch: Watch, incoming: MutableState<Uri?>, barHaze: dev.chris
                 onPick = { yes ->
                     pendingAddon = null
                     if (yes) AppScope.launch {
-                        watch.notes.tryEmit(runCatching { Addons.add(link) }.fold({ "Added ${it.name} — see Settings → Addons" }, { it.message ?: "Couldn't add that addon" }))
+                        val added = runCatching { Addons.add(link) }
+                        watch.notes.tryEmit(added.fold({ "Added ${it.name} — see Settings → Addons" }, { it.message ?: "Couldn't add that addon" }))
+                        (added.exceptionOrNull() as? com.torrentviewer.core.NeedsSetup)?.let { watch.opens.tryEmit(it.page) }
                     }
                 },
                 onDismiss = { pendingAddon = null },

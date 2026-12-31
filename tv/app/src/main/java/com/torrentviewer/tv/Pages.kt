@@ -758,11 +758,11 @@ fun SettingsScreen(who: Profile, onSwitchProfile: () -> Unit, onEditHome: () -> 
                         Entry(L.drawable.lucide_ic_users, "Switch profile", "Change to a different profile", onClick = onSwitchProfile),
                     ),
                     listOf(
-                        Entry(L.drawable.lucide_ic_palette, "Appearance", "Language, accent colour and home screen genres", "theme language accent colour tint spoilers stories") { page = "Appearance" },
+                        Entry(L.drawable.lucide_ic_palette, "Appearance", "Language, accent colour and home screen genres", "theme language accent colour tint spoilers stories hide watched") { page = "Appearance" },
                         Entry(L.drawable.lucide_ic_chart_no_axes_column, "Your stats", "Hours watched, favourites and streaks", "statistics year recap hours") { page = "Your stats" },
                     ),
                     listOfNotNull(
-                        Entry(L.drawable.lucide_ic_radio, "Streaming", "Storage, buffer and trackers", "cache magnet") { page = "Streaming" },
+                        Entry(L.drawable.lucide_ic_radio, "Streaming", "Storage, buffer and trackers", "cache magnet source quality largest size filter cam 4k 1080p") { page = "Streaming" },
                         Entry(L.drawable.lucide_ic_play, "Playback", "Player and skip intro", "vlc media3 subtitles font content warnings still watching external app") { page = "Playback" },
                         Entry(L.drawable.lucide_ic_flask_conical, "Experimental", "New things to try, starting with an equalizer", "sound audio bass voices tuning eq labs") { page = "Experimental" },
                         if (Party.available && !Kids.on) Entry(L.drawable.lucide_ic_popcorn, "Watch party", "Join one, and how yours runs", "together friends group sync invite") { page = "Watch party" } else null,
@@ -914,6 +914,20 @@ fun SettingsScreen(who: Profile, onSwitchProfile: () -> Unit, onEditHome: () -> 
         if (page == "Plugins") PluginsPage()
 
         if (page == "Streaming") {
+        Section("Source quality", "Switch off what you never want to be offered. CAM is a film recorded in a cinema; Other doesn't say what it is.") {
+            val gradeLead = remember { FocusRequester() }
+            Row(Modifier.focusRow(gradeLead), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                com.torrentviewer.core.GRADES.forEachIndexed { i, g ->
+                    val on = g !in settings.hiddenGrades
+                    Chip(g, on, onClick = { set(settings.withGrade(g)) }, requester = gradeLead.takeIf { i == 0 })
+                }
+            }
+        }
+
+        Section("Largest source", "Bigger files are left out. One whose size isn't known still shows, and so do your own media server's files.") {
+            Options(com.torrentviewer.core.SIZE_CAPS, settings.maxSourceGb, { com.torrentviewer.core.sizeCapLabel(it) }) { set(settings.copy(maxSourceGb = it)) }
+        }
+
         Section(
             "Storage for one film",
             "How much of a film may sit on this TV at once. When it fills, what you've watched is let go to make room, all but the last couple of minutes. Auto uses the free space, keeping 1.5 GB spare.",
@@ -1185,6 +1199,9 @@ fun SettingsScreen(who: Profile, onSwitchProfile: () -> Unit, onEditHome: () -> 
         if (page == "Appearance") Section("Hide spoilers", "Episodes you haven't begun keep their picture blurred, and their name and story hidden.") {
             Options(listOf(true, false), settings.hideSpoilers, { if (it) "On" else "Off" }) { set(settings.copy(hideSpoilers = it)) }
         }
+        if (page == "Appearance") Section("Hide watched titles", "Films you've seen and series you've started are left out as you browse. Search and your Library still show them.") {
+            Options(listOf(true, false), settings.hideWatched, { if (it) "On" else "Off" }) { set(settings.copy(hideWatched = it)) }
+        }
         if (page == "Appearance") Section("Stories in your language", "What a film or episode is about, and episodes' names, where TMDB has them translated.") {
             Options(listOf(true, false), settings.localDetails, { if (it) "On" else "Off" }) { set(settings.copy(localDetails = it)) }
         }
@@ -1407,7 +1424,13 @@ private fun AddonsList() {
     var link by remember { mutableStateOf("") }
     var note by remember { mutableStateOf<String?>(null) }
     val scope = rememberCoroutineScope()
-    suspend fun add(raw: String): String = runCatching { Addons.add(raw) }.fold({ "Added ${it.name}." }, { it.message ?: "Couldn't add that addon." })
+    /** A setup page to open on a phone, shown as a QR: a TV has no browser to open it in. */
+    var setup by remember { mutableStateOf<String?>(null) }
+    androidx.activity.compose.BackHandler(setup != null) { setup = null }
+    suspend fun add(raw: String): String = runCatching { Addons.add(raw) }.fold({ setup = null; "Added ${it.name}." }, {
+        (it as? com.torrentviewer.core.NeedsSetup)?.let { needs -> setup = needs.page }
+        it.message ?: "Couldn't add that addon."
+    })
     Column {
         addons.forEachIndexed { i, a ->
             Row(Modifier.padding(bottom = 10.dp), verticalAlignment = Alignment.CenterVertically) {
@@ -1418,6 +1441,10 @@ private fun AddonsList() {
                     Text("${a.host}   ·   ${a.offers}", style = Type.meta.copy(color = Ink.faint), maxLines = 1, overflow = TextOverflow.Ellipsis)
                 }
                 Spacer(Modifier.width(14.dp))
+                if (a.setupPage != null) {
+                    TvButton("Set up", { setup = if (setup == a.setupPage) null else Addons.setUp(a) }, icon = L.drawable.lucide_ic_settings_2)
+                    Spacer(Modifier.width(10.dp))
+                }
                 TvButton(if (a.on) "On" else "Off", { Addons.toggle(a.url) }, icon = if (a.on) L.drawable.lucide_ic_circle_check else L.drawable.lucide_ic_circle)
                 Spacer(Modifier.width(10.dp))
                 // Kept at the ends, where they do nothing, rather than taken away: focus never lands on nothing.
@@ -1426,6 +1453,17 @@ private fun AddonsList() {
                 TvButton("Down", { Addons.move(a.url, 1) }, icon = L.drawable.lucide_ic_chevron_down)
                 Spacer(Modifier.width(10.dp))
                 TvButton("Remove", { Addons.remove(a.url) }, icon = L.drawable.lucide_ic_trash_2)
+            }
+        }
+        // Not its address in words: it can hold the viewer's key.
+        setup?.let { page ->
+            Row(Modifier.padding(top = 6.dp, bottom = 14.dp), verticalAlignment = Alignment.CenterVertically) {
+                Qr(page, 168.dp)
+                Spacer(Modifier.width(22.dp))
+                Text(
+                    "Scan with your phone's camera to set the addon up there. Copy the link it gives you, then send it here with Copy addons from phone, below.",
+                    Modifier.widthIn(max = 520.dp), style = Type.meta.copy(color = Ink.muted),
+                )
             }
         }
         Row(Modifier.padding(top = 6.dp), verticalAlignment = Alignment.CenterVertically) {

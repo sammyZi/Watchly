@@ -251,6 +251,8 @@ class Watch(val engine: TorrentStream) {
                 seeders = hit.seeders.takeIf { !hit.direct },
                 addon = hit.addonUrl.takeIf { hit.direct && it.isNotEmpty() },
                 headers = if (hit.direct) hit.headers else emptyMap(),
+                quality = hit.quality,
+                group = hit.group,
             ),
         )
         if (hit.direct) return@launch playLink(fresh, hit.name, hit.size, hit.headers)

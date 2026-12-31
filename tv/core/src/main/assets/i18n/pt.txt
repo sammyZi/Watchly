@@ -1570,3 +1570,15 @@ Pronto
 Em execução — {1} pares no filme aberto
 Copiado do seu celular
 Esse arquivo não é um backup do Watchly
+Qualidade das fontes
+Desligue o que você nunca quer que apareça. CAM é um filme gravado no cinema; Outra não diz qual é a qualidade.
+Maior fonte
+Arquivos maiores ficam de fora. Os de tamanho desconhecido continuam aparecendo, assim como os do seu próprio servidor de mídia.
+Qualquer tamanho
+Outra
+Ocultar títulos vistos
+Filmes que você viu e séries que começou não aparecem enquanto você explora. A busca e a sua Biblioteca continuam mostrando.
+Todas as fontes de {1} estão ocultas pelos seus filtros de fontes. Mude-os em Configurações → Streaming.
+Configurar
+{1} precisa ser configurado na própria página primeiro. Adicione o link que ela der.
+Escaneie com a câmera do celular para configurar o complemento lá. Copie o link que ele der e envie para cá com Copiar complementos do celular, abaixo.

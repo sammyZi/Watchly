@@ -281,7 +281,7 @@ fun HomeScreen(state: HomeState, watch: Watch, who: Profile, onOpen: (Title) -> 
     var releases by remember { mutableStateOf<List<Item>?>(null) }
     // Nothing already played, seen elsewhere or saved is a suggestion.
     // A series ticked watched, or watched on Stremio, Nuvio or a tracker, is only ever its episodes: those count too.
-    val watched = remember(history, everywhere) { com.torrentviewer.core.watchedFilms(history, everywhere) + everywhere.episodes.filterValues { it.isNotEmpty() }.keys }
+    val watched = remember(history, everywhere) { com.torrentviewer.core.watchedIds(history, everywhere) }
     val played = remember(watched, history) { watched + history.mapNotNull { it.imdb } }
     val known = remember(played, saved) { played + saved.map { it.imdb } }
     val picks = state.forYou.picks.filter { it.title.imdb !in known }.take(FOR_YOU_PICKS)
@@ -289,7 +289,7 @@ fun HomeScreen(state: HomeState, watch: Watch, who: Profile, onOpen: (Title) -> 
     val charts = tops.groupBy { it.kind }.map { (kind, parts) ->
         val word = if (kind == "tv") "series" else "movies"
         val heading = if (settings.genres.isEmpty()) "Top $word on IMDb" else "Top IMDb $word in your genres"
-        Triple(kind, heading, com.torrentviewer.core.mixTop(parts.map { state.loaded[it.key].orEmpty() }, CHART_SIZE))
+        Triple(kind, heading, com.torrentviewer.core.mixTop(parts.map { s -> state.loaded[s.key].orEmpty().filter { !settings.hideWatched || it.imdb !in watched } }, CHART_SIZE))
     }
     // What's suggested, then every chosen genre in turn, so one genre doesn't fill the hero.
     // Saved titles stay: saving one took it off the billboard, and the next one slid in.

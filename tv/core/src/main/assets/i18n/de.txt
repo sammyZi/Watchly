@@ -1570,3 +1570,15 @@ Bereit
 Läuft — {1} Peers beim offenen Film
 Vom Handy kopiert
 Diese Datei ist kein Watchly-Backup
+Qualität der Quellen
+Schalte aus, was dir nie angeboten werden soll. CAM ist ein im Kino abgefilmter Film; „Andere“ nennt keine Qualität.
+Größte Quelle
+Größere Dateien werden ausgelassen. Dateien unbekannter Größe werden weiter angezeigt, ebenso die deines eigenen Medienservers.
+Beliebige Größe
+Andere
+Gesehene Titel ausblenden
+Gesehene Filme und begonnene Serien werden beim Stöbern ausgelassen. Die Suche und deine Mediathek zeigen sie weiterhin.
+Alle Quellen für {1} sind durch deine Quellenfilter ausgeblendet. Ändere sie unter Einstellungen → Streaming.
+Einrichten
+{1} muss zuerst auf der eigenen Seite eingerichtet werden. Füge den Link hinzu, den du dort bekommst.
+Scanne mit der Handykamera, um das Add-on dort einzurichten. Kopiere den Link, den du bekommst, und sende ihn unten mit „Add-ons vom Handy kopieren“ hierher.

@@ -261,7 +261,7 @@ fun HomeScreen(state: HomeState, watch: Watch, onOpen: (Title) -> Unit, onTop: (
     val watchlist = com.torrentviewer.core.myList(saved, stremio.seen, com.torrentviewer.core.watchedFilms(history, stremio))
     // Nothing already played, seen elsewhere or saved is a suggestion.
     val everywhere by WatchedEverywhere.collectAsState(stremio)
-    val watched = remember(history, everywhere) { watchedFilms(history, everywhere) + everywhere.episodes.filterValues { it.isNotEmpty() }.keys }
+    val watched = remember(history, everywhere) { com.torrentviewer.core.watchedIds(history, everywhere) }
     val known = remember(watched, history, saved) { watched + history.mapNotNull { it.imdb } + saved.map { it.imdb } }
     val picks = state.forYou.picks.filter { it.title.imdb !in known }.take(FOR_YOU_PICKS)
     val why = picks.associate { it.title.imdb to "Because you watched ${it.because}" }
@@ -269,7 +269,7 @@ fun HomeScreen(state: HomeState, watch: Watch, onOpen: (Title) -> Unit, onTop: (
     val charts = tops.groupBy { it.kind }.map { (kind, parts) ->
         val word = if (kind == "tv") "series" else "movies"
         val heading = if (settings.genres.isEmpty()) "Top $word on IMDb" else "Top IMDb $word in your genres"
-        Triple(kind, heading, mixTop(parts.map { state.loaded[it.key].orEmpty() }, CHART_SIZE))
+        Triple(kind, heading, mixTop(parts.map { s -> state.loaded[s.key].orEmpty().filter { !settings.hideWatched || it.imdb !in watched } }, CHART_SIZE))
     }
     // A title shows once, in the first row it lands in; what's been watched, and what the rows above suggest, not at all.
     val shown = HashSet(watched)

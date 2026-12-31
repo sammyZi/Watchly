@@ -1570,3 +1570,15 @@ Hazır
 Çalışıyor — açık filmde {1} eş
 Telefonundan kopyalandı
 Bu dosya bir Watchly yedeği değil
+Kaynak kalitesi
+Sana hiç önerilmesini istemediğini kapat. CAM sinemada çekilmiş filmdir; Diğer, kalitesini belirtmez.
+En büyük kaynak
+Daha büyük dosyalar gösterilmez. Boyutu bilinmeyenler ve kendi medya sunucundaki dosyalar yine görünür.
+Her boyut
+Diğer
+İzlenenleri gizle
+İzlediğin filmler ve başladığın diziler göz atarken gösterilmez. Arama ve Kitaplık onları göstermeye devam eder.
+{1} için tüm kaynaklar kaynak filtrelerinle gizlendi. Ayarlar → Yayın'dan değiştir.
+Kur
+{1} önce kendi sayfasında kurulmalı. Orada verdiği bağlantıyı ekle.
+Eklentiyi telefonunda kurmak için telefonunun kamerasıyla tara. Verdiği bağlantıyı kopyala, sonra aşağıdaki Eklentileri telefondan kopyala ile buraya gönder.

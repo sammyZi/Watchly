@@ -275,11 +275,19 @@ data class Settings(
     val externalPlayer: String = "",
     /** Episodes not seen yet: picture blurred, name and story hidden. */
     val hideSpoilers: Boolean = false,
+    /** Of [GRADES], the ones never offered; and the biggest file that is, in GB, 0 for any: see [allowed]. */
+    val hiddenGrades: List<String> = emptyList(),
+    val maxSourceGb: Int = 0,
+    /** What has been watched is left out where one browses: see [unwatched]. */
+    val hideWatched: Boolean = false,
     /** Stories, and episodes' names, in the app's language where TMDB has them. A title keeps its own name: sources are found by it. */
     val localDetails: Boolean = true,
     /** Pages take on a little of the accent. */
     val tintPages: Boolean = false,
-)
+) {
+    /** [grade] offered again, or no longer. */
+    fun withGrade(grade: String) = copy(hiddenGrades = if (grade in hiddenGrades) hiddenGrades - grade else hiddenGrades + grade)
+}
 
 /**
  * Home's row keys in the profile's order. One the saved order doesn't know — a new addon's, or Continue
@@ -434,6 +442,9 @@ object SettingsStore {
         warmUp = o.optBoolean("warmUp", true),
         externalPlayer = o.optString("externalPlayer", ""),
         hideSpoilers = o.optBoolean("hideSpoilers", false),
+        hiddenGrades = o.strings("hiddenGrades").filter { it in GRADES },
+        maxSourceGb = o.optInt("maxSourceGb", 0).takeIf { it in SIZE_CAPS } ?: 0,
+        hideWatched = o.optBoolean("hideWatched", false),
         localDetails = o.optBoolean("localDetails", true),
         tintPages = o.optBoolean("tintPages", false),
     )
@@ -454,6 +465,7 @@ object SettingsStore {
             .put("nightMode", next.nightMode).put("subLang2", next.subLang2).put("hideSounds", next.hideSounds)
             .put("subEdge", next.subtitles.edge).put("subRaise", next.subtitles.raise).put("subFont", next.subtitles.font)
             .put("askStillWatching", next.stillWatching).put("contentWarnings", next.contentWarnings).put("warmUp", next.warmUp).put("externalPlayer", next.externalPlayer)
+            .put("hiddenGrades", JSONArray(next.hiddenGrades)).put("maxSourceGb", next.maxSourceGb).put("hideWatched", next.hideWatched)
             .put("hideSpoilers", next.hideSpoilers).put("localDetails", next.localDetails).put("tintPages", next.tintPages)
         Kv.setGlobal("settings", o.toString())
         Kv.set(GENRES_KEY, JSONArray(next.genres).toString())
@@ -659,6 +671,9 @@ data class Item(
     val addon: String? = null,
     /** What the link's server wants with each request, as when it was first played. */
     val headers: Map<String, String> = emptyMap(),
+    /** As the source list had them ([Hit.quality], [Hit.group]): what the next episode is matched to. */
+    val quality: String? = null,
+    val group: String? = null,
 ) {
     val label get() = titleName ?: title
 
@@ -705,7 +720,7 @@ data class Item(
             subtitles.forEach { (k, v) -> o.put(k.toString(), JSONArray(v.map { JSONObject().put("path", it.path).put("label", it.label) })) }
         })
         .put("imdb", imdb).put("kind", kind).put("poster", poster).put("backdrop", backdrop).put("titleName", titleName)
-        .put("seeders", seeders).put("torboxFiles", torboxFiles).put("addon", addon)
+        .put("seeders", seeders).put("torboxFiles", torboxFiles).put("addon", addon).put("quality", quality).put("group", group)
         .put("headers", headers.takeIf { it.isNotEmpty() }?.let { JSONObject(it) })
         .put("played", JSONObject().also { o -> played.forEach { (k, v) -> o.put(k.toString(), v) } })
 
@@ -735,6 +750,8 @@ data class Item(
             seeders = if (o.has("seeders") && !o.isNull("seeders")) o.optInt("seeders") else null,
             torboxFiles = o.optBoolean("torboxFiles", false),
             addon = o.str("addon"),
+            quality = o.str("quality"),
+            group = o.str("group"),
             headers = o.optJSONObject("headers")?.let { h -> h.keys().asSequence().associateWith { h.optString(it) } }.orEmpty(),
             played = o.optJSONObject("played")?.let { p -> p.keys().asSequence().mapNotNull { k -> k.toIntOrNull()?.let { it to p.optLong(k) } }.toMap() }.orEmpty(),
         )
@@ -1108,6 +1125,8 @@ object History {
             seeders = item.seeders ?: prev?.seeders,
             addon = item.addon ?: prev?.addon,
             headers = item.headers.ifEmpty { prev?.headers.orEmpty() },
+            quality = item.quality ?: prev?.quality,
+            group = item.group ?: prev?.group,
         )
         write(listOf(merged) + rest.filter { it.uri != item.uri })
         return merged

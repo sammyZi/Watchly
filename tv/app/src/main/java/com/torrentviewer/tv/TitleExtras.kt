@@ -451,7 +451,7 @@ fun ShelfScreen(shelf: Shelf, onOpen: (Title) -> Unit) {
     val source = if (sort == Sort.RATING && shelf.genre?.startsWith(ADDON_SHELF) != true && shelf.genre != TRENDING_SHELF) TOP_SHELF + shelf.genre.orEmpty() else shelf.genre
     var titles by remember(source) { mutableStateOf(Meta.peekCatalog(shelf.kind, source)) }
     LaunchedEffect(source) { if (titles.isNullOrEmpty()) titles = Meta.catalog(shelf.kind, source) }
-    val shown = remember(titles, sort) { sortTitles(Kids.only(titles.orEmpty()), sort) }
+    val shown = remember(titles, sort) { sortTitles(com.torrentviewer.core.unwatched(Kids.only(titles.orEmpty())), sort) }
     NarrowedGrid(
         rememberLazyGridState(),
         listOf(Narrow("Sort", null, Sort.entries.map { it to it.label }, sort) { sort = it as Sort }),

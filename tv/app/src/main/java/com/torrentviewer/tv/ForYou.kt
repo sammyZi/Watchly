@@ -64,7 +64,7 @@ fun TopScreen(startKind: String, onOpen: (Title) -> Unit) {
     LaunchedEffect(kind, genre) {
         if (titles.isNullOrEmpty()) titles = if (genre == YOUR_GENRES) Meta.topOf(kind, settings.genres) else Meta.catalog(kind, shelf)
     }
-    val shown = remember(titles, atLeast) { Kids.only(titles.orEmpty()).filter { t -> atLeast.let { it == null || (t.imdbScore ?: 0.0) >= it } } }
+    val shown = remember(titles, atLeast) { com.torrentviewer.core.unwatched(Kids.only(titles.orEmpty())).filter { t -> atLeast.let { it == null || (t.imdbScore ?: 0.0) >= it } } }
 
     CompositionLocalProvider(LocalBringIntoViewSpec provides rememberMinimalScroll(60.dp)) {
         LazyVerticalGrid(
