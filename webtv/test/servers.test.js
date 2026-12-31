@@ -18,7 +18,7 @@ const ctx = vm.createContext({
 });
 ctx.window = ctx;
 const read = f => fs.readFileSync(path.join(__dirname, '..', 'app', f), 'utf8');
-vm.runInContext(read('core.js') + '\n' + read('data.js') + '\n' + read('servers.js') + '\nthis.pstore = pstore;', ctx);
+vm.runInContext(read('core.js') + '\n' + read('pick.js') + '\n' + read('data.js') + '\n' + read('servers.js') + '\nthis.pstore = pstore;', ctx);
 const run = js => vm.runInContext(js, ctx);
 run('pstore.who = { id: "p1", name: "Sam" }');
 

@@ -38,8 +38,9 @@ deep([ctx.sameName('D.B. Weiss', 'DB weiss'), ctx.sameName('Ann', 'Anna'), ctx.s
 // Where a series stands: left part-way, gone on from, an account's, and what is seen here or there.
 const eps = [[1, 1], [1, 2], [2, 1], [0, 1]].map(x => ({ id: 'tt1:' + x[0] + ':' + x[1], season: x[0], episode: x[1] }));
 const spots = {}, seen = {}; let paused = [];
-Object.assign(ctx, { WATCHED_AT: 0.92, ANIME_GENRE: 'Anime', AniList: { lib: { upNext: [] } }, syncedPaused: () => paused, spotOf: id => spots[id] || null,
-  ratioOf: id => seen[id] ? 1 : spots[id] ? spots[id].t / spots[id].d : 0, inProgress: e => e.t > 30 && e.t / e.d < 0.92, dayOf: () => '2026-01-02' });
+let since = []; // the ids finished on another device since they were left here
+Object.assign(ctx, { WATCHED_AT: 0.8, finishedSince: e => since.indexOf(e.videoId) >= 0, ANIME_GENRE: 'Anime', AniList: { lib: { upNext: [] } }, syncedPaused: () => paused, spotOf: id => spots[id] || null,
+  ratioOf: id => seen[id] ? 1 : spots[id] ? spots[id].t / spots[id].d : 0, inProgress: e => e.t > 30 && e.t / e.d < 0.95, dayOf: () => '2026-01-02' });
 const at = () => ctx.continueAt({ id: 'tt1' }, eps).id;
 assert.strictEqual(at(), 'tt1:1:1');
 seen['tt1:1:1'] = 1; assert.strictEqual(at(), 'tt1:1:2');
@@ -48,6 +49,7 @@ deep(ctx.leftOffAt({ id: 'tt1' }, eps[2]), { t: 600, left: 1800 });
 assert.strictEqual(ctx.leftOffAt({ id: 'tt1' }, eps[1]), null);
 spots['tt1:1:2'] = { videoId: 'tt1:1:2', t: 100, d: 1000, at: 5 }; assert.strictEqual(at(), 'tt1:1:2');
 deep(ctx.leftOffAt({ id: 'tt1' }, eps[1]), { t: 100, left: 900 });
+since = ['tt1:1:2']; deep([at(), ctx.leftOffAt({ id: 'tt1' }, eps[1])], ['tt1:2:1', null]); since = []; // seen through elsewhere: on from what the account has
 spots['tt1:1:2'].t = 950; assert.strictEqual(at(), 'tt1:2:1');
 spots['tt1:2:1'] = { videoId: 'tt1:2:1', t: 990, d: 1000, at: 6 }; assert.strictEqual(at(), 'tt1:1:1'); // the last was the last: not the specials
 deep([ctx.isOut({ released: '2026-01-02T00:00:00Z' }), ctx.isOut({ released: '2026-01-03' }), ctx.isOut({})], [true, false, true]);

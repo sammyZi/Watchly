@@ -15,7 +15,7 @@ const ctx = vm.createContext({
   document: { documentElement: { style: { setProperty() {} } }, createElement: () => ({ style: {} }), getElementById: () => null, addEventListener() {} }
 });
 ctx.window = ctx;
-vm.runInContext(['core.js', 'data.js', 'plugins.js'].map(f => fs.readFileSync(at('app/' + f), 'utf8')).join('\n'), ctx);
+vm.runInContext(['core.js', 'pick.js', 'data.js', 'plugins.js'].map(f => fs.readFileSync(at('app/' + f), 'utf8')).join('\n'), ctx);
 const run = js => vm.runInContext(js, ctx);
 
 const link = run('pluginManifest');

@@ -93,10 +93,26 @@ class Room {
   constructor(id, key, leader, code) {
     Object.assign(this, { id, keyHex: toHex(key), leader, code: code || null, people: 1, connected: false, accepted: leader, ownSource: false, over: false,
       members: {}, bases: {}, chat: [], unread: 0, lastState: null, lastTold: null, film: null, self: toHex(randomBytes(6)), status: 'opening',
-      closed: false, since: Date.now(), offset: Date.now() - performance.now(), samples: [], ws: null, pingT: 0 });
+      closed: false, since: Date.now(), ahead: Date.now() - performance.now(), fresh: 0, samples: [], ws: null, pingT: 0 });
+    this.offset = this.ahead;
     this.key = crypto.subtle.importKey('raw', key, { name: 'AES-GCM' }, false, ['encrypt', 'decrypt']);
   }
-  now() { return performance.now() + this.offset; }
+  now() { return this.mono() + this.offset; }
+  // This device's own clock, which may stand still in standby where Android's goes on. The TV's time of day running away
+  // from it shows that: the time slept is added, and what was measured before is dropped, as it would outvote what comes.
+  // Or somebody set the TV's clock: asked anew at once, the answer puts that right as well.
+  mono() {
+    const t = performance.now(), ahead = Date.now() - t, jump = ahead - this.ahead;
+    this.ahead = ahead;
+    if (Math.abs(jump) > 1000) {
+      if (jump > 0) this.offset += jump;
+      this.samples = [];
+      this.fresh = Math.floor(t);
+      this.askTime();
+    }
+    return t;
+  }
+  askTime() { try { this.ws.send(JSON.stringify({ t: 'time', c: Math.round(performance.now()) })); } catch (e) { /* closing, or not in yet */ } }
   connect() {
     if (this.closed) return;
     let ws;
@@ -110,7 +126,7 @@ class Room {
       let n = 0;
       const ping = () => {
         if (ws !== this.ws || this.closed) return;
-        try { ws.send(JSON.stringify({ t: 'time', c: Math.round(performance.now()) })); } catch (e) { /* closing */ }
+        this.askTime();
         if (n === 0 || n >= 5) this.here();
         const cutoff = Date.now() - PARTY.GONE_MS;
         Object.keys(this.members).forEach(k => { const m = this.members[k]; if (!m.me && m.seen < cutoff) this.gone(k); });
@@ -209,7 +225,7 @@ class Room {
       let j = null;
       try { j = JSON.parse(text); } catch (e) { return; }
       if (j.t === 'count' && j.n > 0) { this.people = j.n; Party.emit('room'); }
-      if (j.t === 'time') this.clock(Number(j.c), Number(j.s), performance.now());
+      if (j.t === 'time') this.clock(Number(j.c), Number(j.s), this.mono());
       return;
     }
     this.key.then(k => unseal(k, text)).then(plain => {
@@ -247,7 +263,7 @@ class Room {
   }
   // NTP's sum on one ping; the shortest round trip of the last eight wins.
   clock(sent, server, back) {
-    if (!(sent > 0) || !(server > 0) || back < sent) return;
+    if (!(sent > 0) || !(server > 0) || back < sent || sent < this.fresh) return; // asked before the jump: its way back has the sleep in it
     this.samples.push([back - sent, server - (sent + back) / 2]);
     if (this.samples.length > 8) this.samples.shift();
     this.offset = this.samples.reduce((x, y) => y[0] < x[0] ? y : x)[1];

@@ -13,6 +13,7 @@ var dht6 = require('./dht6');
 var upnp = require('./upnp');
 var mse = require('./mse');
 var phone = require('./remote');
+var choose = require('../app/pick').pick;
 var torrentStream = (function () {
   // Loaded from disk (a PC): its source is edited on the way in. In the TV bundle build.mjs has done it already.
   var Module = require('module'), load = Module._extensions['.js'], p = require('./patch');
@@ -29,7 +30,6 @@ try { sound = require('./audio/transcode'); } catch (e) { console.warn('no sound
 
 var PORT = Number(process.env.WATCHLY_PORT) || 6987;
 var CACHE = process.env.WATCHLY_CACHE || path.join(os.tmpdir(), 'watchly-torrents');
-var VIDEO = /\.(mkv|mp4|m4v|avi|mov|webm|ts|m2ts|wmv|flv|mpg|mpeg)$/i;
 var MIME = { mp4: 'video/mp4', m4v: 'video/mp4', mkv: 'video/x-matroska', webm: 'video/webm', avi: 'video/x-msvideo', mov: 'video/quicktime', ts: 'video/mp2t', m2ts: 'video/mp2t' };
 // The Android TV engine's own list, attached to every torrent: many carry dead trackers or none.
 var TRACKERS = [
@@ -290,18 +290,9 @@ function askForPeers(c, redial) {
   if (redial && c.shut) { c.shut(); c.shut = upnp(e.port); } // a new network's router
 }
 
-/** The file to play: the addon's own index, else the episode's, else the biggest video. */
-function pick(files, idx, season, episode) {
-  if (idx >= 0 && idx < files.length) return idx;
-  var videos = files.map(function (f, i) { return { f: f, i: i }; }).filter(function (x) { return VIDEO.test(x.f.name); });
-  if (!videos.length) return -1;
-  if (season > 0 && episode > 0) {
-    var re = new RegExp('(?:s0*' + season + '[ ._-]*e0*' + episode + '(?!\\d))|(?:\\b0*' + season + 'x0*' + episode + '(?!\\d))', 'i');
-    var hit = videos.filter(function (x) { return re.test(x.f.name); });
-    if (hit.length) videos = hit;
-  }
-  videos.sort(function (a, b) { return b.f.length - a.f.length; });
-  return videos[0].i;
+/** The file asked for: idx, the addon's own; s and e, the episode, and a, its number through the show (app/pick.js). */
+function pick(files, q) {
+  return choose(files, Number(q.idx === undefined ? -1 : q.idx), Number(q.s) || 0, Number(q.e) || 0, Number(q.a) || 0);
 }
 
 function json(res, code, body) {
@@ -757,13 +748,14 @@ var server = http.createServer(function (req, res) {
   var trackers = [].concat(u.query.tr || []).filter(function (t) { return /^(udp|https?):\/\//.test(t); });
   if (u.query.x !== '0') trackers = TRACKERS.concat(trackers); // x=0: Settings → Extra trackers is off
 
-  // /{hash}/create?idx=&s=&e=&tr=&cap=  →  { files, idx }: waits for the file list from peers.
+  // /{hash}/create?idx=&s=&e=&a=&tr=&cap=  →  { files, idx }: waits for the file list from peers. idx under 0: no video, or (-2)
+  // the viewer is asked which.
   if (parts[1] === 'create') {
     return open(hash, trackers, function (err, engine) {
       if (err) return json(res, 504, { error: err.message });
       wanted = (Number(u.query.cap) || 0) * 1048576;
       if (current) { current.at = null; fit(current); } // opened again: not where it was left
-      var idx = pick(engine.files, Number(u.query.idx === undefined ? -1 : u.query.idx), Number(u.query.s) || 0, Number(u.query.e) || 0);
+      var idx = pick(engine.files, u.query);
       if (idx >= 0) prefetch(engine, engine.files[idx], Number(u.query.at) || 0); // at: where it resumes, 0–1
       json(res, 200, {
         idx: idx,
@@ -778,7 +770,7 @@ var server = http.createServer(function (req, res) {
     json(res, 200, { ok: true });
     return open(hash, trackers, function (err, engine) {
       if (err || !current || current.engine !== engine || !current.warm) return; // played meanwhile: the player says what it wants
-      var i = pick(engine.files, Number(u.query.idx === undefined ? -1 : u.query.idx), Number(u.query.s) || 0, Number(u.query.e) || 0);
+      var i = pick(engine.files, u.query);
       if (i < 0) return;
       var file = engine.files[i], at = Number(u.query.at) || 0, from = at > 0 && at < 1 ? Math.floor(file.length * at) : 0;
       if (u.query.stayed) return ahead(engine, file, from + WARM, from + WARM_STAYED, true);
@@ -793,7 +785,7 @@ var server = http.createServer(function (req, res) {
   // /{hash}/next?idx=&s=&e=  →  the next episode of the pack that is playing: its start, fetched behind this one.
   if (parts[1] === 'next') {
     var pack = current && current.hash === hash && !current.ready ? current.engine : null;
-    var n = pack ? pick(pack.files, Number(u.query.idx === undefined ? -1 : u.query.idx), Number(u.query.s) || 0, Number(u.query.e) || 0) : -1;
+    var n = pack ? pick(pack.files, u.query) : -1;
     if (n >= 0) prefetch(pack, pack.files[n], 0, true);
     return json(res, 200, { ok: n >= 0 });
   }

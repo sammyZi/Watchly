@@ -21,6 +21,26 @@ function partsOf(videoId, type) {
   const p = /^(tt\d+):(\d+):(\d+)$/.exec(videoId || '');
   return p ? { imdb: p[1], type: 'series', ep: { season: Number(p[2]), episode: Number(p[3]) } } : { imdb: videoId, type: type || 'movie', ep: null };
 }
+function sameEp(p, e) { return p.ep ? p.ep.season === e.season && p.ep.episode === e.episode : e.season == null; }
+// [e], left part-way here, was finished on another device since; or its series gone on with there: the episode left here
+// watched, and another part-way (Stremio.kt's finishedSince).
+function finishedSince(e) {
+  return Math.max(stremioLib.finishedAt[e.id] || 0, nuvioLib.finishedAt[e.id] || 0) > e.at
+    || (e.season != null && syncedEp(e.videoId) && syncedPaused().some(p => p.id === e.id && p.ep && !sameEp(p, e) && p.mtime > e.at));
+}
+// Within this of each other both are this TV's own stop, kept here and sent there; and clocks differ a little. Calibration knob.
+const SPOT_SLACK_MS = 30000;
+// Left here, then gone on with on another device: that later spot is this TV's too, or Resume went back to its own old one
+// (Stremio.kt's newerElsewhere).
+function takeNewerSpots(paused) {
+  const all = history(), newer = paused.filter(p => {
+    const e = all[p.ep ? p.id + ':' + p.ep.season + ':' + p.ep.episode : p.id];
+    if (!e || !(p.t > 0) || p.mtime <= e.at + SPOT_SLACK_MS || Math.abs(p.t - e.t) < 1) return false;
+    [e].concat(Object.values(e.releases || {}).sort((a, b) => b.at - a.at).slice(0, 1)).forEach(x => { x.t = p.t; x.at = p.mtime; }); // the release last played with it
+    return true;
+  });
+  if (newer.length) pstore.set('history', all);
+}
 const syncers = []; // { spot(ctx, t, d), watched(items, m), unwatched(items, m), list(m, on) }
 function syncAll(what, a, b, c) { syncers.forEach(s => { try { if (s[what]) s[what](a, b, c); } catch (e) { /* one account down never troubles the rest */ } }); }
 
@@ -165,6 +185,7 @@ function nuvioLoad() {
     }).filter(Boolean).sort((a, b) => b.mtime - a.mtime);
     nuvioLib.paused.forEach(p => { if ((finished[p.id] || 0) < p.mtime) delete finished[p.id]; }); // left part-way since
     nuvioLib.finishedAt = finished;
+    takeNewerSpots(nuvioLib.paused);
     nuvioLib.list = lib.map(x => ({ id: x.content_id, type: x.content_type === 'movie' ? 'movie' : 'series', name: x.name, poster: x.poster, year: x.release_info || '', at: x.added_at || 0 })).sort((a, b) => b.at - a.at);
     // Names Nuvio's progress rows lack, from the catalogue.
     return Promise.all(nuvioLib.paused.filter(p => !p.name).slice(0, 20).map(p => getMeta(p.type, p.id).then(m => { p.name = m.name; p.background = m.background; }, () => {})))
@@ -179,11 +200,13 @@ function nuvioBacklog() {
     const r = e.t / e.d, ep = e.season != null ? { season: e.season, episode: e.episode } : null;
     const row = { content_id: e.id, content_type: ep ? 'series' : 'movie' };
     if (ep) { row.season = ep.season; row.episode = ep.episode; }
+    const seen = ep ? (nuvioLib.episodes[e.id] || {})[ep.season + ':' + ep.episode] : nuvioLib.films[e.id];
     if (r >= WATCHED_AT) {
-      if (ep ? (nuvioLib.episodes[e.id] || {})[ep.season + ':' + ep.episode] : nuvioLib.films[e.id]) return;
+      if (seen) return;
       row.title = e.name; row.watched_at = e.at;
       watched.push(row);
-    } else if (r >= 0.02 && !nuvioLib.paused.some(p => p.id === e.id && p.mtime >= e.at - 30000)) {
+    // Nor one finished on another device since: the old spot would put it back in Continue Watching there.
+    } else if (r >= 0.02 && !nuvioLib.paused.some(p => p.id === e.id && sameEp(p, e) && p.mtime >= e.at - SPOT_SLACK_MS) && !(seen && nuvioLib.finishedAt[e.id] >= e.at)) {
       row.video_id = e.videoId; row.position = Math.round(e.t * 1000); row.duration = Math.round(e.d * 1000); row.last_watched = e.at;
       progress.push(row);
     }

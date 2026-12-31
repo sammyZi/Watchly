@@ -32,7 +32,8 @@ const LANG_ALIASES = { pob: 'por', ptb: 'por', fra: 'fre', deu: 'ger', nld: 'dut
   scr: 'hrv', scc: 'srp', bs: 'bos' }; // the old codes of two, still in some files' tracks
 function langCode(c) { c = String(c || '').toLowerCase(); return LANG_ALIASES[c] || c; }
 function langName(c) { c = langCode(c); const l = LANGS.filter(x => x[0] === c)[0]; return l ? l[1] : c ? c.toUpperCase() : 'Unknown'; }
-const WATCHED_AT = 0.92;
+// Seen through, as in every app: what is left are the end credits.
+const WATCHED_AT = 0.8;
 const SUB_SIZES = { small: 20, normal: 26, large: 32, huge: 40 };
 const SUB_EDGES = { outline: 'Outline', shadow: 'Shadow', none: 'No outline' };
 const SUB_RAISES = { 0: 'Bottom', 6: 'A little higher', 12: 'Higher', 20: 'Highest' };
@@ -218,8 +219,7 @@ function episodesOf(m) {
 // Search.kt's parseEpisode: the episode a file is, by its own name before its folder's; null when neither says.
 function epOfName(name) {
   const s = String(name || '');
-  const m = [s.split(/[\\/]/).pop(), s].map(x => /\bs(\d{1,2})[ ._-]*e(\d{1,4})(?:v\d)?\b/i.exec(x) || /\b(\d{1,2})x(\d{1,2})\b/i.exec(x)).filter(Boolean)[0];
-  return m ? { season: Number(m[1]), episode: Number(m[2]) } : null;
+  return PICK.parseEpisode(s.split(/[\\/]/).pop()) || PICK.parseEpisode(s);
 }
 
 /* ---------- Kids: family titles only ---------- */
@@ -249,10 +249,12 @@ function quality(s) {
   return null;
 }
 function scopeOf(s) {
-  if (/S\d{1,2}E\d{1,3}|\b\d{1,2}x\d{2}\b|\bE\d{2,3}\b|episode/i.test(s)) return 'Episode';
-  if (/complete|collection|S\d{1,2}\s*-\s*S?\d{1,2}|seasons/i.test(s)) return 'Complete series';
-  if (/\bS\d{1,2}\b|season/i.test(s)) return 'Season pack';
-  return 'Episode';
+  if (/\bs\d{1,2}\s?e\d{1,2}\s*[-–]\s*e?\d{1,2}\b/i.test(s)) return 'Season pack';
+  // "Show S2 [29]" is one episode of an anime, not the pack its season suggests.
+  if (/\bs\d{1,2}\s?e\d{1,4}(?:v\d)?\b|\b\d{1,2}x\d{2}\b/i.test(s) || PICK.parseAbsolute(s) != null) return 'Episode';
+  const span = /\bs(\d{1,2})\s*[-–]\s*s?(\d{1,2})\b/i.exec(s);
+  if (/\bseasons?\s*\d{1,2}\s*[-–]\s*\d{1,2}\b|\ball seasons\b|\bcomplete series\b/i.test(s) || (span && Number(span[1]) !== Number(span[2]))) return 'Complete series';
+  return /\bs\d{1,2}\b|\bseason\s*\d{1,2}\b/i.test(s) ? 'Season pack' : 'Episode';
 }
 function health(seeds) { return seeds >= 100 ? ['Fast', 'good'] : seeds >= 20 ? ['Good', 'good'] : seeds >= 1 ? ['Weak', 'warn'] : ['No seeds', 'danger']; }
 function toHits(streams, type, addon) {
@@ -279,10 +281,26 @@ function toHits(streams, type, addon) {
     };
   }).filter(Boolean);
 }
-// Best first, as Play takes the first: playable here, then quality, then the healthiest swarm.
-const QRANK = { '1080p': 0, '4K': 1, '720p': 2, null: 3, CAM: 4 };
-function rankHits(hits) {
-  return hits.slice().sort((a, b) => (a.external - b.external) || (QRANK[a.quality] - QRANK[b.quality]) || (b.direct - a.direct) || (b.seeders - a.seeders));
+// Best first, as Play takes the first, and each release once however many addons have it (Search.kt's merge, rank and
+// rankEpisode): links, which play at once, then the most seeds, other apps' last. For an episode this season's pack goes
+// before the loose ones, and what holds more, is another season's or has no seeds after them.
+function rankHits(hits, type, season) {
+  const best = {}, ids = [];
+  hits.forEach(x => {
+    const seen = best[x.id];
+    if (!seen) ids.push(x.id);
+    best[x.id] = seen ? Object.assign({}, x.seeders > seen.seeders ? x : seen, { seeders: Math.max(x.seeders, seen.seeders), size: Math.max(x.size, seen.size) }) : x;
+  });
+  const place = x => {
+    if (x.direct) return 0;
+    if (type !== 'series') return 1;
+    if (x.seeders < 1 || x.scope === 'Complete series') return 3;
+    const said = x.scope === 'Season pack' ? PICK.seasonsIn(x.release) : null;
+    return !said ? 2 : said.length > 1 || (said.length && season != null && said[0] !== season) ? 3 : 1;
+  };
+  // [i]: as they came, among equals. A sort before Chrome 70 doesn't keep that.
+  return ids.map((id, i) => ({ x: best[id], i, at: place(best[id]) }))
+    .sort((a, b) => (a.at - b.at) || (a.x.external - b.x.external) || (b.x.seeders - a.x.seeders) || (a.i - b.i)).map(o => o.x);
 }
 // How long Play waits for the slower addons once one has answered (Search.kt). Calibration knob.
 const PLAY_GRACE_MS = 1000;
@@ -295,13 +313,13 @@ function toAsk(type, videoId) {
 }
 // Its answer once every addon has; .soon is the same as soon as it is good enough to play from (Search.kt's quickest).
 function findSources(type, videoId, onSome) {
-  const from = toAsk(type, videoId);
+  const from = toAsk(type, videoId), ep = /^tt\d+:(\d+):\d+$/.exec(videoId), ranked = () => rankHits(all, type, ep ? Number(ep[1]) : null);
   let all = [], enough, timer = 0;
-  const answer = () => ({ hits: rankHits(all), addons: from.length });
+  const answer = () => ({ hits: ranked(), addons: from.length });
   const soon = new Promise(r => { enough = r; });
   const whole = Promise.all(from.map(ask => ask().then(hits => {
     all = all.concat(hits);
-    if (onSome) onSome(rankHits(all));
+    if (onSome) onSome(ranked());
     if (!timer && all.some(x => !x.external)) timer = setTimeout(enough, PLAY_GRACE_MS);
   }, () => {}))).then(() => { clearTimeout(timer); enough(); return answer(); });
   whole.soon = soon.then(answer);
@@ -340,6 +358,9 @@ function setPin(id, pin, hint) {
   const on = /^\d{4}$/.test(pin);
   updateProfile(id, { pin: on ? pin : undefined, hint: on && String(hint || '').trim() || undefined });
 }
+// Whose PIN Guest, a new profile and changing an unlocked one ask for (Store.kt's guard): with a kids profile here each was
+// a way out of it. Null, and nothing is asked, where there is no kids profile or no grown-up set a PIN.
+function pinGuard() { const l = profiles(); return (l.some(p => p.kids) && l.filter(p => !p.kids && p.pin)[0]) || null; }
 // How long the [wrong]th wrong PIN in a row shuts the box: not at all for four, then 30 seconds, doubling up to 15 minutes.
 function pinWait(wrong) { return wrong < 5 ? 0 : Math.min(30e3 * Math.pow(2, Math.min(wrong - 5, 5)), 900e3); }
 function pinTries(id) { return store.get('p.' + id + '.pinTries', { wrong: 0, until: 0 }); }
@@ -613,8 +634,9 @@ function setMarked(title, ids, on) {
 function entries() { const all = history(); return Object.keys(all).map(k => all[k]).sort((a, b) => b.at - a.at); }
 // One card per title: its latest spot.
 function latestPerTitle() { const seen = {}; return entries().filter(e => !seen[e.id] && (seen[e.id] = 1)); }
-function inProgress(e) { return e.t > 30 && e.t / e.d < WATCHED_AT; }
-function continueWatching() { return latestPerTitle().filter(inProgress).slice(0, 20); }
+// Worth going back to: past the watched mark too, up to the very end, as on Android TV.
+function inProgress(e) { return e.t > 30 && e.t / e.d < 0.95; }
+function continueWatching() { return latestPerTitle().filter(e => inProgress(e) && !finishedSince(e)).slice(0, 20); }
 // Home's row keys in the profile's order (Store.kt's arrangeRows). One the saved order doesn't know — a new addon's, or
 // Continue Watching from before it was always in the list — goes in just after the row it follows in Home's own order:
 // at the end, under two dozen others, nobody found it.
@@ -844,15 +866,30 @@ function stremioCall(method, body, acct) {
   if (!acct) return Promise.reject(new Error('Not signed in'));
   body.authKey = acct.authKey;
   body.type = body.type || method.charAt(0).toUpperCase() + method.slice(1);
-  return TV.postJSON(STREMIO_API + method, body, 30000).then(r => { if (r.error) throw Object.assign(new Error(r.error.message || 'Stremio refused'), { status: 400 }); return r.result; });
+  return TV.postJSON(STREMIO_API + method, body, 30000).then(r => {
+    if (!r.error) return r.result;
+    // 1: a session it no longer knows. Any other error may pass, so the change that met it waits and is sent again.
+    const ended = Number(r.error.code) === 1;
+    if (ended) stremioEnded(acct.authKey);
+    throw Object.assign(new Error(r.error.message || 'Stremio refused'), { status: ended ? 401 : 500 });
+  });
+}
+// Signed out here too, whichever profile it was: it went on saying "Signed in" while nothing reached the account.
+function stremioEnded(key) {
+  [pstore.who, GUEST].concat(profiles()).forEach(p => {
+    if (!p || (kvOf(p, 'stremio') || {}).authKey !== key) return;
+    if (p.guest) guestMemory.stremio = null; else store.set('p.' + p.id + '.stremio', null);
+    stremioBox.clear(p);
+    if (pstore.who && pstore.who.id === p.id) stremioLoad(); // what was shown of it goes
+  });
 }
 function stremioLoad() {
   stremioLib.list = []; stremioLib.paused = []; stremioLib.films = {}; stremioLib.episodes = {}; stremioLib.finishedAt = {};
   if (!stremioAccount()) return Promise.resolve();
   const owner = pstore.who;
   // What waits goes first, or what comes back undoes what was changed here with no network.
-  return stremioBox.flush(owner).then(() => owner === pstore.who ? stremioCall('datastoreGet', { collection: 'libraryItem', all: true, ids: [] }) : null).then(items => {
-    if (owner !== pstore.who) return; // another profile's by now
+  return stremioBox.flush(owner).then(() => owner === pstore.who ? stremioCall('datastoreGet', { collection: 'libraryItem', all: true, ids: [] }) : null).then(items => owner === pstore.who && Array.isArray(items) ? stremioCatchUp(items) : null).then(items => {
+    if (owner !== pstore.who || !stremioAccount()) return; // another profile's by now, or signed out
     (items || []).forEach(it => {
       if (!it || !it._id || it.type === 'other') return;
       const st = it.state || {};
@@ -867,14 +904,36 @@ function stremioLoad() {
         m.progress = st.timeOffset / st.duration * 100;
         m.t = st.timeOffset / 1000;
         m.ep = ep;
-        m.mtime = Date.parse(it._mtime) || 0;
+        m.mtime = m.at; // when it was left: _mtime moves with every change, being put in the library too
         stremioLib.paused.push(m);
       }
       if (it.type === 'movie' && (st.timesWatched > 0 || st.flaggedWatched)) stremioLib.films[it._id] = 1;
     });
     stremioLib.paused.sort((a, b) => b.mtime - a.mtime);
     stremioLib.list.sort((a, b) => b.at - a.at); // newest first, as on Android
-  }, () => {});
+    takeNewerSpots(stremioLib.paused);
+  }).catch(() => {});
+}
+// What this TV has that the account hasn't, from before signing in or with no network, in one write (Stremio.kt's backlog and
+// withMyList): each title's latest play, unless it was watched there since; and My List, each title once, so that one taken out
+// there on purpose stays out. → a Promise of the account's [items], those among them.
+function stremioCatchUp(items) {
+  const owner = pstore.who, theirs = {}, up = {}, sent = pstore.get('stremio-list-sent', []), listed = myList().filter(m => isImdb(m.id) && sent.indexOf(m.id) < 0);
+  items.forEach(it => { if (it && it._id) theirs[it._id] = it; });
+  latestPerTitle().forEach(e => {
+    const old = theirs[e.id], s = (old && old.state) || {}, r = e.d ? e.t / e.d : 0, done = r >= WATCHED_AT, ep = e.season != null;
+    if (!isImdb(e.id) || r < 0.02 || (e.type !== 'movie' && !ep) || (Date.parse(s.lastWatched || '') || 0) >= e.at) return;
+    // Told as it passed the mark; the play went on after that, so its own time is later.
+    if (done && (s.timesWatched > 0 || s.flaggedWatched) && !(s.timeOffset > 0) && (!ep || s.video_id === e.videoId)) return;
+    up[e.id] = stremioItem(old, e, st => Object.assign(st, { lastWatched: new Date(e.at).toISOString() }, ep ? { video_id: e.videoId } : null,
+      done ? { timesWatched: (st.timesWatched || 0) + 1, flaggedWatched: 1, timeOffset: 0 } : { timeOffset: Math.round(e.t * 1000), duration: Math.round(e.d * 1000) }));
+  });
+  listed.forEach(m => { const now = up[m.id] || theirs[m.id]; if (!now || now.removed || now.temp) up[m.id] = stremioItem(now, m, null, true); });
+  const changes = Object.keys(up).map(id => up[id]);
+  return (changes.length ? stremioCall('datastorePut', { collection: 'libraryItem', changes }) : Promise.resolve()).then(() => {
+    if (listed.length && owner === pstore.who) pstore.set('stremio-list-sent', sent.concat(listed.map(m => m.id)));
+    return Object.values(Object.assign(theirs, up));
+  }, () => items); // the next time, then
 }
 // Stremio.kt's libraryItem: the item as stored with [change] made to its state, or a new one with every field there and
 // typed, as Stremio's own apps need. A new one is temp (in Continue Watching only) unless [keep] says it is in the library.
@@ -1360,21 +1419,18 @@ function runnableWarning(files) {
   return r.length ? 'This release also holds a program (' + r.slice(0, 2).map(n => n.split('/').pop()).join(', ') + (r.length > 2 ? ' and ' + (r.length - 2) + ' more' : '') +
     '). Releases like that are usually fake or carry malware — Watchly never downloads it, but consider another release.' : null;
 }
-const VIDEO_FILE = /\.(mkv|mp4|m4v|avi|mov|webm|ts|m2ts|wmv|flv|mpg|mpeg)$/i;
-// The file of a cached torrent to play: the addon's name for it, else the episode, else the biggest video.
-function torboxPickFile(files, hit, season, episode) {
-  const want = hit.stream.behaviorHints && hit.stream.behaviorHints.filename;
-  if (want) { const f = files.filter(x => String(x.name).split('/').pop() === want)[0]; if (f) return f; }
-  let videos = files.filter(f => VIDEO_FILE.test(f.name));
-  if (season > 0 && episode > 0) {
-    const re = new RegExp('(?:s0*' + season + '[ ._-]*e0*' + episode + '(?!\\d))|(?:\\b0*' + season + 'x0*' + episode + '(?!\\d))', 'i');
-    const hit2 = videos.filter(f => re.test(f.name));
-    if (hit2.length) videos = hit2;
-  }
-  return videos.sort((a, b) => b.size - a.size)[0] || null;
+// The file of a cached torrent to play: the one it was played from, the addon's name for it, else as the torrent service
+// picks (pick.js): null with no video, PICK.ASK when only the viewer can say.
+function torboxPickFile(files, hit, season, episode, absolute) {
+  const want = hit.stream.behaviorHints && hit.stream.behaviorHints.filename, was = hit.stream.torboxFile;
+  const f = files.filter(x => x.name === was)[0] || (want && files.filter(x => String(x.name).split('/').pop() === want)[0]);
+  if (f) return f;
+  const i = PICK.pick(files.map(x => ({ name: x.name, length: x.size })), -1, season, episode, absolute);
+  return i === PICK.ASK ? i : files[i] || null;
 }
 // An HTTPS link to the file on TorBox's servers, or null when it isn't cached. Added to the account only if cached.
-function torboxLink(hit, ctx) {
+// which(files) → a Promise of the place of the one the viewer picks.
+function torboxLink(hit, ctx, which) {
   if (!torboxKey() || hit.direct || hit.external) return Promise.resolve(null);
   const hash = hit.id;
   return torboxGet('/torrents/checkcached?hash=' + hash + '&format=list&list_files=true').then(j => {
@@ -1383,7 +1439,9 @@ function torboxLink(hit, ctx) {
     TorBox.cached[hash] = 1;
     const fake = runnableWarning(files);
     if (fake) toast(fake);
-    const file = torboxPickFile(files, hit, ctx.season, ctx.episode);
+    const file = torboxPickFile(files, hit, ctx.season, ctx.episode, absoluteOf(ctx));
+    return file === PICK.ASK ? which(files).then(i => files[i]) : file;
+  }).then(file => {
     if (!file) return null;
     const form = new FormData();
     form.append('magnet', 'magnet:?xt=urn:btih:' + hash); form.append('seed', '3'); form.append('allow_zip', 'false'); form.append('add_only_if_cached', 'true');

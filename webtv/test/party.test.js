@@ -47,6 +47,35 @@ assert.strictEqual(api.magnetHash('magnet:?xt=urn:btih:' + b32('08ada5a7a6183aae
   assert.strictEqual(await api.unseal(key, Buffer.concat([iv, ct, c.getAuthTag()]).toString('hex')), '{"t":"chat"}');
   assert.strictEqual(await api.unseal(key, nodeCrypto.randomBytes(40).toString('hex')), null);
 
+  // The room's clock: ten minutes in standby, with the TV's own clock standing still, are added at once; what was measured
+  // before doesn't outvote what comes after, nor does an answer asked for before; and somebody setting the time changes nothing.
+  {
+    let own = 1000, wall = 5e6;
+    const pings = [], own2 = ctx.performance;
+    ctx.performance = { now: () => own };
+    ctx.DateWas = vm.runInContext('Date.now', ctx);
+    vm.runInContext('Date', ctx).now = () => wall;
+    const room = vm.runInContext('new Room("r", new Uint8Array(16), false, "")', ctx), pass = ms => { own += ms; wall += ms; };
+    room.ws = { send: t => pings.push(JSON.parse(t).c) };
+    const real = () => wall + 9e6, answered = c => { pass(100); room.receive(JSON.stringify({ t: 'time', c, s: real() - (own - c) / 2 })); };
+    for (let i = 0; i < 8; i++) { room.askTime(); answered(pings.pop()); pass(1000); }
+    assert.ok(Math.abs(room.now() - real()) < 2, 'settled');
+    room.askTime();
+    const before = pings.pop();
+    pass(200);
+    wall += 600e3;
+    assert.ok(Math.abs(room.now() - real()) < 2 && pings.length === 1, 'the sleep added, and asked anew');
+    answered(before);
+    assert.strictEqual(room.samples.length, 0);
+    answered(pings.pop());
+    assert.ok(room.samples.length === 1 && Math.abs(room.now() - real()) < 2);
+    const was = room.now();
+    wall -= 3600e3;
+    assert.strictEqual(room.now(), was, 'the clock set back');
+    ctx.performance = own2;
+    vm.runInContext('Date.now = DateWas', ctx);
+  }
+
   // A guest whose film loads while the leader is paused: paused as it is ready, not started and left playing.
   Object.assign(ctx, { setInterval, clearInterval, h: () => ({}), add() {}, swap() {}, settings: () => ({}) });
   const film = { loaded: false, did: [] };

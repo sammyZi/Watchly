@@ -22,7 +22,7 @@ const ctx = vm.createContext({
 });
 ctx.window = ctx;
 const read = f => fs.readFileSync(path.join(__dirname, '..', 'app', f), 'utf8');
-vm.runInContext(read('core.js') + '\n' + read('data.js') + '\nthis.pstore = pstore; this.store = store;', ctx);
+vm.runInContext(read('core.js') + '\n' + read('pick.js') + '\n' + read('data.js') + '\nthis.pstore = pstore; this.store = store;', ctx);
 const run = js => vm.runInContext(js, ctx);
 run('pstore.who = { id: "p1", name: "Sam" }; function syncedList() { return []; } function syncAll() {} function syncedEp() { return false; }');
 
@@ -82,6 +82,8 @@ const hit = f => ({ stream: { behaviorHints: f ? { filename: f } : {} } });
 assert.strictEqual(run('torboxPickFile')(files, hit(null), 1, 2).name, 'Pack/Show.S01E02.mkv');
 assert.strictEqual(run('torboxPickFile')(files, hit('sample.mkv'), 1, 2).name, 'Pack/sample.mkv');
 assert.strictEqual(run('torboxPickFile')(files, hit(null), 0, 0).name, 'Pack/Show.S01E01.mkv');
+assert.strictEqual(run('torboxPickFile')(files, hit(null), 9, 9), run('PICK.ASK'));
+assert.strictEqual(run('torboxPickFile')(files, { stream: { torboxFile: 'Pack/Show.S01E01.mkv' } }, 9, 9).name, 'Pack/Show.S01E01.mkv', 'the one picked then');
 assert.strictEqual(run('torboxMatch')([{ id: 7, name: 'Show.S01E02.mkv', size: 4 }, { id: 8, name: 'x.mkv', size: 4 }], 'Pack/Show.S01E02.mkv', 4).id, 7);
 
 // Home's rows: Continue Watching, not there yet when the rows were moved, comes in where it belongs and not last.
@@ -172,6 +174,22 @@ deep([streak(23, 24, 25), streak(23, 24), streak(22, 23), streak(22, 24, 25), st
 // The episode a party's file is, by its name: the file's own before its folder's, and none rather than a guess.
 deep(['Show.S01E03.1080p.mkv', 'Show S01E01/Show s2e07v2.mkv', 'Show.1x04.mkv', 'Show.S01E05/video.mkv', 'Show.S01/Extra.1080p.mkv', null].map(run('epOfName')),
   [{ season: 1, episode: 3 }, { season: 2, episode: 7 }, { season: 1, episode: 4 }, { season: 1, episode: 5 }, null, null]);
+
+// How Play picks (Search.kt's rank, rankEpisode and merge): a link, then the most seeds whatever the quality, other apps' last.
+{
+  const h = (id, seeders, o) => Object.assign({ id, seeders, release: id, size: 0, scope: 'Episode', direct: false, external: false, quality: null }, o);
+  const order = (l, type, season) => run('rankHits')(l, type, season).map(x => x.id);
+  deep(order([h('hd', 5, { quality: '1080p' }), h('app', 0, { external: true }), h('sd', 90), h('link', 0, { direct: true })], 'movie'), ['link', 'sd', 'hd', 'app']);
+  // The same torrent from two addons: once, as the one that found more seeds has it, with the bigger size told.
+  const both = run('rankHits')([h('a', 3, { addon: 'A', size: 9 }), h('b', 5), h('a', 8, { addon: 'B' })], 'movie');
+  deep(both.map(x => [x.id, x.seeders, x.addon || '', x.size]), [['a', 8, 'B', 9], ['b', 5, '', 0]]);
+  // An episode of season 2: its pack, the loose ones, then what holds more, is another season's or nobody has.
+  const pack = (release, seeders) => h(release, seeders, { scope: 'Season pack' });
+  deep(order([h('one', 50), pack('Show S01', 99), pack('Show S02', 4), h('dead', 0), h('all', 70, { scope: 'Complete series' }), pack('Show S02 old', 0), h('link', 0, { direct: true })], 'series', 2),
+    ['link', 'Show S02', 'one', 'Show S01', 'all', 'dead', 'Show S02 old']);
+  deep(['Show.S01E02.1080p', 'Show.S02.1080p', 'Show S01-S04', 'Show Season 3', 'Show Complete Series', 'Show S2 [29]', 'Show S01E01-E12', 'Show S01E01-03', 'Show'].map(run('scopeOf')),
+    ['Episode', 'Season pack', 'Complete series', 'Season pack', 'Complete series', 'Episode', 'Season pack', 'Season pack', 'Episode']);
+}
 
 // The phone's backup: history to resume spots, saved to My List, the phone's own setting names.
 const backup = { app: 'watchly', version: 1, data: {

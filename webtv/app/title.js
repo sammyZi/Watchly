@@ -164,6 +164,8 @@ function absoluteNumbers(eps) {
   });
   return out;
 }
+// The number of what the player is to play, where its files may be named by it alone; undefined for a film.
+function absoluteOf(ctx) { return absoluteNumbers(episodesOf(ctx.meta || {}))[ctx.videoId]; }
 // The episodes a chip at a time: by season, or [through] the show by the hundred.
 function episodeGroups(eps, through) {
   const out = [], real = eps.filter(v => v.season > 0);
@@ -178,7 +180,7 @@ function isOut(v, today) { const d = String(v.released || v.firstAired || '').sl
 function continueAt(m, eps) {
   const real = eps.filter(v => v.season > 0);
   let latest = null, i = -1;
-  eps.forEach(v => { const e = spotOf(v.id); if (e && (!latest || e.at > latest.at)) latest = e; });
+  eps.forEach(v => { const e = spotOf(v.id); if (e && !finishedSince(e) && (!latest || e.at > latest.at)) latest = e; });
   if (latest) {
     if (latest.t / latest.d < WATCHED_AT) return eps.filter(v => v.id === latest.videoId)[0];
     i = real.findIndex(v => v.id === latest.videoId);
@@ -193,7 +195,7 @@ function continueAt(m, eps) {
 // Where a film, or its episode [v], was left part-way here or on an account: { t, left } in seconds, or null.
 function leftOffAt(m, v) {
   const e = spotOf(v ? v.id : m.id);
-  if (e) return inProgress(e) ? { t: e.t, left: e.d - e.t } : null;
+  if (e && !finishedSince(e)) return inProgress(e) ? { t: e.t, left: e.d - e.t } : null;
   const p = syncedPaused().filter(x => x.id === m.id && x.t > 0 && x.progress > 0 && (v ? x.ep && x.ep.season === v.season && x.ep.episode === v.episode : !x.ep))[0];
   return p ? { t: p.t, left: p.t / (p.progress / 100) - p.t } : null;
 }

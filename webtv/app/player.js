@@ -28,7 +28,8 @@ function applyFit(f) {
 }
 
 /* ---------- A release to a URL this TV can play ---------- */
-function resolveStream(ctx, hit) {
+// which(files) → a Promise of the place of the one the viewer picks, for a pack whose names don't say.
+function resolveStream(ctx, hit, which) {
   if (hit.direct) {
     const hints = hit.stream.behaviorHints || {}, want = hints.proxyHeaders && hints.proxyHeaders.request, name = hints.filename || hit.stream.url.split(/[?#]/)[0];
     // Headers its server wants with every request: the service sends them, as a TV's player can't.
@@ -38,8 +39,8 @@ function resolveStream(ctx, hit) {
   }
   if (hit.external) return Promise.reject(new Error('This one opens in another app.'));
   // Cached on TorBox: its servers, not the swarm. Anything it can't do falls back to the peers.
-  if (torboxKey() && !TorBox.missing[hit.id] && !hit.fromPeers) return torboxLink(hit, ctx).then(l => l ? { url: l.url, torbox: true, file: { name: l.name, size: l.size } } : swarmStream(ctx, hit), e => { toast(e.message); return swarmStream(ctx, hit); });
-  return swarmStream(ctx, hit);
+  if (torboxKey() && !TorBox.missing[hit.id] && !hit.fromPeers) return torboxLink(hit, ctx, which).then(l => l ? { url: l.url, torbox: true, file: { name: l.name, size: l.size } } : swarmStream(ctx, hit, which), e => { toast(e.message); return swarmStream(ctx, hit, which); });
+  return swarmStream(ctx, hit, which);
 }
 // What the service is asked with: the file meant, the release's own trackers, and where it resumes.
 function swarmAsk(ctx, hit) {
@@ -48,7 +49,8 @@ function swarmAsk(ctx, hit) {
   // Where it resumes, as a share of the film: the service fetches that piece alongside the start, not after.
   const spot = ctx.start > 0 && spotOf(ctx.videoId), d = (spot && spot.d) || (parseInt(ctx.meta && ctx.meta.runtime) || 0) * 60;
   const at = spot !== false && d > ctx.start ? '&at='+ (ctx.start / d).toFixed(4) : '';
-  return { q, file: 'idx=' + (s.fileIdx != null ? s.fileIdx : -1) + (ctx.season ? '&s=' + ctx.season + '&e=' + ctx.episode : ''), at };
+  const n = absoluteOf(ctx); // "Show - 723": its files may have only that number
+  return { q, file: 'idx=' + (s.fileIdx != null ? s.fileIdx : -1) + (ctx.episode ? '&s=' + ctx.season + '&e=' + ctx.episode + (n && n !== ctx.episode ? '&a=' + n : '') : ''), at };
 }
 // Watch.kt's keepWarm: the release a title's page would play, its peers, file list and start got ready while the page is
 // on show, more of its start once that was [WARM_STAYED_MS] — Play then goes on with it. Let go of half a minute after the page has gone, unless it plays or is asked for
@@ -71,16 +73,19 @@ function letCool() {
   const hash = warmHash;
   if (hash) coolT = setTimeout(() => { warmHash = null; TV.service().then(base => TV.getJSON(base + '/' + hash + '/cool', 5000)).catch(() => {}); }, 30000);
 }
-function swarmStream(ctx, hit) {
+function swarmStream(ctx, hit, which) {
   const hash = hit.stream.infoHash.toLowerCase(), a = swarmAsk(ctx, hit), q = a.q;
   return TV.service().then(base => TV.getJSON(base + '/' + hash + '/create?' + a.file + a.at + q, 75000).then(r => {
     let idx = r.idx;
     const fake = runnableWarning(r.files);
     if (fake) toast(fake);
-    // A watch party's film: the leader's file, by name, whatever this engine numbers it.
-    if (hit.wantFile) { const i = r.files.findIndex(f => fileBase(f.name) === fileBase(hit.wantFile)); if (i >= 0) idx = i; }
-    if (idx < 0) throw new Error('No video in this release.');
-    return { url: base + '/' + hash + '/' + idx + '?' + q.slice(1), base, hash, idx, file: r.files[idx] };
+    // A watch party's film: the leader's file, by name, whatever this engine numbers it. And before the viewer is asked, the addon's word for it.
+    const want = hit.wantFile || (idx === PICK.ASK && (hit.stream.behaviorHints || {}).filename);
+    if (want) { const i = r.files.findIndex(f => fileBase(f.name) === fileBase(want)); if (i >= 0) idx = i; }
+    return (idx === PICK.ASK ? which(r.files) : Promise.resolve(idx)).then(i => {
+      if (i < 0) throw new Error('No video in this release.');
+      return { url: base + '/' + hash + '/' + i + '?' + q.slice(1), base, hash, idx: i, file: r.files[i] };
+    });
   }));
 }
 
@@ -156,6 +161,9 @@ const HOLD_MAX_MS = 45000;
 const TORBOX_STALL_MS = 45000;
 // A stream that ends this far from its length gave up: it is opened again, at most this many times (Player.kt).
 const EARLY_END_S = 60, MAX_RECOVERIES = 3;
+// Up next comes on this long before the end, and goes on by itself with this little left (Player.kt).
+const UP_NEXT_S = 10, NEXT_LEFT_S = 0.5;
+let keptRate = 1; // the speed picked last: the next film's too, until the app is closed
 function playHit(ctx, hit, allHits) {
   if (playing) playing.close(true);
   clearTimeout(coolT); clearTimeout(stayedT); warmHash = null; // what was made ready is played, or gives way to what is
@@ -165,12 +173,13 @@ function playHit(ctx, hit, allHits) {
   const torrent = !hit.direct;
   const set = settings(), openedAt = Date.now();
   let p = null, closed = false, started = false, bar = false, hideT = 0, pausedT = 0, saveT = 0, tick = 0, statsT = 0;
-  let stats = null, rate = 1, cues = [], subOn = null, subDelay = 0 /* s; less than none: earlier */, subDone = false, showStats = false, upNext = null, upCancelled = false;
+  let stats = null, rate = Party.room && !Party.room.leader ? 1 : keptRate, cues = [], subOn = null, subDelay = 0 /* s; less than none: earlier */, subDone = false, showStats = false, upNext = null, upCancelled = false;
   let scrubAt = null, scrubN = 0, scrubT = 0, flashSum = 0, flashT = 0;
   const added = ctx.subs = ctx.subs || (spotOf(ctx.videoId) || {}).subs || []; // found online, now or when it was last on: saveSpot keeps them
   let src = null, ownT = 0, ownSubs = []; // the file's own subtitle tracks, from the engine as it streams
   let fileAudio = []; // an .mkv's audio tracks, as the engine read them: for a player that can't list them itself
   let held = false, filled = 0, shown = 0; // open and waiting for enough film; how much of that is in; the ring's figure
+  let ended = false; // it has played to its end
   let gone = false, nextFound = null; // on its way to another episode, this one's spot saved; the next one's sources
   let lastAt = ctx.start || 0, played = 0, stallT = 0, recoveries = 0; // the spot last seen (a player that failed or ended tells another), and seconds played
   let chapters = [], warns = null, askL = null, shownCue = ''; // askL: "Are you still watching?" is up; the line on screen, as the file has it
@@ -260,12 +269,19 @@ function playHit(ctx, hit, allHits) {
   const led = () => drv.guest() && !Party.room.ownSource;
 
   /* ---- Opening, then loading until the first frame ---- */
-  Promise.all([resolveStream(ctx, hit), TV.player()]).then(r => {
+  // A pack whose names don't say which one was asked for (App.kt's sheet), over the cover. Nothing plays until it is answered.
+  const which = files => new Promise(ok => {
+    if (closed) return;
+    const l = sheet('Which file?', files.map((f, i) => ({ value: i, label: f.name, hint: bytes(f.length || f.size) })).filter(o => PICK.VIDEO.test(o.label)), undefined, ok, { parent: el, onDismiss: close });
+    l.el.style.zIndex = 61;
+  });
+  Promise.all([resolveStream(ctx, hit, which), TV.player()]).then(r => {
     if (closed) return;
     src = r[0];
     // The film's sound tracks are read before it opens: what this TV can't play is switched or converted (sound.js).
     p = withSound(r[1], { name: src.file ? src.file.name : src.name || '', lang: set.audioLang, say: toast });
-    ctx.hit = hit; ctx.stream = hit.stream;
+    // Kept with the file it plays, so Resume has the one picked and doesn't ask again.
+    ctx.hit = hit; ctx.stream = Object.assign({}, hit.stream, src.hash ? { fileIdx: src.idx } : src.torbox ? { torboxFile: src.file.name } : null);
     swap(cover, [h('div.loading', null, [h('div.blur', { bg: cardArt(wideOf(m)) }), h('div.shade'), h('div.rowx', null, [
       h('div.l', null, [titleMark(m, 96, 460), epLine ? h('div.t-title', { text: epLine, style: 'margin-top:14rem' }) : null,
         h('div.live', null, [h('div.d'), h('div.t-body.muted', { text: torrent ? 'Looking for peers…' : 'Buffering…' })])]),
@@ -394,10 +410,11 @@ function playHit(ctx, hit, allHits) {
       }
       showBar(controls.querySelector('[data-k="play"]'));
     }
-    if (kind === 'playing') el.classList.remove('stalled');
+    if (kind === 'playing') { el.classList.remove('stalled'); ended = false; }
     if (kind === 'ended') {
       // Where it stopped, rather than out of the film or on to the next one.
-      if (p.duration() > 0 && lastAt < p.duration() - EARLY_END_S && recoveries < MAX_RECOVERIES) { recoveries++; p.reload(lastAt); return; }
+      if (p.duration() > 0 && lastAt < p.duration() - EARLY_END_S && recoveries < MAX_RECOVERIES) { recoveries++; played = 0; p.reload(lastAt); return; }
+      ended = true;
       save();
       if (SLEEP[sleepStep] < 0) { sleepStep = 0; close(); }
       else if (drv.guest()) closeLayer(layer); // still in the party: what comes next is the leader's to open (party.js)
@@ -551,6 +568,7 @@ function playHit(ctx, hit, allHits) {
     if (!p || !started) return;
     const d = p.duration(), t = p.time();
     if (t > lastAt && t - lastAt <= 3) played += t - lastAt;
+    if (played > 5) recoveries = 0; // it went on well since: the next break is a new one, not the last of three
     if (t > 0 && (!d || t < d)) lastAt = t; // Chrome puts a film that ended at its very end, wherever it broke off
     if (bar || scrubAt != null) paintBar();
     const live = p.time() - subDelay;
@@ -562,7 +580,13 @@ function playHit(ctx, hit, allHits) {
       swap(subsEl, text ? h('span', { text, style: 'font-size:' + SUB_SIZES[settings().subtitles.size] + 'rem' }) : null);
     }
     if (warns) warnTick();
-    if (series && !drv.guest() && d > 60 && d - p.time() <= 10 && !upNext && !upCancelled && !askL && SLEEP[sleepStep] >= 0 && nextEp() && !p.paused()) showUpNext();
+    // By the film's own spot: paused it waits, and rewound out of it the card goes and comes back.
+    const left = d - lastAt;
+    if (series && !gone && !drv.guest() && d > 60 && left <= UP_NEXT_S && !upCancelled && !askL && SLEEP[sleepStep] >= 0 && nextEp()) {
+      if (!upNext) showUpNext();
+      upNext.left(left);
+      if (left <= NEXT_LEFT_S && !p.paused()) return autoNext();
+    } else cancelUpNext(true);
     if (showStats) paintStats();
     if (series && !led() && !nextFound && nextEp() && d > 60 && (p.time() / d >= NEXT_FINISHES || d - p.time() <= 600)) readyNext();
     if (known.length) {
@@ -705,7 +729,7 @@ function playHit(ctx, hit, allHits) {
   /* ---- Episodes ---- */
   function episodes() { return episodesOf(ctx.meta).filter(v => v.season > 0 || ctx.season === 0); }
   function epIndex() { return episodes().findIndex(v => v.id === ctx.videoId); }
-  function nextEp() { const l = episodes(), i = epIndex(); return i >= 0 ? l[i + 1] : null; }
+  function nextEp() { const l = episodes(), i = epIndex(); return i >= 0 ? l.slice(i + 1).find(v => isOut(v)) : null; } // one not out yet has nothing to play
   function prevEp() { const l = episodes(), i = epIndex(); return i > 0 ? l[i - 1] : null; }
   if (series && !(m.videos && m.videos.length)) getMeta('series', m.id).then(full => { ctx.meta = full; paintControls(); }, () => {});
   // Watch.kt's warmNext, well before the end: the next episode's sources found, and in the same pack its start fetched
@@ -717,7 +741,7 @@ function playHit(ctx, hit, allHits) {
       nextFound.r = r;
       const best = nextHit(r.hits, hit);
       if (closed || !best || best.id !== hit.id || !src.hash) return;
-      TV.getJSON(src.base + '/' + src.hash + '/next?' + swarmAsk({ season: v.season, episode: v.episode, videoId: v.id }, best).file, 5000).catch(() => {});
+      TV.getJSON(src.base + '/' + src.hash + '/next?' + swarmAsk({ meta: ctx.meta, season: v.season, episode: v.episode, videoId: v.id }, best).file, 5000).catch(() => {});
     });
   }
   // done: the rest of this one was skipped, so it counts as watched however long its credits are.
@@ -756,7 +780,16 @@ function playHit(ctx, hit, allHits) {
     (known ? Promise.resolve(known) : findSources('series', v.id).soon).then(r => {
       if (closed) return;
       const best = nextHit(r.hits, hit);
-      if (!best) { gone = false; toast('No sources found for ' + epCode(v.season, v.episode) + '.'); cover.style.display = 'none'; if (p) p.play(); return; }
+      if (!best) {
+        gone = false;
+        toast('No sources found for ' + epCode(v.season, v.episode) + '.');
+        // Played to its end already: play() would start it over on some TVs.
+        if (ended) return close();
+        if (v.id === (nextEp() || {}).id) upCancelled = true; // not offered again, to be looked for again
+        cover.style.display = 'none';
+        if (p) p.play();
+        return;
+      }
       playHit(next, best, r.hits);
     });
   }
@@ -765,13 +798,12 @@ function playHit(ctx, hit, allHits) {
     // Read once: a show can have a thousand of them, and each look by ratioOf reads the whole history again.
     const all = history(), ticked = marks();
     const partOf = v => ticked[v.id] || syncedEp(v.id) ? 1 : all[v.id] ? all[v.id].t / all[v.id].d : 0;
-    const out = v => !(new Date(v.released) > Date.now());
     let season = ctx.season;
     const chips = h('div.in'), rows = h('div.in');
     const box = h('div.sheet.epsheet', null, [h('div.t-display', { text: 'Episodes' }), seasons.length > 1 ? h('div.track', { 'data-row': '1' }, chips) : null, h('div.vscroll', { 'data-margin': '24' }, rows)]);
     const l = { el: h('div.sheetwrap', null, box), root: box, onBack: () => closeLayer(l) };
     seasons.forEach(s => {
-      const mine = eps.filter(v => v.season === s && out(v));
+      const mine = eps.filter(v => v.season === s && isOut(v));
       const c = chip(s ? 'Season ' + s : 'Specials', s === season, () => {
         season = s;
         Array.prototype.forEach.call(chips.children, x => x.classList.toggle('on', x === c));
@@ -808,7 +840,7 @@ function playHit(ctx, hit, allHits) {
   /* ---- Up next: ten seconds before the end ---- */
   function showUpNext() {
     const v = nextEp(), hidden = spoils(v.id);
-    let n = 10;
+    let n = -1;
     const fb = h('div.fillbar', { style: 'width:0%' });
     const go = h('button.f.fx.playfill', { onclick: () => { cancelUpNext(true); goNext(); } }, [fb, icon('play', 18), h('span', { text: 'Play' })]);
     const label = go.querySelector('span');
@@ -817,20 +849,22 @@ function playHit(ctx, hit, allHits) {
       h('div.row', { 'data-row': '1', style: 'gap:10rem' }, [go, h('button.f.fx.tvbtn', { onclick: () => cancelUpNext() }, h('span', { text: 'Cancel' }))])])]);
     el.appendChild(upNext);
     TV.focus(go);
-    upNext.timer = setInterval(() => {
-      n--;
-      fb.style.width = (10 - n) * 10 + '%';
-      label.textContent = 'Play ' + n + 's';
-      if (n <= 0) autoNext();
-    }, 1000);
-    label.textContent = 'Play ' + n + 's';
+    upNext.left = s => {
+      s = Math.max(0, Math.ceil(s));
+      if (s === n) return;
+      n = s;
+      fb.style.width = (UP_NEXT_S - n) / UP_NEXT_S * 100 + '%';
+      label.textContent = tr('Play ' + n + 's');
+    };
   }
-  function cancelUpNext(going) {
+  // for now: gone on, or rewound out of it. Else the viewer's word for this episode.
+  function cancelUpNext(forNow) {
     if (!upNext) return;
-    clearInterval(upNext.timer);
+    const at = upNext.contains(document.activeElement);
     el.removeChild(upNext);
     upNext = null;
-    if (!going) { upCancelled = true; TV.focus(seek); }
+    if (!forNow) upCancelled = true;
+    if (at) TV.focus(seek);
   }
 
   /* ---- Audio & subtitles ---- */
@@ -1018,7 +1052,7 @@ function playHit(ctx, hit, allHits) {
   let looked = false;
   function speedSheet() {
     if (!drv.canPickSpeed()) return toast('The leader sets the speed in a watch party');
-    sheet('Playback speed', [0.5, 0.75, 1, 1.25, 1.5, 2].map(v => ({ value: v, label: v === 1 ? 'Normal' : v + '×' })), rate, v => { rate = v; setRate(v); paintControls(); }, { parent: el });
+    sheet('Playback speed', [0.5, 0.75, 1, 1.25, 1.5, 2].map(v => ({ value: v, label: v === 1 ? 'Normal' : v + '×' })), rate, v => { rate = keptRate = v; setRate(v); paintControls(); }, { parent: el });
   }
   function moreSheet() {
     const fit = SCALES.filter(s => s[0] === settings().playerScale)[0] || SCALES[0];

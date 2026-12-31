@@ -52,6 +52,12 @@ deep(run('profiles()[0]'), { id: 'a', name: 'A' });
 run('removeProfile("a")');
 deep(Object.keys(mem).filter(k => /^watchly\.p\.a\./.test(k)), []);
 
+// The PIN Guest, a new profile and an unlocked one ask for (PinTest.kt): a grown-up's, where there is a kids profile to get out of.
+const guard = list => { ctx.list = list; return run('saveProfiles(list); (pinGuard() || {}).id'); };
+const kid = { id: 'kid', name: 'Kid', kids: true }, dad = { id: 'dad', name: 'Dad' }, mum = { id: 'mum', name: 'Mum', pin: '1234' };
+deep([guard([kid, dad, mum]), guard([dad, mum]), guard([Object.assign({}, kid, { pin: '1111' }), dad])].map(x => x || ''), ['mum', '', '']);
+run('saveProfiles([{ id: "b", name: "B" }])');
+
 // Tinted, pages, cards and lines take a little of the accent; not, they are as they were.
 run('pstore.who = profiles()[0]; setSettings({ accent: "#1E88E5" })');
 deep([css['--bg'], css['--surface'], css['--surface2'], css['--stroke']], ['rgb(10,10,10)', 'rgb(24,24,24)', 'rgb(38,38,38)', 'rgb(51,51,51)']);

@@ -67,6 +67,7 @@ function paintUnread() {
   if (b) swap(b, tabFace(TABS.filter(t => t[0] === 'Notifications')[0]));
 }
 AniList.onChange = paintUnread;
+function whoFace(who) { return [avatar(who, 36), h('div.name', { text: who.name })]; }
 function navRail() {
   const who = pstore.who;
   const tabs = TABS.map(t => {
@@ -78,7 +79,7 @@ function navRail() {
   const act = (name, label, go) => h('button.f.tab.join', { onclick: () => { leaveRail(); go(); } }, [h('div.ic', null, icon(name, 21)), h('div.lbl', { text: label })]);
   const acts = [kidsOn() ? null : act('dices', "Can't decide?", () => openPage(pressPage())), Party.enabled() && !Party.room ? act('users', 'Join a party', joinPartyScreen) : null].filter(Boolean);
   const el = h('div.rail', null, [h('div.col', null, [
-    h('button.f.fx.ring.who', { onclick: () => switchProfile() }, [avatar(who, 36), h('div.name', { text: who.name })]),
+    h('button.f.fx.ring.who', { onclick: () => switchProfile() }, whoFace(who)),
     h('div.grow')
   ].concat(tabs, acts.length ? h('div.railsep') : [], acts).concat([h('div.grow2')]))]);
   el.addEventListener('focusin', () => el.classList.add('open'));
@@ -151,11 +152,10 @@ function profilesScreen(onPick, onCancel) {
       side = Math.min(140, (960 - 96 - gap * (count - 1)) / count) - 10;
       const tiles = h('div.tiles', { 'data-row': '1' }, list.map(p => tile(p.name, () => {
         // A locked one asks to be changed too: without, anyone could delete it or open it up.
-        const go = () => { if (managing) { editing = p; mode = 'edit'; paint(); } else pick(p); };
-        if (p.pin) { pinFor = { p, go }; mode = 'pin'; paint(); } else go();
+        if (managing) locked(p.pin ? p : pinGuard(), () => edit(p)); else locked(p.pin ? p : null, () => pick(p));
       }, avatar(p, side), managing ? 'pencil' : p.pin ? 'lock' : null)).concat(managing ? [] : [
-        tile('Guest', () => pick(GUEST), avatar(GUEST, side)),
-        list.length < 6 ? tile('Add profile', () => { editing = null; mode = 'edit'; paint(); }, h('div.addtile', { style: 'width:' + side + 'rem;height:' + side + 'rem' }, icon('plus', 48))) : null
+        tile('Guest', () => locked(pinGuard(), () => pick(GUEST)), avatar(GUEST, side)),
+        list.length < 6 ? tile('Add profile', () => locked(pinGuard(), () => edit(null)), h('div.addtile', { style: 'width:' + side + 'rem;height:' + side + 'rem' }, icon('plus', 48))) : null
       ]));
       swap(box, h('div.picker', null, [
         h('div.t-hero', { text: managing ? 'Manage profiles' : 'Who’s watching?' }), tiles,
@@ -166,6 +166,9 @@ function profilesScreen(onPick, onCancel) {
     else if (mode === 'pin') pinPad(pinFor.p, pinFor.go);
   }
   function pick(p) { closeLayer(l); onPick(p); }
+  function edit(p) { editing = p; mode = 'edit'; paint(); }
+  // [go], once the PIN of [by] is right; at once without a [by].
+  function locked(by, go) { if (!by) return go(); pinFor = { p: by, go }; mode = 'pin'; paint(); }
   function editor(p) {
     let name = p ? p.name : '', ic = p ? (p.icon || personOf(p)) : PROFILE_ICONS[0], colour = p ? p.colour : COLOURS[0], kids = p ? !!p.kids : false;
     const preview = h('div');
@@ -181,7 +184,7 @@ function profilesScreen(onPick, onCancel) {
     const paintKids = () => {
       swap(kidsRow, [chip('Kids profile', kids, () => { kids = true; paintKids(); TV.focus(kidsRow.firstChild); }, { icon: kids ? 'check' : null }), chip('Everything', !kids, () => { kids = false; paintKids(); TV.focus(kidsRow.lastChild); })]);
       kidsRow._last = kids ? kidsRow.firstChild : kidsRow.lastChild;
-      kidsNote.textContent = kids ? 'Family films and series only. No addons, stream search or links from other apps — give your own profile a PIN so it stays that way.' : 'Every title, addons and stream search included.';
+      kidsNote.textContent = tr(kids ? 'Family films and series only. No addons, stream search or links from other apps — give your own profile a PIN so it stays that way.' : 'Every title, addons and stream search included.');
     };
     // Kept only if it loads: → a Promise.
     const usePicture = u => new Promise((ok, no) => {
@@ -206,8 +209,7 @@ function profilesScreen(onPick, onCancel) {
     form.setAttribute('data-margin', '40');
     const buttons = h('div.row', { 'data-row': '1', style: 'margin-top:24rem;gap:12rem' }, [
       tvButton('Save', () => {
-        name = nameField.input.value.trim().slice(0, 20);
-        if (!name) return toast('Give the profile a name');
+        name = nameField.input.value.trim().slice(0, 20) || 'Me';
         if (p) { updateProfile(p.id, { name, icon: ic, colour, kids }); mode = 'pick'; paint(); }
         else {
           const np = { id: 'p' + Date.now().toString(36), name, icon: ic, colour, kids };
@@ -286,7 +288,12 @@ function enterProfile(p) {
 function enterFresh(p) { if (p.guest) for (const k in guestMemory) delete guestMemory[k]; enterProfile(p); }
 function switchProfile() {
   const was = pstore.who;
-  profilesScreen(enterFresh, () => { pstore.who = was; });
+  profilesScreen(enterFresh, () => {
+    // Back, perhaps from changing itself: made a kids profile or no longer one, every page is another, so it is entered anew.
+    const now = pstore.who, face = rail && rail.querySelector('.who');
+    if (!now.kids !== !was.kids) return enterProfile(now);
+    if (face) swap(face, whoFace(now));
+  });
 }
 // Asked again, as at a launch. The last profile's pages go with it, a film still opening too: a kids profile must not
 // land on a grown-up's title.

@@ -186,3 +186,8 @@ sourceFinders.push((type, videoId) => {
       return runPlugin(p.name, got[1], series ? [String(got[0]), 'tv', Number(m[2]), Number(m[3])] : [String(got[0]), 'movie', null, null]).then(l => toHits(pluginStreams(l), type, p));
     }));
 });
+// Anything that is on and finds streams at all, of films or of series (Addons.kt's hasStreams): without one there is nothing to play but links.
+function hasStreams() {
+  return addons.some(a => a.on && a.resources.some(r => r.name === 'stream')) || servers.some(s => s.on)
+    || pluginSaved.repos.some(r => r.plugins.some(p => pluginSaved.off.indexOf(p.id) < 0));
+}

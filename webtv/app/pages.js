@@ -98,7 +98,7 @@ function homePage() {
     cw = continueWatching().slice(0, 8);
     // AniList's next episodes come after the apps': they carry no picture of their own.
     paused = kidsOnly(syncedPaused().concat(AniList.lib.upNext.filter(u => !syncedPaused().some(p => p.id === u.id))))
-      .filter(p => !latestPerTitle().some(e => e.id === p.id)).slice(0, 8);
+      .filter(p => !latestPerTitle().some(e => e.id === p.id && !(finishedSince(e) && p.mtime > e.at))).slice(0, 8); // gone on with there
     return cw.map(e => e.videoId + '@' + e.t).concat(paused.map(p => p.id)).join();
   }
   leftOff();
@@ -548,7 +548,7 @@ function detailPage(preview) {
         if (page.locked || forEp !== ctx.videoId || topLayer() !== page.layer) return; // gone elsewhere meanwhile
         const best = bestHit(), what = v ? epCode(v.season, v.episode) : m.name;
         if (best) return playHit(ctx, best, shownHits());
-        toast(!page.addonsFound ? NO_ADDONS
+        toast(!hasStreams() ? NO_ADDONS
           : lang ? 'No ' + what + ' in ' + langName(lang) + ' — change the language and try again.' : 'No sources found for ' + what + '.');
       });
     }
@@ -587,7 +587,7 @@ function detailPage(preview) {
     tmdbPlot(m.id, m.type, told).then(told);
 
     // Nothing on this TV to ask for sources: the page says how to add some. Not to a kids profile, which can't.
-    const noSources = () => !kidsOn() && !shownHits().length && !toAsk(m.type, forEp || (upNext() || m).id).length;
+    const noSources = () => !kidsOn() && !shownHits().length && !hasStreams();
     function paintHead() {
       const next = upNext(), vid = next ? next.id : m.id, at = resumeAt(next), bare = noSources();
       const done = ratioOf(vid) >= WATCHED_AT, watched = !series && done;
@@ -887,7 +887,7 @@ function detailPage(preview) {
       const box = h('div.sources', { style: 'margin-top:12rem' });
       if (busy && !all.length) box.appendChild(h('div.row', null, [spinner(22), h('div.t-body', { text: '   Asking your addons…' })]));
       else if (busy) box.appendChild(h('div.note', { text: fits.length + ' so far · finding more…', style: 'margin-bottom:10rem' }));
-      else if (!all.length) box.appendChild(h('div.note', { text: !page.addonsFound ? NO_ADDONS : lang ? 'Nothing found in ' + langName(lang) + '. Change the language and try again.' : 'Nothing found. Try another episode, or add another addon under Settings → Addons.' }));
+      else if (!all.length) box.appendChild(h('div.note', { text: !hasStreams() ? NO_ADDONS : lang ? 'Nothing found in ' + langName(lang) + '. Change the language and try again.' : 'Nothing found. Try another episode, or add another addon under Settings → Addons.' }));
       shown.forEach(x => box.appendChild(sourceRow(x, () => {
         const ctx = ctxFor(v);
         ctx.start = resumeAt(v);
@@ -919,7 +919,7 @@ function detailPage(preview) {
         picked = null;
         if (forEp !== n.id) { toGroup(n); loadSources(n); }
       }
-      if (page.addonsFound === 0 && !noSources()) loadSources(upNext()); // back from adding the first addon
+      if (page.addonsFound === 0 && toAsk(m.type, forEp).length) loadSources(upNext()); // back from adding the first addon
       paintHead(); if (section === 'episodes' || section === 'collection') paintSection(); warm(); };
     // The title as it is now, on the page its kept copy opened: a new episode is in the row, a rating in the head. The
     // season stays the one on show, and Play goes on to a new episode only while the remote is not among them.
@@ -1164,10 +1164,10 @@ function libraryPage() {
       return cell;
     }, built));
     const st = fromStremio.filter(p => keep(p.type === 'series'));
-    if (st.length) kids.push(h('div.t-title.bold', { text: 'From Stremio  ·  ' + st.length, style: 'margin:14rem 0 16rem' }), feedGrid(h('div.libgrid'), st, p => {
+    if (st.length) kids.push(h('div.t-title.bold', { text: nuvioSession() ? tr('From your accounts') + '  ·  ' + st.length : 'From Stremio  ·  ' + st.length, style: 'margin:14rem 0 16rem' }), feedGrid(h('div.libgrid'), st, p => {
       const left = paused.indexOf(p) >= 0, ep = left ? p.ep : p.last, code = ep && 'S' + pad2(ep.season) + 'E' + pad2(ep.episode);
       const how = left ? [code, Math.floor(p.progress) + '% in'].filter(Boolean).join('  ·  ') : code ? 'Last watched ' + code : 'Watched';
-      return libCard(p, { progress: left ? p.progress / 100 : 0, stamp: tr(how) + '  ·  ' + tr('on Stremio') });
+      return libCard(p, { progress: left ? p.progress / 100 : 0, stamp: tr(how) + '  ·  ' + tr(nuvioLib.paused.concat(nuvioLib.list).indexOf(p) >= 0 ? 'on Nuvio' : 'on Stremio') });
     }, built));
     const l = listed.filter(x => keep(x.type === 'series'));
     if (l.length) kids.push(h('div.t-title.bold', { text: 'My List  ·  ' + l.length, style: 'margin:14rem 0 16rem' }), feedGrid(h('div.libgrid'), l, x => libCard(x, { stamp: [x.type === 'series' ? 'Series' : 'Film', x.year].filter(Boolean).join('  ·  ') }), built));
@@ -1706,7 +1706,7 @@ function settingsPage(only) {
         kids.push(section('Buffer before playing', 'Larger starts slower but is steadier on a weak swarm.', options([1, 4, 8, 16], s.prepareMb, v => v + ' MB', v => setSettings({ prepareMb: v }))));
         kids.push(section('Extra trackers', 'Attach public trackers to bare magnet links so they resolve faster.', options([true, false], s.addTrackers, v => v ? 'On' : 'Off', v => setSettings({ addTrackers: v }))));
         const status = h('div.t-meta', { text: 'Checking…' });
-        TV.service().then(base => TV.getJSON(base + '/stats', 3000)).then(st => { status.textContent = st.open ? 'Running — ' + st.peers + ' peers on the open film' : 'Ready'; }, e => { status.textContent = e.message; });
+        TV.service().then(base => TV.getJSON(base + '/stats', 3000)).then(st => { status.textContent = tr(st.open ? 'Running — ' + st.peers + ' peers on the open film' : 'Ready'); }, e => { status.textContent = e.message; });
         kids.push(section('Torrent engine', 'Watchly’s own engine runs on this TV and streams from peers as the film plays.', status));
       }
       if (page === 'Playback') {
@@ -1797,7 +1797,7 @@ function settingsPage(only) {
     function paintPin() {
       const me = pstore.who, locked = !!me.pin;
       const four = placeholder => { const f = field(placeholder, { secret: true, digits: true, width: 180, onInput: v => { f.input.value = fourDigits(v); } }); return f; };
-      const current = four('• • • •'), pin = four('– – – –'), hint = field('Everyone can see it', { width: 460 });
+      const current = four('• • • •'), pin = four('– – – –'), hint = field('Everyone can see it', { value: me.hint, width: 460 }); // the one there is: only the PIN may be meant to change
       hint.input.maxLength = 60;
       const shut = h('div.t-meta.danger', { style: 'margin-top:6rem' });
       const look = pinClock(me.id, shut, left => { shut.textContent = left ? tooManyTries(left) : ''; });

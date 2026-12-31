@@ -23,6 +23,7 @@ const ctx = vm.createContext({
     const method = url.split('/').pop();
     server.calls.push([method, body.authKey]);
     if (server.down) return no(new Error('Timed out'));
+    if (server.says) return ok({ error: server.says });
     try { ok({ result: JSON.parse(JSON.stringify(answer[method](body))) }); } catch (e) { no(e); }
   }, 2)) }
 });
@@ -134,5 +135,48 @@ const written = () => run('stremioBox.flush(pstore.who)').catch(() => {});
   server.addons = null;
   await assert.rejects(() => run('stremioPushAddons()'));
   deep(server.addons, null, 'nothing set over an answer without them');
+
+  // From before signing in: each title's latest play and My List go up, in one write and once. Not over what was watched
+  // there since, nor a finish it has, and one taken off the list there afterwards stays off.
+  const iso = t => new Date(t).toISOString(), t0 = Date.now() - 36e5;
+  server.items = {}; server.calls.length = 0;
+  show9('tt42', { timesWatched: 1, timeOffset: 0, duration: 100000, lastWatched: iso(t0 + 6e5), video_id: null });
+  Object.assign(server.items.tt42, { type: 'movie', removed: true });
+  run('saveProfiles([{ id: "p3", name: "Kim" }, { id: "p4", name: "Lee" }]); pstore.who = profiles()[0]');
+  ctx.t0 = t0;
+  run(`var spot = (id, t, ep) => ({ id, type: ep ? "series" : "movie", name: id, videoId: ep ? id + ":1:" + ep : id, season: ep ? 1 : null, episode: ep || null, t, d: 1000, at: t0 });
+    pstore.set("history", { "tt40": spot("tt40", 300), "tt41:1:2": spot("tt41", 950, 2), "tt42": spot("tt42", 400), "tt43": spot("tt43", 5) });
+    pstore.set("list", [{ id: "tt44", type: "movie", name: "Listed" }]); pstore.set("stremio", { authKey: "k3" })`);
+  await run('stremioLoad()');
+  deep(server.calls.filter(c => c[0] === 'datastorePut').length, 1);
+  deep(Object.keys(server.items).sort(), ['tt40', 'tt41', 'tt42', 'tt44']);
+  const of = id => { const x = server.items[id]; return [x.removed, x.temp, x.state.timeOffset, x.state.timesWatched, x.state.video_id]; };
+  deep([of('tt40'), of('tt41'), of('tt44').slice(0, 2), server.items.tt42.state.timeOffset], [[false, true, 300000, 0, null], [false, true, 0, 1, 'tt41:1:2'], [false, false], 0]);
+  deep([server.items.tt40.state.lastWatched, run('stremioLib.list.map(m => m.id)')], [iso(t0), ['tt44']]);
+  // Finished there since: out of Continue Watching here, though its spot is kept.
+  deep([run('continueWatching().map(e => e.id)'), !!run('history().tt42')], [['tt40'], true]);
+  server.items.tt44.removed = true; server.calls.length = 0;
+  await run('stremioLoad()');
+  deep([server.calls.map(c => c[0]), server.items.tt44.removed], [['datastoreGet'], true]);
+
+  // Gone on with on another device: this TV goes on from there. A moment's difference is its own stop.
+  Object.assign(server.items.tt40.state, { timeOffset: 700000, lastWatched: iso(t0 + 6e5) });
+  await run('stremioLoad()');
+  deep([run('spotOf("tt40").t'), run('spotOf("tt40").at')], [700, t0 + 6e5]);
+  Object.assign(server.items.tt40.state, { timeOffset: 650000, lastWatched: iso(t0 + 6e5 + 5000) });
+  await run('stremioLoad()');
+  assert.strictEqual(run('spotOf("tt40").t'), 700);
+
+  // An error that may pass keeps the change and the sign-in; a session that ended signs out every profile on it, and only those.
+  run('store.set("p.p4.stremio", { authKey: "k3" }); store.set("p.p1.stremio", { authKey: "k1" })');
+  server.says = { code: 5, message: 'busy' };
+  run('toggleList({ id: "tt45", type: "movie", name: "New" })');
+  await written();
+  deep([run('stremioBox.rows(pstore.who).length'), !!run('stremioAccount()')], [1, true]);
+  server.says = { code: 1, message: 'Session does not exist' };
+  await run('stremioLoad()');
+  await new Promise(r => setTimeout(r, 20));
+  deep([run('stremioAccount()'), run('store.get("p.p4.stremio", null)'), run('stremioBox.rows(pstore.who)'), run('stremioLib.list.length'), run('store.get("p.p1.stremio", null)')], [null, null, [], 0, { authKey: 'k1' }]);
+  server.says = null;
   console.log('stremio ok');
 })().catch(e => { console.error(e); process.exit(1); });

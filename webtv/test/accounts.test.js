@@ -131,6 +131,22 @@ const signedIn = id => run('pstore.who = { id: "' + id + '" }; pstore.set("nuvio
   deep(run('nuvioBox.rows(pstore.who)'), []);
   nuvio.down = false;
 
+  // Left here, then finished on another device: out of Continue Watching, and the old spot isn't sent back up, which put it
+  // in there again. Another episode finished there takes neither from this one; gone on with there, it is that spot here.
+  signedIn('p11');
+  ctx.t1 = Date.now() - 36e5;
+  run(`var spot = (id, t, ep) => ({ id, type: ep ? "series" : "movie", name: id, videoId: ep ? id + ":1:" + ep : id, season: ep ? 1 : null, episode: ep || null, t, d: 1000, at: t1 });
+    pstore.set("history", { tt31: spot("tt31", 300), "tt32:1:1": spot("tt32", 300, 1), "tt33:1:2": spot("tt33", 300, 2), tt34: spot("tt34", 300), "tt35:1:1": spot("tt35", 300, 1) })`);
+  nuvio.watched = [{ content_id: 'tt31', content_type: 'movie', watched_at: ctx.t1 + 6e5 }, { content_id: 'tt32', content_type: 'series', season: 1, episode: 1, watched_at: ctx.t1 + 6e5 },
+    { content_id: 'tt33', content_type: 'series', season: 1, episode: 1, watched_at: ctx.t1 - 6e5 }, { content_id: 'tt35', content_type: 'series', season: 1, episode: 1, watched_at: ctx.t1 - 6e5 }];
+  nuvio.progress = [{ content_id: 'tt34', content_type: 'movie', position: 700000, duration: 1000000, last_watched: ctx.t1 + 6e5 },
+    { content_id: 'tt35', content_type: 'series', season: 1, episode: 2, position: 200000, duration: 1000000, last_watched: ctx.t1 + 6e5 }];
+  nuvio.calls.length = 0;
+  await run('nuvioLoad()');
+  await wait(30);
+  deep(run('continueWatching()').map(e => e.id + ' ' + e.t).sort(), ['tt33 300', 'tt34 700']);
+  deep([].concat(...told('sync_push_watch_progress').map(b => b.p_entries || b.p_items || [])).map(x => x.content_id).sort(), ['tt33', 'tt35']);
+
   // A renewal is shared: a spent refresh token is refused, and a refusal signs out.
   let fresh = 'r', renewals = 0;
   tokens = (name, o) => {

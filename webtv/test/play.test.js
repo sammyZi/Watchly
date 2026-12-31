@@ -86,7 +86,7 @@ const ctx = vm.createContext({ TV, document, console: { warn() {}, log: console.
   localStorage: { getItem: k => (k in kept ? kept[k] : null), setItem: (k, v) => { kept[k] = v; }, removeItem: k => { delete kept[k]; }, key: i => Object.keys(kept)[i], get length() { return Object.keys(kept).length; } },
   fetch: u => { const a = answers(u); return a ? Promise.resolve({ ok: true, json: () => Promise.resolve(a), arrayBuffer: () => Promise.resolve(a.buffer) }) : Promise.reject(new Error('no net')); } });
 ctx.window = ctx;
-['icons', 'pgs', 'core', 'data', 'servers', 'sync', 'party', 'title', 'sound', 'player'].forEach(f => vm.runInContext(fs.readFileSync(path.join(__dirname, '../app', f + '.js'), 'utf8'), ctx, { filename: f + '.js' }));
+['icons', 'pgs', 'pick', 'core', 'data', 'servers', 'sync', 'party', 'title', 'sound', 'player'].forEach(f => vm.runInContext(fs.readFileSync(path.join(__dirname, '../app', f + '.js'), 'utf8'), ctx, { filename: f + '.js' }));
 const run = s => vm.runInContext(s, ctx);
 run('ICONS').x = [];
 
@@ -255,5 +255,93 @@ function play(c, h, all) { tv.loads.length = tv.seeks.length = asked.length = 0;
   assert.strictEqual(went(), 'tt2:1:2 tt2:1:3');
   run('playing.close()');
   console.log('ok: Next and Previous');
+
+  // Up next goes by the film's spot: it waits while paused, goes when rewound out of and comes back, and Cancel is for good.
+  extra = u => /addon\/stream/.test(u) ? { streams: [] } : null;
+  const at = (e, videos) => ({ meta: Object.assign({}, show, videos ? { videos } : null), videoId: 'tt2:1:' + e, season: 1, episode: e, start: 0 });
+  const card = () => { const l = run('topLayer()'), c = l && l.el.querySelector('.upnext'); return c && c.querySelector('.playfill').textContent; };
+  const open = async c => { play(c, link); await pass(500); tv.tell('playing'); await pass(500, running); };
+  await open(at(1));
+  tv.t = tv.d - 8.5;
+  await pass(250);
+  assert.strictEqual(card(), 'Play 9s');
+  tv.still = true;
+  await pass(20000, running);
+  assert.strictEqual(card(), 'Play 9s', 'paused, it waits');
+  tv.t = tv.d - 100;
+  await pass(250);
+  assert.strictEqual(card(), null);
+  tv.t = tv.d - 5; tv.still = false;
+  await pass(1000, running);
+  assert.strictEqual(card(), 'Play 4s');
+  run('topLayer()').onBack();
+  await pass(1000, running);
+  assert.deepStrictEqual([card(), went()], [null, 'tt2:1:2'], 'cancelled; its sources were only looked for');
+  tv.t = tv.d; tv.still = true;
+  tv.tell('ended');
+  await pass(500);
+  assert.strictEqual(run('playing'), null);
+
+  // Left alone it goes on by itself. No source for the next: this one plays to its end and closes, not started over.
+  await open(at(1));
+  tv.t = tv.d - 2;
+  await pass(1800, running);
+  await pass(1500);
+  assert.ok(/^No sources found for/.test(said()) && !tv.still && card() === null, said());
+  tv.t = tv.d; tv.still = true;
+  tv.tell('ended');
+  await pass(3000);
+  assert.deepStrictEqual([run('playing'), tv.still], [null, true]);
+
+  // One not out yet isn't offered; one after it that is, is.
+  const videos = [1, 2, 3].map(e => ({ id: 'tt2:1:' + e, season: 1, episode: e, name: 'E' + e, released: e === 2 ? new Date(now + 9e8).toISOString() : '2020-01-01' }));
+  await open(at(1, videos.slice(0, 2)));
+  assert.strictEqual(run('playing.film.next()'), false);
+  run('playing.close()');
+  await open(at(1, videos));
+  tv.t = tv.d - 5;
+  await pass(250);
+  assert.ok(/E3 · E3/.test(run('topLayer()').el.querySelector('.upnext').textContent));
+  run('playing.close()');
+  console.log('ok: up next');
+
+  // Breaks an evening long, each after it went on well: never the last of three.
+  play(film(), link);
+  await pass(500);
+  tv.tell('playing');
+  tv.t = 3000;
+  for (let i = 1; i <= 6; i++) {
+    await pass(8000, running);
+    tv.t = tv.d; tv.still = true;
+    tv.tell('ended');
+    await pass(500);
+    assert.strictEqual(tv.loads.length, 1 + i, 'break ' + i);
+    tv.tell('playing');
+  }
+  run('playing.close()');
+  console.log('ok: breaks far apart');
+
+  // A pack whose names don't say: the viewer picks, nothing plays before, and Resume has the one picked.
+  files = [{ name: 'one.mkv', length: 5e8 }, { name: 'info.nfo', length: 1 }, { name: 'two.mkv', length: 6e8 }];
+  extra = u => /\/create/.test(u) ? { idx: -2, files } : /addon\/stream/.test(u) ? { streams: [] } : null;
+  play(at(2), hitOf());
+  await pass(1000);
+  const asks = run('topLayer()').el.querySelectorAll('.opt');
+  assert.deepStrictEqual([tv.loads.length, asks.map(x => x.querySelector('.lbl').textContent)], [0, ['one.mkv', 'two.mkv']]);
+  assert.ok(asked.some(u => /create\?idx=-1&s=1&e=2/.test(u)));
+  asks[1].onclick();
+  await pass(500);
+  assert.ok(/a{40}\/2@0/.test(tv.loads[0]), tv.loads[0]);
+  tv.tell('playing');
+  tv.t = 100;
+  run('playing.close()');
+  assert.strictEqual(run('spotOf')('tt2:1:2').stream.fileIdx, 2);
+  // Back from the question is back from the film.
+  play(at(2), hitOf());
+  await pass(1000);
+  run('topLayer()').onBack();
+  await pass(500);
+  assert.deepStrictEqual([run('playing'), tv.loads.length], [null, 0]);
+  console.log('ok: which file');
   process.exit(0);
 })().catch(e => { console.error(e); process.exit(1); });
