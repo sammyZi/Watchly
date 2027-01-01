@@ -777,7 +777,21 @@ fun toEpisodes(videos: JSONArray?): List<Episode> {
             thumbnail = it.str("thumbnail"),
             released = it.str("released"),
         )
-    }.sortedWith(compareBy({ it.season }, { it.episode }))
+    }.sortedWith(compareBy({ it.season }, { it.episode })).let(::seasonsFromOne)
+}
+
+private val IMDB_EPISODE = Regex("""(tt\d+):\d+:\d+""")
+
+/**
+ * Cinemeta numbers some shows' seasons by year (Megastructures' 2004, MythBusters' 2003), where releases and addons
+ * count from 1: no source was ever found for them. An addon's own ids are its own to number.
+ */
+private fun seasonsFromOne(episodes: List<Episode>): List<Episode> {
+    val years = episodes.map { it.season }.filter { it > 0 }.distinct()
+    if (years.isEmpty() || years.any { it < 1900 } || !episodes.all { IMDB_EPISODE.matches(it.id) }) return episodes
+    return episodes.map { e ->
+        if (e.season == 0) e else (years.indexOf(e.season) + 1).let { n -> e.copy(season = n, id = "${e.id.substringBefore(':')}:$n:${e.episode}") }
+    }
 }
 
 internal fun titlesJson(list: List<Title>): String = JSONArray(list.map { t ->

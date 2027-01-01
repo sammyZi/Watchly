@@ -133,6 +133,20 @@ class TmdbTitleTest {
         assertEquals(listOf("Philadelphia"), parseTmdbPerson(json).credits.map { it.title })
     }
 
+    @Test fun seasonsNumberedByYearCountFromOne() {
+        fun of(vararg ids: String) = toEpisodes(org.json.JSONArray(ids.map { id ->
+            org.json.JSONObject().put("id", id).put("season", id.split(':')[1].toInt()).put("episode", id.split(':')[2].toInt())
+        })).map { Triple(it.season, it.episode, it.id) }
+        // 2005 had none: the next one on air is still the second.
+        assertEquals(
+            listOf(Triple(0, 1, "tt1:0:1"), Triple(1, 1, "tt1:1:1"), Triple(1, 2, "tt1:1:2"), Triple(2, 1, "tt1:2:1")),
+            of("tt1:2006:1", "tt1:2004:2", "tt1:2004:1", "tt1:0:1"),
+        )
+        assertEquals(listOf(Triple(1, 1, "tt1:1:1"), Triple(3, 1, "tt1:3:1")), of("tt1:3:1", "tt1:1:1"))
+        // An addon's own ids are asked for as they are.
+        assertEquals(listOf(Triple(2004, 1, "chan:2004:1")), of("chan:2004:1"))
+    }
+
     @Test fun anActorsCreditsAreBestKnownFirstAndOnceEach() {
         val json = """{"name":"Tobey Maguire","profile_path":"/p.jpg","known_for_department":"Acting","biography":"Born 1975.",
           "combined_credits":{"cast":[
