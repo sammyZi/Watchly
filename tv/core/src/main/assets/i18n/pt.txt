@@ -132,6 +132,7 @@ Verifique a conexão deste celular. O Watchly continua tentando.
 Verificando TorBox
 Verificando a chave…
 Escolha um episódio para ver o que está disponível.
+Nenhum episódio encontrado para esta série.
 Travando aqui ({1})
 Limpar
 Limpar tudo

@@ -349,8 +349,16 @@ object Meta {
             fromAddons(imdb, kind)?.let { return@remember it }
             require(imdb.startsWith("tt")) { "no meta addon for $imdb" }
             val type = if (kind == "tv") "series" else "movie"
-            val meta = JSONObject(cinemeta("$BASE/$type/$imdb.json")).getJSONObject("meta")
+            val meta = JSONObject(cinemeta("$BASE/$type/$imdb.json")).optJSONObject("meta") ?: JSONObject()
             meta.put("imdb_id", imdb)
+            // Cinemeta lists some series it has nothing for (Air Crash Investigation is "{}"): the page had no episodes to choose.
+            if (kind == "tv" && toEpisodes(meta.optJSONArray("videos")).isEmpty()) try {
+                Tmdb.fillSeries(meta, imdb)
+            } catch (e: java.io.IOException) {
+                android.util.Log.w("meta", "no episodes for $imdb: ${e.message}")
+            }
+            // Not kept as the answer for a day: nobody had it, or TMDB couldn't be reached.
+            check(meta.has("name")) { "nothing known of $imdb" }
             toTitles(JSONArray().put(meta), kind, withEpisodes = true).first().let { if (it.numberedThrough) withStills(it) else it }
         }
     }.getOrNull()

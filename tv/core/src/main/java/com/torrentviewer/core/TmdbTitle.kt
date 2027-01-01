@@ -1,5 +1,6 @@
 package com.torrentviewer.core
 
+import org.json.JSONArray
 import org.json.JSONObject
 
 private const val IMAGES = "https://image.tmdb.org/t/p"
@@ -205,6 +206,28 @@ fun parseTmdbPerson(json: String): TmdbPerson {
 private val KIDS_CERTIFICATES = setOf("G", "PG", "TV-Y", "TV-Y7", "TV-Y7-FV", "TV-G", "TV-PG")
 
 fun tooOldForKids(certificate: String?): Boolean = certificate != null && certificate !in KIDS_CERTIFICATES
+
+/**
+ * TMDB's [show] and its [seasons] written into [meta] as Cinemeta would have sent them, for [toTitles] to read: the episodes,
+ * under the ids addons know them by, and what else isn't there already. No rating: the pages' is IMDb's, and TMDB's is not that.
+ */
+internal fun fillSeries(meta: JSONObject, imdb: String, show: JSONObject, seasons: List<JSONObject>) {
+    val episodes = seasons.flatMap { it.optJSONArray("episodes")?.objects().orEmpty() }
+    fun fill(name: String, value: Any?) { if (value != null && meta.isNull(name)) meta.put(name, value) }
+    fill("name", show.str("name"))
+    fill("description", show.str("overview"))
+    fill("poster", image("w500", show.str("poster_path")))
+    fill("background", image("w1280", show.str("backdrop_path")))
+    fill("releaseInfo", show.str("first_air_date")?.take(4))
+    fill("genres", show.optJSONArray("genres")?.objects()?.mapNotNull { it.str("name") }?.let(::JSONArray))
+    fill("runtime", episodes.firstNotNullOfOrNull { e -> e.optInt("runtime").takeIf { it > 0 } }?.let { "$it min" })
+    meta.put("videos", JSONArray(episodes.map { e ->
+        val season = e.optInt("season_number")
+        val number = e.optInt("episode_number")
+        JSONObject().put("id", "$imdb:$season:$number").put("season", season).put("episode", number).put("name", e.str("name"))
+            .put("overview", e.str("overview")).put("thumbnail", image("w300", e.str("still_path"))).put("released", e.str("air_date")?.let { "${it}T00:00:00.000Z" })
+    }))
+}
 
 /** TMDB's season: each episode's still, by its number, at a size for a row's thumbnail. */
 fun parseStills(json: String): Map<Int, String> =

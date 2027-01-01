@@ -132,6 +132,7 @@ Prüfe die Verbindung dieses Handys. Watchly versucht es weiter.
 TorBox wird geprüft
 Schlüssel wird geprüft…
 Wähle eine Folge, um zu sehen, was verfügbar ist.
+Zu dieser Serie wurden keine Folgen gefunden.
 Ruckelt hier ({1})
 Löschen
 Alle löschen

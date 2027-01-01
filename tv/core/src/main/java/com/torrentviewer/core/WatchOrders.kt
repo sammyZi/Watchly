@@ -221,6 +221,19 @@ object Tmdb {
         parseCards(get(studioQuery(studio, kind, page, genre, decade, atLeast)), kind)
     }
 
+    /** A series' episodes, and whatever else [meta] lacks, where Cinemeta has none: see [fillSeries]. As it was with no key, or when TMDB doesn't know it. */
+    suspend fun fillSeries(meta: JSONObject, imdb: String) {
+        val id = idOf(imdb, "tv") ?: return
+        val show = JSONObject(get("/tv/$id"))
+        val numbers = show.optJSONArray("seasons")?.objects().orEmpty().map { it.optInt("season_number") }
+        // TMDB adds at most twenty to one answer.
+        val seasons = numbers.chunked(20).flatMap { some ->
+            val got = JSONObject(get("/tv/$id?append_to_response=" + some.joinToString(",") { "season/$it" }))
+            some.mapNotNull { got.optJSONObject("season/$it") }
+        }
+        fillSeries(meta, imdb, show, seasons)
+    }
+
     private val stills = java.util.concurrent.ConcurrentHashMap<String, Map<Int, String>>()
 
     /**

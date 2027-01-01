@@ -81,6 +81,25 @@ class TmdbTitleTest {
         assertEquals("Vier 40" to null, words[4])
     }
 
+    @Test fun aSeriesCinemetaHasNothingForGetsItsEpisodes() {
+        val show = org.json.JSONObject("""{"name":"Mayday","overview":"Crashes.","poster_path":"/p.jpg","first_air_date":"2003-09-03","genres":[{"id":99,"name":"Documentary"}]}""")
+        val seasons = listOf(
+            org.json.JSONObject("""{"episodes":[{"season_number":0,"episode_number":1,"name":"Special"}]}"""),
+            org.json.JSONObject("""{"episodes":[{"season_number":1,"episode_number":1,"name":"Racing the Storm","overview":"It lands.","still_path":"/s.jpg","air_date":"2003-09-03","runtime":45}]}"""),
+        )
+        val meta = org.json.JSONObject().put("imdb_id", "tt0386950")
+        fillSeries(meta, "tt0386950", show, seasons)
+        val t = toTitles(org.json.JSONArray().put(meta), "tv", withEpisodes = true).single()
+        assertEquals(listOf("Mayday", "2003", "45 min", "https://image.tmdb.org/t/p/w500/p.jpg", null), listOf(t.title, t.year, t.runtime, t.poster, t.rating))
+        assertEquals(listOf("Documentary"), t.genres)
+        assertEquals(listOf(1, 0), t.seasons())
+        assertEquals(Episode("tt0386950:1:1", 1, 1, "Racing the Storm", "It lands.", "https://image.tmdb.org/t/p/w300/s.jpg", "2003-09-03T00:00:00.000Z"), t.episodes.last())
+        // What Cinemeta did send stays.
+        val known = org.json.JSONObject().put("imdb_id", "tt0386950").put("name", "Air Crash Investigation").put("imdbRating", "8.6")
+        fillSeries(known, "tt0386950", show, seasons)
+        assertEquals(listOf("Air Crash Investigation", "8.6", "Crashes."), listOf("name", "imdbRating", "description").map(known::getString))
+    }
+
     @Test fun aSeriesHasItsRatingElsewhere() {
         val json = """{"content_ratings":{"results":[{"iso_3166_1":"DE","rating":"16"},{"iso_3166_1":"US","rating":"TV-MA"}]}}"""
         assertEquals("TV-MA", parseTmdbTitle(json, "tv").certificate)

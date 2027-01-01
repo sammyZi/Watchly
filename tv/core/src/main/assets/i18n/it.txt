@@ -132,6 +132,7 @@ Controlla la connessione di questo telefono. Watchly continua a provare.
 Verifico TorBox
 Verifico la chiave…
 Scegli un episodio per vedere cosa è disponibile.
+Nessun episodio trovato per questa serie.
 A scatti qui ({1})
 Cancella
 Cancella tutto

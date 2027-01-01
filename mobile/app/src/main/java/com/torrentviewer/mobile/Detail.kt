@@ -151,7 +151,14 @@ fun DetailScreen(initial: Title, watch: Watch, onOrder: (com.torrentviewer.core.
     val scope = rememberCoroutineScope()
     val context = LocalContext.current
     var title by remember(initial.imdb) { mutableStateOf(initial) }
-    LaunchedEffect(initial.imdb) { Meta.title(initial.imdb, initial.kind) { title = it }?.let { title = it } }
+    /** The whole title has been asked for: a series with no episodes now has none to choose. */
+    var looked by remember(initial.imdb) { mutableStateOf(false) }
+    LaunchedEffect(initial.imdb) {
+        // A score the card had and the full answer lacks stays.
+        fun took(t: Title) { title = if (t.rating == null) t.copy(rating = initial.rating) else t }
+        Meta.title(initial.imdb, initial.kind, ::took)?.let(::took)
+        looked = true
+    }
     // Rating, cast and what's like it. Without a key or a connection the page is as it was.
     val tmdb by produceState<com.torrentviewer.core.TmdbTitle?>(null, initial.imdb) {
         value = com.torrentviewer.core.Tmdb.title(initial.imdb, initial.kind) { value = it } ?: value
@@ -694,7 +701,8 @@ fun DetailScreen(initial: Title, watch: Watch, onOrder: (com.torrentviewer.core.
                     )
                 }
             } else if (!noSources) { // The card by Play has said so.
-                sources(title, episode, hits, shown, busy, quality, { quality = it }, addon, { addon = it }, order, { pickingOrder = true }, Modifier.widthIn(max = 720.dp), language = searchLang()?.name, onDownload = { keep(it, null) }) { hit -> watch.stream(hit, title) }
+                if (looked && title.isSeries && seasons.isEmpty()) item(key = "no-episodes") { Note("No episodes found for this series.", Modifier.padding(start = EDGE, end = EDGE, top = 26.dp)) }
+                else sources(title, episode, hits, shown, busy, quality, { quality = it }, addon, { addon = it }, order, { pickingOrder = true }, Modifier.widthIn(max = 720.dp), language = searchLang()?.name, onDownload = { keep(it, null) }) { hit -> watch.stream(hit, title) }
             }
         }
       }

@@ -132,6 +132,7 @@ Periksa koneksi ponsel ini. Watchly terus mencoba.
 Memeriksa TorBox
 Memeriksa kunci…
 Pilih episode untuk melihat yang tersedia.
+Tidak ada episode yang ditemukan untuk serial ini.
 Tersendat di sini ({1})
 Hapus
 Hapus semua

@@ -132,6 +132,7 @@ Revisa la conexión de este teléfono. Watchly sigue intentándolo.
 Comprobando TorBox
 Comprobando la clave…
 Elige un episodio para ver qué hay disponible.
+No se encontraron episodios de esta serie.
 Entrecortado aquí ({1})
 Borrar
 Borrar todo

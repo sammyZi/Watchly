@@ -132,6 +132,7 @@ Vérifiez la connexion de ce téléphone. Watchly continue d'essayer.
 Vérification de TorBox
 Vérification de la clé…
 Choisissez un épisode pour voir ce qui est disponible.
+Aucun épisode trouvé pour cette série.
 Saccadé ici ({1})
 Effacer
 Tout effacer

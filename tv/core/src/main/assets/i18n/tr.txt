@@ -132,6 +132,7 @@ Bu telefonun bağlantısını kontrol et. Watchly denemeye devam ediyor.
 TorBox kontrol ediliyor
 Anahtar kontrol ediliyor…
 Nelerin mevcut olduğunu görmek için bir bölüm seç.
+Bu dizi için bölüm bulunamadı.
 Burada takılıyor ({1})
 Temizle
 Tümünü temizle
