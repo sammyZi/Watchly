@@ -94,5 +94,20 @@ const deep = (a, b, say) => assert.deepStrictEqual(JSON.parse(JSON.stringify(a))
   assert.strictEqual((await app.tmdbTitle('tt1', 'movie')).cast[0].name, 'Ann');
   now += 2 * DAY; app = start(); service = silent; ours = silent;
   const cast = []; cast.push((await app.tmdbTitle('tt1', 'movie', t => cast.push(t.cast[0].name))).cast[0].name); deep(cast, ['Ann', 'Ann']);
+
+  // A series Cinemeta has nothing for: TMDB's episodes, twenty seasons to a question, and what Cinemeta did say stays.
+  app = start();
+  const answers = meta => url => /\/meta\//.test(url) ? meta : /\/find\//.test(url) ? { tv_results: [{ id: 90 }] }
+    : /append/.test(url) ? Object.assign({}, ...url.match(/season\/\d+/g).map(s => ({ [s]: { episodes: [{ season_number: +s.slice(7), episode_number: 2, name: 'Two', still_path: '/s.jpg', air_date: '2003-09-10', runtime: 45 }] } })))
+      : { name: 'Mayday', first_air_date: '2003-09-03', genres: [{ name: 'Documentary' }], seasons: Array.from({ length: 28 }, (x, i) => ({ season_number: i })) };
+  service = answers({});
+  const show = await app.getMeta('series', 'tt0386950');
+  deep([show.name, show.type, show.releaseInfo, show.runtime, show.genres, app.episodesOf(show).length], ['Mayday', 'series', '2003', '45 min', ['Documentary'], 28]);
+  deep(app.episodesOf(show)[0], { id: 'tt0386950:1:2', season: 1, episode: 2, name: 'Two', overview: '', thumbnail: 'https://image.tmdb.org/t/p/w300/s.jpg', released: '2003-09-10T00:00:00.000Z' });
+  service = answers({ meta: { id: 'tt7', type: 'series', name: 'Ours', imdbRating: '8.1', videos: [] } });
+  const ours7 = await app.getMeta('series', 'tt7');
+  deep([ours7.name, ours7.imdbRating, app.episodesOf(ours7).length], ['Ours', '8.1', 28]);
+  service = url => /\/meta\//.test(url) ? {} : silent();
+  await assert.rejects(app.getMeta('series', 'tt8'), /No details/);
   console.log('spare ok');
 })().catch(e => { console.error(e); process.exit(1); });

@@ -495,6 +495,7 @@ function detailPage(preview) {
   // From the copy kept here at once, and then with what is new since.
   const show = m => {
     if (!m.background && preview.background) m.background = preview.background;
+    if (!m.imdbRating && preview.imdbRating) m.imdbRating = preview.imdbRating;
     markSeen(m);
     if (page.renew) return page.renew(m);
     build(m);

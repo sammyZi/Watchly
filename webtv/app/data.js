@@ -222,6 +222,9 @@ function getMeta(type, id, old) {
     }
   }
   return urls.reduce((p, u) => p.then(m => m || cached(u).then(r => r.meta, () => null)), Promise.resolve(null))
+    // Cinemeta lists some series it has nothing for (Air Crash Investigation is "{}"): then TMDB's, and what was found stays.
+    .then(m => type !== 'series' || !isImdb(id) || (m && episodesOf(m).length) ? m
+      : tmdbSeries(id).then(t => t ? Object.assign(t, m, { videos: t.videos }) : m, () => m))
     .then(m => { if (!m) throw new Error('No details for this title'); return typed(m); });
 }
 function episodesOf(m) {
@@ -1336,6 +1339,21 @@ function tmdbCard(o, kind) {
 }
 function tmdbIdOf(imdb, tv) {
   return kept('tmdbid:' + imdb, 30 * 864e5, () => tmdb('/find/' + imdb + '?external_source=imdb_id').then(f => { const hit = ((tv ? f.tv_results : f.movie_results) || [])[0]; return hit ? hit.id : null; }));
+}
+// A series as Cinemeta would have sent it (TmdbTitle.kt's fillSeries), its episodes under the ids addons know them by; null when
+// TMDB doesn't know it. No rating: the pages' is IMDb's.
+function tmdbSeries(imdb) {
+  return kept('series:' + imdb, 864e5, () => tmdbIdOf(imdb, true).then(id => id && tmdb('/tv/' + id).then(show => {
+    const seasons = (show.seasons || []).map(s => 'season/' + s.season_number), asks = [];
+    while (seasons.length) asks.push(seasons.splice(0, 20)); // TMDB adds at most twenty to one answer
+    return Promise.all(asks.map(some => tmdb('/tv/' + id + '?append_to_response=' + some.join(',')).then(got => some.map(s => (got[s] || {}).episodes || [])))).then(lists => {
+      const eps = [].concat.apply([], [].concat.apply([], lists)), timed = eps.filter(e => e.runtime > 0)[0];
+      return { id: imdb, type: 'series', name: show.name, description: show.overview || '', poster: tmdbImage('w500', show.poster_path), background: tmdbImage('w1280', show.backdrop_path),
+        releaseInfo: String(show.first_air_date || '').slice(0, 4), genres: (show.genres || []).map(g => g.name), runtime: timed ? timed.runtime + ' min' : '',
+        videos: eps.map(e => ({ id: imdb + ':' + e.season_number + ':' + e.episode_number, season: e.season_number, episode: e.episode_number, name: e.name, overview: e.overview || '',
+          thumbnail: tmdbImage('w300', e.still_path), released: e.air_date ? e.air_date + 'T00:00:00.000Z' : undefined })) };
+    });
+  })));
 }
 const tmdbTitles = {}; // being asked for
 function tmdbTitle(imdb, type, old) {
