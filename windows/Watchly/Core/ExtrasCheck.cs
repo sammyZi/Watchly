@@ -86,6 +86,15 @@ static class ExtrasCheck
             "/discover/tv?with_networks=49&sort_by=popularity.desc&include_adult=false&page=2&with_genres=16&with_original_language=ja&first_air_date.lte=1989-12-31&vote_average.gte=7&vote_count.gte=50", "studio: narrowed");
         var words = Tmdb.ParseEpisodeWords(J("""{"episodes":[{"episode_number":5,"name":"Folge 5","overview":"Es geht weiter."},{"episode_number":4,"name":"Der lange Abschied"}]}"""));
         Eq((words[5], words[4]), (new EpisodeWords(null, "Es geht weiter."), new EpisodeWords("Der lange Abschied", null)), "episodes: untranslated names left out");
+        var bare = new JsonObject { ["imdb_id"] = "tt0386950" };
+        var known = new JsonObject { ["imdb_id"] = "tt0386950", ["name"] = "Air Crash Investigation" };
+        foreach (var m in new[] { bare, known })
+            Tmdb.FillSeries(m, "tt0386950", J("""{"name":"Mayday","poster_path":"/p.jpg","first_air_date":"2003-09-03","genres":[{"id":99,"name":"Documentary"}]}"""),
+                new[] { J("""{"episodes":[{"season_number":1,"episode_number":2,"name":"Flying on Empty","still_path":"/s.jpg","air_date":"2003-09-10","runtime":45}]}""") });
+        var series = Meta.ToTitles(new JsonArray(bare), "tv", true).Single();
+        Eq((series.Name, series.Year, series.Runtime, series.Genres.Single(), series.Rating), ("Mayday", "2003", "45 min", "Documentary", null), "series from TMDB: what it is");
+        Eq(series.Episodes.Single(), new Episode { Id = "tt0386950:1:2", Season = 1, Number = 2, Name = "Flying on Empty", Thumbnail = "https://image.tmdb.org/t/p/w300/s.jpg", Released = "2003-09-10T00:00:00.000Z" }, "series from TMDB: its episodes");
+        Eq(Meta.ToTitles(new JsonArray(known), "tv", true).Single().Name, "Air Crash Investigation", "series from TMDB: what Cinemeta said stays");
         var black = new uint[] { 0xFF000000, 0xFF000000, 0xFFFFFFFF, 0 };
         Tmdb.LogoOnDark(black);
         Eq(string.Join(" ", black.Select(p => p.ToString("X8"))), "FFFFFFFF FFFFFFFF FF000000 00000000", "logo: a black one turned about");

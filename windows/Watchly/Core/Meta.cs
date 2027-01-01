@@ -214,8 +214,19 @@ public static class Meta
             if ((int)res.StatusCode is 429 or >= 500) throw new System.Net.Http.HttpRequestException($"Cinemeta returned {(int)res.StatusCode}");
             if (!res.IsSuccessStatusCode) return null;
             var body = JsonNode.Parse(await res.Content.ReadAsStringAsync());
-            if (body?["meta"] is not JsonObject meta) return null;
+            var meta = body?["meta"] as JsonObject ?? new JsonObject();
             meta["imdb_id"] = imdb;
+            // Cinemeta lists some series it has nothing for (Air Crash Investigation is "{}"): the page had no episodes to choose.
+            if (kind == "tv" && ToEpisodes(meta["videos"] as JsonArray).Count == 0)
+            {
+                try { await Tmdb.FillSeries(meta, imdb); }
+                // With nothing from Cinemeta either it is thrown on, and asked again next time.
+                catch (Exception e) when (meta["name"] is not null && e is System.Net.Http.HttpRequestException or OperationCanceledException or System.Text.Json.JsonException or InvalidOperationException)
+                {
+                    Log.Warn("meta", $"no episodes for {imdb}: {e.Message}");
+                }
+            }
+            if (meta["name"] is null) return null;
             var title = ToTitles(new JsonArray(meta.DeepClone()), kind, true).FirstOrDefault();
             return title is { NumberedThrough: true } ? await WithStills(title) : title;
         }), null);

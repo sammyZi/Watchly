@@ -317,7 +317,8 @@ public sealed partial class DetailView : UserControl, IDisposable
     /// <summary>The full record, in the page: once as it was kept here, when that is over a day old, and again as it is now.</summary>
     void Took(Title full)
     {
-        title = full;
+        // A score the card had and the full answer lacks stays.
+        title = full with { Rating = full.Rating ?? title.Rating };
         NewEpisodes.MarkSeen(title);
         if (title.Kind == "tv" && title.Episodes.Count > 0)
         {

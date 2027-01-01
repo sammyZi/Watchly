@@ -180,6 +180,50 @@ public static partial class Tmdb
         return found;
     }, old) ?? new();
 
+    /// <summary>
+    /// A series' episodes, and whatever else <paramref name="meta"/> lacks, where Cinemeta has none — core's Tmdb.fillSeries.
+    /// As it was without a key, or when TMDB doesn't know it; throws when TMDB can't be reached.
+    /// </summary>
+    public static async Task FillSeries(JsonObject meta, string imdb)
+    {
+        if (await IdOf(imdb, "tv") is not { } id) return;
+        var show = await Get($"/tv/{id}");
+        var seasons = new List<JsonNode>();
+        // TMDB adds at most twenty to one answer.
+        foreach (var some in Rows(show["seasons"]).Select(s => $"season/{Int(s["season_number"])}").Chunk(20))
+        {
+            var got = await Get($"/tv/{id}?append_to_response={string.Join(",", some)}");
+            seasons.AddRange(some.Select(s => got[s]).OfType<JsonNode>());
+        }
+        FillSeries(meta, imdb, show, seasons);
+    }
+
+    /// <summary>
+    /// TMDB's answers written into <paramref name="meta"/> as Cinemeta would have sent them, for <see cref="Meta.ToTitles"/> to read: the
+    /// episodes, under the ids addons know them by, and what else isn't there already. No rating: the pages' is IMDb's.
+    /// </summary>
+    internal static void FillSeries(JsonObject meta, string imdb, JsonNode show, IEnumerable<JsonNode> seasons)
+    {
+        var episodes = seasons.SelectMany(s => Rows(s["episodes"])).ToList();
+        void Fill(string name, JsonNode? value) { if (value is not null && meta[name] is null) meta[name] = value; }
+        Fill("name", Str(show["name"]));
+        Fill("description", Str(show["overview"]));
+        Fill("poster", Image("w500", Str(show["poster_path"])));
+        Fill("background", Image("w1280", Str(show["backdrop_path"])));
+        Fill("releaseInfo", Str(show["first_air_date"])?.Split('-')[0]);
+        Fill("genres", new JsonArray(Rows(show["genres"]).Select(g => (JsonNode?)Str(g["name"])).Where(g => g is not null).ToArray()));
+        Fill("runtime", episodes.Select(e => Int(e["runtime"])).FirstOrDefault(m => m > 0) is > 0 and var minutes ? $"{minutes} min" : null);
+        meta["videos"] = new JsonArray(episodes.Select(e =>
+        {
+            int season = Int(e["season_number"]), number = Int(e["episode_number"]);
+            return (JsonNode?)new JsonObject
+            {
+                ["id"] = $"{imdb}:{season}:{number}", ["season"] = season, ["episode"] = number, ["name"] = Str(e["name"]), ["overview"] = Str(e["overview"]),
+                ["thumbnail"] = Image("w300", Str(e["still_path"])), ["released"] = Str(e["air_date"]) is { } day ? $"{day}T00:00:00.000Z" : null,
+            };
+        }).ToArray());
+    }
+
     public static bool TooOldForKids(string? certificate) => certificate is not null && !KidsCertificates.Contains(certificate);
 
     /// <summary>From this PC while less than a day old (<see cref="KeptAnswers"/>), but the week's trends, which <see cref="Meta"/> keeps. Throws on any failure, so that no answer is never kept as an answer of none.</summary>
