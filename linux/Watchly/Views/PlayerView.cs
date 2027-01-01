@@ -148,6 +148,8 @@ public sealed partial class PlayerView : UserControl, IDisposable, IPartyPlayer
     readonly MainWindow shell = MainWindow.Shell;
     readonly VideoView video = new();
     MediaPlayer player;
+    /// <summary>Gets about in a .ts or .m2ts, which libVLC can't.</summary>
+    readonly TsJumps ts;
     LibVLC vlc = VlcLibrary.For(MainWindow.Shell.Settings, PictureHeight);
     /// <summary>In pixels, not Avalonia's units: the window's, as the player has no size of its own while it is made.</summary>
     static double PictureHeight => MainWindow.Shell.Bounds.Height * MainWindow.Shell.RenderScaling;
@@ -316,6 +318,7 @@ public sealed partial class PlayerView : UserControl, IDisposable, IPartyPlayer
 
         party = new PartyDriver(this, () => shell.Settings);
         party.Floats += Float;
+        ts = new(spot => player.Position = spot);
         player = NewPlayer();
         video.MediaPlayer = player;
         infoPanel = new(BuildInfoPanel);
@@ -488,18 +491,15 @@ public sealed partial class PlayerView : UserControl, IDisposable, IPartyPlayer
         p.Buffering += (_, e) => On(() =>
         {
             bufferPct = e.Cache;
+            ts.Buffered(e.Cache);
             var now = e.Cache < 100;
             if (now != buffering) { buffering = now; Render(); }
         });
-        p.LengthChanged += (_, e) => On(() =>
-        {
-            if (e.Length <= 0) return;
-            duration = e.Length;
-            if (request.HistoryUri is not null) shell.SaveDuration(request.HistoryUri, request.FileIndex, duration / 1000.0);
-            UpdateClock();
-        });
+        p.LengthChanged += (_, e) => On(() => { if (e.Length > 0) Runs(e.Length); });
+        p.PositionChanged += (_, e) => On(() => ts.Position(e.Position));
         p.TimeChanged += (_, e) => On(() =>
         {
+            if (!ts.Time(e.Time)) return;
             // Between asking for a seek and it landing this still reports the old spot.
             if ((DateTime.UtcNow - seekAt).TotalMilliseconds < 1200) return;
             current = e.Time;
@@ -661,8 +661,24 @@ public sealed partial class PlayerView : UserControl, IDisposable, IPartyPlayer
         timer.Start();
     }
 
-    void Load(string url, double startSeconds)
+    /// <summary>How long the film is, in ms.</summary>
+    void Runs(long length)
     {
+        duration = length;
+        if (request.HistoryUri is not null) shell.SaveDuration(request.HistoryUri, request.FileIndex, duration / 1000.0);
+        UpdateClock();
+    }
+
+    async void Load(string url, double startSeconds)
+    {
+        if (ts.Length == 0 && TsJumps.Needed(url))
+        {
+            var length = await TsJumps.LengthOf(url, request.Headers);
+            if (disposed) return;
+            Log.Player($"the file's own clock says {length / 1000} s");
+            ts.Length = length;
+            if (length > 0) Runs(length);
+        }
         var old = media;
         media = new Media(vlc, new Uri(url),
             ":network-caching=600",
@@ -685,6 +701,7 @@ public sealed partial class PlayerView : UserControl, IDisposable, IPartyPlayer
         buffering = true;
         (letGo, heldSince, heldAt) = (false, null, null);
         current = (long)(startSeconds * 1000);
+        ts.Opened(current);
         if (old is not null)
         {
             // A reload opens a new video window: black loading screen again until it plays,
@@ -1815,7 +1832,8 @@ public sealed partial class PlayerView : UserControl, IDisposable, IPartyPlayer
         current = to;
         // The clock is held still for 1.2 s after a seek (see TimeChanged); don't read that as a stall.
         lastMovedAt = seekAt.AddMilliseconds(1200);
-        player.Time = to;
+        if (ts.Length > 0) ts.Seek(to);
+        else player.Time = to;
         UpdateClock();
         party.Tell();
     }

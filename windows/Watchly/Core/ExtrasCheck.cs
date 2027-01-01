@@ -95,6 +95,43 @@ static class ExtrasCheck
         Eq((series.Name, series.Year, series.Runtime, series.Genres.Single(), series.Rating), ("Mayday", "2003", "45 min", "Documentary", null), "series from TMDB: what it is");
         Eq(series.Episodes.Single(), new Episode { Id = "tt0386950:1:2", Season = 1, Number = 2, Name = "Flying on Empty", Thumbnail = "https://image.tmdb.org/t/p/w300/s.jpg", Released = "2003-09-10T00:00:00.000Z" }, "series from TMDB: its episodes");
         Eq(Meta.ToTitles(new JsonArray(known), "tv", true).Single().Name, "Air Crash Investigation", "series from TMDB: what Cinemeta said stays");
+        string Numbered(string ids) => string.Join(" ", Meta.ToEpisodes(new JsonArray(ids.Split(' ').Select(id => (JsonNode)new JsonObject
+            { ["id"] = id, ["season"] = int.Parse(id.Split(':')[1]), ["episode"] = int.Parse(id.Split(':')[2]) }).ToArray())).Select(e => $"{e.Season}x{e.Number}={e.Id}"));
+        Eq(Numbered("tt1:2006:1 tt1:2004:2 tt1:2004:1 tt1:0:1"), "0x1=tt1:0:1 1x1=tt1:1:1 1x2=tt1:1:2 2x1=tt1:2:1", "seasons: numbered by year, counted from 1");
+        Eq(Numbered("tt1:3:1 tt1:1:1"), "1x1=tt1:1:1 3x1=tt1:3:1", "seasons: others as they are");
+        Eq(Numbered("chan:2004:1"), "2004x1=chan:2004:1", "seasons: an addon's own ids as they are");
+
+        // ── Jumps in a .ts ──
+        // 2000 packets a millisecond apart, each tenth with the clock, which goes round to 0 on the way.
+        foreach (var size in new[] { 188, 192 })
+        {
+            var b = new byte[2000 * size];
+            for (var i = 0; i < 2000; i++)
+            {
+                var (p, at90) = (i * size + size - 188, ((1L << 33) - 90_000 + i * 90L) % (1L << 33));
+                (b[p], b[p + 1], b[p + 2], b[p + 3]) = (0x47, 0x10, 0x11, (byte)(i % 10 == 0 ? 0x30 : 0x10));
+                if (i % 10 != 0) continue;
+                (b[p + 4], b[p + 5], b[p + 6], b[p + 7], b[p + 8], b[p + 9], b[p + 10]) =
+                    (7, 0x10, (byte)(at90 >> 25), (byte)(at90 >> 17), (byte)(at90 >> 9), (byte)(at90 >> 1), (byte)(at90 << 7));
+            }
+            Eq((TsJumps.Stamp(b), TsJumps.Stamp(b[77..], last: true, 0x1011)), ((0x1011, (1L << 33) - 90_000), (0x1011, 990 * 90L)), $"ts: the clock at both ends, {size} bytes a packet");
+        }
+        Eq((TsJumps.Needed("http://127.0.0.1:1/a/00061.m2ts"), TsJumps.Needed("http://127.0.0.1:1/a/film.mkv"), TsJumps.Needed(@"C:\a.ts")), (true, false, false), "ts: which files");
+        var asked = new List<float>();
+        var jumps = new TsJumps(asked.Add) { Length = 1_000_000 };
+        // Resumed at 400 s: told once its clock runs, and put right when it lands far off.
+        jumps.Opened(400_000);
+        Eq((jumps.Time(0), asked.Count, jumps.Time(200), asked.Single()), (false, 0, false, 0.4f), "ts: no jump before its clock runs");
+        jumps.Buffered(100);
+        jumps.Position(0.4f);
+        Eq((jumps.Time(500_000), asked.Last()), (false, 0.32f), "ts: a jump that missed is put right");
+        jumps.Buffered(100);
+        jumps.Position(0.32f);
+        Eq((jumps.Time(430_000), asked.Count), (true, 2), "ts: but once");
+        jumps.Seek(440_000);
+        Eq(asked.Last() is > 0.32f and < 0.34f, true, "ts: a skip is measured from the spot playing");
+        Eq(new TsJumps(asked.Add).Time(5), true, "ts: any other file is left alone");
+
         var black = new uint[] { 0xFF000000, 0xFF000000, 0xFFFFFFFF, 0 };
         Tmdb.LogoOnDark(black);
         Eq(string.Join(" ", black.Select(p => p.ToString("X8"))), "FFFFFFFF FFFFFFFF FF000000 00000000", "logo: a black one turned about");

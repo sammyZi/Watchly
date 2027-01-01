@@ -838,7 +838,23 @@ public static class Meta
                 Released = S(v["released"]),
             });
         }
-        return @out.OrderBy(e => e.Season).ThenBy(e => e.Number).ToList();
+        return SeasonsFromOne(@out.OrderBy(e => e.Season).ThenBy(e => e.Number).ToList());
+    }
+
+    /// <summary>
+    /// Cinemeta numbers some shows' seasons by year (Megastructures' 2004, MythBusters' 2003), where releases and addons
+    /// count from 1: no source was ever found for them. An addon's own ids are its own to number.
+    /// </summary>
+    static List<Episode> SeasonsFromOne(List<Episode> episodes)
+    {
+        var years = episodes.Select(e => e.Season).Where(s => s > 0).Distinct().ToList();
+        if (years.Count == 0 || years.Any(y => y < 1900) || !episodes.All(e => System.Text.RegularExpressions.Regex.IsMatch(e.Id, @"^tt\d+:\d+:\d+$"))) return episodes;
+        return episodes.Select(e =>
+        {
+            if (e.Season == 0) return e;
+            var n = years.IndexOf(e.Season) + 1;
+            return e with { Season = n, Id = $"{e.Id[..e.Id.IndexOf(':')]}:{n}:{e.Number}" };
+        }).ToList();
     }
 
     public static List<(string Label, string Url)> ReviewLinks(Title title)
