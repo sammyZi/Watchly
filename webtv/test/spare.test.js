@@ -107,6 +107,13 @@ const deep = (a, b, say) => assert.deepStrictEqual(JSON.parse(JSON.stringify(a))
   service = answers({ meta: { id: 'tt7', type: 'series', name: 'Ours', imdbRating: '8.1', videos: [] } });
   const ours7 = await app.getMeta('series', 'tt7');
   deep([ours7.name, ours7.imdbRating, app.episodesOf(ours7).length], ['Ours', '8.1', 28]);
+  // Seasons numbered by year count from 1, as releases and addons do; the specials and others stay.
+  const numbered = async (id, ...eps) => {
+    service = () => ({ meta: { id, type: 'series', name: 'Show', videos: eps.map(e => ({ id: id + ':' + e.join(':'), season: e[0], episode: e[1] })) } });
+    return app.episodesOf(await app.getMeta('series', id)).map(v => v.season + 'x' + v.episode + '=' + v.id);
+  };
+  deep(await numbered('tt21', [2006, 1], [2004, 2], [2004, 1], [0, 1]), ['1x1=tt21:1:1', '1x2=tt21:1:2', '2x1=tt21:2:1', '0x1=tt21:0:1']);
+  deep(await numbered('tt22', [3, 1], [1, 1]), ['1x1=tt22:1:1', '3x1=tt22:3:1']);
   service = url => /\/meta\//.test(url) ? {} : silent();
   await assert.rejects(app.getMeta('series', 'tt8'), /No details/);
   console.log('spare ok');

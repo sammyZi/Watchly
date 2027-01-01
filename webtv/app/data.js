@@ -212,7 +212,7 @@ function getMeta(type, id, old) {
   serving('meta', type, id).forEach(a => { if (!/cinemeta/.test(a.url)) tries.push(a.url); });
   // Saved before the Anime row went by IMDb id: Kitsu's own addon still knows it.
   if (/^kitsu:/.test(id)) tries.push('https://anime-kitsu.strem.fun');
-  const urls = tries.map(base => base + '/meta/' + type + '/' + enc(id) + '.json'), typed = m => { m.type = m.type || type; return m; };
+  const urls = tries.map(base => base + '/meta/' + type + '/' + enc(id) + '.json'), typed = m => { m.type = m.type || type; seasonsFromOne(m.videos || []); return m; };
   if (old && !urls.some(u => memo[u] && memo[u].here && Date.now() - askedAt[u] < 864e5)) {
     const u = urls.filter(x => (peek(x) || {}).meta)[0], m = u && peek(u).meta;
     // A series kept from before its first episode is another page than the one it has now.
@@ -230,6 +230,13 @@ function getMeta(type, id, old) {
 function episodesOf(m) {
   return (m.videos || []).filter(v => v.season != null && v.episode != null)
     .sort((a, b) => (a.season || 999) - (b.season || 999) || a.episode - b.episode);
+}
+// Cinemeta numbers some shows' seasons by year (Megastructures' 2004, MythBusters' 2003), where releases and addons count
+// from 1: no source was ever found for them. Put right as a title comes in, in place; an addon's own ids are its own.
+function seasonsFromOne(videos) {
+  const years = videos.map(v => v.season).filter((s, i, all) => s > 0 && all.indexOf(s) === i).sort((a, b) => a - b);
+  if (!years.length || years[0] < 1900 || !videos.every(v => /^tt\d+:\d+:\d+$/.test(v.id))) return;
+  videos.forEach(v => { if (v.season) { v.season = years.indexOf(v.season) + 1; v.id = v.id.split(':')[0] + ':' + v.season + ':' + v.episode; } });
 }
 
 // Search.kt's parseEpisode: the episode a file is, by its own name before its folder's; null when neither says.
