@@ -20,6 +20,12 @@ private const val TAG = "VlcView"
 /** How much louder night mode makes the quiet, in hundredths of a decibel. Calibration knob. */
 private const val NIGHT_GAIN = 1200
 
+/** Files with no length in them. */
+private val TS_NAMES = setOf("ts", "m2ts", "mts", "m2t")
+
+/** A jump in one of those that lands further off than this is put right, once: each jump may wait for a piece to download. */
+private const val TS_MISS_MS = 15_000L
+
 /** One selectable stream inside the media. `id` is libVLC's, not an index. */
 data class Track(val id: Int, val name: String)
 
@@ -171,6 +177,21 @@ class VlcView(context: Context) : Video(context) {
 
     private var source: String? = null
     private var startMs = 0L
+
+    /** How long a .ts or .m2ts runs, read from the file as libVLC can't say ([tsLength]); 0 for any other. Such a file is jumped about in by [tsSpot]. */
+    private var tsMs = 0L
+    /** Each opening's own number: a length that arrives after the file was closed or opened again is dropped. */
+    private var opening = 0
+    /** Where such a file is to be, until it is there: [jumped] once libVLC has been told, which opens it at its beginning whatever it is asked. */
+    private var jumpMs = 0L
+    private var jumped = false
+    /** Where the last jump was meant to land, until that is checked against the first time heard there; [corrected] once it was put right. */
+    private var meantMs = 0L
+    private var corrected = false
+    /** The last time heard and how far into the file that was, kept over a reopen. */
+    private var atMs = 0L
+    private var atSpot = 0f
+    private var heardSpot = 0f
     private var paused = false
     private var rate = 1f
     private var cacheMs = 3000
@@ -207,6 +228,8 @@ class VlcView(context: Context) : Video(context) {
     /** Load [url], starting at [startAt] ms. libVLC's buffer is [cacheMs] of stream. */
     override fun open(url: String, startAt: Long, cacheMs: Int, subtitles: List<String>) {
         source = url
+        tsMs = 0L
+        atMs = 0L
         startMs = startAt
         this.cacheMs = cacheMs.coerceIn(500, 8000)
         subtitleFiles = subtitles
@@ -225,9 +248,15 @@ class VlcView(context: Context) : Video(context) {
         restart()
     }
 
-    override val time: Long get() = player?.time ?: 0L
+    override val time: Long get() = if (jumpMs > 0) jumpMs else player?.time ?: 0L
 
     override fun seekTo(ms: Long) {
+        if (tsMs > 0) {
+            corrected = false
+            // Still opening: it goes there once it can, see TimeChanged.
+            if (jumpMs > 0 && !jumped) jumpMs = maxOf(1, ms) else player?.let { jump(it, ms) }
+            return
+        }
         // Fast seek; a precise one over a torrent waits on data we may not have.
         player?.setTime(ms, true)
     }
@@ -411,6 +440,21 @@ class VlcView(context: Context) : Video(context) {
     private fun restart() {
         release(keepVlc = vlcCacheMs == cacheMs && vlcStyle == subtitleStyle)
         val uri = source?.takeIf { it.isNotBlank() } ?: return
+        if (tsMs > 0 || !uri.startsWith("http") || Uri.parse(uri).path.orEmpty().substringAfterLast('.').lowercase() !in TS_NAMES) return start(uri)
+        val mine = opening
+        val asks = headers
+        Thread {
+            val length = runCatching { tsLength(uri, asks) }.onFailure { Log.w(TAG, "no length for $uri", it) }.getOrDefault(0L)
+            post {
+                if (mine != opening) return@post
+                onNote("the file's own clock says ${length / 1000}s")
+                tsMs = length
+                start(uri)
+            }
+        }.start()
+    }
+
+    private fun start(uri: String) {
         try {
             val instance = vlc ?: LibVLC(
                 context,
@@ -446,6 +490,10 @@ class VlcView(context: Context) : Video(context) {
             // HEVC 10-bit is common and not every TV decodes it in hardware.
             media.setHWDecoderEnabled(true, true)
             // Start the demuxer there rather than seeking after play.
+            jumpMs = if (tsMs > 0) startMs else 0L
+            jumped = false
+            meantMs = 0L
+            corrected = false
             if (startMs > 0) media.addOption(":start-time=${startMs / 1000.0}")
             // ponytail: libVLC sends only these two of a link's headers; Media3 sends them all.
             headers.entries.forEach { (k, v) ->
@@ -490,8 +538,7 @@ class VlcView(context: Context) : Video(context) {
             MediaPlayer.Event.Playing -> {
                 report(false)
                 if (pauseOnStart) {
-                    pauseOnStart = false
-                    runCatching { p.pause() }
+                    if (jumpMs == 0L) pauseNow(p)
                 } else {
                     onPlaying(true)
                 }
@@ -500,7 +547,23 @@ class VlcView(context: Context) : Video(context) {
             MediaPlayer.Event.Paused -> onPlaying(false)
             MediaPlayer.Event.LengthChanged -> if (!announced || lengthless) announceLoaded(p)
             MediaPlayer.Event.Vout -> if (event.voutCount > 0) tellWindowSize()
+            MediaPlayer.Event.PositionChanged -> heardSpot = event.positionChanged
             MediaPlayer.Event.TimeChanged -> {
+                // Only now: told before its clock has begun, libVLC counts the time from where it lands.
+                if (jumpMs > 0) {
+                    if (!jumped && event.timeChanged > 0) jump(p, jumpMs)
+                    return
+                }
+                atMs = event.timeChanged
+                atSpot = heardSpot
+                val meant = meantMs
+                meantMs = 0L
+                if (meant > 0 && !corrected && Math.abs(atMs - meant) > TS_MISS_MS) {
+                    corrected = true
+                    jump(p, meant)
+                    return
+                }
+                if (pauseOnStart) pauseNow(p)
                 // Running with no length said: a live channel or a raw stream, which never says one.
                 if (!announced && event.timeChanged > 0) announceLoaded(p, live = true)
                 onTime(event.timeChanged)
@@ -508,6 +571,12 @@ class VlcView(context: Context) : Video(context) {
             // Fires continuously; 100 means done.
             MediaPlayer.Event.Buffering -> {
                 startFill = event.buffering / 100f
+                // There: the times from here on are the new spot's.
+                if (jumped && event.buffering >= 100f) {
+                    jumped = false
+                    meantMs = jumpMs
+                    jumpMs = 0L
+                }
                 report(event.buffering < 100f)
             }
             MediaPlayer.Event.EndReached -> onEnded()
@@ -517,6 +586,19 @@ class VlcView(context: Context) : Video(context) {
         }
     }
 
+    /** To [ms] in a file libVLC takes no time for. */
+    private fun jump(p: MediaPlayer, ms: Long) {
+        // 0 is "not jumping".
+        jumpMs = maxOf(1, ms)
+        jumped = true
+        p.setPosition(tsSpot(ms, atMs, atSpot, tsMs), true)
+    }
+
+    private fun pauseNow(p: MediaPlayer) {
+        pauseOnStart = false
+        runCatching { p.pause() }
+    }
+
     private fun report(value: Boolean) {
         if (value == buffering) return
         buffering = value
@@ -524,7 +606,9 @@ class VlcView(context: Context) : Video(context) {
     }
 
     private fun announceLoaded(p: MediaPlayer, live: Boolean = false) {
-        val length = p.length.coerceAtLeast(0)
+        // Not while the start of the film is up on the way to where it was left.
+        if (jumpMs > 0) return
+        val length = maxOf(p.length, tsMs)
         if (length <= 0 && !live) return
         announced = true
         lengthless = length <= 0
@@ -586,6 +670,8 @@ class VlcView(context: Context) : Video(context) {
     }
 
     fun release(keepVlc: Boolean = false) {
+        opening++
+        jumpMs = 0L
         dropAudioFocus()
         removeCallbacks(attachSubs)
         subRetries = 0
@@ -628,6 +714,6 @@ class VlcView(context: Context) : Video(context) {
         if (!hidden) return
         hidden = false
         // Not loaded yet reports 0: keep the start point rather than rewind to the top.
-        player?.let { reload(it.time.takeIf { t -> t > 0 } ?: startMs) }
+        if (player != null) reload(time.takeIf { it > 0 } ?: startMs)
     }
 }
