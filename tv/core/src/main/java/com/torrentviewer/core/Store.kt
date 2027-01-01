@@ -774,8 +774,14 @@ fun latestPerTitle(items: List<Item>): List<Item> =
         .map { group -> group.firstOrNull { it.ratio > 0.0 } ?: group.first() }
         .sortedByDescending { it.at }
 
-/** The episode [this] was left on, by its last file's name; null for a film, or when the name doesn't say. */
-fun Item.leftOnEp(): Ep? = lastFileIndex?.let { i -> parseEpisode(files?.find { it.index == i }?.name ?: title) }
+/**
+ * The episode [this] was left on; null for a film. By [episodeAt], else as it was last played ([playedAs]): by the
+ * file's name alone, Resume said no episode for a link named "1080p" or a file named "Dexter 102".
+ */
+fun Item.leftOnEp(episodes: List<Episode> = emptyList()): Ep? = lastFileIndex?.let { i -> episodeAt(i, episodes) ?: titleName?.let(::parseEpisode) }
+
+/** [this] named for [ep], once a pack has played on from the episode it was opened for. */
+internal fun Item.playedAs(ep: Ep): Item = titleName?.let { copy(titleName = "${it.substringBefore(" · ")} · ${episodeTag(ep.season, ep.episode)}") } ?: this
 
 /**
  * What a Continue watching card asks between, newest first: the releases its title was played from, the same
@@ -847,9 +853,9 @@ fun Item.episodeAt(index: Int, episodes: List<Episode>): Ep? {
  * (a reinstall, another device); null when Play is the word. Pressing either resumes: [Watch] carries
  * the spot over. The time left only when it is known.
  */
-fun resumeLabel(imdb: String, items: List<Item>, stremio: StremioLibrary, ep: Ep? = null): String? {
+fun resumeLabel(imdb: String, items: List<Item>, stremio: StremioLibrary, ep: Ep? = null, episodes: List<Episode> = emptyList()): String? {
     val local = latestPerTitle(items.filter { it.imdb == imdb }).firstOrNull()?.takeIf { it.ratio > 0.02 && it.ratio < 0.95 && !stremio.finishedSince(it) }
-        ?.takeIf { item -> ep == null || item.files?.find { it.index == item.lastFileIndex }?.name?.let(::parseEpisode) == ep }
+        ?.takeIf { item -> ep == null || item.leftOnEp(episodes) == ep }
     val leftSeconds = if (local != null) {
         val i = local.lastFileIndex!!
         (local.durations[i] ?: 0.0) - (local.positions[i] ?: 0.0)

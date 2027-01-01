@@ -221,9 +221,21 @@ public static class History
         };
     }
 
-    /// <summary>The episode <paramref name="item"/> was left on, by its last file's name; null for a film, or when the name doesn't say.</summary>
-    static (int Season, int Episode)? LeftOn(HistoryItem item) =>
-        item.LastFileIndex is int i ? Search.ParseEpisode(item.Files?.FirstOrDefault(f => f.Index == i)?.Name ?? item.Title) : null;
+    /// <summary>
+    /// The episode <paramref name="item"/> was left on, by its last file's name; null for a film, or when nothing says. An addon's
+    /// link is often named only "1080p", and its card said no episode: then the one it was played as, by <see cref="EpisodeLinks"/>.
+    /// Not for a pack, whose link is from the episode it was opened for.
+    /// </summary>
+    public static (int Season, int Episode)? LeftOn(HistoryItem item)
+    {
+        if (item.LastFileIndex is not int i) return null;
+        if (Search.ParseEpisode(item.Files?.FirstOrDefault(f => f.Index == i)?.Name ?? item.Title) is { } said) return said;
+        if (item.Kind != "tv" || item.Imdb is null || item.Files is { Count: > 1 }) return null;
+        // "tt0773262:1:2"
+        foreach (var id in EpisodeLinks.Load().Where(l => l.Value == item.Uri && l.Key.StartsWith(item.Imdb + ":")).Select(l => l.Key[(item.Imdb.Length + 1)..].Split(':')))
+            if (id.Length == 2 && int.TryParse(id[0], out var season) && int.TryParse(id[1], out var number)) return (season, number);
+        return null;
+    }
 
     /// <summary>core resumeStamp: which episode it was left on and what is left of it, "S2:E4  ·  18m left"; anime files named by a running number say "Ep 723". Null when neither is known.</summary>
     public static string? Stamp(HistoryItem item)

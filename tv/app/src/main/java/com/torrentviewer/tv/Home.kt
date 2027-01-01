@@ -137,8 +137,7 @@ private fun inProgress(item: Item): Boolean {
 /** "S2:E4 · 18m left" under a Continue Watching card. */
 private fun resumeStamp(item: Item): String? {
     val index = item.lastFileIndex ?: return null
-    val file = item.files?.find { it.index == index }
-    val ep = parseEpisode(file?.name ?: item.title)?.let { "S${it.season}:E${it.episode}" }
+    val ep = item.leftOnEp()?.let { "S${it.season}:E${it.episode}" }
     val leftText = item.durations[index]?.let { d -> item.positions[index]?.let { left(d - it) } }
     return listOfNotNull(ep, leftText).joinToString("  ·  ").ifEmpty { null }
 }

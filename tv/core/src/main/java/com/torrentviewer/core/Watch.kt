@@ -659,6 +659,8 @@ class Watch(val engine: TorrentStream) {
         // Nothing on disk to measure when it streams from a link.
         val byteAt = if (via != null || source == null) -1.0 else playheadRatio(engine.readRatio(), aheadSeconds, duration)
         History.setPosition(at.uri, playingIndex, seconds, byteAt)
+        // A pack is named for the episode it was opened for: played on to the next, its card still said the first.
+        if (meta?.files.orEmpty().size > 1) playingEp(at)?.let { ep -> History.find(at.uri)?.let { if (it.playedAs(ep) != it) History.patch(it.uri) { now -> now.playedAs(ep) } } }
         // For the start the engine keeps of it as it plays.
         if (byteAt >= 0) engine.playheadRatio = byteAt
         markWatched(at, seconds)

@@ -509,7 +509,7 @@ fun DetailScreen(initial: Title, watch: Watch, onOrder: (com.torrentviewer.core.
                     when {
                         resumable != null -> {
                             val resume = @Composable { m: Modifier ->
-                                Button("Resume" + (whereLeft(resumable)?.let { "  ·  $it" } ?: ""), { watch.resume(resumable) }, m, icon = L.drawable.lucide_ic_play, primary = true)
+                                Button("Resume" + (whereLeft(resumable, title.episodes)?.let { "  ·  $it" } ?: ""), { watch.resume(resumable) }, m, icon = L.drawable.lucide_ic_play, primary = true)
                             }
                             WithTick(resume)
                             Button("Start over", { watch.startOver(resumable) }, Modifier.fillMaxWidth().padding(top = 8.dp), icon = L.drawable.lucide_ic_rotate_ccw)
@@ -545,7 +545,7 @@ fun DetailScreen(initial: Title, watch: Watch, onOrder: (com.torrentviewer.core.
                                     else if (none) "No sources"
                                     else {
                                         val which = if (through) "episode ${numbered.find { it.first.id == upNext.id }?.second ?: upNext.episode}" else "S${upNext.season}:E${upNext.episode}"
-                                        com.torrentviewer.core.resumeLabel(title.imdb, history, stremio, com.torrentviewer.core.Ep(upNext.season, upNext.episode))
+                                        com.torrentviewer.core.resumeLabel(title.imdb, history, stremio, com.torrentviewer.core.Ep(upNext.season, upNext.episode), title.episodes)
                                             ?.let { "Resume $which" + it.removePrefix("Resume") } ?: "Play $which"
                                     },
                                 onClick = { playEpisode(upNext) }, // Grey, it looks once more, and says so if there are still none.

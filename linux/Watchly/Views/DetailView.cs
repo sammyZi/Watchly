@@ -391,7 +391,8 @@ public sealed partial class DetailView : UserControl, IDisposable
     /// <summary>The full record, in the page: once as it was kept here, when that is over a day old, and again as it is now.</summary>
     void Took(Title full)
     {
-        title = full;
+        // A score the card had and the full answer lacks stays.
+        title = full with { Rating = full.Rating ?? title.Rating };
         NewEpisodes.MarkSeen(title);
         if (title.Kind == "tv" && title.Episodes.Count > 0)
         {
@@ -748,7 +749,7 @@ public sealed partial class DetailView : UserControl, IDisposable
         (int, int)? ep = picked is null ? null : (picked.Season, picked.Number);
         var local = History.LatestPerTitle(shell.HistoryList.Where(h => h.Imdb == title.Imdb)).FirstOrDefault();
         if (local?.LastFileIndex is int i && local.Ratio is > 0.02 and < 0.95 && local.DurationOf(i) is double of && local.PositionOf(i) is double at
-            && (ep is null || Search.ParseEpisode(local.Files?.FirstOrDefault(f => f.Index == i)?.Name) == ep))
+            && (ep is null || History.LeftOn(local) == ep))
             return Format.Left(of - at);
         return Trackers.Synced.Paused.FirstOrDefault(p => p.Imdb == title.Imdb && p.Ep == ep) is { Seconds: double s, Progress: > 0 } paused
             ? Format.Left(s / (paused.Progress / 100) - s)

@@ -144,6 +144,16 @@ class StremioTest {
         assertEquals("Resume", resumeLabel("tt1", emptyList(), show, Ep(2, 3)))
         assertNull(resumeLabel("tt1", emptyList(), show, Ep(2, 4)))
         assertEquals("Resume  ·  20m left", resumeLabel("tt1", listOf(played("Show.S02E03.mkv", 600.0, 1800.0)), StremioLibrary(), Ep(2, 3)))
+        // A link that names no episode is the one it was played as.
+        val link = played("1080p", 600.0, 1800.0).copy(titleName = "Dexter · S01E02")
+        assertEquals(Ep(1, 2), link.leftOnEp())
+        assertEquals("Resume  ·  20m left", resumeLabel("tt1", listOf(link), StremioLibrary(), Ep(1, 2)))
+        // A pack's files too, and played on to the third it is the third.
+        val pack = played("Dexter 103.mkv", 600.0, 1800.0).copy(titleName = "Dexter · S01E02", files = listOf(StoredFile(0, "Dexter 103.mkv", 1, true, false, ""), StoredFile(1, "Dexter 102.mkv", 1, true, false, "")))
+        assertEquals(Ep(1, 3), pack.playedAs(Ep(1, 3)).leftOnEp())
+        // What the file itself says comes first; a film has none.
+        assertEquals(Ep(1, 4), pack.copy(files = pack.files!!.map { it.copy(name = "Dexter.S01E04.mkv") }).leftOnEp())
+        assertNull(played("Film.mkv", 1200.0, 3600.0).copy(titleName = "Film").leftOnEp())
     }
 
     @Test fun aLaterSpotFromAnotherDeviceWins() {

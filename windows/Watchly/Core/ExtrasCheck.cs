@@ -276,6 +276,9 @@ static class ExtrasCheck
         var choices = History.ReleaseChoices(new[] { Played("m:2", "Two", 1, 20), latest, Played("m:3", "Three", 2, 10), Played("m:4", "One", 1, 5) }, latest);
         Eq(string.Join(",", choices.Select(c => c.Uri)), "m:1,m:2", "releases: the same episode's, newest first, one of each");
         Eq(History.Stamp(latest), "S1:E2  ·  18m left", "continue watching: the episode, and what is left");
+        var linked = latest with { Uri = "https://d.example/check", Title = "1080p", Files = new() { Video(1, "1080p") } };
+        EpisodeLinks.Link("tt1:1:2", linked.Uri);
+        Eq((History.Stamp(linked), History.LeftOn(linked with { Kind = "movie" })), ("S1:E2  ·  18m left", null), "continue watching: a link that names no episode is the one it was played as");
         // The same torrent with a padding file counted before the second episode.
         var renumbered = new TorrentMeta("One", new() { Video(0, "Show S01E01.mkv"), Video(2, "Show S01E02.mkv"), Video(4, "Show S01E03.mkv") });
         var moved = History.WithFiles(latest, renumbered);

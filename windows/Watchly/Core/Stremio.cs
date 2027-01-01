@@ -35,7 +35,7 @@ public sealed record StremioLibrary(
         if (FinishedAt.TryGetValue(imdb, out var at) && at > item.LastPlayed) return true;
         // A series moved on there: the episode left here is watched there, and another is left part-way since — which
         // (Nuvio) takes the show's finish time away, so the check above misses it (core finishedSince).
-        if (item.LastFileIndex is not int i || Search.ParseEpisode(item.Files?.FirstOrDefault(f => f.Index == i)?.Name ?? item.Title) is not { } ep) return false;
+        if (History.LeftOn(item) is not { } ep) return false;
         return (Episodes.GetValueOrDefault(imdb)?.Contains(ep) ?? false) && Paused.Any(p => p.Imdb == imdb && p.Ep != ep && p.LeftAt > item.LastPlayed);
     }
 

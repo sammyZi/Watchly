@@ -77,7 +77,14 @@ private const val FIRST_SOURCES = 5
 fun DetailScreen(initial: Title, watch: Watch, onBack: () -> Unit, onOrder: (WatchOrder) -> Unit, onOpen: (Title) -> Unit, onPerson: (CastMember) -> Unit, onStudio: (Studio) -> Unit, onAddons: () -> Unit) {
     val scope = rememberCoroutineScope()
     var title by remember(initial.imdb) { mutableStateOf(initial) }
-    LaunchedEffect(initial.imdb) { Meta.title(initial.imdb, initial.kind) { title = it }?.let { title = it } }
+    /** The whole title has been asked for: a series with no episodes now has none to choose. */
+    var looked by remember(initial.imdb) { mutableStateOf(false) }
+    LaunchedEffect(initial.imdb) {
+        // A score the card had and the full answer lacks stays.
+        fun took(t: Title) { title = if (t.rating == null) t.copy(rating = initial.rating) else t }
+        Meta.title(initial.imdb, initial.kind, ::took)?.let(::took)
+        looked = true
+    }
     // Rating, cast and what's like it. Without a key or a connection the page is as it was.
     val tmdb by produceState<TmdbTitle?>(null, initial.imdb) { value = Tmdb.title(initial.imdb, initial.kind) { value = it } ?: value }
     val certificate = tmdb?.certificate
@@ -501,7 +508,7 @@ fun DetailScreen(initial: Title, watch: Watch, onBack: () -> Unit, onOrder: (Wat
                                     else if (none) "No sources"
                                     else {
                                         val which = if (through) "episode ${numbered[upNext.id] ?: upNext.episode}" else "S${upNext.season}:E${upNext.episode}"
-                                        resumeLabel(title.imdb, history, stremio, Ep(upNext.season, upNext.episode))
+                                        resumeLabel(title.imdb, history, stremio, Ep(upNext.season, upNext.episode), title.episodes)
                                             ?.let { "Resume $which" + it.removePrefix("Resume") } ?: "Play $which"
                                     },
                                 onClick = { playEpisode(upNext) }, // Grey, it looks once more, and says so if there are still none.
@@ -510,7 +517,7 @@ fun DetailScreen(initial: Title, watch: Watch, onBack: () -> Unit, onOrder: (Wat
                                 faint = none,
                                 requester = play,
                             )
-                            if (resumeLabel(title.imdb, history, stremio, Ep(upNext.season, upNext.episode)) != null) TvButton(
+                            if (resumeLabel(title.imdb, history, stremio, Ep(upNext.season, upNext.episode), title.episodes) != null) TvButton(
                                 label = "Start over",
                                 onClick = { playEpisode(upNext, fromTop = true) },
                                 icon = L.drawable.lucide_ic_rotate_ccw,
@@ -686,7 +693,7 @@ fun DetailScreen(initial: Title, watch: Watch, onBack: () -> Unit, onOrder: (Wat
                                 else -> "Nothing found. Try another episode, or add another addon under Settings → Addons."
                             },
                         )
-                        hits == null && title.isSeries -> Note("Choose an episode to see what is available.")
+                        hits == null && title.isSeries -> Note(if (looked && seasons.isEmpty()) "No episodes found for this series." else "Choose an episode to see what is available.")
                     }
                 }
             }

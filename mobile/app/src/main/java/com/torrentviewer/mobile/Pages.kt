@@ -140,7 +140,7 @@ import com.torrentviewer.core.AvatarImage
 import com.torrentviewer.core.Avatars
 import androidx.compose.foundation.border
 import com.torrentviewer.core.colorOf
-import com.torrentviewer.core.parseEpisode
+import com.torrentviewer.core.leftOnEp
 import com.torrentviewer.core.searchStreams
 import com.torrentviewer.core.sortTitles
 import com.torrentviewer.core.ADDON_SHELF
@@ -690,9 +690,9 @@ fun LibraryScreen(watch: Watch, me: Profile, onOpen: (Title) -> Unit, onCalendar
 }
 
 /** Where a title was left: "S1:E3 · 23m left", "Watched", or nothing yet. */
-fun whereLeft(item: Item): String? {
+fun whereLeft(item: Item, episodes: List<com.torrentviewer.core.Episode> = emptyList()): String? {
     val index = item.lastFileIndex
-    val ep = index?.let { i -> item.files?.find { it.index == i } }?.let { parseEpisode(it.name) }?.let { "S${it.season}:E${it.episode}" }
+    val ep = item.leftOnEp(episodes)?.let { "S${it.season}:E${it.episode}" }
     val r = item.ratio
     val state = when {
         r >= 0.95 -> "Watched"
