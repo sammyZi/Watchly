@@ -29,6 +29,8 @@ async function go(to, push, top) {
     if (push) history.pushState(null, '', url);
     for (const d of main.querySelectorAll('details[open][id]')) fresh.querySelector('#' + d.id)?.setAttribute('open', '');
     tip.hidden = true;
+    // Each page has styles of its own: without them the other page's charts have no height, and look empty.
+    document.querySelector('style').replaceWith(next.querySelector('style'));
     main.replaceWith(fresh);
     document.title = next.title;
     loaded = Date.now();
