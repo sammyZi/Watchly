@@ -2,11 +2,15 @@ package com.torrentviewer.core
 
 import android.util.Log
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.async
+import kotlinx.coroutines.awaitAll
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.launch
-import kotlinx.coroutines.sync.withLock
+import kotlinx.coroutines.sync.Semaphore
+import kotlinx.coroutines.sync.withPermit
 import org.json.JSONArray
 import org.json.JSONObject
 import java.io.IOException
@@ -122,6 +126,18 @@ data class StremioLibrary(
         return ep in episodes[imdb].orEmpty() && paused.any { it.imdb == imdb && it.ep != ep && it.at > item.lastPlayed }
     }
 
+    /** With [more] watched, title by title. */
+    internal fun withEpisodes(more: Map<String, Set<Ep>>) = copy(episodes = episodes + more.mapValues { (id, eps) -> episodes[id].orEmpty() + eps })
+
+    /**
+     * What is left part-way on other devices and not on this one, for Continue Watching: titles never played here, and
+     * those gone on with there since ([finishedSince]) — a series on to its next episode had no card here at all.
+     */
+    fun goneOnWith(paused: List<Paused>, items: List<Item>): List<Paused> {
+        val here = latestPerTitle(items)
+        return paused.filter { p -> here.none { it.imdb == p.imdb && !(finishedSince(it) && p.at > it.lastPlayed) } }.distinctBy { it.imdb }
+    }
+
     fun pausedAt(imdb: String, ep: Ep?): Double? = paused.find { it.imdb == imdb && it.ep == ep }?.progress
 
     fun pausedSeconds(imdb: String, ep: Ep?): Double? = paused.find { it.imdb == imdb && it.ep == ep }?.seconds
@@ -140,8 +156,7 @@ data class StremioLibrary(
 /**
  * datastoreGet's library items. Watched through is `timesWatched` or `flaggedWatched`; part-way is a
  * `timeOffset` short of [WATCHED_AT]; the library is what is neither `removed` nor only `temp` (seen once).
- * ponytail: per-episode watched marks live in Stremio's `watched` bitfield (compressed); only the last
- * episode played is read here. Decode it if episode ticks from other devices matter.
+ * Of a series this has the episode last played; the others are in its `watched` ([watchedEps]), which [Stremio.pull] adds.
  */
 fun parseLibrary(json: String): StremioLibrary {
     val items = runCatching { JSONObject(json).optJSONArray("result")?.objects() }.getOrNull().orEmpty()
@@ -232,16 +247,21 @@ fun libraryItem(old: JSONObject?, id: String, name: String, type: String, poster
 /** How long a change can have waited to be sent and still be the last word: clocks differ from device to device. */
 private const val STREMIO_LATE_MS = 5 * 60_000L
 
+/** The episodes a queued change ([changed]) ticks or unticks. */
+internal fun epsIn(row: JSONObject): Set<Ep> = row.strings("eps").mapNotNull { epOfVideo("tt:$it") }.toSet()
+
 /**
  * The library item [old] with one change made here ([row], as Stremio.update queues it). One that waited for
- * the network leaves the state alone if the title was watched since, on another device.
+ * the network leaves the state alone if the title was watched since, on another device; not its episodes' own
+ * ticks, which say nothing of each other. Those need the series' [videos].
  */
-internal fun changed(old: JSONObject?, row: JSONObject, now: Long): JSONObject {
+internal fun changed(old: JSONObject?, row: JSONObject, now: Long, videos: List<StremioVideo> = emptyList()): JSONObject {
     val at = row.getLong("at")
     val since = now - at > STREMIO_LATE_MS && (isoMs(old?.optJSONObject("state")?.str("lastWatched")) ?: 0L) > at
     val inLibrary = if (row.has("inLibrary")) row.getBoolean("inLibrary") else null
     return libraryItem(old, row.getString("id"), row.optString("name"), row.getString("type"), row.str("poster"), inLibrary, now) { s ->
         val only = row.optJSONArray("only")
+        withWatched(s.str("watched"), videos, epsIn(row), row.optBoolean("on"))?.let { s.put("watched", it) }
         if (since || (only != null && (0 until only.length()).none { only.getString(it) == s.str("video_id") })) return@libraryItem
         row.optJSONObject("state")?.let { change -> change.keys().forEach { s.put(it, change.get(it)) } }
         if (row.optBoolean("played")) s.put("timesWatched", s.optInt("timesWatched") + 1)
@@ -357,7 +377,73 @@ object Stremio {
     private val outbox = Outbox("stremio-queue") { row, owner ->
         val old = call("datastoreGet", JSONObject().put("collection", "libraryItem").put("ids", JSONArray().put(row.getString("id"))).put("all", false), owner)
             .optJSONArray("result")?.objects()?.firstOrNull()
-        call("datastorePut", JSONObject().put("collection", "libraryItem").put("changes", JSONArray().put(changed(old, row, System.currentTimeMillis()))), owner)
+        val eps = epsIn(row)
+        // Cinemeta not answering doesn't hold the change back: what was watched goes up at the next pull ([sendEpisodes]).
+        val videos = if (eps.isEmpty()) emptyList() else videosOf(row.getString("id"), old?.optJSONObject("state")?.str("watched"), eps).orEmpty()
+        call("datastorePut", JSONObject().put("collection", "libraryItem").put("changes", JSONArray().put(changed(old, row, System.currentTimeMillis(), videos))), owner)
+        val on = row.optBoolean("on")
+        if (eps.isNotEmpty() && (videos.isNotEmpty() || !on)) tell(owner, mapOf(row.getString("id") to eps), on)
+    }
+
+    /** The series' videos, for [field]'s bits and [eps]; null when they can't be had. */
+    private suspend fun videosOf(id: String, field: String?, eps: Set<Ep> = emptySet()): List<StremioVideo>? = try {
+        Meta.stremioVideos(id) { all -> watchedEps(field, all) != null && all.map { it.ep }.containsAll(eps) }
+    } catch (e: Exception) {
+        if (e is kotlinx.coroutines.CancellationException) throw e
+        null
+    }
+
+    /** Per profile: the episodes watched here that the account was told of, so one unticked on another device isn't ticked again. */
+    private const val TOLD = "stremio-told"
+
+    private fun told(owner: String): Map<String, Set<Ep>> = runCatching {
+        val o = JSONObject((if (owner == profile) Kv.get(TOLD) else Kv.getFor(owner, TOLD)) ?: "{}")
+        o.keys().asSequence().associateWith { id -> o.strings(id).mapNotNull { epOfVideo("tt:$it") }.toSet() }
+    }.getOrDefault(emptyMap())
+
+    @Synchronized private fun tell(owner: String, eps: Map<String, Set<Ep>>, on: Boolean = true) {
+        val all = told(owner).toMutableMap().also { m -> eps.forEach { (id, e) -> m[id] = if (on) m[id].orEmpty() + e else m[id].orEmpty() - e } }
+        val text = JSONObject(all.mapValues { (_, e) -> JSONArray(e.map { "${it.season}:${it.episode}" }) }).toString()
+        if (owner == profile) Kv.set(TOLD, text) else if (owner != GUEST.id) Kv.setFor(owner, TOLD, text)
+    }
+
+    /** Each series' `watched` as last read, and the episodes in it: most are the same at the next pull. */
+    private val readBefore = java.util.concurrent.ConcurrentHashMap<String, Pair<String, Set<Ep>>>()
+
+    private fun fieldsOf(items: Map<String, JSONObject>): Map<String, String> = items.filter { (id, o) -> id.startsWith("tt") && o.optString("type") == "series" }
+        .mapNotNull { (id, o) -> o.optJSONObject("state")?.str("watched")?.let { id to it } }.toMap()
+
+    /** The episodes watched of each series among [items]: what is known already, or ([ask]) with its list of videos asked for. */
+    private suspend fun episodesIn(items: Map<String, JSONObject>, ask: Boolean): Map<String, Set<Ep>> = coroutineScope {
+        // A few at a time: a big library is hundreds of series, and a long one's list is megabytes to read on a 2GB TV.
+        val turn = Semaphore(4)
+        fieldsOf(items).map { (id, field) ->
+            async {
+                val eps = readBefore[id]?.takeIf { it.first == field }?.second
+                    ?: (if (ask) turn.withPermit { videosOf(id, field) }?.let { watchedEps(field, it) }?.also { readBefore[id] = field to it } else null)
+                eps?.let { id to it }
+            }
+        }.awaitAll().filterNotNull().toMap()
+    }
+
+    /**
+     * Every episode watched here that the account was never told of: it was only sent the last one, so a series gone
+     * on with on another device had its earlier episodes unwatched there. Only of series in the account already, and
+     * through the [outbox], so none of these writes undoes another change. [there] is what the account has ([episodesIn]).
+     */
+    private suspend fun sendEpisodes(owner: String, items: Map<String, JSONObject>, there: Map<String, Set<Ep>>) {
+        val before = told(owner)
+        val new = (localWatched(History.items.value) + Marks.library.value).episodes
+            .filterKeys { items[it]?.optString("type") == "series" }
+            .mapValues { (id, eps) -> eps - before[id].orEmpty() }.filterValues { it.isNotEmpty() }
+        if (owner != profile) return
+        tell(owner, new.mapValues { (id, eps) -> eps.intersect(there[id].orEmpty()) }.filterValues { it.isNotEmpty() })
+        val missing = new.mapValues { (id, eps) -> eps - there[id].orEmpty() }.filterValues { it.isNotEmpty() }
+        if (missing.isEmpty()) return
+        for ((id, eps) in missing) outbox.add(owner, JSONObject().put("id", id).put("name", "").put("type", "series").put("at", System.currentTimeMillis())
+            .put("eps", JSONArray(eps.map { "${it.season}:${it.episode}" })).put("on", true))
+        outbox.flush(owner)
+        Log.i("stremio", "sent ${missing.values.sumOf { it.size }} episodes watched here, of ${missing.size} series")
     }
 
     private fun flush() {
@@ -423,9 +509,15 @@ object Stremio {
                 if (owner == profile) Kv.set(LIST_SENT, JSONArray(listSent() + listed.map { it.imdb }).toString())
                 val merged = theirs + up
                 if (owner == profile) {
-                    val library = parseLibrary(JSONObject().put("result", JSONArray(merged.values)).toString())
+                    val library = parseLibrary(JSONObject().put("result", JSONArray(merged.values)).toString()).withEpisodes(episodesIn(merged, ask = false))
                     takeNewerSpots(library)
                     _library.value = library
+                    // The series not read before, as their lists of videos come.
+                    val all = episodesIn(merged, ask = true)
+                    if (owner != profile || key == null) return@runCatching
+                    _library.value = _library.value.withEpisodes(all)
+                    Log.i("stremio", "watched there: ${all.values.sumOf { it.size }} episodes of ${all.size} series; ${fieldsOf(merged).size - all.size} series couldn't be read")
+                    sendEpisodes(owner, merged, all)
                 }
             }.onFailure { Log.w("stremio", "pull: ${it.message}") }
         }
@@ -524,6 +616,7 @@ object Stremio {
         // The next account signed in to was never this one's to take addons from, nor sent My List.
         Kv.setFor(owner, REMOVED, "[]")
         Kv.setFor(owner, LIST_SENT, "[]")
+        Kv.setFor(owner, TOLD, "{}")
         gone ?: return
         AppScope.launch { runCatching { Net.postJson("$API/logout", JSONObject().put("type", "Logout").put("authKey", gone).toString(), quiet = true) } }
     }
@@ -532,9 +625,9 @@ object Stremio {
      * One library item changed ([changed]), in the background so Stremio being down never troubles playback:
      * [state] put into its state, only while its last played is one of [only], if given, and [played] once more.
      */
-    private fun update(id: String, name: String, type: String, poster: String?, inLibrary: Boolean? = null, state: JSONObject? = null, only: Set<String>? = null, played: Boolean = false) {
+    private fun update(id: String, name: String, type: String, poster: String?, inLibrary: Boolean? = null, state: JSONObject? = null, only: Set<String>? = null, played: Boolean = false, eps: List<Ep> = emptyList()) {
         if (key == null) return
-        outbox.add(profile, JSONObject().put("id", id).put("name", name).put("type", type).put("poster", poster).put("inLibrary", inLibrary)
+        outbox.add(profile, JSONObject().put("eps", JSONArray(eps.map { "${it.season}:${it.episode}" })).put("on", played).put("id", id).put("name", name).put("type", type).put("poster", poster).put("inLibrary", inLibrary)
             .put("state", state).put("only", only?.let { JSONArray(it.toList()) }).put("played", played).put("at", System.currentTimeMillis()))
         flush()
     }
@@ -545,8 +638,8 @@ object Stremio {
     fun watched(at: Item, season: Int?, episode: Int?) = watchedAll(at, listOf(if (season != null && episode != null) Ep(season, episode) else null))
 
     /**
-     * Several at once (a season, a whole series): one write, for the last of them — all Stremio's item keeps
-     * is the one last played. A write each was a thousand calls for One Piece.
+     * Several at once (a season, a whole series): one write, with the last of them as the one last played.
+     * A write each was a thousand calls for One Piece.
      */
     fun watchedAll(at: Item, eps: List<Ep?>) {
         val imdb = at.imdb ?: return
@@ -562,14 +655,10 @@ object Stremio {
         val last = eps.last()
         val state = JSONObject().put("flaggedWatched", 1).put("timeOffset", 0).put("lastWatched", isoNow())
         if (last != null) state.put("video_id", "$imdb:${last.season}:${last.episode}")
-        update(imdb, at.label.substringBefore(" · "), typeOf(at.kind), at.poster, state = state, played = true)
+        update(imdb, at.label.substringBefore(" · "), typeOf(at.kind), at.poster, state = state, played = true, eps = eps.filterNotNull())
     }
 
-    /**
-     * Unticked here: not watched on Stremio either. A series' episode only when it is the one Stremio has as
-     * last played — the only one [watched] sets.
-     * ponytail: Stremio's own per-episode `watched` bitfield is left as it is, as [watched] leaves it.
-     */
+    /** Unticked here: not watched on Stremio either. A series' last play goes too when it was one of them. */
     fun unwatched(title: Title, ep: Ep?) = unwatchedAll(title, listOf(ep))
 
     /** Several at once: one write, as [watchedAll]. */
@@ -581,7 +670,7 @@ object Stremio {
         val ids = eps.filterNotNull().map { "$imdb:${it.season}:${it.episode}" }.toSet()
         update(
             imdb, title.title, typeOf(if (null in eps) "movie" else "tv"), title.poster,
-            state = JSONObject().put("timesWatched", 0).put("flaggedWatched", 0).put("timeOffset", 0), only = ids.takeIf { null !in eps },
+            state = JSONObject().put("timesWatched", 0).put("flaggedWatched", 0).put("timeOffset", 0), only = ids.takeIf { null !in eps }, eps = eps.filterNotNull(),
         )
     }
 

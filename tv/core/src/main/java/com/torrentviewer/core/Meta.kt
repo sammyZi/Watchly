@@ -363,6 +363,19 @@ object Meta {
         }
     }.getOrNull()
 
+    /**
+     * A series' videos in Stremio's order, for [watchedEps] and [withWatched]: Cinemeta's own, not a page's. A copy up to
+     * a week old does while it [fits]; else it is asked for again, an hour apart. Throws when it can't be had.
+     */
+    suspend fun stremioVideos(imdb: String, fits: (List<StremioVideo>) -> Boolean): List<StremioVideo> {
+        suspend fun within(ttl: Long) = remember("videos:$imdb", { raw ->
+            JSONArray(raw).let { a -> List(a.length()) { i -> a.getJSONArray(i).let { v -> StremioVideo(v.getString(0), Ep(v.getInt(1), v.getInt(2))) } } }
+        }, { list -> JSONArray(list.map { JSONArray(listOf(it.id, it.ep.season, it.ep.episode)) }).toString() }, ttl) {
+            stremioVideos(JSONObject(cinemeta("$BASE/series/$imdb.json", quiet = true)).optJSONObject("meta")?.optJSONArray("videos"))
+        }
+        return within(7 * TTL).takeIf(fits) ?: within(TTL / 24)
+    }
+
     /** Just a film's genres, for [WatchOrders.tag]: no addons asked, and nothing built or kept but the names. */
     suspend fun genresOf(imdb: String): List<String> = runCatching {
         val meta = JSONObject(cinemeta("$BASE/movie/$imdb.json", quiet = true)).getJSONObject("meta")

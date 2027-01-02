@@ -181,6 +181,65 @@ class StremioTest {
         assertNull(epOfVideo(null))
     }
 
+    /** "season:episode" of one series as Cinemeta lists them. */
+    private fun videos(id: String, vararg eps: String) = stremioVideos(JSONArray(eps.map { e -> e.split(':').let { (s, n) -> JSONObject().put("id", "$id:$e").put("season", s.toInt()).put("episode", n.toInt()) } }))
+
+    @Test fun episodesWatchedOnStremio() {
+        // As its own apps write it: 1 to 5 of nine.
+        val nine = videos("tt2934286", *Array(9) { "1:${it + 1}" })
+        val field = "tt2934286:1:5:5:eJyTZwAAAEAAIA=="
+        assertEquals((1..5).map { Ep(1, it) }.toSet(), watchedEps(field, nine))
+        assertEquals("tt2934286:1:5:5", withWatched(field, nine, emptySet(), true)!!.substringBeforeLast(':'))
+        // All 24 of three seasons, and a season out of order in the list.
+        val three = videos("tt7767422", *Array(24) { i -> "${3 - i / 8}:${i % 8 + 1}" })
+        assertEquals(24, watchedEps("tt7767422:3:8:24:eJz7//8/AAX9Av4=", three)!!.size)
+        // Ticked and unticked: the others stay, and the last one watched is what the rest is counted from.
+        val six = withWatched(field, nine, setOf(Ep(1, 7)), true)!!
+        assertTrue(six.startsWith("tt2934286:1:7:7:"))
+        assertEquals(setOf(1, 2, 3, 4, 5, 7), watchedEps(six, nine)!!.map { it.episode }.toSet())
+        assertEquals(setOf(1, 3, 4, 5), watchedEps(withWatched(field, nine, setOf(Ep(1, 2)), false), nine)!!.map { it.episode }.toSet())
+        assertEquals(emptySet<Ep>(), watchedEps(withWatched(null, nine, setOf(Ep(1, 2)), false), nine))
+        // The specials come first, and two added since move every episode along.
+        val before = videos("tt1", "0:1", "1:1", "1:2", "1:3")
+        val since = videos("tt1", "1:1", "1:2", "1:3", "0:1", "0:2", "0:3")
+        assertEquals(listOf(Ep(0, 1), Ep(0, 2), Ep(0, 3), Ep(1, 1)), since.take(4).map { it.ep })
+        assertEquals(setOf(Ep(1, 1), Ep(1, 2)), watchedEps(withWatched(null, before, setOf(Ep(1, 1), Ep(1, 2)), true), since))
+        // Seasons numbered by year are 1, 2, 3 here; the ids stay Cinemeta's.
+        val years = videos("tt2", "2004:1", "2005:1", "0:1")
+        assertEquals(listOf(Ep(0, 1), Ep(1, 1), Ep(2, 1)), years.map { it.ep })
+        assertTrue(withWatched(null, years, setOf(Ep(2, 1)), true)!!.startsWith("tt2:2005:1:3:"))
+        // Not this list's, or not readable: nothing is known, and it is left as it is.
+        assertNull(watchedEps("tt9:1:1:1:eJyTZwAAAEAAIA==", nine))
+        assertNull(withWatched("tt2934286:1:5:5:nonsense", nine, setOf(Ep(1, 1)), true))
+        assertNull(withWatched(null, emptyList(), setOf(Ep(1, 1)), true))
+    }
+
+    @Test fun anEpisodeTickedLateStillCounts() {
+        val at = isoMs("2026-11-05T12:00:00Z")!!
+        val three = videos("tt1", "1:1", "1:2", "1:3")
+        val old = JSONObject("""{"_id":"tt1","type":"series","state":{"lastWatched":"2026-11-05T12:30:00.000Z","video_id":"tt1:1:3","timeOffset":9}}""")
+        val row = JSONObject().put("id", "tt1").put("name", "Show").put("type", "series").put("at", at).put("eps", JSONArray(listOf("1:1", "1:2"))).put("on", true)
+            .put("state", JSONObject().put("timeOffset", 0).put("video_id", "tt1:1:2"))
+        // Episode 3 was begun on another device since: its spot stays, and 1 and 2 are watched.
+        val s = changed(old, row, at + 3600_000, three).getJSONObject("state")
+        assertEquals(listOf(9, "tt1:1:3"), listOf(s.getInt("timeOffset"), s.getString("video_id")))
+        assertEquals(setOf(Ep(1, 1), Ep(1, 2)), watchedEps(s.getString("watched"), three))
+        // Only the ticks, of a series already there.
+        val ticks = changed(old, JSONObject(row.toString()).apply { remove("state") }, at, three)
+        assertEquals("2026-11-05T12:30:00.000Z", ticks.getJSONObject("state").getString("lastWatched"))
+        assertEquals(0, ticks.getJSONObject("state").getInt("timesWatched"))
+    }
+
+    @Test fun aSeriesGoneOnWithElsewhereKeepsItsCard() {
+        val here = Item("a", "Show", at = 100, imdb = "tt1", kind = "tv", files = listOf(StoredFile(0, "Show.S01E01.mkv", 1, true, false, null)), lastFileIndex = 0, positions = mapOf(0 to 175.0), durations = mapOf(0 to 3982.0))
+        val third = Paused("tt1", "Show", null, Ep(1, 3), 40.0, at = 200)
+        val other = Paused("tt2", "Other", null, Ep(1, 1), 40.0, at = 50)
+        val there = StremioLibrary(paused = listOf(third, other)).withEpisodes(mapOf("tt1" to setOf(Ep(1, 1), Ep(1, 2))))
+        assertEquals(listOf(third, other), there.goneOnWith(there.paused, listOf(here)))
+        // Played here since: this device's own card.
+        assertEquals(listOf(other), there.goneOnWith(there.paused, listOf(here.copy(at = 300))))
+    }
+
     @Test fun aChangeThatWaitedForTheNetwork() {
         val at = isoMs("2026-11-05T12:00:00Z")!!
         fun row(vararg also: Pair<String, Any>) = JSONObject().put("id", "tt1").put("name", "Coco").put("type", "movie").put("at", at).also { r -> also.forEach { (k, v) -> r.put(k, v) } }

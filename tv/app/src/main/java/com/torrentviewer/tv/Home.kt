@@ -253,7 +253,7 @@ fun HomeScreen(state: HomeState, watch: Watch, onOpen: (Title) -> Unit, onTop: (
     // Left part-way somewhere this TV never saw — another device, before a reinstall: Stremio kept the spot.
     // With what is being watched on AniList: the episode after the last one marked there.
     val everywhereNow by WatchedEverywhere.collectAsState(stremio)
-    val fromStremio = Kids.only(everywhereNow.paused.filter { p -> history.none { it.imdb == p.imdb } }.distinctBy { it.imdb }) { Title(it.imdb, it.kind, it.title) }.take(8)
+    val fromStremio = Kids.only(stremio.goneOnWith(everywhereNow.paused, history)) { Title(it.imdb, it.kind, it.title) }.take(8)
     val resuming = resumable.isNotEmpty() || fromStremio.isNotEmpty()
     var releases by remember { mutableStateOf<List<Item>?>(null) }
     // This TV's list with the Stremio and Nuvio libraries: a title saved on the phone or in either app shows here too.
