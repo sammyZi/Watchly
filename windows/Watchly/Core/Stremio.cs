@@ -39,6 +39,24 @@ public sealed record StremioLibrary(
         return (Episodes.GetValueOrDefault(imdb)?.Contains(ep) ?? false) && Paused.Any(p => p.Imdb == imdb && p.Ep != ep && p.LeftAt > item.LastPlayed);
     }
 
+    /// <summary>With <paramref name="more"/> watched, title by title.</summary>
+    public StremioLibrary WithEpisodes(Dictionary<string, HashSet<(int Season, int Episode)>> more)
+    {
+        var all = new Dictionary<string, HashSet<(int Season, int Episode)>>(Episodes);
+        foreach (var (id, eps) in more) all[id] = eps.Union(all.GetValueOrDefault(id) ?? new()).ToHashSet();
+        return this with { Episodes = all };
+    }
+
+    /// <summary>
+    /// core goneOnWith: what is left part-way on other devices and not on this PC, for Continue Watching — titles never
+    /// played here, and those gone on with there since: a series on to its next episode had no card here at all.
+    /// </summary>
+    public IEnumerable<StremioPaused> GoneOnWith(IEnumerable<StremioPaused> paused, IEnumerable<HistoryItem> items)
+    {
+        var here = History.LatestPerTitle(items);
+        return paused.Where(p => here.All(h => h.Imdb != p.Imdb || (FinishedSince(h) && p.LeftAt > h.LastPlayed))).DistinctBy(p => p.Imdb);
+    }
+
     public double? PausedAt(string imdb, (int, int)? ep) => Paused.FirstOrDefault(p => p.Imdb == imdb && p.Ep == ep)?.Progress;
 
     public double? PausedSeconds(string imdb, (int, int)? ep) => Paused.FirstOrDefault(p => p.Imdb == imdb && p.Ep == ep)?.Seconds;
@@ -128,8 +146,7 @@ public static class Stremio
     /// <summary>
     /// datastoreGet's library items. Watched through is <c>timesWatched</c> or <c>flaggedWatched</c>; part-way is a
     /// <c>timeOffset</c> short of <see cref="WatchedAt"/>; the library is what is neither <c>removed</c> nor only <c>temp</c>.
-    /// ponytail: per-episode watched marks live in Stremio's <c>watched</c> bitfield (compressed); only the last
-    /// episode played is read here. Decode it if episode ticks from other devices matter.
+    /// Of a series this has the episode last played; the others are in its <c>watched</c> (<see cref="StremioWatched"/>), which <see cref="Pull"/> adds.
     /// </summary>
     public static StremioLibrary ParseLibrary(IEnumerable<JsonObject> items)
     {
@@ -206,18 +223,41 @@ public static class Stremio
 
     /// <summary>
     /// The library item <paramref name="old"/> with one change made here (<paramref name="row"/>, as <see cref="Update"/>
-    /// queues it). One that waited for the network leaves the state alone if the title was watched since, on another device.
+    /// queues it). One that waited for the network leaves the state alone if the title was watched since, on another device;
+    /// not its episodes' own ticks, which say nothing of each other. Those need the series' <paramref name="videos"/>.
     /// </summary>
-    public static JsonObject WithChange(JsonObject? old, JsonObject row, long now)
+    public static JsonObject WithChange(JsonObject? old, JsonObject row, long now, List<StremioVideo>? videos = null)
     {
         var at = Long(row["at"]);
         var since = now - at > LateMs && (IsoMs(Str(old?["state"]?["lastWatched"])) ?? 0) > at;
         return LibraryItem(old, Str(row["id"])!, Str(row["name"]) ?? "", Str(row["type"])!, Str(row["poster"]), row["inLibrary"] is { } on ? Bool(on) : null, now, s =>
         {
+            if (videos is not null && StremioWatched.With(Str(s["watched"]), videos, EpsIn(row), Bool(row["on"])) is { } watched) s["watched"] = watched;
             if (since || (row["only"] is JsonArray only && only.All(v => Str(v) != Str(s["video_id"])))) return;
             foreach (var (k, v) in row["state"] as JsonObject ?? new()) s[k] = v?.DeepClone();
             if (Bool(row["played"])) s["timesWatched"] = Long(s["timesWatched"]) + 1;
         });
+    }
+
+    /// <summary>The episodes a queued change (<see cref="WithChange"/>) ticks or unticks.</summary>
+    static HashSet<(int Season, int Episode)> EpsIn(JsonObject row) =>
+        (row["eps"] as JsonArray ?? new()).Select(e => EpOfVideo($"tt:{Str(e)}")).OfType<(int Season, int Episode)>().ToHashSet();
+
+    static JsonArray EpsOf(IEnumerable<(int Season, int Episode)> eps) => new(eps.Select(e => (JsonNode)$"{e.Season}:{e.Episode}").ToArray());
+
+    /// <summary>core localWatched, its episodes: what this PC has watched through, by each file's season and number.</summary>
+    public static Dictionary<string, HashSet<(int Season, int Episode)>> WatchedHere(IEnumerable<HistoryItem> items)
+    {
+        var @out = new Dictionary<string, HashSet<(int, int)>>();
+        foreach (var item in items.Where(h => h.Kind == "tv" && h.Imdb is not null))
+            foreach (var file in item.Files ?? new())
+            {
+                if (item.PositionOf(file.Index) is not double at || item.DurationOf(file.Index) is not double of || of <= 0 || at / of < WatchedAt) continue;
+                if ((Search.ParseEpisode(file.Name) ?? (file.Index == item.LastFileIndex ? History.LeftOn(item) : null)) is not { } ep) continue;
+                if (!@out.TryGetValue(item.Imdb!, out var eps)) @out[item.Imdb!] = eps = new();
+                eps.Add(ep);
+            }
+        return @out;
     }
 
     static string TypeOf(string? kind) => kind == "movie" ? "movie" : "series";
@@ -402,6 +442,7 @@ public static class Stremio
             // The next account signed in to is not the one these were for, and hasn't got My List yet.
             Queue.Clear(owner);
             Store.SaveOf(owner, ListSentKey, new List<string>());
+            lock (ToldGate) Store.SaveOf(owner, ToldKey, new Dictionary<string, List<string>>());
         }
         if (owner != profile) return;
         key = next;
@@ -435,8 +476,95 @@ public static class Stremio
         var got = await Call("datastoreGet", new JsonObject { ["collection"] = "libraryItem", ["ids"] = new JsonArray(Str(row["id"])), ["all"] = false }, owner).ConfigureAwait(false);
         // An answer with no list is not "nothing there": the item would be written over with a new one.
         var old = (got["result"] as JsonArray ?? throw new IOException("Stremio sent no library")).OfType<JsonObject>().FirstOrDefault();
-        await Call("datastorePut", new JsonObject { ["collection"] = "libraryItem", ["changes"] = new JsonArray(WithChange(old, row, Store.Now)) }, owner).ConfigureAwait(false);
+        var (id, eps, on) = (Str(row["id"])!, EpsIn(row), Bool(row["on"]));
+        // Cinemeta not answering doesn't hold the change back: what was watched goes up at the next pull (SendEpisodes).
+        var videos = eps.Count == 0 ? null : await VideosOf(id, Str(old?["state"]?["watched"]), eps).ConfigureAwait(false);
+        await Call("datastorePut", new JsonObject { ["collection"] = "libraryItem", ["changes"] = new JsonArray(WithChange(old, row, Store.Now, videos)) }, owner).ConfigureAwait(false);
+        if (eps.Count > 0 && (videos is { Count: > 0 } || !on)) Tell(owner, new() { [id] = eps }, on);
     });
+
+    /// <summary>The series' videos, for <paramref name="field"/>'s bits and <paramref name="eps"/>; null when they can't be had.</summary>
+    static async Task<List<StremioVideo>?> VideosOf(string id, string? field, HashSet<(int Season, int Episode)>? eps = null)
+    {
+        try
+        {
+            return await Meta.StremioVideos(id, all => StremioWatched.Read(field, all) is not null && (eps is null || eps.IsSubsetOf(all.Select(v => (v.Season, v.Episode))))).ConfigureAwait(false);
+        }
+        catch { return null; }
+    }
+
+    /// <summary>Per profile: the episodes watched here that the account was told of, so one unticked on another device isn't ticked again.</summary>
+    const string ToldKey = "stremio-told";
+    static readonly object ToldGate = new();
+
+    static Dictionary<string, HashSet<(int Season, int Episode)>> Told(string owner) => Store.LoadOf(owner, ToldKey, new Dictionary<string, List<string>>())
+        .ToDictionary(p => p.Key, p => (p.Value ?? new()).Select(e => EpOfVideo($"tt:{e}")).OfType<(int Season, int Episode)>().ToHashSet());
+
+    static void Tell(string owner, Dictionary<string, HashSet<(int Season, int Episode)>> eps, bool on = true)
+    {
+        lock (ToldGate)
+        {
+            var all = Told(owner);
+            foreach (var (id, e) in eps) all[id] = (on ? (all.GetValueOrDefault(id) ?? new()).Union(e) : (all.GetValueOrDefault(id) ?? new()).Except(e)).ToHashSet();
+            Store.SaveOf(owner, ToldKey, all.ToDictionary(p => p.Key, p => p.Value.Select(e => $"{e.Season}:{e.Episode}").ToList()));
+        }
+    }
+
+    /// <summary>Each series' <c>watched</c> as last read, and the episodes in it: most are the same at the next pull.</summary>
+    static readonly System.Collections.Concurrent.ConcurrentDictionary<string, (string Field, HashSet<(int Season, int Episode)> Eps)> ReadBefore = new();
+
+    static List<(string Id, string Field)> FieldsOf(Dictionary<string, JsonObject> items) =>
+        items.Where(p => p.Key.StartsWith("tt") && Str(p.Value["type"]) == "series" && !string.IsNullOrWhiteSpace(Str(p.Value["state"]?["watched"])))
+            .Select(p => (p.Key, Str(p.Value["state"]!["watched"])!)).ToList();
+
+    /// <summary>The episodes watched of each series among <paramref name="items"/>: what is known already, or (<paramref name="ask"/>) with its list of videos asked for.</summary>
+    static async Task<Dictionary<string, HashSet<(int Season, int Episode)>>> EpisodesIn(Dictionary<string, JsonObject> items, bool ask)
+    {
+        // A few at a time: a big library is hundreds of series.
+        using var turn = new SemaphoreSlim(4);
+        var read = await Task.WhenAll(FieldsOf(items).Select(async s =>
+        {
+            if (ReadBefore.TryGetValue(s.Id, out var had) && had.Field == s.Field) return (s.Id, Eps: (HashSet<(int Season, int Episode)>?)had.Eps);
+            if (!ask) return (s.Id, Eps: null);
+            await turn.WaitAsync().ConfigureAwait(false);
+            try
+            {
+                var eps = await VideosOf(s.Id, s.Field).ConfigureAwait(false) is { } videos ? StremioWatched.Read(s.Field, videos) : null;
+                if (eps is not null) ReadBefore[s.Id] = (s.Field, eps);
+                return (s.Id, Eps: eps);
+            }
+            finally { turn.Release(); }
+        })).ConfigureAwait(false);
+        return read.Where(r => r.Eps is not null).ToDictionary(r => r.Id, r => r.Eps!);
+    }
+
+    /// <summary>
+    /// Every episode watched here that the account was never told of: it was only sent the last one, so a series gone on
+    /// with on another device had its earlier episodes unwatched there. Only of series in the account already, and through
+    /// the <see cref="Queue"/>, so none of these writes undoes another change. <paramref name="there"/> is what the account has.
+    /// </summary>
+    static async Task SendEpisodes(string owner, Dictionary<string, JsonObject> items, Dictionary<string, HashSet<(int Season, int Episode)>> there)
+    {
+        var before = Told(owner);
+        var here = (StremioLibrary.Empty with { Episodes = WatchedHere(History.Load()) }).WithEpisodes(Marks.Library.Episodes).Episodes;
+        if (owner != profile) return;
+        var (known, sent, shows) = (new Dictionary<string, HashSet<(int Season, int Episode)>>(), 0, 0);
+        foreach (var (id, eps) in here)
+        {
+            if (!items.TryGetValue(id, out var item) || Str(item["type"]) != "series") continue;
+            var fresh = eps.Except(before.GetValueOrDefault(id) ?? new()).ToHashSet();
+            var has = there.GetValueOrDefault(id) ?? new();
+            if (fresh.Overlaps(has)) known[id] = fresh.Intersect(has).ToHashSet();
+            var missing = fresh.Except(has).ToList();
+            if (missing.Count == 0) continue;
+            Queue.Add(owner, new JsonObject { ["id"] = id, ["name"] = "", ["type"] = "series", ["at"] = Store.Now, ["eps"] = EpsOf(missing), ["on"] = true });
+            (sent, shows) = (sent + missing.Count, shows + 1);
+        }
+        if (known.Count > 0) Tell(owner, known);
+        if (sent == 0) return;
+        await Queue.Flush(owner).ConfigureAwait(false);
+        Log.Info("stremio", $"sent {sent} episodes watched here, of {shows} series");
+    }
 
     // Back online: what couldn't be sent goes.
     static Stremio() => Net.OnlineChanged += () => { if (Net.IsOnline) Flush(); };
@@ -485,8 +613,19 @@ public static class Stremio
             if (owner != profile || key != account) return;
             Store.SaveOwn(ListSentKey, ListSent().Union(listed.Select(s => s.Imdb)).ToList());
             foreach (var (id, o) in up) theirs[id] = o;
-            Library = ParseLibrary(theirs.Values);
+            Library = ParseLibrary(theirs.Values).WithEpisodes(await EpisodesIn(theirs, ask: false).ConfigureAwait(false));
             Changed?.Invoke();
+            // The series not read before, as their lists of videos come.
+            var all = await EpisodesIn(theirs, ask: true).ConfigureAwait(false);
+            if (owner != profile || key != account) return;
+            var more = all.Any(p => !p.Value.IsSubsetOf(Library.Episodes.GetValueOrDefault(p.Key) ?? new()));
+            if (more)
+            {
+                Library = Library.WithEpisodes(all);
+                Changed?.Invoke();
+            }
+            Log.Info("stremio", $"watched there: {all.Values.Sum(e => e.Count)} episodes of {all.Count} series; {FieldsOf(theirs).Count - all.Count} series couldn't be read");
+            await SendEpisodes(owner, theirs, all).ConfigureAwait(false);
         }
         catch (Exception e)
         {
@@ -644,13 +783,14 @@ public static class Stremio
     /// playback: <paramref name="state"/> put into its state, only while its last played is one of
     /// <paramref name="only"/>, if given, and <paramref name="played"/> once more. What can't be sent waits in the <see cref="Queue"/>.
     /// </summary>
-    static void Update(string id, string name, string type, string? poster, bool? inLibrary = null, JsonObject? state = null, IEnumerable<string>? only = null, bool played = false)
+    static void Update(string id, string name, string type, string? poster, bool? inLibrary = null, JsonObject? state = null, IEnumerable<string>? only = null, bool played = false, IEnumerable<(int Season, int Episode)?>? eps = null)
     {
         if (key is null) return;
         Queue.Add(profile, new JsonObject
         {
             ["id"] = id, ["name"] = name, ["type"] = type, ["poster"] = poster, ["inLibrary"] = inLibrary, ["state"] = state,
             ["only"] = only is null ? null : new JsonArray(only.Select(v => (JsonNode)v).ToArray()), ["played"] = played, ["at"] = Store.Now,
+            ["eps"] = EpsOf((eps ?? Array.Empty<(int Season, int Episode)?>()).OfType<(int Season, int Episode)>()), ["on"] = played,
         });
         Flush();
     }
@@ -661,8 +801,8 @@ public static class Stremio
     public static void Watched(HistoryItem at, (int Season, int Episode)? ep) => WatchedAll(at, new[] { ep });
 
     /// <summary>
-    /// Several at once (a season, a whole series): one write, for the last of them — all Stremio's item keeps is the
-    /// one last played. A write each was a thousand calls for One Piece.
+    /// Several at once (a season, a whole series): one write, with the last of them as the one last played.
+    /// A write each was a thousand calls for One Piece.
     /// </summary>
     public static void WatchedAll(HistoryItem at, IReadOnlyList<(int Season, int Episode)?> eps)
     {
@@ -680,13 +820,10 @@ public static class Stremio
         Changed?.Invoke();
         var state = new JsonObject { ["flaggedWatched"] = 1, ["timeOffset"] = 0, ["lastWatched"] = IsoNow(Store.Now) };
         if (eps[^1] is { } e) state["video_id"] = $"{imdb}:{e.Season}:{e.Episode}";
-        Update(imdb, at.DisplayName.Split(" · ")[0], TypeOf(at.Kind), PosterOf(at), state: state, played: true);
+        Update(imdb, at.DisplayName.Split(" · ")[0], TypeOf(at.Kind), PosterOf(at), state: state, played: true, eps: eps);
     }
 
-    /// <summary>
-    /// Unticked here: not watched on Stremio either. A series' episode only when it is the one Stremio has as last
-    /// played — the only one <see cref="Watched"/> sets. Stremio's own per-episode bitfield is left, as Watched leaves it.
-    /// </summary>
+    /// <summary>Unticked here: not watched on Stremio either. A series' last play goes too when it was one of them.</summary>
     public static void Unwatched(Title title, (int Season, int Episode)? ep) => UnwatchedAll(title, new[] { ep });
 
     /// <summary>Several at once: one write, as <see cref="WatchedAll"/>.</summary>
@@ -699,7 +836,7 @@ public static class Stremio
         var film = eps.Contains(null);
         Update(imdb, title.Name, TypeOf(film ? "movie" : "tv"), History.IsRemote(title.Poster) ? title.Poster : null,
             state: new JsonObject { ["timesWatched"] = 0, ["flaggedWatched"] = 0, ["timeOffset"] = 0 },
-            only: film ? null : eps.OfType<(int Season, int Episode)>().Select(e => $"{imdb}:{e.Season}:{e.Episode}"));
+            only: film ? null : eps.OfType<(int Season, int Episode)>().Select(e => $"{imdb}:{e.Season}:{e.Episode}"), eps: eps);
     }
 
     /// <summary>Left part-way: Stremio keeps the spot, and Continue Watching on any device picks it up.</summary>

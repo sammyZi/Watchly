@@ -338,6 +338,35 @@ static class ExtrasCheck
         Eq((got.BufferMb, got.SubYellow, got.SubBox, got.DefaultSubLang, got.NightMode, got.ExternalPlayer, string.Join(",", got.EqOwn)), (8, true, true, "FR", true, "mine", "1,2,3,4,5,6,7,8,9,10"), "backup: the phone's settings, over this PC's");
         Eq(Backup.FromPhone(J("""{"prepareMb":"lots","nightMode":true,"unheardOf":1}""").AsObject(), mine) is var kept2 && kept2.BufferMb == 8 && kept2.NightMode, true, "backup: a setting that can't be read is left as it is");
 
+        // ── Episodes watched on Stremio (StremioTest.kt) ──
+        static List<StremioVideo> Videos(string id, params string[] eps) => StremioWatched.Videos(new JsonArray(eps.Select(e => (JsonNode)new JsonObject
+            { ["id"] = $"{id}:{e}", ["season"] = int.Parse(e.Split(':')[0]), ["episode"] = int.Parse(e.Split(':')[1]) }).ToArray()));
+        static string Said(IEnumerable<(int S, int E)>? eps) => eps is null ? "unknown" : string.Join(" ", eps.OrderBy(e => e).Select(e => $"{e.S}:{e.E}"));
+        var nine = Videos("tt2934286", Enumerable.Range(1, 9).Select(i => $"1:{i}").ToArray());
+        const string five = "tt2934286:1:5:5:eJyTZwAAAEAAIA==";
+        Eq(Said(StremioWatched.Read(five, nine)), "1:1 1:2 1:3 1:4 1:5", "stremio watched: as its own apps write it");
+        var three = Videos("tt7767422", Enumerable.Range(0, 24).Select(i => $"{3 - i / 8}:{i % 8 + 1}").ToArray());
+        Eq(StremioWatched.Read("tt7767422:3:8:24:eJz7//8/AAX9Av4=", three)?.Count, 24, "stremio watched: three seasons");
+        var seven = StremioWatched.With(five, nine, new HashSet<(int, int)> { (1, 7) }, true)!;
+        Eq((seven.StartsWith("tt2934286:1:7:7:"), Said(StremioWatched.Read(seven, nine))), (true, "1:1 1:2 1:3 1:4 1:5 1:7"), "stremio watched: one more ticked");
+        Eq(Said(StremioWatched.Read(StremioWatched.With(five, nine, new HashSet<(int, int)> { (1, 2) }, false), nine)), "1:1 1:3 1:4 1:5", "stremio watched: one unticked");
+        var older = Videos("tt1", "0:1", "1:1", "1:2", "1:3");
+        var newer = Videos("tt1", "1:1", "1:2", "1:3", "0:1", "0:2", "0:3");
+        Eq(Said(StremioWatched.Read(StremioWatched.With(null, older, new HashSet<(int, int)> { (1, 1), (1, 2) }, true), newer)), "1:1 1:2", "stremio watched: specials come first, and two were added");
+        Eq(StremioWatched.With(null, Videos("tt2", "2004:1", "2005:1", "0:1"), new HashSet<(int, int)> { (2, 1) }, true)?.StartsWith("tt2:2005:1:3:"), true, "stremio watched: seasons by year keep Cinemeta's ids");
+        Eq((Said(StremioWatched.Read("tt9:1:1:1:eJyTZwAAAEAAIA==", nine)), StremioWatched.With("tt2934286:1:5:5:nonsense", nine, new HashSet<(int, int)> { (1, 1) }, true)), ("unknown", null), "stremio watched: unreadable is left alone");
+        var late = Stremio.WithChange((JsonObject)J("""{"_id":"tt1","type":"series","state":{"lastWatched":"2026-11-05T12:30:00.000Z","video_id":"tt1:1:3","timeOffset":9}}"""),
+            (JsonObject)J("""{"id":"tt1","name":"Show","type":"series","at":1793880000000,"eps":["1:1","1:2"],"on":true,"state":{"timeOffset":0,"video_id":"tt1:1:2"}}"""),
+            1793880000000 + 3600_000, older)["state"]!;
+        Eq(($"{late["timeOffset"]}", $"{late["video_id"]}", Said(StremioWatched.Read($"{late["watched"]}", older))), ("9", "tt1:1:3", "1:1 1:2"), "stremio watched: ticked late, and episode 3 begun elsewhere since");
+        // The PC stopped early in episode 1; the phone went on with the show to episode 3.
+        var stopped = new HistoryItem { Uri = "a", Title = "Show", Imdb = "tt1", Kind = "tv", At = 100, LastFileIndex = 0, Files = new() { new() { Index = 0, Name = "Show.S01E01.mkv" } }, Positions = new() { [0] = 175 }, Durations = new() { [0] = 3982 } };
+        var phone = (StremioLibrary.Empty with { Paused = new() { new("tt1", "Show", null, (1, 3), 40, null, 200), new("tt2", "Other", null, (1, 1), 40, null, 50) } })
+            .WithEpisodes(new() { ["tt1"] = new() { (1, 1), (1, 2) } });
+        string Cards(HistoryItem h) => string.Join(",", phone.GoneOnWith(phone.Paused, new[] { h }).Select(p => p.Imdb));
+        Eq((phone.FinishedSince(stopped), Cards(stopped), Cards(stopped with { At = 300 })), (true, "tt1,tt2", "tt2"), "a series gone on with elsewhere keeps its card");
+        Eq(Said(Stremio.WatchedHere(new[] { stopped with { Positions = new() { [0] = 3900 } } }).GetValueOrDefault("tt1")), "1:1", "episodes watched on this PC");
+
         // ── A network that went and came back ──
         try { Eq(Task.Run(AskedAgain).GetAwaiter().GetResult(), (1, 2, true), "network back: MonoTorrent's own ask is dropped, ours reaches the tracker and DHT"); }
         catch (Exception e) { failed.Add($"network back: {e.GetBaseException().Message}"); }

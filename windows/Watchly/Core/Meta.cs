@@ -842,6 +842,22 @@ public static class Meta
     }
 
     /// <summary>
+    /// A series' videos in Stremio's order, for <see cref="StremioWatched"/>: Cinemeta's own, not a page's. A copy up to a
+    /// week old does while it <paramref name="fits"/>; else it is asked for again, an hour apart. Throws when it can't be had.
+    /// </summary>
+    public static async Task<List<StremioVideo>> StremioVideos(string imdb, Func<List<StremioVideo>, bool> fits)
+    {
+        Task<List<StremioVideo>> Within(TimeSpan keep) => Remember($"videos-{imdb}", async () =>
+        {
+            using var res = await Net.Send($"{Base}/series/{imdb}.json", default, true).ConfigureAwait(false);
+            res.EnsureSuccessStatusCode();
+            return StremioWatched.Videos(JsonNode.Parse(await res.Content.ReadAsStringAsync().ConfigureAwait(false))?["meta"]?["videos"] as JsonArray);
+        }, keep);
+        var had = await Within(7 * Ttl).ConfigureAwait(false);
+        return fits(had) ? had : await Within(TimeSpan.FromHours(1)).ConfigureAwait(false);
+    }
+
+    /// <summary>
     /// Cinemeta numbers some shows' seasons by year (Megastructures' 2004, MythBusters' 2003), where releases and addons
     /// count from 1: no source was ever found for them. An addon's own ids are its own to number.
     /// </summary>

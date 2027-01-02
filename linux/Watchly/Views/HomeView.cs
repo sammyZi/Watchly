@@ -520,7 +520,7 @@ public sealed class HomeView : UserControl, IDisposable
         }).ToList();
         // Left part-way somewhere this PC never saw — another device, before a reinstall: Stremio kept the spot.
         // With what is being watched on AniList: the episode after the last one marked there, as "Up next".
-        resumable.AddRange(KidsMode.Only(Trackers.Everywhere.Paused.Where(p => shell.HistoryList.All(h => h.Imdb != p.Imdb)), p => new Title { Imdb = p.Imdb }).DistinctBy(p => p.Imdb).Take(10).Select(p =>
+        resumable.AddRange(KidsMode.Only(Trackers.Synced.GoneOnWith(Trackers.Everywhere.Paused, shell.HistoryList), p => new Title { Imdb = p.Imdb }).Take(10).Select(p =>
             new ResumeTile(
                 new Title { Imdb = p.Imdb, Kind = p.Kind, Name = p.Title, Year = p.Year, Poster = $"https://images.metahub.space/poster/medium/{p.Imdb}/img" },
                 new HistoryItem { Uri = $"stremio:{p.Imdb}", Title = p.Title, Imdb = p.Imdb, Kind = p.Kind },
