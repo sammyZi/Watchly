@@ -116,6 +116,14 @@ class Watch(val engine: TorrentStream) {
         stream(hit, from, tag, episode)
     }
 
+    /** Play on TV, pressed on a phone: the next file opened starts at the second it was left there, not at this device's own spot. */
+    private var startWith: Double? = null
+
+    fun streamAt(seconds: Double?, hit: Hit, from: Title?, tag: String? = null, episode: Episode? = null) {
+        startWith = seconds
+        stream(hit, from, tag, episode)
+    }
+
     fun fail(message: String) {
         Log.w("watch", message)
         notes.tryEmit(message)
@@ -288,7 +296,13 @@ class Watch(val engine: TorrentStream) {
             History.patch(uri) { it.copy(byteAts = it.byteAts - index) }
             return (History.find(uri) ?: now).also { item = it }
         }
-        val name = found.files.find { it.index == index }?.name ?: return now
+        startWith?.let { at ->
+            startWith = null
+            History.setPosition(uri, index, at)
+            History.patch(uri) { it.copy(byteAts = it.byteAts - index) }
+            return (History.find(uri) ?: now).also { item = it }
+        }
+        val name =found.files.find { it.index == index }?.name ?: return now
         val own = (now.positions[index] ?: 0.0) > 0.0
         val (at, duration) = carryOver(History.items.value, now, name, if (own) now.playedAt(index) else -1L)
             ?: return if (own) now else fromStremio(now, index, name)
@@ -316,8 +330,10 @@ class Watch(val engine: TorrentStream) {
         return (History.find(now.uri) ?: now).also { item = it }
     }
 
-    /** Start over, for a file or a link: one file, and no [carried] to clear its spot. */
+    /** Start over, or [startWith], for a file or a link: one file, and no [carried] to set its spot. */
     private fun startFromTop(uri: String) {
+        startWith?.let { History.setPosition(uri, 0, it) }
+        startWith = null
         if (!fromTop) return
         fromTop = false
         History.setPosition(uri, 0, 0.0)
@@ -735,6 +751,7 @@ class Watch(val engine: TorrentStream) {
         via = null
         askingTorBox = false
         fromTop = false
+        startWith = null
         engine.stopLater(left)
     }
 

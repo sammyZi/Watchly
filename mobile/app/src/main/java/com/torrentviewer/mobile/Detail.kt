@@ -67,6 +67,7 @@ import com.torrentviewer.core.Health
 import com.torrentviewer.core.Hit
 import com.torrentviewer.core.History
 import com.torrentviewer.core.latestPerTitle
+import com.torrentviewer.core.leftOnEp
 import com.torrentviewer.core.Ink
 import com.torrentviewer.core.LANGS
 import com.torrentviewer.core.langName
@@ -350,6 +351,7 @@ fun DetailScreen(initial: Title, watch: Watch, onOrder: (com.torrentviewer.core.
     // A film has one thing to look for: look on arrival.
     LaunchedEffect(title.imdb, title.kind, lang, canAsk) { if (!title.isSeries) findSources(null) }
 
+    val playOnTv = rememberPlayOnTv()
     /** What the big button plays: the episode last looked at, where the series was left, or the first of the season. */
     val upNext = episode ?: continueAt ?: if (through) numbered.firstOrNull()?.first else episodes.firstOrNull()
 
@@ -555,6 +557,14 @@ fun DetailScreen(initial: Title, watch: Watch, onOrder: (com.torrentviewer.core.
                                 tint = if (none) Ink.faint else Ink.text,
                             )
                         }
+                    }
+                    // A paired TV with Watchly open: it goes on from where this phone would.
+                    if (!title.isSeries || upNext != null || resumable != null) playOnTv?.let { play ->
+                        Button("Play on TV", {
+                            val ep = (resumable?.leftOnEp(title.episodes) ?: upNext?.let { com.torrentviewer.core.Ep(it.season, it.episode) }).takeIf { title.isSeries }
+                            play(title, ep, resumable?.let { it.positions[it.lastFileIndex] } ?: stremio.pausedSeconds(title.imdb, ep))
+                            watch.notes.tryEmit("Playing on your TV")
+                        }, Modifier.fillMaxWidth().padding(top = 8.dp), icon = L.drawable.lucide_ic_tv)
                     }
                     if (noSources) NoSourcesCard(onAddons)
                     (plotHere ?: title.plot)?.let { plot ->

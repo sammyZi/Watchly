@@ -46,6 +46,7 @@ import com.torrentviewer.core.Ink
 import com.torrentviewer.core.Kv
 import com.torrentviewer.core.REMOTE_PORT
 import com.torrentviewer.core.REMOTE_SERVICE
+import com.torrentviewer.core.Ep
 import com.torrentviewer.core.RemoteAsk
 import com.torrentviewer.core.RemoteLink
 import com.torrentviewer.core.Type
@@ -53,6 +54,7 @@ import com.torrentviewer.core.remoteKeyId
 import com.torrentviewer.core.remoteLink
 import com.torrentviewer.core.remoteSecret
 import com.torrentviewer.core.remoteServiceName
+import com.torrentviewer.core.Title
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
@@ -99,6 +101,12 @@ object RemoteHost {
     /** Opens "home" or "search"; null where the shell isn't up: over a film, or while asking who is watching. */
     var go: ((String) -> Unit)? = null
 
+    /** What a phone's "Play on TV" asks for: [ep] of a series, from [at] seconds in, where it was left there. */
+    class Wanted(val title: Title, val ep: Ep?, val at: Double?)
+
+    /** Opens it and plays it; null while the TV can't: asking who is watching, or in a watch party. */
+    var watch: ((Wanted) -> Unit)? = null
+
     private const val PHONES = "remote:phones"
     private const val ID = "remote:id"
     /** The phone says something every 4 seconds. */
@@ -111,7 +119,10 @@ object RemoteHost {
     private var telling: Job? = null
     private var listener: NsdManager.RegistrationListener? = null
     private val callers = AtomicInteger()
-    private val links = CopyOnWriteArrayList<Pair<Phone, RemoteLink>>()
+    /** [aside]: a phone with a title's page open, there for its "Play on TV", and not in use as the remote. */
+    private class Line(val phone: Phone, val link: RemoteLink, val aside: Boolean)
+
+    private val links = CopyOnWriteArrayList<Line>()
     /** The code on screen, and who is told when a phone has used it. */
     @Volatile private var offer: Pair<String, (String) -> Unit>? = null
     private var heardAt = 0L
@@ -132,7 +143,7 @@ object RemoteHost {
     val phones: StateFlow<List<Phone>> get() = _phones
 
     /** A phone is being used right now: a text box it lands on leaves the TV's keyboard down. */
-    val driving get() = links.isNotEmpty() && SystemClock.elapsedRealtime() - heardAt < 10_000
+    val driving get() = links.any { !it.aside } && SystemClock.elapsedRealtime() - heardAt < 10_000
 
     fun start(on: Activity) {
         activity = on
@@ -162,7 +173,7 @@ object RemoteHost {
 
     fun forget(phone: Phone) {
         change { list -> list.filter { it.key != phone.key } }
-        links.filter { it.first.key == phone.key }.forEach { it.second.close() }
+        links.filter { it.phone.key == phone.key }.forEach { it.link.close() }
     }
 
     @Synchronized
@@ -201,7 +212,7 @@ object RemoteHost {
             var on = 0
             while (true) {
                 // Nobody touches the TV's own remote meanwhile, and its screensaver would come on.
-                activity?.window?.decorView?.keepScreenOn = links.isNotEmpty()
+                activity?.window?.decorView?.keepScreenOn = links.any { !it.aside }
                 val now = SystemClock.elapsedRealtime()
                 if (links.isNotEmpty()) {
                     val state = state()
@@ -210,7 +221,7 @@ object RemoteHost {
                     if (text != last || links.size != on || now - saidAt > 2000) {
                         last = text
                         saidAt = now
-                        withContext(Dispatchers.IO) { links.forEach { (_, link) -> runCatching { link.send(state) }.onFailure { link.close() } } }
+                        withContext(Dispatchers.IO) { links.forEach { l -> runCatching { l.link.send(state) }.onFailure { l.link.close() } } }
                     }
                 }
                 on = links.size
@@ -224,7 +235,7 @@ object RemoteHost {
         activity?.window?.decorView?.keepScreenOn = false
         runCatching { server?.close() }
         server = null
-        links.forEach { it.second.close() }
+        links.forEach { it.link.close() }
         _asking.value?.let { a -> runCatching { a.client.close() } }
         listener?.let { l -> runCatching { nsd()?.unregisterService(l) } }
         listener = null
@@ -264,9 +275,10 @@ object RemoteHost {
         } ?: return
         link.use {
             // Read, so sealed with the key: only now is it the phone it says it is.
-            val phone = Phone(key, link.read().optString("name").trim().take(40).ifEmpty { "Phone" })
+            val hello = link.read()
+            val phone = Phone(key, hello.optString("name").trim().take(40).ifEmpty { "Phone" })
             client.soTimeout = QUIET_MS
-            val entry = phone to link
+            val entry = Line(phone, link, hello.optBoolean("aside"))
             main.post {
                 if (_phones.value.none { it.key == key }) {
                     // The code was taken off the screen in the meantime.
@@ -275,7 +287,7 @@ object RemoteHost {
                     offer?.second?.invoke(phone.name)
                     offer = null
                 }
-                heardAt = SystemClock.elapsedRealtime()
+                if (!entry.aside) heardAt = SystemClock.elapsedRealtime()
                 links += entry
             }
             val held = HashSet<String>()
@@ -332,7 +344,7 @@ a{display:block;margin-top:18px;padding:14px;border-radius:10px;background:#e509
     }
 
     /** What the phone shows: the film on, the box being typed in, and which of its buttons do something here. */
-    private fun state() = JSONObject().put("name", tvName()).put("nav", go != null).put("volume", audio()?.isVolumeFixed == false)
+    private fun state() = JSONObject().put("name", tvName()).put("nav", go != null).put("titles", watch != null).put("volume", audio()?.isVolumeFixed == false)
         .put("field", field?.let { f ->
             // A password already in the box stays on the TV.
             JSONObject().put("id", f.id).put("hint", f.hint).put("secret", f.secret).put("digits", f.digits).put("open", f.open()).put("value", if (f.secret) "" else f.value())
@@ -356,6 +368,7 @@ a{display:block;margin-top:18px;padding:14px;border-radius:10px;background:#e509
                 hideKeyboard()
             }
             "go" -> go?.invoke(m.optString("to"))
+            "watch" -> wanted(m)?.let { watch?.invoke(it) }
             "play" -> film?.toggle?.invoke()
             "next" -> film?.goNext?.invoke()
             "seek" -> m.optDouble("to").takeIf { it.isFinite() }?.let { film?.seek?.invoke(it) }
@@ -365,6 +378,16 @@ a{display:block;margin-top:18px;padding:14px;border-radius:10px;background:#e509
                 AudioManager.FLAG_SHOW_UI,
             )
         }
+    }
+
+    private fun wanted(m: JSONObject): Wanted? {
+        val id = m.optString("id").takeIf { it.isNotBlank() && it.length <= 200 } ?: return null
+        val kind = if (m.optString("kind") == "movie") "movie" else "tv"
+        val title = Title(
+            id, kind, m.optString("title").take(300), poster = m.optString("poster").takeIf { it.startsWith("https://") },
+            type = m.optString("type").take(40).ifEmpty { if (kind == "movie") "movie" else "series" },
+        )
+        return Wanted(title, if (m.has("episode")) Ep(m.optInt("season"), m.optInt("episode")) else null, m.optDouble("at").takeIf { it.isFinite() && it > 0 })
     }
 
     private fun audio() = activity?.getSystemService(Context.AUDIO_SERVICE) as? AudioManager

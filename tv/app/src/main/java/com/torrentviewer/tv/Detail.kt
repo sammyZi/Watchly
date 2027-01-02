@@ -74,7 +74,7 @@ private const val FIRST_SOURCES = 5
 
 @OptIn(androidx.compose.foundation.ExperimentalFoundationApi::class)
 @Composable
-fun DetailScreen(initial: Title, watch: Watch, onBack: () -> Unit, onOrder: (WatchOrder) -> Unit, onOpen: (Title) -> Unit, onPerson: (CastMember) -> Unit, onStudio: (Studio) -> Unit, onAddons: () -> Unit) {
+fun DetailScreen(initial: Title, watch: Watch, onBack: () -> Unit, onOrder: (WatchOrder) -> Unit, onOpen: (Title) -> Unit, onPerson: (CastMember) -> Unit, onStudio: (Studio) -> Unit, onAddons: () -> Unit, wanted: RemoteHost.Wanted? = null, onBegun: () -> Unit = {}) {
     val scope = rememberCoroutineScope()
     var title by remember(initial.imdb) { mutableStateOf(initial) }
     /** The whole title has been asked for: a series with no episodes now has none to choose. */
@@ -242,7 +242,8 @@ fun DetailScreen(initial: Title, watch: Watch, onBack: () -> Unit, onOrder: (Wat
     /** Something to ask, or not yet: an addon added while the page is open has it look again. */
     val canAsk = remember(addonList) { Addons.hasStreams }
     // A film has one thing to look for: look on arrival.
-    LaunchedEffect(title.imdb, title.kind, lang, canAsk) { if (!title.isSeries) findSources(null) }
+    val film = remember(title.imdb) { mutableStateOf<kotlinx.coroutines.Deferred<List<Hit>>?>(null) }
+    LaunchedEffect(title.imdb, title.kind, lang, canAsk) { if (!title.isSeries) film.value = findSources(null) }
 
     /** What the big button plays: the episode being looked at, where the series was left, or the first of the season. */
     val upNext = episode ?: continueAt ?: episodes.firstOrNull()
@@ -294,7 +295,7 @@ fun DetailScreen(initial: Title, watch: Watch, onBack: () -> Unit, onOrder: (Wat
     }
 
     /** [fromTop]: Start over — from its start, whatever this TV or Stremio kept. */
-    fun playEpisode(ep: Episode, fromTop: Boolean = false) = scope.launch {
+    fun playEpisode(ep: Episode, fromTop: Boolean = false, at: Double? = null) = scope.launch {
         val asked = early.value?.takeIf { it.first == ep.id }?.second
         val ready = when {
             episode?.id == ep.id && shown.isNotEmpty() -> shown
@@ -317,8 +318,22 @@ fun DetailScreen(initial: Title, watch: Watch, onBack: () -> Unit, onOrder: (Wat
             else -> findSources(ep).await()
         }
         ready.firstOrNull()?.let {
-            if (fromTop) watch.streamFromTop(it, title, episodeTag(ep.season, ep.episode), ep) else watch.stream(it, title, episodeTag(ep.season, ep.episode), ep)
+            if (fromTop) watch.streamFromTop(it, title, episodeTag(ep.season, ep.episode), ep) else watch.streamAt(at, it, title, episodeTag(ep.season, ep.episode), ep)
         } ?: watch.notes.tryEmit(noneFound(episodeTag(ep.season, ep.episode)))
+    }
+
+    // "Play on TV" on a phone: as Play pressed here, on the episode the phone had, from where it was left there. A kids
+    // profile gets the page alone, as its age rating may not be in yet.
+    LaunchedEffect(wanted, title.episodes.size) {
+        if (wanted == null || (title.isSeries && title.episodes.isEmpty() && !Kids.on)) return@LaunchedEffect
+        // First: this ends the effect, so the rest is the page's.
+        onBegun()
+        if (Kids.on) return@LaunchedEffect
+        val ep = wanted.ep?.let { w -> title.episodes.find { it.season == w.season && it.episode == w.episode } } ?: upNext
+        if (title.isSeries) ep?.let { playEpisode(it, at = wanted.at) }
+        else scope.launch {
+            (film.value ?: findSources(null)).await().firstOrNull()?.let { watch.streamAt(wanted.at, it, title) } ?: watch.notes.tryEmit(noneFound(title.title))
+        }
     }
 
     // What the language panel frosts over: the page, apart from the panel itself.

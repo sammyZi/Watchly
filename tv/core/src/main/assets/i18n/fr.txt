@@ -1583,3 +1583,5 @@ Toutes les sources de {1} sont masquées par vos filtres de sources. Modifiez-le
 Configurer
 {1} doit d'abord être configuré sur sa propre page. Ajoutez le lien qu'elle vous donne.
 Scannez avec l'appareil photo de votre téléphone pour y configurer l'extension. Copiez le lien obtenu, puis envoyez-le ici avec Copier les extensions du téléphone, ci-dessous.
+Lire sur la TV
+Lecture sur votre TV

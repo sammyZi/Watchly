@@ -1583,3 +1583,5 @@ Todas as fontes de {1} estão ocultas pelos seus filtros de fontes. Mude-os em C
 Configurar
 {1} precisa ser configurado na própria página primeiro. Adicione o link que ela der.
 Escaneie com a câmera do celular para configurar o complemento lá. Copie o link que ele der e envie para cá com Copiar complementos do celular, abaixo.
+Reproduzir na TV
+Reproduzindo na sua TV

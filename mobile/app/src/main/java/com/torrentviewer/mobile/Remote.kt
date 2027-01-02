@@ -75,6 +75,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.LifecycleStartEffect
 import com.torrentviewer.core.Artwork
+import com.torrentviewer.core.Ep
 import com.torrentviewer.core.Ink
 import com.torrentviewer.core.Kv
 import com.torrentviewer.core.Lc
@@ -83,6 +84,7 @@ import com.torrentviewer.core.REMOTE_SERVICE
 import com.torrentviewer.core.RemoteLink
 import com.torrentviewer.core.RemoteTv
 import com.torrentviewer.core.Spinner
+import com.torrentviewer.core.Title
 import com.torrentviewer.core.Type
 import com.torrentviewer.core.clock
 import com.torrentviewer.core.remoteServiceName
@@ -155,6 +157,8 @@ private class TvNow(o: JSONObject) {
     }
 
     val nav = o.optBoolean("nav")
+    /** It can be handed a title to play; an older Watchly there doesn't say. */
+    val titles = o.optBoolean("titles")
     val volume = o.optBoolean("volume")
     val field = o.optJSONObject("field")?.let(::Box)
     val film = o.optJSONObject("film")?.let(::Film)
@@ -230,8 +234,11 @@ private class RemoteFinder(context: Context, private val onFound: (RemoteTv) -> 
     }
 }
 
-/** The line to one TV while its remote is on screen: made again whenever it drops, wherever the TV has moved to. */
-private class RemoteSession(context: Context, private var tv: RemoteTv) {
+/**
+ * The line to one TV while its remote is on screen: made again whenever it drops, wherever the TV has moved to.
+ * [aside]: only there for a title page's "Play on TV" ([rememberPlayOnTv]), which the TV needn't stay awake for.
+ */
+private class RemoteSession(context: Context, private var tv: RemoteTv, private val aside: Boolean = false) {
     /** Null until the TV answers, and again when it has gone. */
     var now by mutableStateOf<TvNow?>(null)
         private set
@@ -259,7 +266,7 @@ private class RemoteSession(context: Context, private var tv: RemoteTv) {
         while (!closed) {
             try {
                 RemoteLink.call(tv, QUIET_MS).use { l ->
-                    l.send(JSONObject().put("name", myName))
+                    l.send(JSONObject().put("name", myName).put("aside", aside))
                     var last = l.read()
                     link = l
                     // Closed while it was being made: nobody else will.
@@ -283,7 +290,7 @@ private class RemoteSession(context: Context, private var tv: RemoteTv) {
             }
             if (closed) return
             find()
-            synchronized(waiting) { if (!closed) waiting.wait(RETRY_MS) }
+            synchronized(waiting) { if (!closed) waiting.wait(if (aside) ASIDE_RETRY_MS else RETRY_MS) }
         }
     }
 
@@ -351,7 +358,36 @@ private class RemoteSession(context: Context, private var tv: RemoteTv) {
         /** The TV says something every 2 seconds. */
         const val QUIET_MS = 7_000
         const val RETRY_MS = 1_500L
+        /** The TV is usually off or elsewhere then: no reason to keep the Wi-Fi busy. Found on the network, it is asked at once. */
+        const val ASIDE_RETRY_MS = 10_000L
     }
+
+    fun watch(title: Title, ep: Ep?, at: Double?) = say("watch") {
+        put("id", title.imdb).put("kind", title.kind).put("type", title.type).put("title", title.title).put("poster", title.poster)
+        if (ep != null) put("season", ep.season).put("episode", ep.episode)
+        if (at != null) put("at", at)
+    }
+}
+
+/**
+ * Plays a title on the TV: an episode of it, from so many seconds in. Null while no paired TV has Watchly open
+ * here, and one that can take it: a title's page has no "Play on TV" then.
+ * ponytail: only the TV used last; ask which, if anyone has two on at once.
+ */
+@Composable
+internal fun rememberPlayOnTv(): ((Title, Ep?, Double?) -> Unit)? {
+    val context = LocalContext.current
+    val tv = RemoteTvs.list.collectAsState().value.firstOrNull() ?: return null
+    var session by remember { mutableStateOf<RemoteSession?>(null) }
+    LifecycleStartEffect(tv.key) {
+        val s = RemoteSession(context, tv, aside = true)
+        session = s
+        onStopOrDispose {
+            s.close()
+            session = null
+        }
+    }
+    return session?.takeIf { it.now?.titles == true }?.let { s -> s::watch }
 }
 
 /** The phone as the TV's remote: arrows, what is on, volume, and its keyboard for whatever box the TV has open. */

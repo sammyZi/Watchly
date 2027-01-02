@@ -1583,3 +1583,5 @@ Tutte le fonti per {1} sono nascoste dai tuoi filtri. Cambiali in Impostazioni �
 Configura
 {1} va prima configurato nella sua pagina. Aggiungi il link che ti dà lì.
 Inquadra con la fotocamera del telefono per configurare lì l'add-on. Copia il link che ti dà, poi invialo qui con Copia gli add-on dal telefono, qui sotto.
+Riproduci sulla TV
+In riproduzione sulla tua TV

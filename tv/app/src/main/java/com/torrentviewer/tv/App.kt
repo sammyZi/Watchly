@@ -209,6 +209,8 @@ private fun Shell(watch: Watch, incoming: MutableState<Uri?>) {
     var joiningParty by remember { mutableStateOf(false) }
     var stops by remember { mutableStateOf(emptyList<Stop>()) }
     val open = { stop: Stop -> stops = stops + stop }
+    /** What a phone asked for with "Play on TV", until its page has begun it. */
+    var wanted by remember { mutableStateOf<RemoteHost.Wanted?>(null) }
     val openTitle = { t: Title -> open(Stop.Film(t)) }
     val openOrder = { o: WatchOrder -> open(Stop.Order(o)) }
     val back = { stops = stops.dropLast(1) }
@@ -372,6 +374,19 @@ private fun Shell(watch: Watch, incoming: MutableState<Uri?>) {
         }
     }
 
+    // A phone's "Play on TV": over a film too, which ends where it is. Not in a watch party, whose film is everyone's.
+    androidx.compose.runtime.DisposableEffect(room == null) {
+        val play = { w: RemoteHost.Wanted ->
+            RemoteHost.film?.at?.invoke()?.takeIf { it > 0 }?.let(watch::savePosition)
+            if (watch.phase != Phase.IDLE) watch.exit()
+            joiningParty = false
+            stops = listOf(Stop.Film(w.title))
+            wanted = w
+        }
+        if (room == null) RemoteHost.watch = play
+        onDispose { if (RemoteHost.watch === play) RemoteHost.watch = null }
+    }
+
     if (watch.phase == Phase.PLAYING) {
         PlayerScreen(watch)
         return
@@ -470,7 +485,7 @@ private fun Shell(watch: Watch, incoming: MutableState<Uri?>) {
                         }) {
                             pages.SaveableStateProvider(top.key) {
                                 when (top) {
-                                    is Stop.Film -> DetailScreen(top.title, watch, onBack = back, onOrder = openOrder, onOpen = openTitle, onPerson = { open(Stop.Person(it.id, it.name)) }, onStudio = { open(Stop.Studio(it)) }, onAddons = { open(Stop.Addons) })
+                                    is Stop.Film -> DetailScreen(top.title, watch, onBack = back, onOrder = openOrder, onOpen = openTitle, onPerson = { open(Stop.Person(it.id, it.name)) }, onStudio = { open(Stop.Studio(it)) }, onAddons = { open(Stop.Addons) }, wanted = wanted?.takeIf { it.title.imdb == top.title.imdb }, onBegun = { wanted = null })
                                     Stop.Addons -> AddonsScreen()
                                     Stop.Orders -> WatchOrdersScreen(onOpen = openOrder)
                                     is Stop.Order -> WatchOrderScreen(top.order, onOpen = openTitle)

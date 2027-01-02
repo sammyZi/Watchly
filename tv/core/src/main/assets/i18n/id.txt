@@ -1583,3 +1583,5 @@ Semua sumber untuk {1} disembunyikan oleh filter sumbermu. Ubah di Pengaturan â†
 Siapkan
 {1} harus disiapkan dulu di halamannya sendiri. Tambahkan tautan yang diberikan di sana.
 Pindai dengan kamera ponsel untuk menyiapkan add-on di sana. Salin tautan yang diberikan, lalu kirim ke sini dengan Salin add-on dari ponsel, di bawah.
+Putar di TV
+Diputar di TV Anda

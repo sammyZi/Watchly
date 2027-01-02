@@ -1583,3 +1583,5 @@ Todas las fuentes de {1} están ocultas por tus filtros de fuentes. Cámbialos e
 Configurar
 Primero hay que configurar {1} en su propia página. Añade el enlace que te dé allí.
 Escanea con la cámara del teléfono para configurar allí el complemento. Copia el enlace que te dé y envíalo aquí con Copiar complementos del teléfono, abajo.
+Reproducir en la TV
+Reproduciendo en tu TV

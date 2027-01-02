@@ -1583,3 +1583,5 @@ Alle Quellen für {1} sind durch deine Quellenfilter ausgeblendet. Ändere sie u
 Einrichten
 {1} muss zuerst auf der eigenen Seite eingerichtet werden. Füge den Link hinzu, den du dort bekommst.
 Scanne mit der Handykamera, um das Add-on dort einzurichten. Kopiere den Link, den du bekommst, und sende ihn unten mit „Add-ons vom Handy kopieren“ hierher.
+Auf dem TV abspielen
+Wird auf deinem TV abgespielt
