@@ -481,7 +481,8 @@ function siteScore(r) {
   const corn = r.audience && r.domain === 'rottentomatoes.com';
   return h('div', null, [corn ? icon('popcorn', 16) : h('div.sitemark', { bg: siteIcon(r.domain) }), r.audience && !corn ? icon('users', 12) : null, h('span', { text: r.score })]);
 }
-function detailPage(preview) {
+// want: { ep, at } — a phone's "Play on TV" (remote.js): played once the page is up, as if Play was pressed on that episode.
+function detailPage(preview, want) {
   const type = preview.type === 'series' || preview.type === 'tv' ? 'series' : preview.type || 'movie';
   const listIn = h('div.in');
   const foot = h('div.tintfoot');
@@ -972,6 +973,16 @@ function detailPage(preview) {
     paintHead();
     paintTabs();
     loadSources(first);
+    // An episode the page's kept copy hasn't got yet comes with the new one (page.renew). A kids profile gets the page alone.
+    function begin() {
+      const v = want && series ? (want.ep ? eps.filter(x => x.season === want.ep.season && x.episode === want.ep.episode)[0] : upNext()) : null;
+      if (!want || kidsOn() || covered() || (series && !v)) return;
+      const at = want.at;
+      want = null;
+      if (v && v !== upNext()) { picked = v; toGroup(v); paintHead(); if (section === 'episodes') paintSection(); }
+      playBest(v, at || resumeAt(v));
+    }
+    setTimeout(begin);
     page.repaint = () => {
       // Back from the player, the page goes on to where it got to: the season and sources stayed at the first episode.
       const n = series ? continueAt(m, eps) : null;
@@ -993,9 +1004,12 @@ function detailPage(preview) {
       split();
       picked = picked && byId(picked.id) || null;
       toGroup(byId(at));
-      if (!picked && !covered() && !tabsBlock.contains(inFocus() || null) && !srcBlock.contains(inFocus() || null)) return page.repaint();
-      paintHead();
-      if (section === 'episodes') paintSection();
+      if (!picked && !covered() && !tabsBlock.contains(inFocus() || null) && !srcBlock.contains(inFocus() || null)) page.repaint();
+      else {
+        paintHead();
+        if (section === 'episodes') paintSection();
+      }
+      begin();
     };
   }
   return page;

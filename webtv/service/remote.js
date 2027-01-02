@@ -172,7 +172,7 @@ function link(socket, line, which, theirs) {
       socket.setTimeout(QUIET_MS);
       mine.links.push(me);
       if (mine.links.length > 1) me.send(mine.state); // else it is from the last time a phone was here: the app says anew
-      return tell({ on: me.id, name: me.name });
+      return tell({ on: me.id, name: me.name, aside: m.aside === true ? true : undefined });
     }
     if (m.t !== 'ping') tell({ from: me.id, m: m });
   };

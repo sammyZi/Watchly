@@ -6,6 +6,8 @@ const Remote = (() => {
   const CODES = { up: 38, down: 40, left: 37, right: 39, ok: 13, back: 461 };
   let run = 0, on = {}, last = '', stateT = 0, telling = false, heardAt = 0, name = 'TV', onCode = null, onPhones = null;
   let box = null, boxId = 0;
+  const asides = {}; // phones with a title's page open, there for its "Play on TV", and not in use as the remote
+  const inUse = () => Object.keys(on).some(i => !asides[i]);
 
   const phones = () => store.get('remote-phones', []);
   function savePhones(l) { store.set('remote-phones', l); if (onPhones) onPhones(); }
@@ -52,20 +54,20 @@ const Remote = (() => {
       if (n.code && onCode) onCode(n.paired.name);
     } else if (n.ask) code(n.ask);
     else if (n.asked) code(null);
-    else if (n.on) { on[n.on] = {}; heardAt = Date.now(); last = ''; watch(); }
+    else if (n.on) { on[n.on] = {}; if (n.aside) asides[n.on] = true; else heardAt = Date.now(); last = ''; watch(); }
     else if (n.off) gone(n.off);
     else if (n.from && on[n.from]) { heardAt = Date.now(); act(n.m, on[n.from]); tell(); }
   }
   function gone(i) {
     const held = on[i];
-    delete on[i];
+    delete on[i]; delete asides[i];
     Object.keys(held || {}).forEach(k => press(k, true, 0, held)); // gone with a finger still on an arrow
     watch();
   }
   // Nobody touches the TV's own remote meanwhile, and its screen saver would come on.
   function watch() {
     const any = Object.keys(on).length > 0;
-    TV.awake(any);
+    TV.awake(inUse());
     clearInterval(stateT);
     if (any) { tell(); stateT = setInterval(tell, 200); }
   }
@@ -77,9 +79,11 @@ const Remote = (() => {
     return f;
   }
   function canGo() { return !!tabLayer && layers[0] === tabLayer && !playing && !document.querySelector('.profiles,.welcome,.agree,.news'); }
+  // A film on gives way; not one in a watch party, which is everyone's.
+  function canWatch() { return !!tabLayer && layers[0] === tabLayer && !Party.room && !document.querySelector('.profiles,.welcome,.agree,.news'); }
   function state() {
     const f = field(), film = playing && playing.film, i = f && f.input, secret = !!i && i.type === 'password';
-    return { name, nav: canGo(), volume: TV.hasVolume(),
+    return { name, nav: canGo(), titles: canWatch(), volume: TV.hasVolume(),
       // A password already in the box stays on the TV.
       field: f ? { id: boxId, hint: i.getAttribute('placeholder') || '', secret, digits: i.getAttribute('inputmode') === 'numeric', open: f.classList.contains('editing'), value: secret ? '' : i.value } : undefined,
       // To the second, so nothing is sent between two of them.
@@ -105,10 +109,19 @@ const Remote = (() => {
       showTab(m.to === 'search' ? 'Search' : 'Home');
       const to = field();
       if (to && m.to === 'search') to.click();
-    } else if (m.t === 'play' && film) film.toggle();
+    } else if (m.t === 'watch' && canWatch()) watchTitle(m);
+    else if (m.t === 'play' && film) film.toggle();
     else if (m.t === 'next' && film && film.next()) film.goNext();
     else if (m.t === 'seek' && film && isFinite(m.to)) film.seek(Number(m.to));
     else if (m.t === 'volume') TV.volume(Number(m.by) || 0);
+  }
+  function watchTitle(m) {
+    if (!m.id || typeof m.id !== 'string' || m.id.length > 200) return;
+    if (playing) playing.close(true);
+    showTab('Home');
+    const at = Number(m.at);
+    openPage(detailPage({ id: m.id, type: String(m.type || (m.kind === 'movie' ? 'movie' : 'series')), name: String(m.title || '').slice(0, 300), poster: /^https:/.test(m.poster) ? m.poster : undefined },
+      { ep: m.episode == null ? null : { season: Number(m.season), episode: Number(m.episode) }, at: at > 0 && isFinite(at) ? at : 0 }));
   }
   function press(k, up, n, held) {
     if (!CODES[k]) return;
@@ -174,5 +187,5 @@ const Remote = (() => {
     return el;
   }
 
-  return { start, stop, page, driving: () => Object.keys(on).length > 0 && Date.now() - heardAt < 10000 };
+  return { start, stop, page, driving: () => inUse() && Date.now() - heardAt < 10000 };
 })();
