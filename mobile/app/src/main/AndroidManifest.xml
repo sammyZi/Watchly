@@ -20,6 +20,11 @@
     <!-- No REQUEST_INSTALL_PACKAGES: an update downloads through Android's download manager, whose
          notification installs it. Play Protect flagged a sideloaded app that installs APKs itself. -->
 
+    <!-- Google Analytics asks for these by itself. There are no ads, so it doesn't get the advertising ID. -->
+    <uses-permission android:name="com.google.android.gms.permission.AD_ID" tools:node="remove" />
+    <uses-permission android:name="android.permission.ACCESS_ADSERVICES_AD_ID" tools:node="remove" />
+    <uses-permission android:name="android.permission.ACCESS_ADSERVICES_ATTRIBUTION" tools:node="remove" />
+
     <!-- Android 11 on shows an app no others unless it says which: the video players, for Settings' list of them,
          and Google Calendar, for its icon where the coming dates are added to it. -->
     <queries>
@@ -173,6 +178,12 @@
                 <category android:name="android.intent.category.LAUNCHER" />
             </intent-filter>
         </activity-alias>
+
+        <!-- Google Analytics waits for the terms and its switch (Analytics.kt), and takes no ID of the phone's. -->
+        <meta-data android:name="firebase_analytics_collection_enabled" android:value="false" />
+        <meta-data android:name="google_analytics_adid_collection_enabled" android:value="false" />
+        <meta-data android:name="google_analytics_ssaid_collection_enabled" android:value="false" />
+        <meta-data android:name="google_analytics_default_allow_ad_personalization_signals" android:value="false" />
 
         <meta-data
             android:name="com.google.android.gms.cast.framework.OPTIONS_PROVIDER_CLASS_NAME"

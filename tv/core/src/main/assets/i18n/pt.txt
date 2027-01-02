@@ -1585,3 +1585,4 @@ Configurar
 Escaneie com a câmera do celular para configurar o complemento lá. Copie o link que ele der e envie para cá com Copiar complementos do celular, abaixo.
 Reproduzir na TV
 Reproduzindo na sua TV
+Informa ao Google quando o Watchly é usado, em qual celular e em qual país, com um ID aleatório. Nada sobre o que você assiste.

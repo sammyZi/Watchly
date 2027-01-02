@@ -516,6 +516,7 @@ private fun Shell(watch: Watch, incoming: MutableState<Uri?>, barHaze: dev.chris
     // After the terms: nothing is asked of GitHub until they are accepted.
     val appContext = androidx.compose.ui.platform.LocalContext.current.applicationContext
     LaunchedEffect(Unit) { com.torrentviewer.core.Updates.check(appContext, BuildConfig.VERSION_NAME, "Watchly-phone-", BuildConfig.DEBUG) }
+    LaunchedEffect(Unit) { Analytics.apply(appContext) }
     androidx.lifecycle.compose.LifecycleResumeEffect(Unit) {
         com.torrentviewer.core.DailyCount.send("phone", BuildConfig.VERSION_NAME, BuildConfig.DEBUG)
         onPauseOrDispose {}

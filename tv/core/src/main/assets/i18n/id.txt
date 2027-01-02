@@ -1585,3 +1585,4 @@ Siapkan
 Pindai dengan kamera ponsel untuk menyiapkan add-on di sana. Salin tautan yang diberikan, lalu kirim ke sini dengan Salin add-on dari ponsel, di bawah.
 Putar di TV
 Diputar di TV Anda
+Memberi tahu Google kapan Watchly digunakan, di ponsel apa dan di negara mana, dengan ID acak. Tidak ada apa pun tentang yang Anda tonton.

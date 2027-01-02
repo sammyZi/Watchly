@@ -1585,3 +1585,4 @@ Einrichten
 Scanne mit der Handykamera, um das Add-on dort einzurichten. Kopiere den Link, den du bekommst, und sende ihn unten mit „Add-ons vom Handy kopieren“ hierher.
 Auf dem TV abspielen
 Wird auf deinem TV abgespielt
+Teilt Google mit, wann Watchly genutzt wird, auf welchem Handy und in welchem Land, mit einer zufälligen ID. Nichts darüber, was du ansiehst.

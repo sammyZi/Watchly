@@ -1585,3 +1585,4 @@ Configurer
 Scannez avec l'appareil photo de votre téléphone pour y configurer l'extension. Copiez le lien obtenu, puis envoyez-le ici avec Copier les extensions du téléphone, ci-dessous.
 Lire sur la TV
 Lecture sur votre TV
+Indique à Google quand Watchly est utilisé, sur quel téléphone et dans quel pays, avec un identifiant aléatoire. Rien sur ce que vous regardez.

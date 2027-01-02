@@ -287,6 +287,8 @@ Optional keys go in `mobile/.env`, which stays out of git, and every app's build
 - `SIMKL_CLIENT_ID`, `MDBLIST_CLIENT_ID`, `ANILIST_CLIENT_ID`: linking those accounts
 - `PARTY_URL`: the watch party relay
 
+The phone's Google Analytics reads `mobile/app/src/release/google-services.json`, which stays out of git too.
+
 Without them those features are simply left out.
 
 </details>

@@ -1585,3 +1585,4 @@ Kur
 Eklentiyi telefonunda kurmak için telefonunun kamerasıyla tara. Verdiği bağlantıyı kopyala, sonra aşağıdaki Eklentileri telefondan kopyala ile buraya gönder.
 TV'de oynat
 TV'nizde oynatılıyor
+Watchly'nin ne zaman, hangi telefonda ve hangi ülkede kullanıldığını rastgele bir kimlikle Google'a bildirir. Ne izlediğinize dair hiçbir şey gönderilmez.

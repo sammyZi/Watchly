@@ -1585,3 +1585,4 @@ Configura
 Inquadra con la fotocamera del telefono per configurare lì l'add-on. Copia il link che ti dà, poi invialo qui con Copia gli add-on dal telefono, qui sotto.
 Riproduci sulla TV
 In riproduzione sulla tua TV
+Comunica a Google quando si usa Watchly, su quale telefono e in quale paese, con un ID casuale. Nulla su ciò che guardi.

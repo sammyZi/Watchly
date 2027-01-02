@@ -25,6 +25,7 @@ are at the links.
 | [Lucide icons](https://lucide.dev) via [composables icons-lucide](https://github.com/composablehorizons/compose-icons) | [ISC](https://lucide.dev/license) · wrapper: [MIT](https://opensource.org/license/mit) |
 | [JSON-java](https://github.com/stleary/JSON-java) (`org.json`) | [Public domain](https://github.com/stleary/JSON-java/blob/master/LICENSE) |
 | Google Play services Cast framework | [Android Software Development Kit License](https://developer.android.com/studio/terms) |
+| [Google Analytics for Firebase](https://firebase.google.com/docs/analytics), in the phone app | [Android Software Development Kit License](https://developer.android.com/studio/terms) · the open-source parts: [Apache 2.0](https://www.apache.org/licenses/LICENSE-2.0) |
 | [Haze](https://github.com/chrisbanes/haze): the frosted bars and panels | [Apache 2.0](https://github.com/chrisbanes/haze/blob/main/LICENSE) |
 | [OpenTune](https://github.com/justshivv/Opentune): the phone's bottom dock and its stretching tab lens, after its `BottomChrome.kt` | [GPL 3.0](https://github.com/justshivv/Opentune/blob/main/LICENSE) |
 | [Poppins](https://github.com/itfoundry/Poppins) font, on Windows too | [SIL Open Font License 1.1](tv/core/src/main/assets/licenses/Poppins-OFL.txt) |

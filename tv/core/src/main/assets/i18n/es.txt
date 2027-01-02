@@ -1585,3 +1585,4 @@ Primero hay que configurar {1} en su propia página. Añade el enlace que te dé
 Escanea con la cámara del teléfono para configurar allí el complemento. Copia el enlace que te dé y envíalo aquí con Copiar complementos del teléfono, abajo.
 Reproducir en la TV
 Reproduciendo en tu TV
+Indica a Google cuándo se usa Watchly, en qué teléfono y en qué país, con un identificador aleatorio. Nada sobre lo que ves.

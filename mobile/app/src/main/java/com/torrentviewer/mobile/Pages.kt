@@ -899,7 +899,7 @@ fun SettingsScreen(watch: Watch, who: Profile, onSwitchProfile: () -> Unit, onEd
                     ),
                     listOf(
                         Entry(L.drawable.lucide_ic_scale, "Legal notice", "Watchly is a media player only", "disclaimer copyright dmca") { page = "Legal notice" },
-                        Entry(L.drawable.lucide_ic_shield, "Privacy policy", "What stays here and what is sent", "data") { page = "Privacy policy" },
+                        Entry(L.drawable.lucide_ic_shield, "Privacy policy", "What stays here and what is sent", "data google analytics") { page = "Privacy policy" },
                         Entry(L.drawable.lucide_ic_file_text, "Terms and conditions", "The rules for using Watchly", "agreement licence") { page = "Terms and conditions" },
                     ),
                     // Last, at the foot of Settings: what this version brought, as shown after the update.
@@ -929,6 +929,9 @@ fun SettingsScreen(watch: Watch, who: Profile, onSwitchProfile: () -> Unit, onEd
             var counted by remember { mutableStateOf(com.torrentviewer.core.DailyCount.on) }
             Column(Modifier.padding(bottom = 22.dp).fillMaxWidth().clip(RoundedCornerShape(14.dp)).background(Ink.surface)) {
                 SwitchRow("Count this device", "On days you open Watchly, it adds one to a total of devices in each country. No ID is sent, and nothing about what you watch.", counted) { com.torrentviewer.core.DailyCount.on = it; counted = it }
+                val context = androidx.compose.ui.platform.LocalContext.current
+                var analytics by remember { mutableStateOf(Analytics.on) }
+                SwitchRow("Google Analytics", "Tells Google when Watchly is used, on what phone and in which country, with a random ID. Nothing about what you watch.", analytics) { Analytics.set(context, it); analytics = it }
             }
             Panel { LegalText(com.torrentviewer.core.Legal.PRIVACY) }
         }

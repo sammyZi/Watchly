@@ -1585,3 +1585,4 @@ Set up
 Scan with your phone's camera to set the addon up there. Copy the link it gives you, then send it here with Copy addons from phone, below.
 Play on TV
 Playing on your TV
+Tells Google when Watchly is used, on what phone and in which country, with a random ID. Nothing about what you watch.

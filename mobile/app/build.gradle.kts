@@ -1,6 +1,13 @@
 plugins {
     id("com.android.application")
     id("org.jetbrains.kotlin.plugin.compose")
+    id("com.google.gms.google-services")
+}
+
+// Google Analytics' file is src/release/google-services.json, kept out of git. A debug build, or a copy of the
+// source without the file, builds all the same and sends Google nothing.
+googleServices {
+    missingGoogleServicesStrategy = com.google.gms.googleservices.GoogleServicesPlugin.MissingGoogleServicesStrategy.IGNORE
 }
 
 // The release key.
@@ -95,6 +102,9 @@ dependencies {
     implementation("androidx.lifecycle:lifecycle-runtime-compose:2.9.4")
     // Google Cast: the Expo build's version, with MediaRouter's device chooser.
     implementation("com.google.android.gms:play-services-cast-framework:21.5.0")
+    // Google Analytics (see Analytics.kt).
+    implementation(platform("com.google.firebase:firebase-bom:35.3.0"))
+    implementation("com.google.firebase:firebase-analytics")
     // New-episode notifications: a check twice a day, even with the app closed.
     implementation("androidx.work:work-runtime-ktx:2.10.0")
     // Only for the AppCompat theme that chooser dialog insists on.
