@@ -438,7 +438,11 @@ object Stremio {
             .mapValues { (id, eps) -> eps - before[id].orEmpty() }.filterValues { it.isNotEmpty() }
         if (owner != profile) return
         tell(owner, new.mapValues { (id, eps) -> eps.intersect(there[id].orEmpty()) }.filterValues { it.isNotEmpty() })
-        val missing = new.mapValues { (id, eps) -> eps - there[id].orEmpty() }.filterValues { it.isNotEmpty() }
+        // Not one whose list of videos can't be had, or hasn't got them: its item would be written again, for nothing, at every pull.
+        val missing = new.mapValues { (id, eps) -> eps - there[id].orEmpty() }.filter { (id, eps) ->
+            val field = items[id]?.optJSONObject("state")?.str("watched")
+            eps.isNotEmpty() && videosOf(id, field, eps)?.let { l -> watchedEps(field, l) != null && l.any { it.ep in eps } } == true
+        }
         if (missing.isEmpty()) return
         for ((id, eps) in missing) outbox.add(owner, JSONObject().put("id", id).put("name", "").put("type", "series").put("at", System.currentTimeMillis())
             .put("eps", JSONArray(eps.map { "${it.season}:${it.episode}" })).put("on", true))

@@ -555,8 +555,11 @@ public static class Stremio
             var fresh = eps.Except(before.GetValueOrDefault(id) ?? new()).ToHashSet();
             var has = there.GetValueOrDefault(id) ?? new();
             if (fresh.Overlaps(has)) known[id] = fresh.Intersect(has).ToHashSet();
-            var missing = fresh.Except(has).ToList();
+            var missing = fresh.Except(has).ToHashSet();
             if (missing.Count == 0) continue;
+            // Not one whose list of videos can't be had, or hasn't got them: its item would be written again, for nothing, at every pull.
+            var field = Str(item["state"]?["watched"]);
+            if (await VideosOf(id, field, missing).ConfigureAwait(false) is not { } videos || StremioWatched.Read(field, videos) is null || !videos.Any(v => missing.Contains((v.Season, v.Episode)))) continue;
             Queue.Add(owner, new JsonObject { ["id"] = id, ["name"] = "", ["type"] = "series", ["at"] = Store.Now, ["eps"] = EpsOf(missing), ["on"] = true });
             (sent, shows) = (sent + missing.Count, shows + 1);
         }
