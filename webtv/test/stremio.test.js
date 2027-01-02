@@ -15,7 +15,7 @@ const answer = {
   datastorePut: b => { b.changes.forEach(x => { server.items[x._id] = x; }); return { success: true }; }
 };
 const ctx = vm.createContext({
-  console, setTimeout, clearTimeout, Promise, JSON, Date, Math, URL,
+  console, setTimeout, clearTimeout, Promise, JSON, Date, Math, URL, atob, btoa,
   navigator: { language: 'en' },
   localStorage: { getItem: k => (k in mem ? mem[k] : null), setItem: (k, v) => { mem[k] = String(v); }, removeItem: k => { delete mem[k]; } },
   document: { documentElement: { style: { setProperty() {} } }, createElement: () => ({ style: {} }), getElementById: () => null, addEventListener() {} },
@@ -124,6 +124,39 @@ const written = () => run('stremioBox.flush(pstore.who)').catch(() => {});
   run('setMarked({ id: "tt8", type: "series", name: "tt8" }, ["tt8:2:3"], false)');
   deep([run('syncedEp("tt8:2:3")'), run('"tt8" in stremioLib.finishedAt')], [false, false]);
   await written();
+
+  // Which episodes were watched (StremioTest.kt's episodesWatchedOnStremio): as Stremio's own apps write it, and back.
+  const videos = (id, eps) => run('stremioVideos')(eps.map(e => ({ id: id + ':' + e, season: Number(e.split(':')[0]), episode: Number(e.split(':')[1]) })));
+  const nine = videos('tt2934286', [1, 2, 3, 4, 5, 6, 7, 8, 9].map(n => '1:' + n)), five = 'tt2934286:1:5:5:eJyTZwAAAEAAIA==';
+  const eps = run('watchedEps'), put = run('withWatched');
+  deep(eps(five, nine), ['1:1', '1:2', '1:3', '1:4', '1:5']);
+  assert.strictEqual(eps('tt7767422:3:8:24:eJz7//8/AAX9Av4=', videos('tt7767422', Array.from({ length: 24 }, (_, i) => 3 - (i >> 3) + ':' + (i % 8 + 1)))).length, 24);
+  deep([put(five, nine, ['1:7'], true).slice(0, 16), eps(put(five, nine, ['1:7'], true), nine).length, eps(put(five, nine, ['1:2'], false), nine)], ['tt2934286:1:7:7:', 6, ['1:1', '1:3', '1:4', '1:5']]);
+  deep(eps(put(null, videos('tt1', ['0:1', '1:1', '1:2', '1:3']), ['1:1', '1:2'], true), videos('tt1', ['1:1', '1:2', '1:3', '0:1', '0:2', '0:3'])), ['1:1', '1:2'], 'specials first, and two added since');
+  assert.ok(put(null, videos('tt2', ['2004:1', '2005:1', '0:1']), ['2:1'], true).startsWith('tt2:2005:1:3:'), 'seasons by year keep their ids');
+  deep([eps('tt9:1:1:1:eJyTZwAAAEAAIA==', nine), put('tt2934286:1:5:5:nonsense', nine, ['1:1'], true)], [null, null]);
+  // Node's own zlib makes what every kind of block unzlib meets, and reads what the TV writes.
+  const zlib = require('zlib'), bytes = Array.from({ length: 900 }, (_, i) => i % 7 ? (i * i >> 3) & 255 : 0);
+  [[{}, bytes], [{ strategy: zlib.constants.Z_FIXED }, bytes], [{ level: 0 }, bytes], [{}, Array(700).fill(255)], [{}, [31, 0]]].forEach(x => deep(run('unzlib')(Array.from(zlib.deflateSync(Buffer.from(x[1]), x[0]))), x[1]));
+  deep(Array.from(zlib.inflateSync(Buffer.from(run('zlib')(bytes)))), bytes);
+
+  // Gone on with on another device: what was watched there has its ticks here, and what was watched here before goes up, once.
+  const penguin = ['0:1', '1:1', '1:2', '1:3', '1:4'].map(e => ({ id: 'tt20:' + e, season: Number(e[0]), episode: Number(e[2]) }));
+  ctx.TV.getJSON = url => /tt20\.json$/.test(url) ? Promise.resolve({ meta: { videos: penguin } }) : Promise.reject(new Error('offline'));
+  const list = videos('tt20', ['0:1', '1:1', '1:2', '1:3', '1:4']), there = () => eps(server.items.tt20.state.watched, list);
+  show9('tt20', { timesWatched: 1, timeOffset: 50, duration: 100, lastWatched: '2026-03-01T00:00:00.000Z', video_id: 'tt20:1:3', watched: put(null, list, ['1:1'], true) });
+  run('pstore.set("history", { "tt20:1:2": { id: "tt20", videoId: "tt20:1:2", type: "series", name: "P", season: 1, episode: 2, t: 95, d: 100, at: 1 } })');
+  const load = async () => { await run('stremioLoad()'); await run('stremioMore'); await written(); };
+  await load();
+  deep([run('syncedEp("tt20:1:1")'), run('syncedEp("tt20:1:3")'), there()], [true, false, ['1:1', '1:2']]);
+  deep([server.items.tt20.state.timeOffset, server.items.tt20.state.video_id, server.items.tt20.state.timesWatched], [50, 'tt20:1:3', 1], 'its spot stays');
+  server.items.tt20.state.watched = put(server.items.tt20.state.watched, list, ['1:2'], false); // unticked on another device
+  await load();
+  deep(there(), ['1:1']);
+  // Ticked and unticked here.
+  run('setMarked({ id: "tt20", type: "series", name: "P" }, ["tt20:1:3", "tt20:1:4"], true); setMarked({ id: "tt20", type: "series", name: "P" }, ["tt20:1:1"], false)');
+  await written();
+  deep(there(), ['1:3', '1:4']);
 
   // Send my addons: the account's own stay, in their place and as they were; only what it hasn't got is added.
   const own = [{ transportUrl: 'https://a.example/manifest.json', manifest: { id: 'a' }, flags: { protected: true } }, { transportUrl: 'https://b.example/manifest.json', manifest: { id: 'b' }, flags: { official: true } }];

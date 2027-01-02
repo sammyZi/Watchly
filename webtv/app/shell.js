@@ -275,11 +275,12 @@ function enterProfile(p) {
   pstore.who = p;
   applyAccent();
   trackersLoad();
+  const onHome = () => pstore.who === p && tabLayer && tabName === 'Home' && topLayer() === tabLayer;
   Promise.all([stremioLoad(), nuvioLoad(), p.kids ? loadFamily() : null]).then(() => {
-    if (pstore.who !== p || !tabLayer || tabName !== 'Home' || topLayer() !== tabLayer) return;
+    if (!onHome()) return;
     // Built again only while focus is where it began: moved on from there, the place is kept and Continue Watching filled in.
     if (document.activeElement === (tabLayer.at || document.body)) refreshTab(); else tabLayer.onShow();
-  });
+  }).then(() => stremioMore).then(() => { if (onHome()) tabLayer.onShow(); }); // a series gone on with on another device
   setTimeout(lookForEpisodes, 8000);
   if (!store.get('toured', false) && !p.guest) return welcome(() => { store.set('toured', true); store.set('whats-new', KEY.VERSION); showTab('Home'); });
   showTab('Home');

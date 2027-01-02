@@ -870,8 +870,9 @@ function watchedShelf(from) {
 function trackersLoad() { TRACKERS.forEach(t => t.load()); aniLoad(); }
 TRACKERS.forEach(t => syncers.push(t.syncer));
 
-// Stremio (Stremio.kt's pause, watchedAll, unwatchedAll and setInLibrary). It keeps one item a title, with the episode last
-// played: several at once are one write, for the last of them.
+// Stremio (Stremio.kt's pause, watchedAll, unwatchedAll and setInLibrary). It keeps one item a title, so several episodes at
+// once are one write, with the last of them as the one last played.
+const epKeys = items => items.filter(x => x.ep).map(x => x.ep.season + ':' + x.ep.episode);
 syncers.push({
   spot(ctx, t, d) {
     const m = ctx.meta, ep = partsOf(ctx.videoId).ep;
@@ -884,13 +885,13 @@ syncers.push({
     if (!stremioAccount() || !items.length || !isImdb(m.id) || (m.type === 'series' && !ep)) return;
     items.forEach(x => { if (x.ep) addEp(stremioLib, m.id, x.ep.season, x.ep.episode); else stremioLib.films[m.id] = 1; });
     stremioLib.paused = stremioLib.paused.filter(p => p.id !== m.id);
-    stremioUpdate(m, { played: true, state: Object.assign({ flaggedWatched: 1, timeOffset: 0, lastWatched: new Date().toISOString() }, ep ? { video_id: m.id + ':' + ep.season + ':' + ep.episode } : null) });
+    stremioUpdate(m, { played: true, eps: epKeys(items), on: true, state: Object.assign({ flaggedWatched: 1, timeOffset: 0, lastWatched: new Date().toISOString() }, ep ? { video_id: m.id + ':' + ep.season + ':' + ep.episode } : null) });
   },
   unwatched(items, m) {
     if (!stremioAccount() || !isImdb(m.id)) return;
     items.forEach(x => { if (x.ep) delete (stremioLib.episodes[m.id] || {})[x.ep.season + ':' + x.ep.episode]; else delete stremioLib.films[m.id]; });
     delete stremioLib.finishedAt[m.id];
-    stremioUpdate(m, { state: { timesWatched: 0, flaggedWatched: 0, timeOffset: 0 }, only: items.some(x => !x.ep) ? undefined : items.map(x => m.id + ':' + x.ep.season + ':' + x.ep.episode) });
+    stremioUpdate(m, { eps: epKeys(items), on: false, state: { timesWatched: 0, flaggedWatched: 0, timeOffset: 0 }, only: items.some(x => !x.ep) ? undefined : items.map(x => m.id + ':' + x.ep.season + ':' + x.ep.episode) });
   },
   list(m, on) {
     if (!stremioAccount()) return;

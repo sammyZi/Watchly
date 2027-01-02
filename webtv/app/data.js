@@ -957,9 +957,10 @@ function rememberSearch(q) {
 // Per profile, and kept on the TV: a title taken off My List with no network was never sent, and the next load put it back.
 // Sent in order, one at a time, by send(row, who) → a Promise: two of Stremio's at once lost one of them.
 function kvOf(who, k) { return who.guest ? guestMemory[k] : store.get('p.' + who.id + '.' + k, null); }
+function kvSet(who, k, v) { if (who.guest) guestMemory[k] = v; else store.set('p.' + who.id + '.' + k, v); }
 function outbox(key, send) {
   let busy = null, of = null, refusals = 0;
-  const keep = (who, l) => { if (who.guest) guestMemory[key] = l; else store.set('p.' + who.id + '.' + key, l.length ? l : null); };
+  const keep = (who, l) => kvSet(who, key, l.length ? l : null);
   const box = {
     rows: who => kvOf(who, key) || [],
     clear(who) { keep(who, []); },
@@ -991,8 +992,125 @@ function outbox(key, send) {
   return box;
 }
 
+/* ---------- Which episodes were watched, as Stremio keeps them (StremioWatched.kt) ---------- */
+// An item's state.watched, "tt2934286:1:5:5:eJyTZwAAAEAAIA==": the last one watched, its place among the series' videos
+// (from 1), and a bit for each video, in zlib. Its own apps read and write it, so this is theirs to the letter.
+// What zlib made ([src], bytes), undone: a TV's browser has nothing for it before Chrome 80.
+function unzlib(src) {
+  if ((src[0] & 15) !== 8 || (src[0] * 256 + src[1]) % 31 || src[1] & 32) throw new Error('Not zlib');
+  const out = [];
+  let at = 2, held = 0, bit = 0, last;
+  const bits = n => {
+    for (; bit < n; bit += 8) { if (at >= src.length) throw new Error('Cut short'); held |= src[at++] << bit; }
+    const v = held & ((1 << n) - 1);
+    held >>>= n; bit -= n;
+    return v;
+  };
+  // Codes by how many there are of each length, and what each stands for, in order.
+  const codes = lens => {
+    const count = Array(16).fill(0), of = [];
+    lens.forEach(l => { if (l) count[l]++; });
+    for (let l = 1; l < 16; l++) lens.forEach((x, i) => { if (x === l) of.push(i); });
+    return () => {
+      for (let l = 1, code = 0, first = 0, skip = 0; l < 16; l++) {
+        code |= bits(1);
+        if (code - first < count[l]) return of[skip + code - first];
+        skip += count[l]; first = (first + count[l]) << 1; code <<= 1;
+      }
+      throw new Error('No such code');
+    };
+  };
+  const run = (n, v) => Array(n).fill(v);
+  do {
+    last = bits(1);
+    const kind = bits(2);
+    if (kind === 3) throw new Error('No such block');
+    if (!kind) { // as it is
+      held = bit = 0;
+      const n = src[at] | src[at + 1] << 8;
+      if (!(at + 4 + n <= src.length)) throw new Error('Cut short');
+      for (let i = 0; i < n; i++) out.push(src[at + 4 + i]);
+      at += 4 + n;
+      continue;
+    }
+    let lens = run(144, 8).concat(run(112, 9), run(24, 7), run(8, 8)), nlen = 288, far = run(30, 5);
+    if (kind === 2) {
+      nlen = bits(5) + 257;
+      const nfar = bits(5) + 1, n = bits(4) + 4, small = run(19, 0);
+      for (let i = 0; i < n; i++) small[[16, 17, 18, 0, 8, 7, 9, 6, 10, 5, 11, 4, 12, 3, 13, 2, 14, 1, 15][i]] = bits(3);
+      const next = codes(small);
+      for (lens = []; lens.length < nlen + nfar;) {
+        const s = next();
+        lens = lens.concat(s < 16 ? [s] : s === 16 ? run(3 + bits(2), lens[lens.length - 1]) : run(s === 17 ? 3 + bits(3) : 11 + bits(7), 0));
+      }
+      far = lens.slice(nlen);
+    }
+    const sym = codes(lens.slice(0, nlen)), dist = codes(far);
+    for (let s; (s = sym()) !== 256;) {
+      if (s < 256) { out.push(s); continue; }
+      // Lengths and distances go up by steps that double: every 4 codes, and every 2.
+      const l = s - 257, n = l < 8 ? l + 3 : l === 28 ? 258 : ((4 + l % 4) << (l >> 2) - 1) + 3 + bits((l >> 2) - 1);
+      const d = dist(), back = d < 4 ? d + 1 : ((2 + d % 2) << (d >> 1) - 1) + 1 + bits((d >> 1) - 1);
+      if (back > out.length || out.length > 65536) throw new Error('Not right');
+      for (let i = 0; i < n; i++) out.push(out[out.length - back]);
+    }
+  } while (!last);
+  return out;
+}
+// Bytes as zlib that leaves them as they are: a few dozen, with nothing worth making smaller.
+function zlib(bytes) {
+  let a = 1, b = 0;
+  bytes.forEach(x => { a = (a + x) % 65521; b = (b + a) % 65521; });
+  const n = bytes.length;
+  return [0x78, 1, 1, n & 255, n >> 8, ~n & 255, ~n >> 8 & 255].concat(bytes, [b >> 8, b & 255, a >> 8, a & 255]);
+}
+// Cinemeta's videos in the order of the bits, [id, "season:episode"]: by season, the specials (0) first. The ids are as
+// they came; seasons numbered by year count from 1, as everywhere here.
+function stremioVideos(videos) {
+  const seen = {}, all = (videos || []).filter(v => v && v.id && v.season >= 0 && v.episode >= 0 && v.season != null && v.episode != null && !seen[v.id] && (seen[v.id] = 1))
+    .map((v, i) => ({ v, i })).sort((a, b) => a.v.season - b.v.season || a.v.episode - b.v.episode || (String(a.v.released || '') < String(b.v.released || '') ? -1 : String(a.v.released || '') > String(b.v.released || '') ? 1 : a.i - b.i)).map(x => x.v);
+  const years = all.map(v => Number(v.season)).filter((s, i, l) => s > 0 && l.indexOf(s) === i), byYear = years.length && years[0] >= 1900;
+  return all.map(v => [v.id, (byYear && v.season > 0 ? years.indexOf(Number(v.season)) + 1 : Number(v.season)) + ':' + Number(v.episode)]);
+}
+// [field] as one flag a video; null when it can't be read, or is about a video that isn't in [videos].
+function watchedBits(field, videos) {
+  if (!field) return videos.map(() => false);
+  const p = String(field).split(':'), packed = p.pop(), length = Number(p.pop()), anchor = p.join(':');
+  if (anchor === 'undefined') return videos.map(() => false); // how Stremio writes that there are no videos
+  const at = videos.map(v => v[0]).indexOf(anchor);
+  if (at < 0 || !(length > 0)) return null;
+  try {
+    const bytes = unzlib(Array.prototype.map.call(atob(packed), c => c.charCodeAt(0)));
+    // Videos added before the anchor since it was written move every bit along.
+    return videos.map((v, i) => { const was = i + length - 1 - at; return was >= 0 && !!(bytes[was >> 3] >> (was & 7) & 1); });
+  } catch (e) { return null; }
+}
+// The episodes [field] has as watched, "season:episode"; null when [videos] don't fit it.
+function watchedEps(field, videos) { const b = watchedBits(field, videos); return b && videos.filter((v, i) => b[i]).map(v => v[1]); }
+// [field] with [eps] watched, or not ([on]), and every other episode as it was; null when it can't be told: it is left alone then.
+function withWatched(field, videos, eps, on) {
+  const b = videos.length ? watchedBits(field, videos) : null;
+  if (!b) return null;
+  videos.forEach((v, i) => { if (eps.indexOf(v[1]) >= 0) b[i] = on; });
+  const bytes = Array((b.length + 7) >> 3).fill(0), last = Math.max(0, b.lastIndexOf(true));
+  b.forEach((set, i) => { if (set) bytes[i >> 3] |= 1 << (i & 7); });
+  return videos[last][0] + ':' + (last + 1) + ':' + btoa(String.fromCharCode.apply(null, zlib(bytes)));
+}
+// A series' videos that fit [field] and have [eps] → a Promise; null when they can't be had. A copy up to a week old does
+// while it fits; else it is asked for again, an hour apart. Only the ids are kept: a library is hundreds of series.
+function videosFor(id, field, eps) {
+  const k = 'c.videos:' + id, had = store.get(k, null), age = had ? Date.now() - had.at : Infinity;
+  const fits = l => !!watchedBits(field, l) && (eps || []).every(e => l.some(v => v[1] === e));
+  if (had && (age < 36e5 || (age < 7 * 864e5 && fits(had.r)))) return Promise.resolve(had.r);
+  return TV.getJSON(CINEMETA + '/meta/series/' + id + '.json', 15000).then(r => {
+    const l = stremioVideos(r && r.meta && r.meta.videos);
+    store.set(k, { at: Date.now(), r: l });
+    return l;
+  }).catch(() => had && had.r);
+}
+
 /* ---------- Stremio: link sign-in, addons, library both ways ---------- */
-// episodes: only the one last played, when it was finished — a show's others are in Stremio's compressed `watched`, not read.
+// episodes: the one last played, when it was finished, and the others of its item's `watched` (stremioEpisodes).
 const stremioLib = { list: [], paused: [], films: {}, episodes: {}, finishedAt: {} };
 function stremioAccount() { return pstore.get('stremio', null); }
 function stremioCall(method, body, acct) {
@@ -1019,7 +1137,7 @@ function stremioEnded(key) {
 }
 function stremioLoad() {
   stremioLib.list = []; stremioLib.paused = []; stremioLib.films = {}; stremioLib.episodes = {}; stremioLib.finishedAt = {};
-  if (!stremioAccount()) return Promise.resolve();
+  if (!stremioAccount()) { pstore.set('stremio-told', null); return Promise.resolve(); } // the next account wasn't
   const owner = pstore.who;
   // What waits goes first, or what comes back undoes what was changed here with no network.
   return stremioBox.flush(owner).then(() => owner === pstore.who ? stremioCall('datastoreGet', { collection: 'libraryItem', all: true, ids: [] }) : null).then(items => owner === pstore.who && Array.isArray(items) ? stremioCatchUp(items) : null).then(items => {
@@ -1046,7 +1164,59 @@ function stremioLoad() {
     stremioLib.paused.sort((a, b) => b.mtime - a.mtime);
     stremioLib.list.sort((a, b) => b.at - a.at); // newest first, as on Android
     takeNewerSpots(stremioLib.paused);
+    stremioMore = stremioEpisodes((items || []).filter(it => it && it.type === 'series' && isImdb(it._id)), owner).catch(() => {});
   }).catch(() => {});
+}
+// Done when the episodes of the last load are in: they come after it, as each series' list of videos may have to be asked for.
+let stremioMore = Promise.resolve();
+const stremioRead = {}; // each series' `watched` as last read, and the episodes in it: most are the same at the next load
+// Every episode watched there, of each of [series], into stremioLib; and up the other way, those watched here that the account
+// was never told of. It was only sent the last one, so a series gone on with on another device had its earlier episodes
+// unwatched there. Through the box, so none of these writes undoes another change. A few series at a time.
+function stremioEpisodes(series, owner) {
+  const there = {}, mine = () => owner === pstore.who && !!stremioAccount();
+  const took = (id, eps) => { there[id] = eps; eps.forEach(k => { const p = k.split(':'); addEp(stremioLib, id, p[0], p[1]); }); };
+  const ask = series.filter(it => {
+    const field = (it.state || {}).watched, had = stremioRead[it._id];
+    if (!field) return false;
+    if (had && had.field === field) { took(it._id, had.eps); return false; }
+    return true;
+  });
+  const lane = () => {
+    const it = mine() && ask.shift();
+    return it ? videosFor(it._id, it.state.watched).then(l => {
+      const eps = l && watchedEps(it.state.watched, l);
+      if (!eps || !mine()) return;
+      stremioRead[it._id] = { field: it.state.watched, eps };
+      took(it._id, eps);
+    }).then(lane) : Promise.resolve();
+  };
+  return Promise.all([lane(), lane(), lane(), lane()]).then(() => {
+    if (!mine()) return;
+    const told = kvOf(owner, 'stremio-told') || {}, here = {}, rows = [], known = {};
+    Object.keys(marks()).concat(entries().filter(e => e.d && e.t / e.d >= WATCHED_AT).map(e => e.videoId)).forEach(v => {
+      const p = partsOf(v), k = p.ep && p.ep.season + ':' + p.ep.episode;
+      if (k && (told[p.imdb] || []).indexOf(k) < 0) (here[p.imdb] = here[p.imdb] || {})[k] = 1;
+    });
+    series.forEach(it => {
+      const has = there[it._id] || [], fresh = Object.keys(here[it._id] || {}), eps = fresh.filter(k => has.indexOf(k) < 0);
+      if (fresh.length > eps.length) known[it._id] = fresh.filter(k => has.indexOf(k) >= 0);
+      if (eps.length) rows.push({ m: { id: it._id, type: 'series', name: it.name }, at: Date.now(), eps, on: true });
+    });
+    stremioTold(owner, known, true);
+    // Not one whose list of videos can't be had, or hasn't got them: its item would be written again, for nothing, at every load.
+    const fields = {};
+    series.forEach(it => { fields[it._id] = (it.state || {}).watched; });
+    return Promise.all(rows.map(r => videosFor(r.m.id, fields[r.m.id], r.eps).then(l => l && watchedBits(fields[r.m.id], l) && l.some(v => r.eps.indexOf(v[1]) >= 0) ? r : null)))
+      .then(l => { l = l.filter(Boolean); if (l.length && mine()) stremioBox.add(owner, l); });
+  });
+}
+// Per profile: the episodes watched here that the account was told of ({ id: ["1:2"] }), so one unticked on another device isn't ticked again.
+function stremioTold(who, eps, on) {
+  const ids = Object.keys(eps), all = kvOf(who, 'stremio-told') || {};
+  if (!ids.length) return;
+  ids.forEach(id => { all[id] = (all[id] || []).filter(k => eps[id].indexOf(k) < 0).concat(on ? eps[id] : []); });
+  kvSet(who, 'stremio-told', all);
 }
 // What this TV has that the account hasn't, from before signing in or with no network, in one write (Stremio.kt's backlog and
 // withMyList): each title's latest play, unless it was watched there since; and My List, each title once, so that one taken out
@@ -1083,10 +1253,13 @@ function stremioItem(old, m, change, keep) {
 // How long a change can have waited to be sent and still be the last word: clocks differ from device to device.
 const STREMIO_LATE_MS = 5 * 60e3;
 // The item [old] with one change made here ([row], as stremioUpdate queues it). One that waited for the network leaves
-// the state alone if the title was watched since, on another device.
-function stremioChanged(old, row, now) {
+// the state alone if the title was watched since, on another device; not its episodes' own ticks (row.eps, to row.on), which
+// say nothing of each other. Those need the series' [videos].
+function stremioChanged(old, row, now, videos) {
   const since = now - row.at > STREMIO_LATE_MS && (Date.parse((old && old.state && old.state.lastWatched) || '') || 0) > row.at;
   return stremioItem(old, row.m, s => {
+    const watched = videos && row.eps && withWatched(s.watched, videos, row.eps, !!row.on);
+    if (watched) s.watched = watched;
     if (since || (row.only && row.only.indexOf(s.video_id) < 0)) return;
     Object.assign(s, row.state);
     if (row.played) s.timesWatched = (s.timesWatched || 0) + 1;
@@ -1098,11 +1271,16 @@ const stremioBox = outbox('stremio-queue', (row, who) => {
   if (!acct) return Promise.reject(new Error('Not signed in'));
   return stremioCall('datastoreGet', { collection: 'libraryItem', ids: [row.m.id], all: false }, acct).then(items => {
     if (!Array.isArray(items)) throw Object.assign(new Error('Stremio sent no items'), { status: 500 });
-    return stremioCall('datastorePut', { collection: 'libraryItem', changes: [stremioChanged(items.filter(x => x && x._id === row.m.id)[0], row, Date.now())] }, acct);
+    const old = items.filter(x => x && x._id === row.m.id)[0], eps = row.eps || [];
+    // Cinemeta not answering doesn't hold the change back: what was watched goes up at the next load (stremioEpisodes).
+    return (eps.length ? videosFor(row.m.id, old && old.state && old.state.watched, eps) : Promise.resolve(null)).then(videos =>
+      stremioCall('datastorePut', { collection: 'libraryItem', changes: [stremioChanged(old, row, Date.now(), videos)] }, acct).then(() => {
+        if (eps.length && (!row.on || (videos && videos.length))) stremioTold(who, { [row.m.id]: eps }, row.on);
+      }));
   });
 });
 // o: { keep: in the library or out of it; state: put into its state, only while its last played is one of [only], if given;
-// played: once more }.
+// played: once more; eps, on: these episodes watched, or not }.
 function stremioUpdate(m, o) {
   stremioBox.add(pstore.who, [Object.assign({ m: { id: m.id, name: m.name, type: m.type, poster: posterOf(m) }, at: Date.now() }, o)]);
 }
